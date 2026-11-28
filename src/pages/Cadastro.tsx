@@ -23,6 +23,7 @@ import { isVerticalEnabled } from "@/config/verticalFlags";
 import { trackEvent } from "@/services/AnalyticsService";
 import { logSystem } from "@/services/LoggingService";
 import WelcomeFundadorModal from "@/components/WelcomeFundadorModal";
+import { PENDING_REF_STORAGE_KEY, type ReferralSlugDetails } from "@/lib/referralLink";
 
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -179,6 +180,54 @@ const Cadastro = () => {
   const strength = useMemo(() => getStrength(passwordValue), [passwordValue]);
 
   const [searchParams] = useSearchParams();
+  const [referralBanner, setReferralBanner] = useState<{
+    padrinhoId: string;
+    canonicalSlug: string;
+    displayName: string;
+  } | null>(null);
+
+  const rawRefCandidate = useMemo(() => {
+    const fromUrl = (searchParams.get("ref") || "").trim();
+    if (fromUrl) return fromUrl;
+    try {
+      return (sessionStorage.getItem(PENDING_REF_STORAGE_KEY) || "").trim();
+    } catch {
+      return "";
+    }
+  }, [searchParams]);
+
+  useEffect(() => {
+    if (!rawRefCandidate || typeof (supabase as any).rpc !== "function") {
+      setReferralBanner(null);
+      return;
+    }
+
+    let active = true;
+    const validateRef = async () => {
+      try {
+        const { data } = await (supabase as any).rpc("resolve_referral_slug_details", {
+          p_slug: rawRefCandidate,
+        });
+        if (!active) return;
+        const details = data as ReferralSlugDetails | null;
+        if (details && details.found && details.allowed && details.padrinho_id) {
+          setReferralBanner({
+            padrinhoId: details.padrinho_id,
+            canonicalSlug: details.canonical_slug || rawRefCandidate,
+            displayName: details.display_name || details.canonical_slug || rawRefCandidate,
+          });
+        } else {
+          setReferralBanner(null);
+        }
+      } catch {
+        if (active) setReferralBanner(null);
+      }
+    };
+    validateRef();
+    return () => {
+      active = false;
+    };
+  }, [rawRefCandidate]);
 
   const onInvalid = (formErrors: typeof errors) => {
     const errorKeys = Object.keys(formErrors) as (keyof CadastroFormData)[];
@@ -200,20 +249,33 @@ const Cadastro = () => {
     logSystem("INFO", "AUTH", "signup_submit", "started", undefined, undefined, undefined, { email: values.email });
     
     try {
-      const referral = (searchParams.get("ref") || "").trim();
+      const referral = rawRefCandidate;
       const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-      let resolvedPadrinhoId: string | null = null;
-      if (referral) {
+      let resolvedPadrinhoId: string | null = referralBanner?.padrinhoId || null;
+      if (!resolvedPadrinhoId && referral) {
         if (uuidPattern.test(referral)) {
           resolvedPadrinhoId = referral;
         } else if (typeof (supabase as any).rpc === "function") {
           try {
-            const { data: resolvedUuid } = await (supabase as any).rpc(
-              "resolve_padrinho_by_vanity_slug",
+            const { data: detailsData } = await (supabase as any).rpc(
+              "resolve_referral_slug_details",
               { p_slug: referral },
             );
-            if (typeof resolvedUuid === "string" && uuidPattern.test(resolvedUuid)) {
-              resolvedPadrinhoId = resolvedUuid;
+            const details = detailsData as ReferralSlugDetails | null;
+            if (details && typeof details === "object" && "found" in details) {
+              if (details.found && details.allowed && details.padrinho_id && uuidPattern.test(details.padrinho_id)) {
+                resolvedPadrinhoId = details.padrinho_id;
+              } else {
+                resolvedPadrinhoId = null;
+              }
+            } else {
+              const { data: resolvedUuid } = await (supabase as any).rpc(
+                "resolve_padrinho_by_vanity_slug",
+                { p_slug: referral },
+              );
+              if (typeof resolvedUuid === "string" && uuidPattern.test(resolvedUuid)) {
+                resolvedPadrinhoId = resolvedUuid;
+              }
             }
           } catch (refErr) {
             console.warn("[Cadastro] Erro ao resolver slug do padrinho:", refErr);
@@ -265,6 +327,12 @@ const Cadastro = () => {
 
         if (dbError) {
           console.error("Erro ao salvar perfil do usuario logado:", dbError);
+        }
+
+        try {
+          sessionStorage.removeItem(PENDING_REF_STORAGE_KEY);
+        } catch {
+          // ignore storage errors
         }
 
         setRegisteredName(values.nome);
@@ -320,6 +388,15 @@ const Cadastro = () => {
         <p className="font-sans text-sm text-white/60 mt-1.5">
           Preencha os dados abaixo. Leva menos de 2 minutos.
         </p>
+        {referralBanner && (
+          <div className="mt-4 inline-flex items-center gap-2 rounded-xl bg-emerald-500/15 border border-emerald-500/40 px-3.5 py-2 text-xs text-emerald-200 font-sans">
+            <span className="w-2 h-2 rounded-full bg-[#00E676] shrink-0" />
+            <span>
+              Convite de <strong className="text-white">{referralBanner.displayName}</strong>{" "}
+              (<span className="font-mono text-[#00E676]">@{referralBanner.canonicalSlug}</span>)
+            </span>
+          </div>
+        )}
       </div>
 
       <form onSubmit={handleSubmit(onSubmit, onInvalid)} className="mt-7 flex flex-col gap-4" noValidate>

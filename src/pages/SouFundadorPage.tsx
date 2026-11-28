@@ -24,6 +24,7 @@ import {
 } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import { getAppOrigin } from "@/lib/appUrl";
+import { buildReferralLink } from "@/lib/referralLink";
 import { trackEvent } from "@/services/AnalyticsService";
 import { maskCPF, maskCNPJ, isValidEmail } from "@/utils/masks";
 import { toast } from "sonner";
@@ -39,6 +40,7 @@ interface FounderProfile {
   cpf: string | null;
   cnpj: string | null;
   referral_code: string;
+  referral_link_enabled: boolean;
   cadastro_completo: boolean;
   chave_pix: string | null;
   tipo_chave_pix: string | null;
@@ -105,7 +107,7 @@ export default function SouFundadorPage() {
           const { data: directRow } = await supabase
             .from("usuarios")
             .select(
-              "id, nome, razao_social, tipo_pessoa, role, email, telefone, cpf, cnpj, referral_code, cadastro_completo, chave_pix, tipo_chave_pix, metadata",
+              "id, nome, razao_social, tipo_pessoa, role, email, telefone, cpf, cnpj, referral_code, referral_link_enabled, cadastro_completo, chave_pix, tipo_chave_pix, metadata",
             )
             .eq("id", authUser.id)
             .maybeSingle();
@@ -129,6 +131,7 @@ export default function SouFundadorPage() {
             cpf: null,
             cnpj: null,
             referral_code: fallbackSlug,
+            referral_link_enabled: true,
             cadastro_completo: false,
             chave_pix: null,
             tipo_chave_pix: null,
@@ -136,6 +139,22 @@ export default function SouFundadorPage() {
           });
           setSlugInput(fallbackSlug);
           return;
+        }
+
+        let referralLinkEnabled = row.referral_link_enabled !== false;
+        if (row.referral_link_enabled === undefined) {
+          try {
+            const { data: toggleRow } = await supabase
+              .from("usuarios")
+              .select("referral_link_enabled")
+              .eq("id", row.id || authUser.id)
+              .maybeSingle();
+            if (toggleRow && typeof toggleRow.referral_link_enabled === "boolean") {
+              referralLinkEnabled = toggleRow.referral_link_enabled;
+            }
+          } catch {
+            // default true
+          }
         }
 
         const isPJ =
@@ -169,6 +188,7 @@ export default function SouFundadorPage() {
           cpf: row.cpf || null,
           cnpj: row.cnpj || null,
           referral_code: realSlug,
+          referral_link_enabled: referralLinkEnabled,
           cadastro_completo: cadastroCompleto,
           chave_pix: row.chave_pix || null,
           tipo_chave_pix: row.tipo_chave_pix || null,
@@ -472,13 +492,13 @@ export default function SouFundadorPage() {
     setLoginError("");
   };
 
-  // Preview e link oficial de apadrinhamento
+  // Preview e link oficial de apadrinhamento (URL curta canônica: https://origem/<slug>)
   const appOrigin = getAppOrigin();
   const normalizedDraftSlug = sanitizeSlugInput(slugInput).replace(/^-+|-+$/g, "");
   const activeSlug = profile?.referral_code || normalizedDraftSlug || "";
   const previewSlug = normalizedDraftSlug || activeSlug;
-  const officialReferralUrl = activeSlug ? `${appOrigin}/cadastro?ref=${activeSlug}` : `${appOrigin}/cadastro`;
-  const previewReferralUrl = previewSlug ? `${appOrigin}/cadastro?ref=${previewSlug}` : `${appOrigin}/cadastro`;
+  const officialReferralUrl = activeSlug ? buildReferralLink(activeSlug, appOrigin) : `${appOrigin}/cadastro`;
+  const previewReferralUrl = previewSlug ? buildReferralLink(previewSlug, appOrigin) : `${appOrigin}/cadastro`;
 
   const isSlugDirty = Boolean(profile && normalizedDraftSlug && normalizedDraftSlug !== profile.referral_code);
   const isSlugFormatValid =
@@ -1016,36 +1036,47 @@ export default function SouFundadorPage() {
 
             {/* BLOCO 5 — COMPARTILHAMENTO VIA WHATSAPP + COPIAR LINK */}
             <section className="p-6 rounded-3xl bg-[#121215] border border-zinc-800 flex flex-col gap-3">
-              <a
-                href={whatsAppShareUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                onClick={() =>
-                  trackEvent("founder_unified_whatsapp_share", "referral", { slug: activeSlug })
-                }
-                className="w-full py-4 px-6 rounded-2xl bg-[#00E676] hover:bg-[#10B981] text-zinc-950 font-display font-black text-sm uppercase tracking-wider flex items-center justify-center gap-2.5 shadow-[0_0_28px_rgba(0,230,118,0.28)] transition-all hover:scale-[1.01] active:scale-[0.99]"
-              >
-                <WhatsAppIcon className="w-5 h-5 text-zinc-950" />
-                <span>Compartilhar no WhatsApp</span>
-              </a>
+              {profile.referral_link_enabled === false ? (
+                <div className="p-4 rounded-2xl bg-amber-500/10 border border-amber-500/30 text-amber-200 text-xs flex items-start gap-2.5 leading-relaxed">
+                  <AlertCircle className="w-4 h-4 shrink-0 text-amber-400 mt-0.5" />
+                  <span>
+                    Seu link de apadrinhamento está temporariamente desativado pela administração. Novos cadastros por este endereço não serão vinculados até a reativação.
+                  </span>
+                </div>
+              ) : (
+                <>
+                  <a
+                    href={whatsAppShareUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    onClick={() =>
+                      trackEvent("founder_unified_whatsapp_share", "referral", { slug: activeSlug })
+                    }
+                    className="w-full py-4 px-6 rounded-2xl bg-[#00E676] hover:bg-[#10B981] text-zinc-950 font-display font-black text-sm uppercase tracking-wider flex items-center justify-center gap-2.5 shadow-[0_0_28px_rgba(0,230,118,0.28)] transition-all hover:scale-[1.01] active:scale-[0.99]"
+                  >
+                    <WhatsAppIcon className="w-5 h-5 text-zinc-950" />
+                    <span>Compartilhar no WhatsApp</span>
+                  </a>
 
-              <button
-                type="button"
-                onClick={() => void handleCopyLink()}
-                className="w-full py-3.5 px-5 rounded-2xl bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-zinc-50 font-display font-bold text-xs uppercase tracking-wider flex items-center justify-center gap-2 transition-colors cursor-pointer"
-              >
-                {copiedLink ? (
-                  <>
-                    <Check className="w-4 h-4 text-[#00E676]" />
-                    <span className="text-[#00E676]">Copiado!</span>
-                  </>
-                ) : (
-                  <>
-                    <Copy className="w-4 h-4 text-zinc-300" />
-                    <span>Copiar Link</span>
-                  </>
-                )}
-              </button>
+                  <button
+                    type="button"
+                    onClick={() => void handleCopyLink()}
+                    className="w-full py-3.5 px-5 rounded-2xl bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-zinc-50 font-display font-bold text-xs uppercase tracking-wider flex items-center justify-center gap-2 transition-colors cursor-pointer"
+                  >
+                    {copiedLink ? (
+                      <>
+                        <Check className="w-4 h-4 text-[#00E676]" />
+                        <span className="text-[#00E676]">Copiado!</span>
+                      </>
+                    ) : (
+                      <>
+                        <Copy className="w-4 h-4 text-zinc-300" />
+                        <span>Copiar Link</span>
+                      </>
+                    )}
+                  </button>
+                </>
+              )}
             </section>
           </div>
         )}

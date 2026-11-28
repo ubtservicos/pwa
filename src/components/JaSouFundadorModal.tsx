@@ -18,6 +18,7 @@ import {
   Edit3,
 } from "lucide-react";
 import { supabase } from "@/lib/supabase";
+import { buildReferralLink } from "@/lib/referralLink";
 import { trackEvent } from "@/services/AnalyticsService";
 import { maskCPF, generateReferralSlug } from "@/utils/masks";
 import { toast } from "sonner";
@@ -285,7 +286,7 @@ export default function JaSouFundadorModal({
     if (!founder) return "";
     const origin = typeof window !== "undefined" ? window.location.origin : (import.meta.env.VITE_APP_URL || "");
     const refCode = founder.referral_code || generateReferralSlug(founder.nome, founder.id);
-    return `${origin}/cadastro?ref=${refCode}`;
+    return buildReferralLink(refCode, origin);
   };
 
   const handleCopyLink = () => {
@@ -744,7 +745,7 @@ export default function JaSouFundadorModal({
                   )}
 
                   <p className="text-[10px] text-white/40 font-mono">
-                    Prévia: {typeof window !== "undefined" ? window.location.origin : ""}/cadastro?ref={customSlug || "seu-codigo"}
+                    Prévia: {buildReferralLink(customSlug || "seu-codigo", typeof window !== "undefined" ? window.location.origin : "")}
                   </p>
                 </div>
               )}

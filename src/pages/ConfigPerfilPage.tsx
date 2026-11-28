@@ -30,6 +30,7 @@ import { useSimpleToast } from "@/hooks/useToast2";
 import Toast from "@/components/auth/Toast";
 import { maskPhone } from "@/utils/masks";
 import { supabase } from "@/lib/supabase";
+import { buildReferralLink } from "@/lib/referralLink";
 import { BAIRROS_LIST, PRAIAS_LIST } from "@/constants/ubatubaLocations";
 
 const Field = ({
@@ -185,6 +186,7 @@ const ConfigPerfilPage = () => {
   const [copiedLink, setCopiedLink] = useState(false);
   const [copiedSlug, setCopiedSlug] = useState(false);
   const [colaboradorSlug, setColaboradorSlug] = useState<string>("");
+  const [referralLinkEnabled, setReferralLinkEnabled] = useState<boolean>(true);
   const [editingSlug, setEditingSlug] = useState(false);
   const [slugDraft, setSlugDraft] = useState("");
   const [savingSlug, setSavingSlug] = useState(false);
@@ -217,12 +219,17 @@ const ConfigPerfilPage = () => {
 
         const { data: usuarioData } = await supabase
           .from("usuarios")
-          .select("nome, bairro_moradia, bairro_trabalho, praias_frequenta, referral_code")
+          .select("nome, bairro_moradia, bairro_trabalho, praias_frequenta, referral_code, referral_link_enabled")
           .eq("id", user.uid)
           .maybeSingle();
 
-        const resolvedSlug = usuarioData?.referral_code || user.uid.slice(0, 8);
+        const resolvedSlug = usuarioData?.referral_code || user.referralCode || user.uid.slice(0, 8);
         setColaboradorSlug(resolvedSlug);
+        setReferralLinkEnabled(
+          typeof usuarioData?.referral_link_enabled === "boolean"
+            ? usuarioData.referral_link_enabled
+            : user.referralLinkEnabled !== false
+        );
 
         const { data: { user: authUser } } = await supabase.auth.getUser();
 
@@ -327,23 +334,28 @@ const ConfigPerfilPage = () => {
     }
   };
 
+  const officialReferralLink = buildReferralLink(
+    colaboradorSlug || user.referralCode || user.uid,
+    typeof window !== "undefined" ? window.location.origin : ""
+  );
+
   const handleShareLink = () => {
-    const referralLink = `${window.location.origin}/cadastro?ref=${user.uid}`;
-    navigator.clipboard.writeText(referralLink);
+    if (!referralLinkEnabled) return;
+    navigator.clipboard.writeText(officialReferralLink);
     setCopiedLink(true);
     showToast("Link de Padrinho copiado! ✓");
     setTimeout(() => setCopiedLink(false), 2000);
   };
 
   const handleShareWhatsApp = () => {
-    const referralLink = `${window.location.origin}/cadastro?ref=${user.uid}`;
-    const text = encodeURIComponent(`Olá! Cadastre-se na UBT Serviços utilizando meu link de convite e tenha acesso aos melhores profissionais de Ubatuba: ${referralLink}`);
+    if (!referralLinkEnabled) return;
+    const text = encodeURIComponent(`Olá! Cadastre-se na UBT Serviços utilizando meu link de convite e tenha acesso aos melhores profissionais de Ubatuba: ${officialReferralLink}`);
     window.open(`https://wa.me/?text=${text}`, "_blank");
   };
 
   const handleShareInstagram = () => {
-    const referralLink = `${window.location.origin}/cadastro?ref=${user.uid}`;
-    navigator.clipboard.writeText(referralLink);
+    if (!referralLinkEnabled) return;
+    navigator.clipboard.writeText(officialReferralLink);
     showToast("Link copiado! Cole no seu Stories ou Bio do Instagram. ✓");
     setTimeout(() => {
       window.open("https://instagram.com", "_blank");
@@ -351,8 +363,8 @@ const ConfigPerfilPage = () => {
   };
 
   const handleShareFacebook = () => {
-    const referralLink = `${window.location.origin}/cadastro?ref=${user.uid}`;
-    window.open(`https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent(referralLink)}`, "_blank");
+    if (!referralLinkEnabled) return;
+    window.open(`https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent(officialReferralLink)}`, "_blank");
   };
 
   const initials = user.name
@@ -873,139 +885,156 @@ const ConfigPerfilPage = () => {
             Compartilhe seu link de indicação exclusivo. Cada novo usuário que se cadastrar através dele será vinculado a você como afilhado direto.
           </p>
 
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(2, 1fr)", gap: 10, marginTop: 8 }}>
-            <a
-              href="#"
-              onClick={(e) => {
-                e.preventDefault();
-                handleShareLink();
-              }}
+          {!referralLinkEnabled ? (
+            <div
               style={{
-                textDecoration: "none",
-                padding: "12px",
+                padding: "12px 14px",
                 borderRadius: 12,
-                background: "rgba(13,184,126,0.1)",
-                border: "1px solid rgba(13,184,126,0.25)",
-                color: t.text,
-                fontFamily: "Syne",
-                fontSize: 13,
-                fontWeight: 600,
-                cursor: "pointer",
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "center",
-                gap: 8,
+                background: "rgba(245,158,11,0.1)",
+                border: "1px solid rgba(245,158,11,0.28)",
+                color: "#F59E0B",
+                fontFamily: "DM Sans",
+                fontSize: 12.5,
+                lineHeight: "1.45",
+                textAlign: "left",
               }}
             >
-              {copiedLink ? <Check size={16} color="#0DB87E" /> : <Copy size={16} color="#0DB87E" />}
-              {copiedLink ? "Copiado!" : "Copiar Link"}
-            </a>
+              Seu link de apadrinhamento está temporariamente desativado pela administração.
+            </div>
+          ) : (
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(2, 1fr)", gap: 10, marginTop: 8 }}>
+              <a
+                href="#"
+                onClick={(e) => {
+                  e.preventDefault();
+                  handleShareLink();
+                }}
+                style={{
+                  textDecoration: "none",
+                  padding: "12px",
+                  borderRadius: 12,
+                  background: "rgba(13,184,126,0.1)",
+                  border: "1px solid rgba(13,184,126,0.25)",
+                  color: t.text,
+                  fontFamily: "Syne",
+                  fontSize: 13,
+                  fontWeight: 600,
+                  cursor: "pointer",
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  gap: 8,
+                }}
+              >
+                {copiedLink ? <Check size={16} color="#0DB87E" /> : <Copy size={16} color="#0DB87E" />}
+                {copiedLink ? "Copiado!" : "Copiar Link"}
+              </a>
 
-            <a
-              href={`https://wa.me/?text=${encodeURIComponent(`Olá! Cadastre-se na UBT Serviços utilizando meu link de convite e tenha acesso aos melhores profissionais de Ubatuba: ${window.location.origin}/cadastro?ref=${user.uid}`)}`}
-              target="_blank"
-              rel="noopener noreferrer"
-              style={{
-                textDecoration: "none",
-                padding: "12px",
-                borderRadius: 12,
-                background: "rgba(37,211,102,0.1)",
-                border: "1px solid rgba(37,211,102,0.25)",
-                color: t.text,
-                fontFamily: "Syne",
-                fontSize: 13,
-                fontWeight: 600,
-                cursor: "pointer",
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "center",
-                gap: 8,
-              }}
-            >
-              <MessageSquare size={16} color="#25D366" />
-              WhatsApp
-            </a>
+              <a
+                href={`https://wa.me/?text=${encodeURIComponent(`Olá! Cadastre-se na UBT Serviços utilizando meu link de convite e tenha acesso aos melhores profissionais de Ubatuba: ${officialReferralLink}`)}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                style={{
+                  textDecoration: "none",
+                  padding: "12px",
+                  borderRadius: 12,
+                  background: "rgba(37,211,102,0.1)",
+                  border: "1px solid rgba(37,211,102,0.25)",
+                  color: t.text,
+                  fontFamily: "Syne",
+                  fontSize: 13,
+                  fontWeight: 600,
+                  cursor: "pointer",
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  gap: 8,
+                }}
+              >
+                <MessageSquare size={16} color="#25D366" />
+                WhatsApp
+              </a>
 
-            <a
-              href="https://instagram.com"
-              target="_blank"
-              rel="noopener noreferrer"
-              onClick={(e) => {
-                const referralLink = `${window.location.origin}/cadastro?ref=${user.uid}`;
-                navigator.clipboard.writeText(referralLink);
-                showToast("Link copiado! Cole no seu Stories ou Bio do Instagram. ✓");
-              }}
-              style={{
-                textDecoration: "none",
-                padding: "12px",
-                borderRadius: 12,
-                background: "rgba(225,48,108,0.1)",
-                border: "1px solid rgba(225,48,108,0.25)",
-                color: t.text,
-                fontFamily: "Syne",
-                fontSize: 13,
-                fontWeight: 600,
-                cursor: "pointer",
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "center",
-                gap: 8,
-              }}
-            >
-              <Instagram size={16} color="#E1306C" />
-              Instagram
-            </a>
+              <a
+                href="https://instagram.com"
+                target="_blank"
+                rel="noopener noreferrer"
+                onClick={() => {
+                  navigator.clipboard.writeText(officialReferralLink);
+                  showToast("Link copiado! Cole no seu Stories ou Bio do Instagram. ✓");
+                }}
+                style={{
+                  textDecoration: "none",
+                  padding: "12px",
+                  borderRadius: 12,
+                  background: "rgba(225,48,108,0.1)",
+                  border: "1px solid rgba(225,48,108,0.25)",
+                  color: t.text,
+                  fontFamily: "Syne",
+                  fontSize: 13,
+                  fontWeight: 600,
+                  cursor: "pointer",
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  gap: 8,
+                }}
+              >
+                <Instagram size={16} color="#E1306C" />
+                Instagram
+              </a>
 
-            <a
-              href={`https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent(`${window.location.origin}/cadastro?ref=${user.uid}`)}`}
-              target="_blank"
-              rel="noopener noreferrer"
-              style={{
-                textDecoration: "none",
-                padding: "12px",
-                borderRadius: 12,
-                background: "rgba(24,119,242,0.1)",
-                border: "1px solid rgba(24,119,242,0.25)",
-                color: t.text,
-                fontFamily: "Syne",
-                fontSize: 13,
-                fontWeight: 600,
-                cursor: "pointer",
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "center",
-                gap: 8,
-              }}
-            >
-              <Facebook size={16} color="#1877F2" />
-              Facebook
-            </a>
+              <a
+                href={`https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent(officialReferralLink)}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                style={{
+                  textDecoration: "none",
+                  padding: "12px",
+                  borderRadius: 12,
+                  background: "rgba(24,119,242,0.1)",
+                  border: "1px solid rgba(24,119,242,0.25)",
+                  color: t.text,
+                  fontFamily: "Syne",
+                  fontSize: 13,
+                  fontWeight: 600,
+                  cursor: "pointer",
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  gap: 8,
+                }}
+              >
+                <Facebook size={16} color="#1877F2" />
+                Facebook
+              </a>
 
-            <button
-              type="button"
-              onClick={() => setShowQrModal(true)}
-              style={{
-                gridColumn: "span 2",
-                padding: "12px",
-                borderRadius: 12,
-                background: "rgba(13,184,126,0.12)",
-                border: "1px solid rgba(13,184,126,0.3)",
-                color: t.text,
-                fontFamily: "Syne",
-                fontSize: 13,
-                fontWeight: 700,
-                cursor: "pointer",
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "center",
-                gap: 8,
-                marginTop: 4
-              }}
-            >
-              <QrCode size={16} color="#0DB87E" />
-              Mostrar QR Code de Indicação
-            </button>
-          </div>
+              <button
+                type="button"
+                onClick={() => setShowQrModal(true)}
+                style={{
+                  gridColumn: "span 2",
+                  padding: "12px",
+                  borderRadius: 12,
+                  background: "rgba(13,184,126,0.12)",
+                  border: "1px solid rgba(13,184,126,0.3)",
+                  color: t.text,
+                  fontFamily: "Syne",
+                  fontSize: 13,
+                  fontWeight: 700,
+                  cursor: "pointer",
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  gap: 8,
+                  marginTop: 4
+                }}
+              >
+                <QrCode size={16} color="#0DB87E" />
+                Mostrar QR Code de Indicação
+              </button>
+            </div>
+          )}
         </div>
 
         {/* Trocar Senha */}
@@ -1432,7 +1461,7 @@ const ConfigPerfilPage = () => {
               }}
             >
               <img
-                src={`https://api.qrserver.com/v1/create-qr-code/?size=180x180&data=${encodeURIComponent(`${window.location.origin}/cadastro?ref=${user.uid}`)}`}
+                src={`https://api.qrserver.com/v1/create-qr-code/?size=180x180&data=${encodeURIComponent(officialReferralLink)}`}
                 alt="QR Code"
                 style={{ width: 180, height: 180, display: "block" }}
               />

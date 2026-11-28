@@ -39,6 +39,7 @@ import {
 } from "@/components/admin/AdminClienteActionsModals";
 import { supabase } from "@/lib/supabase";
 import { getAppOrigin } from "@/lib/appUrl";
+import { buildReferralLink, normalizeReferralSlug } from "@/lib/referralLink";
 import { maskCNPJ, maskCPF, maskPhone, generateReferralSlug } from "@/utils/masks";
 
 interface MembroItem {
@@ -64,6 +65,7 @@ export default function AdminEntidadeDetailPage() {
   const [customSlug, setCustomSlug] = useState("");
   const [savingSlug, setSavingSlug] = useState(false);
   const [slugError, setSlugError] = useState("");
+  const [togglingReferralLink, setTogglingReferralLink] = useState(false);
 
   // Action modals
   const [showDeleteModal, setShowDeleteModal] = useState(false);
@@ -262,6 +264,7 @@ export default function AdminEntidadeDetailPage() {
       tipoChavePix,
       hasPix: Boolean(chavePix),
       mpConnected,
+      referralLinkEnabled: u.referral_link_enabled !== false,
       isBlocked,
       blockedUntil,
       blockDurationLabel,
@@ -272,7 +275,7 @@ export default function AdminEntidadeDetailPage() {
 
   const handleSaveSlug = async () => {
     if (!entidade) return;
-    const clean = customSlug.trim().toLowerCase().replace(/[^a-z0-9-]/g, "-").replace(/-+/g, "-");
+    const clean = normalizeReferralSlug(customSlug);
     if (!clean || clean.length < 3 || clean.length > 40) {
       setSlugError("O slug deve ter entre 3 e 40 caracteres (letras minúsculas, números e hífens).");
       return;
@@ -280,10 +283,13 @@ export default function AdminEntidadeDetailPage() {
     setSavingSlug(true);
     setSlugError("");
     try {
-      const { data: rpcRes, error: rpcErr } = await supabase.rpc("set_user_referral_code", {
-        p_user_id: entidade.id,
-        p_code: clean,
-      });
+      const { data: rpcRes, error: rpcErr } = await (supabase as any).rpc(
+        "admin_update_user_referral_settings",
+        {
+          p_user_id: entidade.id,
+          p_referral_code: clean,
+        },
+      );
       if (!rpcErr && rpcRes && rpcRes.success === false) {
         setSlugError(rpcRes.error || "Slug indisponível.");
         return;
@@ -309,6 +315,35 @@ export default function AdminEntidadeDetailPage() {
       setSlugError(err?.message || "Erro ao salvar slug.");
     } finally {
       setSavingSlug(false);
+    }
+  };
+
+  const handleToggleReferralLink = async () => {
+    if (!entidade || togglingReferralLink) return;
+    const nextEnabled = !entidade.referralLinkEnabled;
+    setTogglingReferralLink(true);
+    try {
+      const { data: rpcRes, error: rpcErr } = await (supabase as any).rpc(
+        "admin_update_user_referral_settings",
+        {
+          p_user_id: entidade.id,
+          p_referral_link_enabled: nextEnabled,
+        },
+      );
+      if (!rpcErr && rpcRes && rpcRes.success === false) {
+        throw new Error(rpcRes.error || "Falha ao atualizar permissão do link.");
+      }
+      if (rpcErr) throw rpcErr;
+      setDbUser((prev: any) => (prev ? { ...prev, referral_link_enabled: nextEnabled } : prev));
+      toast.show(
+        nextEnabled
+          ? "Link de apadrinhamento ativado! ✓"
+          : "Link de apadrinhamento desativado.",
+      );
+    } catch (err: any) {
+      toast.show(`Erro ao atualizar permissão: ${err?.message || "tente novamente."}`);
+    } finally {
+      setTogglingReferralLink(false);
     }
   };
 
@@ -357,7 +392,7 @@ export default function AdminEntidadeDetailPage() {
     blockedReason: entidade.blockedReason,
   };
 
-  const referralInviteUrl = `${getAppOrigin()}/${entidade.slug}`;
+  const referralInviteUrl = buildReferralLink(entidade.slug);
   const cadastralUpdateUrl = entidade.id
     ? `${getAppOrigin()}/atualizacao-cadastral?id=${encodeURIComponent(entidade.id)}`
     : `${getAppOrigin()}/atualizacao-cadastral`;
@@ -547,12 +582,45 @@ export default function AdminEntidadeDetailPage() {
           </div>
 
           {/* BLOCO SEPARADO B: LINK DE APADRINHAMENTO / CONVITE */}
-          <div className="mt-4 pt-4 border-t border-zinc-800 space-y-2">
-            <div className="flex items-center gap-1.5 text-[11px] uppercase tracking-wider font-bold text-zinc-300">
-              <Link2 size={13} className="text-emerald-400" />
-              Link de Apadrinhamento / Convite
+          <div className="mt-4 pt-4 border-t border-zinc-800 space-y-2.5">
+            <div className="flex items-center justify-between gap-2 flex-wrap">
+              <div className="flex items-center gap-1.5 text-[11px] uppercase tracking-wider font-bold text-zinc-300">
+                <Link2 size={13} className="text-emerald-400" />
+                Link de Apadrinhamento / Convite
+                {!entidade.referralLinkEnabled && (
+                  <span className="ml-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-500/15 text-rose-400 border border-rose-500/30">
+                    Desativado
+                  </span>
+                )}
+              </div>
+              <label className="inline-flex items-center gap-2 cursor-pointer select-none">
+                <span className="text-[11px] text-zinc-400 font-medium">
+                  Permitido link de apadrinhamento
+                </span>
+                <input
+                  type="checkbox"
+                  role="switch"
+                  aria-label="Permitido link de apadrinhamento"
+                  checked={entidade.referralLinkEnabled}
+                  disabled={togglingReferralLink}
+                  onChange={handleToggleReferralLink}
+                  className="sr-only"
+                />
+                <span
+                  aria-hidden="true"
+                  className={`relative inline-flex h-5 w-9 items-center rounded-full transition-colors ${
+                    entidade.referralLinkEnabled ? "bg-emerald-500" : "bg-zinc-700"
+                  } ${togglingReferralLink ? "opacity-50" : ""}`}
+                >
+                  <span
+                    className={`inline-block h-3.5 w-3.5 transform rounded-full bg-white transition-transform ${
+                      entidade.referralLinkEnabled ? "translate-x-4.5" : "translate-x-1"
+                    }`}
+                  />
+                </span>
+              </label>
             </div>
-            <div className="flex items-center gap-2 rounded-lg bg-[#09090B] border border-zinc-800 p-2 pl-3">
+            <div className={`flex items-center gap-2 rounded-lg bg-[#09090B] border p-2 pl-3 ${entidade.referralLinkEnabled ? "border-zinc-800" : "border-rose-500/30 opacity-70"}`}>
               <span className="font-mono text-xs text-zinc-300 truncate flex-1 select-all">
                 {referralInviteUrl}
               </span>

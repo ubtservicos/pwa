@@ -20,6 +20,7 @@ import { useNavigate } from "react-router-dom";
 import { trackEvent } from "@/services/AnalyticsService";
 import { usePwaInstall } from "@/hooks/usePwaInstall";
 import { generateReferralSlug } from "@/utils/masks";
+import { buildReferralLink } from "@/lib/referralLink";
 import {
   isVerticalEnabled,
   SHOW_PUBLIC_LOGIN_BUTTON,
@@ -707,7 +708,7 @@ export default function SaibaMaisPage() {
                     readOnly
                     value={
                       registeredUser?.referral_code
-                        ? `${window.location.origin}/?ref=${registeredUser.referral_code}#cadastro`
+                        ? buildReferralLink(registeredUser.referral_code, window.location.origin)
                         : `${window.location.origin}/#cadastro`
                     }
                     className="w-full px-3.5 py-2.5 rounded-xl bg-black/60 border border-white/10 text-white/90 text-xs font-mono select-all outline-none"
@@ -722,7 +723,7 @@ export default function SaibaMaisPage() {
                           registeredUser?.id,
                         );
                       const link = refCode
-                        ? `${window.location.origin}/?ref=${refCode}#cadastro`
+                        ? buildReferralLink(refCode, window.location.origin)
                         : `${window.location.origin}/#cadastro`;
                       navigator.clipboard?.writeText(link).catch(() => {});
                       setCopiedReferral(true);

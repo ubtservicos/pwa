@@ -18,6 +18,7 @@ export interface Database {
           praias_atende: string[] | null;
           cnpj: string | null;
           referral_code: string | null;
+          referral_link_enabled?: boolean | null;
         };
         Insert: {
           id: string;
@@ -35,6 +36,7 @@ export interface Database {
           praias_atende?: string[] | null;
           cnpj?: string | null;
           referral_code?: string | null;
+          referral_link_enabled?: boolean | null;
         };
         Update: {
           id?: string;
@@ -52,6 +54,7 @@ export interface Database {
           praias_atende?: string[] | null;
           cnpj?: string | null;
           referral_code?: string | null;
+          referral_link_enabled?: boolean | null;
         };
       };
       user_consents: {
@@ -168,6 +171,8 @@ export interface RealUser {
   diaristaActive?: boolean;
   status?: string;
   mototaxiActive?: boolean;
+  referralCode?: string | null;
+  referralLinkEnabled?: boolean;
   isLoading?: boolean;
 }
 

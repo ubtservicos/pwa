@@ -308,7 +308,7 @@ export default function AdminCocoPage() {
             <QrCode className="w-5 h-5 text-[#00E676]" />
             <div>
               <div className="text-sm font-bold text-zinc-100">Captação &amp; Apadrinhamento</div>
-              <div className="text-xs text-zinc-400">QR Code oficial e link /cadastro?ref={vanitySlug}</div>
+              <div className="text-xs text-zinc-400">QR Code oficial e link /{vanitySlug}</div>
             </div>
           </div>
           <span className="text-xs font-semibold text-[#00E676]">Abrir →</span>

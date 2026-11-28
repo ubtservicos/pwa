@@ -3,6 +3,7 @@ import Confetti from "react-confetti";
 import { Sparkles, ArrowRight, ShieldCheck, Award, Share2, Copy, Check, Users } from "lucide-react";
 import { trackEvent } from "@/services/AnalyticsService";
 import { generateReferralSlug } from "@/utils/masks";
+import { buildReferralLink } from "@/lib/referralLink";
 
 interface WelcomeFundadorModalProps {
   isOpen: boolean;
@@ -74,7 +75,7 @@ export default function WelcomeFundadorModal({
   const displayName = userName ? userName.split(" ")[0] : "";
   const origin = typeof window !== "undefined" ? window.location.origin : (import.meta.env.VITE_APP_URL || "");
   const slug = referralCode || generateReferralSlug(userName, userId);
-  const referralUrl = slug ? `${origin}/cadastro?ref=${slug}` : `${origin}/#cadastro-fundadores-cap`;
+  const referralUrl = slug ? buildReferralLink(slug, origin) : `${origin}/#cadastro-fundadores-cap`;
 
   const handleCopy = () => {
     navigator.clipboard.writeText(referralUrl);

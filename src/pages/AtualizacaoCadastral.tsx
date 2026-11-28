@@ -26,6 +26,7 @@ import {
   KeyRound
 } from "lucide-react";
 import { supabase } from "@/lib/supabase";
+import { buildReferralLink } from "@/lib/referralLink";
 import {
   maskPhone,
   maskCPF,
@@ -166,19 +167,19 @@ export default function AtualizacaoCadastral() {
   const [copiedReferral, setCopiedReferral] = useState(false);
   const [step4Error, setStep4Error] = useState("");
 
-  // URL Base Oficial para Links de Apadrinhamento
+  // URL Base Oficial para Links de Apadrinhamento (curta unificada: https://origem/<slug>)
   const getReferralBaseUrl = () => {
     const origin = typeof window !== "undefined" && window.location.origin
       ? window.location.origin
       : "https://ubtservicos.vercel.app";
-    return `${origin}/?ref=`;
+    return `${origin.replace(/\/+$/, "")}/`;
   };
 
   const getFullReferralLink = () => {
     const origin = typeof window !== "undefined" && window.location.origin
       ? window.location.origin
       : "https://ubtservicos.vercel.app";
-    return `${origin}/?ref=${referralSlug || "fundador-ubatuba"}#cadastro-fundadores-cap`;
+    return buildReferralLink(referralSlug || "fundador-ubatuba", origin);
   };
 
   // Preenche todos os estados do Wizard a partir do lead completo

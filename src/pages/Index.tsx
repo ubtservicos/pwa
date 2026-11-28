@@ -19,6 +19,7 @@ import { useNavigate } from "react-router-dom";
 import { trackEvent } from "@/services/AnalyticsService";
 import { usePwaInstall } from "@/hooks/usePwaInstall";
 import { generateReferralSlug } from "@/utils/masks";
+import { buildReferralLink } from "@/lib/referralLink";
 import WelcomeFundadorModal from "@/components/WelcomeFundadorModal";
 import IosInstallModal from "@/components/IosInstallModal";
 import FounderForm from "@/components/FounderForm";
@@ -365,7 +366,7 @@ export default function Index() {
                     readOnly
                     value={
                       registeredUser?.referral_code
-                        ? `${window.location.origin}/?ref=${registeredUser.referral_code}#cadastro`
+                        ? buildReferralLink(registeredUser.referral_code, window.location.origin)
                         : `${window.location.origin}/#cadastro`
                     }
                     className="w-full px-3.5 py-2.5 rounded-xl bg-black/60 border border-zinc-800 text-zinc-200 text-xs font-mono select-all outline-none"
@@ -380,7 +381,7 @@ export default function Index() {
                           registeredUser?.id,
                         );
                       const link = refCode
-                        ? `${window.location.origin}/?ref=${refCode}#cadastro`
+                        ? buildReferralLink(refCode, window.location.origin)
                         : `${window.location.origin}/#cadastro`;
                       navigator.clipboard?.writeText(link).catch(() => {});
                       setCopiedReferral(true);
@@ -405,7 +406,7 @@ export default function Index() {
                   href={`https://api.whatsapp.com/send?text=${encodeURIComponent(
                     `Olá! Conheça a UBT, a plataforma oficial da economia local de Ubatuba.\n\nCadastre-se pelo meu link de indicação:\n${
                       registeredUser?.referral_code
-                        ? `${window.location.origin}/?ref=${registeredUser.referral_code}#cadastro`
+                        ? buildReferralLink(registeredUser.referral_code, window.location.origin)
                         : `${window.location.origin}/#cadastro`
                     }`,
                   )}`}

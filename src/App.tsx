@@ -24,6 +24,7 @@ const OfflineBanner = () => {
   );
 };
 import AmbulantesDiscoveryPage from "./pages/AmbulantesDiscoveryPage.tsx";
+import VanitySlugRedirectPage from "./pages/VanitySlugRedirectPage.tsx";
 import AmbulantesCategoriaAmbulantesPage from "./pages/AmbulantesCategoriaAmbulantesPage.tsx";
 import AmbulanteCatalogPage from "./pages/AmbulanteCatalogPage.tsx";
 import AmbulanteCarrinhoPage from "./pages/AmbulanteCarrinhoPage.tsx";
@@ -343,6 +344,7 @@ const App = () => (
               <Route path="/app/admin/wiki" element={adminGuard(<AdminWikiPage />, ["operator", "operations_manager", "financeiro", "moderador", "admin", "super_admin", "kyc", "auditoria", "analytics"])} />
               <Route path="/app/admin/documentos" element={adminGuard(<AdminDocumentosPage />, ["admin", "super_admin"])} />
               {/* ADD ALL CUSTOM ROUTES ABOVE THE CATCH-ALL "*" ROUTE */}
+              <Route path="/:slug" element={<VanitySlugRedirectPage />} />
               <Route path="*" element={<NotFound />} />
             </Routes>
             <GlobalBottomNav />

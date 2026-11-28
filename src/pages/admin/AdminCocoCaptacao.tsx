@@ -14,6 +14,7 @@ import { Card, PrimaryButton, GhostButton } from "@/components/admin/ui";
 import { useAdminToast } from "@/components/admin/AdminToast";
 import { QRCodeCanvas } from "qrcode.react";
 import { getAppOrigin } from "@/lib/appUrl";
+import { buildReferralLink, normalizeReferralSlug } from "@/lib/referralLink";
 import { supabase } from "@/lib/supabase";
 
 export default function AdminCocoCaptacao() {
@@ -22,20 +23,22 @@ export default function AdminCocoCaptacao() {
   const [savedSlug, setSavedSlug] = useState("cocoecia");
   const [slugStatus, setSlugStatus] = useState<"idle" | "saving" | "saved">("idle");
   const [pixKey, setPixKey] = useState("");
+  const [entidadeUserId, setEntidadeUserId] = useState<string | null>(null);
+  const [referralLinkEnabled, setReferralLinkEnabled] = useState<boolean>(true);
   const [apadrinhadosCount, setApadrinhadosCount] = useState<number>(0);
   const [loading, setLoading] = useState(true);
 
-  const fetchApadrinhadosCount = async (targetSlug: string) => {
-    if (!targetSlug || typeof (supabase as any).rpc !== "function") {
-      setApadrinhadosCount(0);
-      return;
-    }
+  const fetchApadrinhadosCount = async (targetSlug: string, knownOwnerId?: string | null) => {
     try {
-      const { data: ownerUuid } = await (supabase as any).rpc(
-        "resolve_padrinho_by_vanity_slug",
-        { p_slug: targetSlug },
-      );
-      if (typeof ownerUuid === "string" && ownerUuid) {
+      let ownerUuid = knownOwnerId || null;
+      if (!ownerUuid && targetSlug && typeof (supabase as any).rpc === "function") {
+        const { data } = await (supabase as any).rpc(
+          "resolve_padrinho_by_vanity_slug",
+          { p_slug: targetSlug },
+        );
+        if (typeof data === "string" && data) ownerUuid = data;
+      }
+      if (ownerUuid) {
         const { count } = await supabase
           .from("usuarios")
           .select("id", { count: "exact", head: true })
@@ -49,23 +52,40 @@ export default function AdminCocoCaptacao() {
     }
   };
 
-  // Carregar slug, config e contagem real de apadrinhados do Supabase
+  // Carregar slug unificado (fonte única: usuarios.referral_code via coco_config.entidade_user_id)
   useEffect(() => {
     const fetchConfig = async () => {
       try {
         const { data } = await supabase
           .from("coco_config")
-          .select("vanity_slug, pix_key")
+          .select("vanity_slug, pix_key, entidade_user_id")
           .limit(1)
           .maybeSingle();
 
-        const effectiveSlug = String(data?.vanity_slug || "cocoecia").trim() || "cocoecia";
+        let effectiveSlug = normalizeReferralSlug(data?.vanity_slug || "cocoecia") || "cocoecia";
+        const linkedEntityId = (data as any)?.entidade_user_id || null;
+        setEntidadeUserId(linkedEntityId);
+
+        if (linkedEntityId) {
+          const { data: entUser } = await supabase
+            .from("usuarios")
+            .select("referral_code, referral_link_enabled")
+            .eq("id", linkedEntityId)
+            .maybeSingle();
+          if (entUser) {
+            if (entUser.referral_code) {
+              effectiveSlug = normalizeReferralSlug(entUser.referral_code) || effectiveSlug;
+            }
+            setReferralLinkEnabled((entUser as any).referral_link_enabled !== false);
+          }
+        }
+
         setSlug(effectiveSlug);
         setSavedSlug(effectiveSlug);
         if (data?.pix_key) {
           setPixKey(data.pix_key);
         }
-        await fetchApadrinhadosCount(effectiveSlug);
+        await fetchApadrinhadosCount(effectiveSlug, linkedEntityId);
       } catch (e) {
         console.warn("Erro ao buscar coco_config para captação:", e);
       } finally {
@@ -94,38 +114,54 @@ export default function AdminCocoCaptacao() {
 
     setSlugStatus("saving");
     try {
-      const { data: existing } = await supabase
-        .from("coco_config")
-        .select("id")
-        .limit(1)
-        .maybeSingle();
-
-      if (existing?.id) {
-        const { error } = await supabase
-          .from("coco_config")
-          .update({ 
-            vanity_slug: slug,
-            updated_at: new Date().toISOString()
-          })
-          .eq("id", existing.id);
-
-        if (error) throw error;
+      const cleanSlug = normalizeReferralSlug(slug);
+      if (entidadeUserId && typeof (supabase as any).rpc === "function") {
+        const { data: rpcRes, error: rpcErr } = await (supabase as any).rpc(
+          "admin_update_user_referral_settings",
+          {
+            p_user_id: entidadeUserId,
+            p_referral_code: cleanSlug,
+          },
+        );
+        if (rpcErr) throw rpcErr;
+        if (rpcRes && rpcRes.success === false) {
+          throw new Error(rpcRes.error || "Slug indisponível.");
+        }
       } else {
-        const { error } = await supabase
+        const { data: existing } = await supabase
           .from("coco_config")
-          .insert([{ 
-            id: 1,
-            vanity_slug: slug,
-            updated_at: new Date().toISOString()
-          }]);
+          .select("id")
+          .limit(1)
+          .maybeSingle();
 
-        if (error) throw error;
+        if (existing?.id) {
+          const { error } = await supabase
+            .from("coco_config")
+            .update({
+              vanity_slug: cleanSlug,
+              updated_at: new Date().toISOString(),
+            })
+            .eq("id", existing.id);
+
+          if (error) throw error;
+        } else {
+          const { error } = await supabase
+            .from("coco_config")
+            .insert([{
+              id: 1,
+              vanity_slug: cleanSlug,
+              updated_at: new Date().toISOString(),
+            }]);
+
+          if (error) throw error;
+        }
       }
 
-      setSavedSlug(slug);
+      setSlug(cleanSlug);
+      setSavedSlug(cleanSlug);
       setSlugStatus("saved");
-      await fetchApadrinhadosCount(slug);
-      toast.show("Slug oficial da Côco & Cia atualizado com sucesso!");
+      await fetchApadrinhadosCount(cleanSlug, entidadeUserId);
+      toast.show("Slug oficial da Côco & Cia sincronizado com sucesso!");
       setTimeout(() => setSlugStatus("idle"), 3000);
     } catch (err: any) {
       setSlugStatus("idle");
@@ -133,10 +169,10 @@ export default function AdminCocoCaptacao() {
     }
   };
 
-  // Dynamic URL
+  // Dynamic URL (padronizada no formato curto oficial /:slug)
   const origin = getAppOrigin() || window.location.origin;
-  const currentRef = slug.trim() || "cocoecia";
-  const landingUrl = `${origin}/cadastro?ref=${currentRef}`;
+  const currentRef = normalizeReferralSlug(slug) || "cocoecia";
+  const landingUrl = buildReferralLink(currentRef, origin);
   const whatsappMsg = `Olá! Faça parte da rede comunitária da Côco & Cia e UBT Serviços em Ubatuba. Cadastre-se pelo link oficial: ${landingUrl}`;
   const whatsappUrl = `https://api.whatsapp.com/send?text=${encodeURIComponent(whatsappMsg)}`;
 
@@ -172,8 +208,25 @@ export default function AdminCocoCaptacao() {
           </h1>
         </div>
         <p style={{ fontFamily: "DM Sans", fontSize: 14, color: "var(--admin-subtle)", margin: 0 }}>
-          Gerencie o link de indicação exclusivo da Côco &amp; Cia (/cadastro?ref=slug) e acompanhe os cadastros apadrinhados.
+          Gerencie o link curto de apadrinhamento oficial da Côco &amp; Cia (/{currentRef}) sincronizado com o cadastro da entidade.
         </p>
+        {!referralLinkEnabled && (
+          <div
+            style={{
+              marginTop: 12,
+              padding: "10px 14px",
+              borderRadius: 12,
+              background: "rgba(232,64,64,0.12)",
+              border: "1px solid rgba(232,64,64,0.35)",
+              color: "#FCA5A5",
+              fontFamily: "DM Sans",
+              fontSize: 13,
+              fontWeight: 600,
+            }}
+          >
+            ⚠️ O link de apadrinhamento desta entidade está temporariamente desativado pela administração da UBT.
+          </div>
+        )}
         <div
           style={{
             marginTop: 14,
@@ -219,7 +272,7 @@ export default function AdminCocoCaptacao() {
             <div style={{ display: "flex", gap: 8 }}>
               <div style={{ position: "relative", flex: 1 }}>
                 <span style={{ position: "absolute", left: 12, top: 11, fontFamily: "monospace", fontSize: 13, color: "var(--admin-muted)" }}>
-                  /cadastro?ref=
+                  /
                 </span>
                 <input
                   type="text"
@@ -231,7 +284,7 @@ export default function AdminCocoCaptacao() {
                     background: "var(--admin-bg)",
                     border: `1px solid ${!isSlugValid && slug ? "#E84040" : "var(--admin-border)"}`,
                     borderRadius: 8,
-                    padding: "10px 12px 10px 115px",
+                    padding: "10px 12px 10px 26px",
                     color: "var(--admin-text)",
                     fontFamily: "monospace",
                     fontSize: 13,

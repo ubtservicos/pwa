@@ -24,6 +24,7 @@ import { QRCodeSVG } from "qrcode.react";
 import confetti from "canvas-confetti";
 import { toast } from "sonner";
 import { supabase } from "@/lib/supabase";
+import { buildReferralLink } from "@/lib/referralLink";
 import { trackEvent } from "@/services/AnalyticsService";
 
 const WhatsAppIcon = ({ className = "w-5 h-5" }: { className?: string }) => (
@@ -229,7 +230,7 @@ export default function IndicacaoPage() {
     : "https://ubtservicos.vercel.app";
 
   // Unificação Rigorosa do Link de Apadrinhamento (exatamente o mesmo para exibição, cópia, QR Code e WhatsApp)
-  const shareUrl = `${origin}/?ref=${cleanSlug}#cadastro-fundadores-cap`;
+  const shareUrl = buildReferralLink(cleanSlug, origin);
 
   // Chuva de confetes inicial festiva em primeiro plano
   useEffect(() => {

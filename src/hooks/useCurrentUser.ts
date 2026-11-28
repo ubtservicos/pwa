@@ -58,7 +58,7 @@ export const useCurrentUser = (): RealUser => {
           // Fallback to direct queries
           const { data: uData } = await supabase
             .from("usuarios")
-            .select("id, role, nome, status, under_review")
+            .select("id, role, nome, status, under_review, referral_code, referral_link_enabled")
             .eq("id", authUser.id)
             .maybeSingle();
           dbUser = uData;
@@ -119,6 +119,27 @@ export const useCurrentUser = (): RealUser => {
 
         if (!active) return;
 
+        // Fetch referral_code and referral_link_enabled if not returned by get_my_mototaxi_profile
+        let resolvedReferralCode: string | null = dbUser?.referral_code ?? null;
+        let resolvedReferralLinkEnabled: boolean = dbUser?.referral_link_enabled !== false;
+        if (dbUser && (dbUser.referral_link_enabled === undefined || dbUser.referral_code === undefined)) {
+          try {
+            const { data: refRow } = await supabase
+              .from("usuarios")
+              .select("referral_code, referral_link_enabled")
+              .eq("id", resolvedUid)
+              .maybeSingle();
+            if (refRow) {
+              if (refRow.referral_code !== undefined) resolvedReferralCode = refRow.referral_code;
+              if (typeof refRow.referral_link_enabled === "boolean") {
+                resolvedReferralLinkEnabled = refRow.referral_link_enabled;
+              }
+            }
+          } catch {
+            // Keep safe defaults
+          }
+        }
+
         // Read status map from localStorage
         const savedStatuses = localStorage.getItem("ubt_users_status");
         let userStatus: string = dbUser?.status || "active";
@@ -164,6 +185,8 @@ export const useCurrentUser = (): RealUser => {
           status: userStatus,
           mototaxiActive: authUser.user_metadata?.mototaxi_active !== false,
           carroActive: authUser.user_metadata?.carro_active !== false,
+          referralCode: resolvedReferralCode,
+          referralLinkEnabled: resolvedReferralLinkEnabled,
           isLoading: false, // Carregamento concluído com sucesso
         });
       } catch (err) {
