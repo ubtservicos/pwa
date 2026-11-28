@@ -240,11 +240,11 @@ const GerenciarPage = () => {
           .select('*')
           .or(`prestador_id.eq.${user.uid},tomador_id.eq.${user.uid}`);
 
-        // 2. Fetch diarista cleanings
+        // 2. Fetch diarista cleanings (Tomador e Diarista)
         const { data: cleanings, error: errClean } = await supabase
           .from('diarista_agendamentos')
           .select('*')
-          .eq('diarista_id', user.uid);
+          .or(`diarista_id.eq.${user.uid},tomador_id.eq.${user.uid}`);
 
         // 3. Fetch mototaxi rides & carro rides
         const [{ data: rides, error: errRides }, { data: carroRides, error: errCarroRides }] = await Promise.all([
@@ -264,41 +264,14 @@ const GerenciarPage = () => {
 
         const list: Transaction[] = [];
 
-        // Add diarista cleanings
-        if (cleanings && !errClean) {
-          cleanings.forEach(c => {
-            const dateStr = c.data ? `${c.data}T${c.hora || '08:00'}:00` : new Date().toISOString();
-            const statusMapped = c.status === 'completed' || c.status === 'confirmed' ? 'confirmed' : (c.status === 'cancelled' ? 'cancelled' : 'pending');
-            const isCompleted = c.status === 'completed' || c.status === 'confirmed';
-
-            list.push({
-              id: c.id,
-              type: 'entrada',
-              date: dateStr,
-              description: 'Faxina Residencial UBT',
-              amount: Number(c.valor_total),
-              status: statusMapped
-            });
-
-            if (isCompleted) {
-              list.push(
-                { id: `${c.id}-split-comunidade`, type: 'split', date: dateStr, description: 'Split UBT - Comunidade', amount: +(Number(c.valor_total) * 0.02).toFixed(2), status: 'confirmed', splitDestino: 'comunidade', splitPercent: 2 },
-                { id: `${c.id}-split-trabalhador`, type: 'split', date: dateStr, description: 'Split UBT - Prêmio Trabalhador', amount: +(Number(c.valor_total) * 0.015).toFixed(2), status: 'confirmed', splitDestino: 'premioTrabalhador', splitPercent: 1.5 },
-                { id: `${c.id}-split-tomador`, type: 'split', date: dateStr, description: 'Split UBT - Prêmio Tomador', amount: +(Number(c.valor_total) * 0.015).toFixed(2), status: 'confirmed', splitDestino: 'premioTomador', splitPercent: 1.5 },
-                { id: `${c.id}-split-padrinho`, type: 'split', date: dateStr, description: 'Split UBT - Padrinho/Madrinha', amount: +(Number(c.valor_total) * 0.01).toFixed(2), status: 'confirmed', splitDestino: 'padrinho', splitPercent: 1 }
-              );
-            }
-          });
-        }
-
-        // Add settled/active mototaxi payments (exclude failed/rejected/cancelled/expired and superseded pending attempts)
+        // Add settled/active payments from canonical pagamentos_split ledger (Mototáxi, Carros, Ambulantes, Diaristas)
         const visiblePaymentHistory = deduplicatePaymentHistory(paymentHistory);
         const paidServiceIds = new Set(visiblePaymentHistory.map((payment) => payment.service_id));
         visiblePaymentHistory.forEach((payment) => {
           const transaction = paymentToTransaction(payment);
           list.push(transaction);
 
-          // Only emit Split ledger rows for confirmed/settled payments (never for pending or failed attempts)
+          // Only emit Split ledger rows for confirmed/settled payments (never fabricated locally!)
           if (payment.participant_role === 'prestador' && isSettledPaymentStatus(payment.payment_status)) {
             const splitDate = payment.paid_at;
             const shortId = payment.service_id ? ` · #${String(payment.service_id).slice(0, 8).toUpperCase()}` : "";
@@ -310,6 +283,29 @@ const GerenciarPage = () => {
             );
           }
         });
+
+        // Keep unpaid/in-progress Diaristas bookings visible for both Tomador and Diarista without duplicating ledger rows or fabricating splits
+        if (cleanings && !errClean) {
+          cleanings
+            .filter((c) => !paidServiceIds.has(c.id) && !String(c.status || '').startsWith('cancelled'))
+            .forEach((c) => {
+              const dateStr = c.created_at || (c.data ? `${c.data}T${c.hora || '08:00'}:00` : new Date().toISOString());
+              const shortId = c.id ? ` · #${String(c.id).slice(0, 8).toUpperCase()}` : "";
+              const loc = typeof c.local === "string" ? (() => { try { return JSON.parse(c.local); } catch { return { endereco: c.local }; } })() : c.local;
+              list.push({
+                id: c.id,
+                type: c.tomador_id === user.uid ? 'saida' : 'entrada',
+                date: dateStr,
+                description: `Diária Diaristas UBT${shortId}`,
+                amount: Number(c.valor_total || 0),
+                status: c.status === 'paid' ? 'confirmed' : 'pending',
+                serviceId: c.id,
+                serviceType: 'diarista',
+                destination: loc?.endereco || undefined,
+                paymentMethod: c.payment_method || undefined,
+              });
+            });
+        }
 
         // Keep unpaid/in-progress Ambulantes orders visible without duplicating settled ledger rows or fabricating splits
         if (pedidos && !errPed) {

@@ -164,6 +164,8 @@ export interface RealUser {
   ambulanteKycStatus?: "approved" | "pending" | "none" | "rejected" | string;
   ambulanteDeliveryFee?: number;
   ambulanteActive?: boolean;
+  diaristaKycStatus?: "approved" | "pending" | "none" | "rejected" | string;
+  diaristaActive?: boolean;
   status?: string;
   mototaxiActive?: boolean;
   isLoading?: boolean;

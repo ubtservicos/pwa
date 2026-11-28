@@ -82,15 +82,18 @@ export function paymentToTransaction(row: PaymentHistoryRow): Transaction {
   const normalizedServiceType = String(row.service_type || "").toLowerCase();
   const isCarro = normalizedServiceType === "carro";
   const isAmbulante = normalizedServiceType === "ambulante";
-  const baseDesc = isAmbulante
-    ? "Pedido Ambulantes UBT"
-    : isCarro
-      ? row.ride_type === "entrega"
-        ? "Entrega Carros UBT"
-        : "Corrida Carros UBT"
-      : row.ride_type === "entrega"
-        ? "Entrega Mototáxi UBT"
-        : "Corrida Mototáxi UBT";
+  const isDiarista = normalizedServiceType === "diarista";
+  const baseDesc = isDiarista
+    ? "Diária Diaristas UBT"
+    : isAmbulante
+      ? "Pedido Ambulantes UBT"
+      : isCarro
+        ? row.ride_type === "entrega"
+          ? "Entrega Carros UBT"
+          : "Corrida Carros UBT"
+        : row.ride_type === "entrega"
+          ? "Entrega Mototáxi UBT"
+          : "Corrida Mototáxi UBT";
 
   return {
     id: row.payment_id,
@@ -102,10 +105,11 @@ export function paymentToTransaction(row: PaymentHistoryRow): Transaction {
     transactionId: row.transaction_id,
     serviceId: row.service_id,
     serviceType: row.service_type,
-    origin: isAmbulante ? (row.origin?.address || undefined) : (row.origin?.address || "Origem não informada"),
-    destination: isAmbulante
-      ? (row.destination?.address || undefined)
-      : (row.destination?.address || "Destino não informado"),
+    origin: isAmbulante || isDiarista ? (row.origin?.address || undefined) : (row.origin?.address || "Origem não informada"),
+    destination:
+      isAmbulante || isDiarista
+        ? (row.destination?.address || undefined)
+        : (row.destination?.address || "Destino não informado"),
     paymentMethod: row.payment_method || undefined,
     durationMin: row.duration_min || undefined,
     distanceKm: row.distance_km == null ? undefined : Number(row.distance_km),

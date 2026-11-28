@@ -25,6 +25,7 @@ export const useCurrentUser = (): RealUser => {
         let mototaxiData: any = null;
         let carroData: any = null;
         let ambulanteData: any = null;
+        let diaristaData: any = null;
         let resolvedUid: string = authUser.id;
 
         // 1. Prefer SECURITY DEFINER RPCs that support both standard and legacy accounts (auth.uid != usuarios.id)
@@ -32,10 +33,15 @@ export const useCurrentUser = (): RealUser => {
           { data: rpcProfile, error: rpcErr },
           { data: carroRpcProfile, error: carroRpcErr },
           ambulanteRpcRes,
+          diaristaRpcRes,
         ] = await Promise.all([
           supabase.rpc("get_my_mototaxi_profile"),
           supabase.rpc("get_my_carro_profile"),
           Promise.resolve(supabase.rpc("get_my_ambulante_profile")).catch(() => ({
+            data: null,
+            error: { message: "rpc_unavailable" },
+          })),
+          Promise.resolve(supabase.rpc("get_my_diarista_profile")).catch(() => ({
             data: null,
             error: { message: "rpc_unavailable" },
           })),
@@ -94,6 +100,23 @@ export const useCurrentUser = (): RealUser => {
           }
         }
 
+        const diaRpcErr = (diaristaRpcRes as any)?.error;
+        const diaRpcData = (diaristaRpcRes as any)?.data;
+        if (!diaRpcErr && diaRpcData && typeof diaRpcData === "object") {
+          diaristaData = (diaRpcData as any).record ?? diaRpcData;
+        } else {
+          try {
+            const { data: dData } = await supabase
+              .from("diarista_perfis")
+              .select("kyc_status, cpf, sexo, gender, is_online")
+              .eq("user_id", resolvedUid)
+              .maybeSingle();
+            diaristaData = dData;
+          } catch {
+            diaristaData = null;
+          }
+        }
+
         if (!active) return;
 
         // Read status map from localStorage
@@ -117,6 +140,8 @@ export const useCurrentUser = (): RealUser => {
           carroData?.kyc_status ? (carroData.kyc_status as any) : "none";
         const resolvedAmbulanteKycStatus: "approved" | "pending" | "none" | "rejected" =
           ambulanteData?.kyc_status ? (ambulanteData.kyc_status as any) : "none";
+        const resolvedDiaristaKycStatus: "approved" | "pending" | "none" | "rejected" =
+          diaristaData?.kyc_status ? (diaristaData.kyc_status as any) : "none";
 
         setUser({
           uid: resolvedUid,
@@ -128,12 +153,14 @@ export const useCurrentUser = (): RealUser => {
           ambulanteKycStatus: resolvedAmbulanteKycStatus,
           ambulanteDeliveryFee: Number(ambulanteData?.delivery_fee ?? 0) || 0,
           ambulanteActive: resolvedAmbulanteKycStatus === "approved",
+          diaristaKycStatus: resolvedDiaristaKycStatus,
+          diaristaActive: resolvedDiaristaKycStatus === "approved",
           modalidade: mototaxiData?.modalidade || null,
           plate: mototaxiData?.plate || null,
           carroModalidade: carroData?.modalidade || null,
           carroPlate: carroData?.plate || null,
-          cpf: mototaxiData?.cpf || carroData?.cpf || ambulanteData?.cpf || dbUser?.cpf || authUser.user_metadata?.cpf || null,
-          sexo: mototaxiData?.gender || carroData?.gender || authUser.user_metadata?.sexo || null,
+          cpf: mototaxiData?.cpf || carroData?.cpf || ambulanteData?.cpf || diaristaData?.cpf || dbUser?.cpf || authUser.user_metadata?.cpf || null,
+          sexo: mototaxiData?.gender || carroData?.gender || diaristaData?.sexo || diaristaData?.gender || authUser.user_metadata?.sexo || null,
           status: userStatus,
           mototaxiActive: authUser.user_metadata?.mototaxi_active !== false,
           carroActive: authUser.user_metadata?.carro_active !== false,

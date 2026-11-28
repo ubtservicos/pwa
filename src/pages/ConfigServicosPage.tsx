@@ -251,17 +251,28 @@ const ConfigServicosPage = () => {
             <SettingsRow
               icon={Sparkles}
               label="Diaristas"
-              subtitle="Agenda de serviços de limpeza"
-              onClick={() => {
-                const has = (() => { try { return localStorage.getItem(`diarista_perfil_${user.uid}`) === "1"; } catch { return false; } })();
-                navigate(has ? "/app/prestador/diaristas/agenda" : "/app/prestador/diaristas/onboarding");
-              }}
+              subtitle={
+                user.diaristaKycStatus === "approved"
+                  ? "KYC aprovado · Agenda de serviços de limpeza"
+                  : user.diaristaKycStatus === "pending"
+                    ? "Documentação em análise ⏳"
+                    : "Enviar KYC, valores e agenda"
+              }
+              onClick={() =>
+                navigate(
+                  user.diaristaKycStatus === "approved"
+                    ? "/app/prestador/diaristas/agenda"
+                    : user.diaristaKycStatus === "pending"
+                      ? "/app/prestador/diaristas/kyc-pending"
+                      : "/app/prestador/diaristas/onboarding",
+                )
+              }
               isLast={false}
             />
             <SettingsRow
               icon={Settings}
-              label="Configurar Valores e Kit"
-              subtitle="Ajuste seus preços por m², produtos e disponibilidade"
+              label="Configurar KYC, Valores e Kit"
+              subtitle="Ajuste seus documentos, selos, preços por m² e disponibilidade"
               onClick={() => navigate("/app/prestador/diaristas/onboarding")}
               isLast={true}
             />

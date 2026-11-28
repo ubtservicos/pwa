@@ -256,6 +256,7 @@ const App = () => (
                 <Route path="/app/diaristas/agendamento/:id" element={<VerticalRouteGuard vertical="diaristas" redirectTo="/app/home"><DiaristaAgendamentoPage /></VerticalRouteGuard>} />
                 <Route path="/app/diaristas/:prestadorId" element={<VerticalRouteGuard vertical="diaristas" redirectTo="/app/home"><DiaristaPerfilPage /></VerticalRouteGuard>} />
                 <Route path="/app/prestador/diaristas/onboarding" element={<VerticalRouteGuard vertical="diaristas" redirectTo="/app/home"><DiaristaOnboardingPage /></VerticalRouteGuard>} />
+                <Route path="/app/prestador/diaristas/kyc-pending" element={<VerticalRouteGuard vertical="diaristas" redirectTo="/app/home"><PrestadorKycPending /></VerticalRouteGuard>} />
                 <Route path="/app/prestador/diaristas/agenda" element={<VerticalRouteGuard vertical="diaristas" redirectTo="/app/home"><DiaristaAgendaPage /></VerticalRouteGuard>} />
                 <Route path="/app/prestador/diaristas/servico/:id" element={<VerticalRouteGuard vertical="diaristas" redirectTo="/app/home"><DiaristaGerenciarPage /></VerticalRouteGuard>} />
                 <Route path="/app/config" element={<ConfigIndexPage />} />

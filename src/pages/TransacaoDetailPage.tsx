@@ -216,6 +216,38 @@ const TransacaoDetailPage = () => {
                 destination: itensLabel ? `${destLabel} · Itens: ${itensLabel}` : destLabel,
               };
             }
+          } else if (payment.service_type === "diarista") {
+            const { data: ag, error: agError } = await supabase
+              .from("diarista_agendamentos")
+              .select("id, data, hora, local, checkin_at, checkout_at, started_at, completed_at, diarista_snapshot")
+              .eq("id", payment.service_id)
+              .maybeSingle();
+
+            if (!agError && ag) {
+              const snap = (ag.diarista_snapshot || {}) as Record<string, any>;
+              const locObj =
+                typeof ag.local === "string"
+                  ? (() => { try { return JSON.parse(ag.local); } catch { return { endereco: ag.local }; } })()
+                  : ag.local || {};
+              const diaristaLabel = snap.nome ? `Diarista: ${snap.nome}` : "Diarista UBT";
+              const enderecoLabel = [
+                locObj.endereco,
+                locObj.complemento,
+                locObj.m2 ? `${locObj.m2}m²` : null,
+              ]
+                .filter(Boolean)
+                .join(" · ");
+
+              transaction = {
+                ...transaction,
+                origin: diaristaLabel,
+                destination: enderecoLabel || transaction.destination,
+                durationMin: calculateElapsedMinutes(
+                  ag.checkin_at || ag.started_at,
+                  ag.checkout_at || ag.completed_at || payment.paid_at,
+                ),
+              };
+            }
           }
 
           setTx(transaction);
@@ -229,11 +261,11 @@ const TransacaoDetailPage = () => {
           .select('*, pedido_itens(nome, qty)')
           .or(`prestador_id.eq.${user.uid},tomador_id.eq.${user.uid}`);
 
-        // 2. Fetch diarista cleanings
+        // 2. Fetch diarista cleanings (Tomador e Diarista)
         const { data: cleanings, error: errClean } = await supabase
           .from('diarista_agendamentos')
           .select('*')
-          .eq('diarista_id', user.uid);
+          .or(`diarista_id.eq.${user.uid},tomador_id.eq.${user.uid}`);
 
         // 3. Fetch mototaxi & carro rides
         const [{ data: rides, error: errRides }, { data: carroRides, error: errCarroRides }] = await Promise.all([
@@ -279,30 +311,42 @@ const TransacaoDetailPage = () => {
           });
         }
 
-        // Add diarista cleanings
+        // Add diarista cleanings (Tomador e Diarista — sem split fabricado localmente; splits reais vêm de pagamentos_split)
         if (cleanings && !errClean) {
           cleanings.forEach(c => {
-            const dateStr = c.data ? `${c.data}T${c.hora || '08:00'}:00` : new Date().toISOString();
-            const statusMapped = c.status === 'completed' || c.status === 'confirmed' ? 'confirmed' : (c.status === 'cancelled' ? 'cancelled' : 'pending');
-            const isCompleted = c.status === 'completed' || c.status === 'confirmed';
+            const dateStr = c.created_at || (c.data ? `${c.data}T${c.hora || '08:00'}:00` : new Date().toISOString());
+            const statusMapped = c.status === 'paid' ? 'confirmed' : (String(c.status || '').startsWith('cancelled') ? 'cancelled' : 'pending');
+            const snap = (c.diarista_snapshot || {}) as Record<string, any>;
+            const locObj =
+              typeof c.local === "string"
+                ? (() => { try { return JSON.parse(c.local); } catch { return { endereco: c.local }; } })()
+                : c.local || {};
+            const shortId = c.id ? ` · #${String(c.id).slice(0, 8).toUpperCase()}` : "";
+            const enderecoLabel = [
+              locObj.endereco,
+              locObj.complemento,
+              locObj.m2 ? `${locObj.m2}m²` : null,
+            ]
+              .filter(Boolean)
+              .join(" · ");
 
             list.push({
               id: c.id,
-              type: 'entrada',
+              type: c.tomador_id === user.uid ? 'saida' : 'entrada',
               date: dateStr,
-              description: 'Faxina Residencial UBT',
-              amount: Number(c.valor_total),
-              status: statusMapped
+              description: `Diária Diaristas UBT${shortId}`,
+              amount: Number(c.valor_total || 0),
+              status: statusMapped,
+              serviceId: c.id,
+              serviceType: 'diarista',
+              origin: snap.nome ? `Diarista: ${snap.nome}` : "Diarista UBT",
+              destination: enderecoLabel || undefined,
+              paymentMethod: c.payment_method || undefined,
+              durationMin: calculateElapsedMinutes(
+                c.checkin_at || c.started_at,
+                c.checkout_at || c.completed_at,
+              ),
             });
-
-            if (isCompleted) {
-              list.push(
-                { id: `${c.id}-split-comunidade`, type: 'split', date: dateStr, description: 'Split UBT - Comunidade', amount: +(Number(c.valor_total) * 0.02).toFixed(2), status: 'confirmed', splitDestino: 'comunidade', splitPercent: 2 },
-                { id: `${c.id}-split-trabalhador`, type: 'split', date: dateStr, description: 'Split UBT - Prêmio Trabalhador', amount: +(Number(c.valor_total) * 0.015).toFixed(2), status: 'confirmed', splitDestino: 'premioTrabalhador', splitPercent: 1.5 },
-                { id: `${c.id}-split-tomador`, type: 'split', date: dateStr, description: 'Split UBT - Prêmio Tomador', amount: +(Number(c.valor_total) * 0.015).toFixed(2), status: 'confirmed', splitDestino: 'premioTomador', splitPercent: 1.5 },
-                { id: `${c.id}-split-padrinho`, type: 'split', date: dateStr, description: 'Split UBT - Padrinho/Madrinha', amount: +(Number(c.valor_total) * 0.01).toFixed(2), status: 'confirmed', splitDestino: 'padrinho', splitPercent: 1 }
-              );
-            }
           });
         }
 
@@ -466,7 +510,7 @@ const TransacaoDetailPage = () => {
   if (tx.type === "saida") {
     infoGrid.push({ label: "Pagamento", value: tx.paymentMethod?.toUpperCase() || "—" });
   }
-  if (tx.serviceType === "mototaxi" && (tx.type === "entrada" || tx.type === "saida")) {
+  if ((tx.serviceType === "mototaxi" || tx.serviceType === "carro" || tx.serviceType === "diarista") && (tx.type === "entrada" || tx.type === "saida") && tx.durationMin) {
     infoGrid.push({ label: "Duração", value: formatElapsedMinutes(tx.durationMin) });
   }
   if (tx.transactionId) infoGrid.push({ label: "Rastreio", value: `#${tx.transactionId.slice(0, 8).toUpperCase()}` });

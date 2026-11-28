@@ -100,7 +100,8 @@ const AppHome = () => {
       try {
         setLoadingOrders(true);
         const ambulantesActive = isVerticalEnabled("ambulantes");
-        const [pedidosRes, carrosRes] = await Promise.all([
+        const diaristasActive = isVerticalEnabled("diaristas");
+        const [pedidosRes, carrosRes, diaristasRes] = await Promise.all([
           ambulantesActive
             ? supabase
                 .from("pedidos")
@@ -117,6 +118,15 @@ const AppHome = () => {
             .in("status", ["searching", "accepted", "arriving", "in_progress", "completed"])
             .order("created_at", { ascending: false })
             .limit(5),
+          diaristasActive
+            ? supabase
+                .from("diarista_agendamentos")
+                .select("id, status, valor_total, data, hora, local, created_at, diarista_id")
+                .eq("tomador_id", user.uid)
+                .in("status", ["pending_confirm", "confirmed", "in_progress", "completed"])
+                .order("created_at", { ascending: false })
+                .limit(5)
+            : Promise.resolve({ data: [], error: null }),
         ]);
 
         const merged: ActiveOrder[] = [];
@@ -140,6 +150,21 @@ const AppHome = () => {
               created_at: ride.created_at,
               prestador_id: ride.prestador_id,
               delivery_address: destObj?.address || origObj?.address || undefined,
+            });
+          }
+        }
+        if (!diaristasRes.error && Array.isArray(diaristasRes.data)) {
+          for (const ag of diaristasRes.data as any[]) {
+            const locObj = typeof ag.local === "string" ? (() => { try { return JSON.parse(ag.local); } catch { return { endereco: ag.local }; } })() : ag.local;
+            const datePart = ag.data ? `${ag.data.split("-").reverse().join("/")} às ${String(ag.hora || "").slice(0, 5)}` : "";
+            merged.push({
+              id: ag.id,
+              modalidade: "diarista",
+              status: ag.status,
+              total: Number(ag.valor_total || 0),
+              created_at: ag.created_at || (ag.data ? `${ag.data}T${ag.hora || "08:00"}:00` : new Date().toISOString()),
+              prestador_id: ag.diarista_id,
+              delivery_address: [datePart, locObj?.endereco].filter(Boolean).join(" · ") || undefined,
             });
           }
         }
@@ -615,9 +640,11 @@ const AppHome = () => {
                           ? "/app/carros"
                           : order.modalidade === "ambulante"
                             ? `/app/ambulantes/pedido/${order.id}`
-                            : order.modalidade
-                              ? `/app/${order.modalidade}`
-                              : "/app/home",
+                            : order.modalidade === "diarista"
+                              ? `/app/diaristas/agendamento/${order.id}`
+                              : order.modalidade
+                                ? `/app/${order.modalidade}`
+                                : "/app/home",
                       )
                     }
                     style={{

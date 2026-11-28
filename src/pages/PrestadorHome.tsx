@@ -148,6 +148,7 @@ const PrestadorHome = () => {
   const hasAmbulante = ambulantesEnabled && !!registeredServices.ambulante;
   const isAmbulantePending = user.ambulanteKycStatus === "pending";
   const hasDiarista = diaristasEnabled && !!registeredServices.diarista;
+  const isDiaristaPending = user.diaristaKycStatus === "pending";
   const hasCoco = !!registeredServices.coco;
 
   const [pedidosAmbulante, setPedidosAmbulante] = useState<any[]>([]);
@@ -175,7 +176,7 @@ const PrestadorHome = () => {
           supabase.from("prestador_carro").select("user_id, kyc_status").eq("user_id", user.uid).maybeSingle(),
           supabase.from("ambulante_sessions").select("is_online").eq("id", user.uid).maybeSingle(),
           supabase.from("prestador_ambulante").select("user_id, kyc_status").eq("user_id", user.uid).maybeSingle(),
-          supabase.from("diarista_perfis").select("is_online").eq("user_id", user.uid).maybeSingle(),
+          supabase.from("diarista_perfis").select("is_online, kyc_status").eq("user_id", user.uid).maybeSingle(),
           supabase
             .from("coco_colaboradores")
             .select("id, perfil, is_ativo, status_aprovacao")
@@ -188,7 +189,7 @@ const PrestadorHome = () => {
         const hasMoto = !!motoPerfil || !!motoData || user.role === "mototaxista" || user.role === "mototaxi" || user.kycStatus === "approved" || localStorage.getItem(`moto_session_${user.uid}`) === "1";
         const hasCar = Boolean(carroPerfil?.kyc_status === "approved" || carroData || user.carroKycStatus === "approved");
         const hasAmb = Boolean(ambPerfil?.kyc_status === "approved" || user.ambulanteKycStatus === "approved");
-        const hasDia = !!diaData || user.role === "diarista" || localStorage.getItem(`diarista_perfil_${user.uid}`) === "1";
+        const hasDia = Boolean(diaData?.kyc_status === "approved" || user.diaristaKycStatus === "approved");
         // Botão Côco & Cia só aparece para usuários efetivamente cadastrados e ativos em coco_colaboradores
         const hasCc = Boolean(cocoColab);
 
@@ -231,7 +232,7 @@ const PrestadorHome = () => {
     };
 
     fetchAllServiceStatuses();
-  }, [user.uid, user.role, user.kycStatus, user.carroKycStatus, user.ambulanteKycStatus]);
+  }, [user.uid, user.role, user.kycStatus, user.carroKycStatus, user.ambulanteKycStatus, user.diaristaKycStatus]);
 
   useEffect(() => {
     const caminhaoId = localStorage.getItem("caminhaoId");
@@ -370,22 +371,20 @@ const PrestadorHome = () => {
           if (error) throw error;
         }
       } else if (key === 'diarista') {
-        const { data: existing } = await supabase
-          .from('diarista_perfis')
-          .select('user_id')
-          .eq('user_id', user.uid)
-          .maybeSingle();
-
-        if (existing) {
-          await supabase
-            .from('diarista_perfis')
-            .update({ is_online: nextStatus })
-            .eq('user_id', user.uid);
-        } else {
-          await supabase
-            .from('diarista_perfis')
-            .insert({ user_id: user.uid, is_online: nextStatus });
+        if (nextStatus && user.diaristaKycStatus !== 'approved') {
+          setActiveServices((prev) => ({ ...prev, diarista: false }));
+          navigate(
+            user.diaristaKycStatus === 'pending'
+              ? '/app/prestador/diaristas/kyc-pending'
+              : '/app/prestador/diaristas/onboarding',
+          );
+          return;
         }
+        const { error } = await supabase
+          .from('diarista_perfis')
+          .update({ is_online: nextStatus })
+          .eq('user_id', user.uid);
+        if (error) throw error;
       }
     } catch (err) {
       console.error(`Erro ao persistir status online do serviço ${key}:`, err);
@@ -638,7 +637,7 @@ const PrestadorHome = () => {
             </div>
           )}
 
-          {registeredServices.diarista && (
+          {hasDiarista && (
             <div
               className="flex items-center w-full rounded-[20px] p-4 text-left"
               style={{ background: theme.surface, border: `1px solid ${theme.border}` }}
@@ -936,24 +935,56 @@ const PrestadorHome = () => {
               disabled={!diaristasEnabled}
               aria-disabled={!diaristasEnabled}
               onClick={() => {
-                if (diaristasEnabled) handleServiceNavigate("/app/prestador/diaristas/onboarding");
+                if (diaristasEnabled) {
+                  handleServiceNavigate(
+                    isDiaristaPending
+                      ? "/app/prestador/diaristas/kyc-pending"
+                      : "/app/prestador/diaristas/onboarding",
+                  );
+                }
               }}
               className="flex items-center w-full bg-transparent border-2 border-dashed rounded-[20px] p-4 text-left"
               style={{
-                borderColor: theme.border,
+                borderColor:
+                  diaristasEnabled && isDiaristaPending ? "rgba(245,166,35,0.4)" : theme.border,
                 opacity: diaristasEnabled ? 1 : 0.45,
                 cursor: diaristasEnabled ? "pointer" : "not-allowed",
               }}
             >
-              <div className="w-10 h-10 rounded-full flex items-center justify-center flex-shrink-0" style={{ background: theme.bg }}><Sparkles size={20} color={theme.muted} /></div>
+              <div
+                className="w-10 h-10 rounded-full flex items-center justify-center flex-shrink-0"
+                style={{
+                  background:
+                    diaristasEnabled && isDiaristaPending ? "rgba(245,166,35,0.12)" : theme.bg,
+                }}
+              >
+                <Sparkles
+                  size={20}
+                  color={diaristasEnabled && isDiaristaPending ? "#F5A623" : theme.muted}
+                />
+              </div>
               <div className="ml-3 flex-1">
                 <h3 className="font-display text-[15px] font-bold" style={{ color: theme.text }}>Diarista</h3>
-                <p className="font-sans text-[12px]" style={{ color: theme.muted }}>
-                  {diaristasEnabled ? "Configurar agenda" : "Disponível em breve"}
-                </p>
+                {!diaristasEnabled ? (
+                  <p className="font-sans text-[12px]" style={{ color: theme.muted }}>
+                    Disponível em breve
+                  </p>
+                ) : isDiaristaPending ? (
+                  <p
+                    className="font-sans text-[12px] font-medium flex items-center gap-1.5"
+                    style={{ color: "#F5A623" }}
+                  >
+                    <span>Em análise</span>
+                    <span style={{ fontSize: 10 }}>⏳</span>
+                  </p>
+                ) : (
+                  <p className="font-sans text-[12px]" style={{ color: theme.muted }}>
+                    Configurar agenda e KYC
+                  </p>
+                )}
               </div>
               {diaristasEnabled ? (
-                <ChevronRight size={18} color={theme.border} />
+                <ChevronRight size={18} color={isDiaristaPending ? "#F5A623" : theme.border} />
               ) : (
                 <span
                   className="px-2 py-0.5 rounded-full font-sans text-[10px] font-semibold"
