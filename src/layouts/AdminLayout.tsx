@@ -42,21 +42,19 @@ import { AdminToastProvider } from "@/components/admin/AdminToast";
 import { supabase } from "@/lib/supabase";
 import { isAdminVerticalEnabled } from "@/config/verticalFlags";
 
-// Superadmin UBT e Alta Gestão Côco & Cia têm visão completa do menu Côco & Cia
+// Superadmin UBT e Alta Gestão Côco & Cia têm visão completa do menu Côco & Cia (8 itens)
 const COCO_ALTA_GESTAO_ROLES = [
   "cocoecia",
+  "cocoecia-dirigentes",
   "admin",
   "super_admin",
-  "superadmin",
-  "operator",
-  "associacao",
-  "associacao_lider",
-  "cocoecia-dirigentes"
+  "superadmin"
 ];
 
-// Colaboradores Administrativos têm acesso restrito às 5 páginas operacionais
+// Colaboradores Administrativos e Operadores têm acesso restrito às 5 páginas operacionais
 const COCO_OPERACIONAL_ROLES = [
   ...COCO_ALTA_GESTAO_ROLES,
+  "operator",
   "cocoecia-colaborador"
 ];
 
@@ -140,6 +138,10 @@ const sectionTitle = (path: string) => {
     const match = DIARISTAS_NAV_ITEMS.find((n) => n.path === path);
     return match ? `Diaristas › ${match.label}` : "Diaristas";
   }
+  if (path.startsWith("/admin/coco")) {
+    const match = COCO_NAV_ITEMS.find((n) => n.path === path);
+    return match ? `Côco & Cia › ${match.label}` : "Côco & Cia";
+  }
   const all = [...NAV_ITEMS, ...COCO_NAV_ITEMS, ...DIARISTAS_NAV_ITEMS, ...MOTOTAXI_NAV_ITEMS, ...CARROS_NAV_ITEMS, ...AMBULANTES_NAV_ITEMS];
   return all.find((n) => n.path === path)?.label ?? "Painel";
 };
@@ -147,8 +149,8 @@ const sectionTitle = (path: string) => {
 const Sidebar = ({ onItemClick }: { onItemClick?: () => void }) => {
   const navigate = useNavigate();
   const { pathname } = useLocation();
-  const [role, setRole] = useState<string>("cocoecia");
-  const [adminName, setAdminName] = useState<string>("Gestor Côco & Cia");
+  const [role, setRole] = useState<string>("");
+  const [adminName, setAdminName] = useState<string>("Admin UBT");
   const [assocCategory, setAssocCategory] = useState<string | null>(null);
 
   useEffect(() => {
@@ -197,7 +199,7 @@ const Sidebar = ({ onItemClick }: { onItemClick?: () => void }) => {
           }
 
           if (!resolvedRole) {
-            resolvedRole = (user.user_metadata?.role as string) || (user.app_metadata?.role as string) || "tomador";
+            resolvedRole = (user.app_metadata?.role as string) || "tomador";
           }
 
           if (resolvedRole === "associacao" || resolvedRole === "associacao_lider") {
@@ -250,8 +252,7 @@ const Sidebar = ({ onItemClick }: { onItemClick?: () => void }) => {
   });
 
   const cocoItems =
-    isAssocRole &&
-    (assocCategory === "carro" || assocCategory === "mototaxi" || assocCategory === "ambulante" || assocCategory === "diarista")
+    !isAdminVerticalEnabled("coco_cia") || isAssocRole
       ? []
       : COCO_NAV_ITEMS.filter((item) => {
           if (!item.roles) return true;
@@ -319,6 +320,8 @@ const Sidebar = ({ onItemClick }: { onItemClick?: () => void }) => {
       setExpanded((prev) => ({ ...prev, ambulantes: true }));
     } else if (pathname.startsWith("/admin/diaristas")) {
       setExpanded((prev) => ({ ...prev, diaristas: true }));
+    } else if (pathname.startsWith("/admin/coco")) {
+      setExpanded((prev) => ({ ...prev, coco: true }));
     } else if (isAssocRole && assocCategory === "carro") {
       setExpanded((prev) => ({ ...prev, carros: true }));
     } else if (isAssocRole && assocCategory === "mototaxi") {
@@ -327,8 +330,10 @@ const Sidebar = ({ onItemClick }: { onItemClick?: () => void }) => {
       setExpanded((prev) => ({ ...prev, ambulantes: true }));
     } else if (isAssocRole && assocCategory === "diarista") {
       setExpanded((prev) => ({ ...prev, diaristas: true }));
+    } else if (role === "cocoecia" || role === "cocoecia-dirigentes" || role === "cocoecia-colaborador") {
+      setExpanded((prev) => ({ ...prev, coco: true }));
     }
-  }, [pathname, isAssocRole, assocCategory]);
+  }, [pathname, isAssocRole, assocCategory, role]);
 
   const toggleCategory = (id: string) => {
     setExpanded(prev => ({ ...prev, [id]: !prev[id] }));

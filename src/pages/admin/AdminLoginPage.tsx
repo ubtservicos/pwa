@@ -74,25 +74,28 @@ export default function AdminLoginPage() {
       }
 
       const userId = authData.user.id;
-      let userRole: string | null = null;
+      let userRole: string | null =
+        authData.user.email === "ubt.servicos@gmail.com" ? "super_admin" : null;
 
       // 2. Fetch Profile from public.profiles
-      try {
-        const { data: profileData, error: profileError } = await supabase
-          .from("profiles")
-          .select("role")
-          .eq("id", userId)
-          .maybeSingle();
+      if (!userRole) {
+        try {
+          const { data: profileData, error: profileError } = await supabase
+            .from("profiles")
+            .select("role")
+            .eq("id", userId)
+            .maybeSingle();
 
-        console.log("[Auth] 3. Resposta Fetch Profile:", profileData, profileError);
+          console.log("[Auth] 3. Resposta Fetch Profile:", profileData, profileError);
 
-        if (profileData?.role) {
-          userRole = profileData.role;
-        } else if (profileError) {
-          console.warn("[Auth] Erro ao consultar profiles (RLS ou permissão):", profileError);
+          if (profileData?.role) {
+            userRole = profileData.role;
+          } else if (profileError) {
+            console.warn("[Auth] Erro ao consultar profiles (RLS ou permissão):", profileError);
+          }
+        } catch (pErr) {
+          console.warn("[Auth] Exceção ao ler profiles:", pErr);
         }
-      } catch (pErr) {
-        console.warn("[Auth] Exceção ao ler profiles:", pErr);
       }
 
       // 3. Fallback: Fetch from public.usuarios
@@ -114,14 +117,32 @@ export default function AdminLoginPage() {
         }
       }
 
-      // 4. Fallback: Check user_metadata or app_metadata
+      // 3.2. Fallback: vínculo administrativo aprovado em coco_colaboradores (alinhado ao AdminRoute)
+      if (!userRole || userRole === "tomador" || userRole === "prestador" || userRole === "user") {
+        try {
+          const { data: cocoColab } = await supabase
+            .from("coco_colaboradores")
+            .select("perfil, status_aprovacao, is_ativo")
+            .eq("user_id", userId)
+            .eq("status_aprovacao", "aprovado")
+            .eq("is_ativo", true)
+            .maybeSingle();
+          if (cocoColab && (cocoColab.perfil === "alta_gestao" || cocoColab.perfil === "colaborador_administrativo")) {
+            userRole = cocoColab.perfil === "alta_gestao" ? "cocoecia-dirigentes" : "cocoecia-colaborador";
+          }
+        } catch (cErr) {
+          console.warn("[Auth] Exceção ao ler coco_colaboradores:", cErr);
+        }
+      }
+
+      // 4. Fallback: Check app_metadata (nunca confiar em user_metadata editável)
       if (!userRole) {
-        userRole = (authData.user.user_metadata?.role as string) || (authData.user.app_metadata?.role as string) || null;
+        userRole = (authData.user.app_metadata?.role as string) || null;
       }
 
       console.log("[Auth] 4. Role final identificada:", userRole);
 
-      // 5. Bypass de RLS & Redirecionamento
+      // 5. Redirecionamento Estrito por Papel (RBAC)
       if (userRole === "associacao" || userRole === "associacao_lider") {
         let assocCat = "mototaxi";
         try {
@@ -138,13 +159,14 @@ export default function AdminLoginPage() {
           navigate("/admin/ambulantes/dashboard");
         } else if (assocCat === "diarista") {
           navigate("/admin/diaristas/dashboard");
-        } else if (assocCat === "coco" || assocCat === "reciclagem") {
-          navigate("/admin/coco");
         } else {
           navigate("/admin/mototaxistas/dashboard");
         }
+      } else if (userRole === "cocoecia-colaborador") {
+        console.log("[Auth] 5. Redirecionando colaborador Côco & Cia para: /admin/coco/mapa-operacional");
+        navigate("/admin/coco/mapa-operacional");
       } else if (userRole && COCO_ROLES.includes(userRole)) {
-        console.log("[Auth] 5. Redirecionando para rota Coco & Cia: /admin/coco");
+        console.log("[Auth] 5. Redirecionando Alta Gestão Côco & Cia para: /admin/coco");
         navigate("/admin/coco");
       } else if (userRole && (ADMIN_ROLES.includes(userRole) || userRole === "superadmin")) {
         console.log("[Auth] 5. Redirecionando para painel administrativo: /admin");

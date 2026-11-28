@@ -60,10 +60,12 @@ export const AdminRoute = ({
           }
 
           if (!role) {
-            role = (user.user_metadata?.role as string) || (user.app_metadata?.role as string) || "tomador";
+            role = (user.app_metadata?.role as string) || "tomador";
           }
 
           const isAssocRole = role === "associacao" || role === "associacao_lider";
+          const isCocoColabRole = role === "cocoecia-colaborador";
+          const isCocoAltaGestaoRole = role === "cocoecia" || role === "cocoecia-dirigentes";
 
           if (role === "super_admin" || role === "superadmin") {
             setIsAuthorized(true);
@@ -105,14 +107,26 @@ export const AdminRoute = ({
               setIsAuthorized(true);
             } else if (allowedRoles && allowedRoles.includes(role)) {
               setIsAuthorized(true);
+            } else if (isCocoColabRole) {
+              setRedirectPath("/admin/coco/mapa-operacional");
+            } else if (isCocoAltaGestaoRole) {
+              setRedirectPath("/admin/coco");
             }
           } else if (allowedRoles && allowedRoles.length > 0) {
             if (allowedRoles.includes(role)) {
               setIsAuthorized(true);
+            } else if (isCocoColabRole) {
+              setRedirectPath("/admin/coco/mapa-operacional");
+            } else if (isCocoAltaGestaoRole) {
+              setRedirectPath("/admin/coco");
             }
           } else {
             if (ADMIN_ROLES.includes(role)) {
               setIsAuthorized(true);
+            } else if (isCocoColabRole) {
+              setRedirectPath("/admin/coco/mapa-operacional");
+            } else if (isCocoAltaGestaoRole) {
+              setRedirectPath("/admin/coco");
             }
           }
         }

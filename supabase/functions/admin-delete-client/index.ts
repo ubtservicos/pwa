@@ -181,6 +181,48 @@ serve(async (req: Request): Promise<Response> => {
       { label: "diarista_perfis", run: () => supabaseAdmin.from("diarista_perfis").delete().eq("user_id", targetUserId) },
       { label: "provider_associations", run: () => supabaseAdmin.from("provider_associations").delete().eq("provider_id", targetUserId) },
       { label: "associacao_membros", run: () => supabaseAdmin.from("associacao_membros").delete().eq("prestador_id", targetUserId) },
+      {
+        label: "coco_caminhoes_unlink",
+        run: async () => {
+          const { data: colabs } = await supabaseAdmin
+            .from("coco_colaboradores")
+            .select("id")
+            .eq("user_id", targetUserId);
+          const idsToRemove = new Set<string>([
+            targetUserId,
+            ...(colabs || []).map((c: any) => String(c.id)),
+          ]);
+          const { data: trucks } = await supabaseAdmin
+            .from("coco_caminhoes")
+            .select("id, prestador_id, colaboradores_ids");
+          for (const truck of trucks || []) {
+            const currentColabs: string[] = Array.isArray(truck.colaboradores_ids)
+              ? truck.colaboradores_ids.map(String)
+              : [];
+            const filteredColabs = currentColabs.filter((cid) => !idsToRemove.has(cid));
+            const needsColabUpdate = filteredColabs.length !== currentColabs.length;
+            const needsPrestadorUpdate = truck.prestador_id === targetUserId;
+            if (needsColabUpdate || needsPrestadorUpdate) {
+              await supabaseAdmin
+                .from("coco_caminhoes")
+                .update({
+                  ...(needsPrestadorUpdate ? { prestador_id: null } : {}),
+                  ...(needsColabUpdate ? { colaboradores_ids: filteredColabs } : {}),
+                })
+                .eq("id", truck.id);
+            }
+          }
+        },
+      },
+      {
+        label: "coco_pontos_pending",
+        run: () =>
+          supabaseAdmin
+            .from("coco_pontos")
+            .delete()
+            .eq("tomador_id", targetUserId)
+            .in("status", ["aguardando", "confirmado"]),
+      },
       { label: "coco_colaboradores", run: () => supabaseAdmin.from("coco_colaboradores").delete().eq("user_id", targetUserId) },
       { label: "padrinho_refs", run: () => supabaseAdmin.from("usuarios").update({ padrinho_id: null }).eq("padrinho_id", targetUserId) },
       { label: "waitlist_user_id", run: () => supabaseAdmin.from("waitlist").delete().eq("user_id", targetUserId) },
