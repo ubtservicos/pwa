@@ -11,6 +11,11 @@ import BottomSheet from "@/components/settings/BottomSheet";
 import Toast from "@/components/auth/Toast";
 import { useSimpleToast } from "@/hooks/useToast2";
 import {
+  MercadoPagoConnectModal,
+  MP_RETURN_TO_STORAGE_KEY,
+} from "@/components/MercadoPagoConnectModal";
+import { clearActivationStatusCache } from "@/hooks/useActivationStatus";
+import {
   maskCPF,
   maskPhone,
   maskCardNumber,
@@ -88,6 +93,7 @@ const ConfigFinanceiroPage = () => {
   const [mpAccount, setMpAccount] = useState<MpAccountData | null>(null);
   const [loadingMp, setLoadingMp] = useState(true);
   const [isConnectingMp, setIsConnectingMp] = useState(false);
+  const [showMpConnectModal, setShowMpConnectModal] = useState(false);
   const [mpOAuthError, setMpOAuthError] = useState<string | null>(null);
   const oauthCodeHandledRef = useRef<string | null>(null);
 
@@ -258,6 +264,7 @@ const ConfigFinanceiroPage = () => {
         throw new Error(errorMsg || "Falha na vinculação do Mercado Pago");
       }
 
+      clearActivationStatusCache();
       showToast("Conta Mercado Pago vinculada com sucesso! ✓");
       setMpAccount({
         status: "CONNECTED",
@@ -268,6 +275,21 @@ const ConfigFinanceiroPage = () => {
 
       // Clear query params from browser URL without reloading
       window.history.replaceState({}, document.title, window.location.pathname);
+
+      // Se o fluxo veio da Trilha de Ativação (ex.: /app/home), devolve o usuário à tela de origem
+      try {
+        const returnTo = sessionStorage.getItem(MP_RETURN_TO_STORAGE_KEY);
+        if (returnTo && returnTo.startsWith("/") && !returnTo.startsWith("//") && returnTo !== "/app/config/financeiro") {
+          sessionStorage.removeItem(MP_RETURN_TO_STORAGE_KEY);
+          setTimeout(() => {
+            navigate(returnTo, { replace: true });
+          }, 900);
+        } else {
+          sessionStorage.removeItem(MP_RETURN_TO_STORAGE_KEY);
+        }
+      } catch {
+        // ignore storage errors
+      }
     } catch (err: any) {
       console.error("[MercadoPago OAuth] Erro na troca de código MP:", err);
       const errMsg = "Erro ao vincular conta: " + (err.message || err);
@@ -330,6 +352,7 @@ const ConfigFinanceiroPage = () => {
 
       if (error) throw error;
 
+      clearActivationStatusCache();
       setMpAccount(null);
       showToast("Conta do Mercado Pago desvinculada.");
     } catch (err: any) {
@@ -666,7 +689,7 @@ const ConfigFinanceiroPage = () => {
 
                 <button
                   type="button"
-                  onClick={handleConnectMercadoPago}
+                  onClick={() => setShowMpConnectModal(true)}
                   disabled={isConnectingMp}
                   style={{
                     width: "100%",
@@ -1407,6 +1430,12 @@ const ConfigFinanceiroPage = () => {
           Cancelar
         </button>
       </BottomSheet>
+
+      <MercadoPagoConnectModal
+        isOpen={showMpConnectModal}
+        onClose={() => setShowMpConnectModal(false)}
+        returnTo="/app/config/financeiro"
+      />
 
       <Toast message={toast.msg} visible={toast.visible} />
     </div>

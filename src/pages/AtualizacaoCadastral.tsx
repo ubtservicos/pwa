@@ -27,6 +27,7 @@ import {
 } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import { buildReferralLink } from "@/lib/referralLink";
+import { clearActivationStatusCache } from "@/hooks/useActivationStatus";
 import {
   maskPhone,
   maskCPF,
@@ -81,6 +82,11 @@ export default function AtualizacaoCadastral() {
 
   const rawIdParam = (searchParams.get("id") || "").trim();
   const targetUserId = UUID_REGEX.test(rawIdParam) ? rawIdParam : null;
+  const rawReturnTo = (searchParams.get("returnTo") || "").trim();
+  const safeReturnTo =
+    rawReturnTo.startsWith("/") && !rawReturnTo.startsWith("//")
+      ? rawReturnTo
+      : null;
 
   // Estados de Autenticação e Carregamento Cadastral (PF: E-mail+Senha | PJ: CNPJ+Senha)
   const [lookupState, setLookupState] = useState<"loading" | "auth" | "wizard">("loading");
@@ -1285,15 +1291,18 @@ export default function AtualizacaoCadastral() {
       // Dispara chuva de confetes exagerada em primeiro plano (zIndex 999999)
       triggerMegaConfetti();
 
+      clearActivationStatusCache();
+
       // Toast de Sucesso Verde
       toast.success("Atualização cadastral concluída com sucesso! Bem-vindo à UBT!", {
         duration: 4500,
       });
 
-      // Redireciona de forma limpa para a página única unificada do Fundador (/sou-fundador)
+      // Redireciona de volta à rota de origem (?returnTo=...) ou para a página do Fundador
+      const destination = safeReturnTo || "/sou-fundador";
       setTimeout(() => {
-        navigate("/sou-fundador", { replace: true });
-      }, 1500);
+        navigate(destination, { replace: true });
+      }, 1200);
     } catch (err: any) {
       console.error("[AtualizacaoCadastral] Erro ao concluir atualização:", err);
       setStep4Error("Ocorreu um erro ao gravar suas informações. Por favor, tente novamente.");
@@ -1313,12 +1322,12 @@ export default function AtualizacaoCadastral() {
       <header className="relative z-30 border-b border-zinc-800 bg-black/90 backdrop-blur-md sticky top-0 px-4 sm:px-8 py-4 flex items-center justify-between">
         <div className="flex items-center gap-3">
           <Link
-            to="/"
+            to={safeReturnTo || "/"}
             className="p-2 -ml-2 rounded-xl text-white/60 hover:text-white hover:bg-white/5 transition-all flex items-center gap-1.5 text-xs font-mono font-medium"
-            aria-label="Voltar para o início"
+            aria-label={safeReturnTo ? "Voltar para o aplicativo" : "Voltar para o início"}
           >
             <ArrowLeft className="w-4 h-4" />
-            <span className="hidden sm:inline">Início</span>
+            <span className="hidden sm:inline">{safeReturnTo ? "Voltar" : "Início"}</span>
           </Link>
           <div className="h-4 w-px bg-zinc-800 hidden sm:block" />
           <Link to="/" className="flex items-center gap-2">

@@ -20,6 +20,7 @@ import { setCurrentUid, useCurrentUser } from "@/hooks/useCurrentUser";
 import { supabase } from "@/lib/supabase";
 import { getStatusRules, STATUS_THEMES } from "@/lib/statusRules";
 import InAppNotificationBell from "@/components/notifications/InAppNotificationBell";
+import { ActivationNextStepCard } from "@/components/ActivationNextStepCard";
 import { isVerticalEnabled, type VerticalKey } from "@/config/verticalFlags";
 
 interface ServiceItem {
@@ -414,6 +415,9 @@ const AppHome = () => {
           </button>
         </div>
       </section>
+
+      {/* Trilha de Ativação Progressiva (1 passo por vez) */}
+      <ActivationNextStepCard returnTo="/app/home" className="mt-5" />
 
       {/* Services */}
       <section className="mt-7">

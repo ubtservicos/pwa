@@ -1,0 +1,116 @@
+import { useState } from "react";
+import { useLocation, useNavigate } from "react-router-dom";
+import { ArrowRight, CheckCircle2, FileCheck2, Link2 } from "lucide-react";
+import { useActivationStatus } from "@/hooks/useActivationStatus";
+import { MercadoPagoConnectModal } from "@/components/MercadoPagoConnectModal";
+
+export interface ActivationNextStepCardProps {
+  /** Rota para retornar após concluir o Passo 2 ou Passo 3 (padrão: pathname atual) */
+  returnTo?: string;
+  className?: string;
+}
+
+export function ActivationNextStepCard({
+  returnTo,
+  className = "",
+}: ActivationNextStepCardProps) {
+  const navigate = useNavigate();
+  const location = useLocation();
+  const { status, loading, nextStep } = useActivationStatus();
+  const [mpModalOpen, setMpModalOpen] = useState(false);
+
+  if (loading || !status || !nextStep || nextStep === "completed") {
+    return null;
+  }
+
+  const effectiveReturnTo = returnTo || location.pathname || "/app/home";
+  const progressPct = Math.min(
+    100,
+    Math.round((status.completed_steps / Math.max(1, status.total_steps)) * 100),
+  );
+
+  const isStep2 = nextStep === "complementary";
+
+  return (
+    <>
+      <section
+        data-testid="activation-next-step-card"
+        data-next-step={nextStep}
+        className={`rounded-2xl bg-[#121215] border border-zinc-800 p-4 sm:p-5 shadow-lg space-y-3.5 ${className}`}
+      >
+        {/* Progresso compacto (Passo 1 já concluído) */}
+        <div className="flex items-center justify-between gap-3">
+          <div className="inline-flex items-center gap-1.5 text-[11px] font-mono uppercase tracking-wider text-[#00E676] font-bold">
+            <CheckCircle2 className="w-3.5 h-3.5 text-[#00E676]" />
+            <span>
+              {status.completed_steps} de {status.total_steps} concluídos
+            </span>
+          </div>
+          <span className="text-[11px] font-mono text-zinc-400">
+            {isStep2 ? "Passo 2 de 3" : "Passo 3 de 3"}
+          </span>
+        </div>
+
+        <div className="h-1.5 w-full rounded-full bg-zinc-900 overflow-hidden">
+          <div
+            className="h-full rounded-full bg-[#00E676] transition-all duration-300"
+            style={{ width: `${progressPct}%` }}
+          />
+        </div>
+
+        {/* Próxima missão única */}
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3.5 pt-0.5">
+          <div className="flex items-start gap-3">
+            <div className="w-10 h-10 rounded-xl bg-[#00E676]/15 border border-[#00E676]/30 flex items-center justify-center text-[#00E676] shrink-0">
+              {isStep2 ? <FileCheck2 className="w-5 h-5" /> : <Link2 className="w-5 h-5" />}
+            </div>
+            <div className="space-y-1">
+              <h2 className="font-display text-sm sm:text-base font-extrabold text-zinc-50 m-0 leading-snug">
+                {isStep2
+                  ? "Passo 2 de 3 · Complete seu cadastro em Ubatuba"
+                  : "Passo 3 de 3 · Vincule sua conta Mercado Pago"}
+              </h2>
+              <p className="text-xs text-zinc-400 font-sans m-0 leading-relaxed">
+                {isStep2
+                  ? "Informe seus bairros e praias para personalizar sua experiência e liberar o próximo passo."
+                  : "Necessário para prestar serviços e receber comissões de apadrinhamento ou de Associação."}
+              </p>
+            </div>
+          </div>
+
+          {isStep2 ? (
+            <button
+              type="button"
+              onClick={() =>
+                navigate(
+                  `/atualizacao-cadastral?returnTo=${encodeURIComponent(effectiveReturnTo)}`,
+                )
+              }
+              className="w-full sm:w-auto px-4 py-3 rounded-xl bg-[#00E676] hover:bg-emerald-400 text-zinc-950 font-display font-extrabold text-xs uppercase tracking-wider inline-flex items-center justify-center gap-1.5 shrink-0 cursor-pointer border-0 transition-colors"
+            >
+              <span>Completar cadastro</span>
+              <ArrowRight className="w-4 h-4" />
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() => setMpModalOpen(true)}
+              className="w-full sm:w-auto px-4 py-3 rounded-xl bg-[#00E676] hover:bg-emerald-400 text-zinc-950 font-display font-extrabold text-xs uppercase tracking-wider inline-flex items-center justify-center gap-1.5 shrink-0 cursor-pointer border-0 transition-colors"
+            >
+              <span>Configurar Mercado Pago</span>
+              <ArrowRight className="w-4 h-4" />
+            </button>
+          )}
+        </div>
+      </section>
+
+      <MercadoPagoConnectModal
+        isOpen={mpModalOpen}
+        onClose={() => setMpModalOpen(false)}
+        returnTo={effectiveReturnTo}
+      />
+    </>
+  );
+}
+
+export default ActivationNextStepCard;

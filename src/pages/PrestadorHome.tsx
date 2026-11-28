@@ -8,6 +8,7 @@ import { getStatusRules, STATUS_THEMES } from "@/lib/statusRules";
 import GuidedOnboarding from "@/components/app/GuidedOnboarding";
 import MototaxiIncomingRideListener from "@/components/prestador/MototaxiIncomingRideListener";
 import CarroIncomingRideListener from "@/components/prestador/CarroIncomingRideListener";
+import { ActivationNextStepCard } from "@/components/ActivationNextStepCard";
 
 import { useTheme } from "@/hooks/useTheme";
 
@@ -526,6 +527,9 @@ const PrestadorHome = () => {
           </button>
         </div>
       </section>
+
+      {/* Trilha de Ativação Progressiva (1 passo por vez) */}
+      <ActivationNextStepCard returnTo="/app/prestador/home" className="mt-5" />
 
       {/* Ganhos Resumo - Clicável */}
       <button

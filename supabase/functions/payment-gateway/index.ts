@@ -750,29 +750,27 @@ async function resolveGodparentSplitContext(
   }
 
   const godparentIds = [godparentTomadorId, godparentPrestadorId].filter(Boolean) as string[];
-  const pixByUser = new Map<string, boolean>();
+  const mpConnectedByUser = new Map<string, boolean>();
   if (godparentIds.length > 0) {
-    const [{ data: gpUsers }, { data: gpProfiles }] = await Promise.all([
-      adminClient().from("usuarios").select("id, chave_pix").in("id", godparentIds),
-      adminClient().from("profiles").select("id, pix_key").in("id", godparentIds),
-    ]);
-    for (const gp of gpUsers || []) {
-      if (String(gp.chave_pix || "").trim()) pixByUser.set(gp.id, true);
-    }
-    for (const pr of gpProfiles || []) {
-      if (String(pr.pix_key || "").trim()) pixByUser.set(pr.id, true);
+    const { data: mpAccounts } = await adminClient()
+      .from("marketplace_accounts")
+      .select("user_id")
+      .in("user_id", godparentIds)
+      .eq("status", "CONNECTED");
+    for (const acc of mpAccounts || []) {
+      if (acc.user_id) mpConnectedByUser.set(acc.user_id, true);
     }
   }
 
   const statusRepasseTomador = !godparentTomadorId
     ? "nao_aplicavel"
-    : pixByUser.get(godparentTomadorId)
+    : mpConnectedByUser.get(godparentTomadorId)
       ? "pendente_repasse"
       : "contingenciado";
 
   const statusRepassePrestador = !godparentPrestadorId
     ? "nao_aplicavel"
-    : pixByUser.get(godparentPrestadorId)
+    : mpConnectedByUser.get(godparentPrestadorId)
       ? "pendente_repasse"
       : "contingenciado";
 
@@ -1162,6 +1160,24 @@ async function handleExchangeOAuthCode(req: Request, body: Record<string, any>, 
       : null,
     updated_at: now.toISOString(),
   }).eq("id", connection.id);
+
+  // Sincroniza flag legada possui_mercadopago e libera automaticamente comissões contingenciadas (Opção A)
+  try {
+    await adminClient()
+      .from("usuarios")
+      .update({ possui_mercadopago: true, updated_at: now.toISOString() })
+      .eq("id", canonicalUserId);
+  } catch (syncErr) {
+    console.warn("[payment-gateway] Aviso ao sincronizar usuarios.possui_mercadopago:", syncErr);
+  }
+
+  try {
+    await adminClient().rpc("release_my_godparent_contingency", {
+      p_user_id: canonicalUserId,
+    });
+  } catch (releaseErr) {
+    console.warn("[payment-gateway] Aviso ao liberar contingência de apadrinhamento:", releaseErr);
+  }
 
   return json(req, {
     success: true,
