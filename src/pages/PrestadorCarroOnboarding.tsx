@@ -25,6 +25,8 @@ import PrimaryButtonLight from "@/components/prestador/PrimaryButtonLight";
 import { maskCPF } from "@/utils/masks";
 import { supabase } from "@/lib/supabase";
 import { toast } from "sonner";
+import { useKycVault } from "@/hooks/useKycVault";
+import { KycReusedDocBadge } from "@/components/KycReusedDocBadge";
 
 const maskPlate = (v: string) =>
   v
@@ -53,12 +55,14 @@ const UploadArea = ({
   optional = false,
   file,
   existingUrl,
+  isReusedFromVault = false,
   onFile,
 }: {
   label: string;
   optional?: boolean;
   file: File | null;
   existingUrl?: string | null;
+  isReusedFromVault?: boolean;
   onFile: (f: File) => void;
 }) => {
   const inputRef = useRef<HTMLInputElement>(null);
@@ -128,12 +132,16 @@ const UploadArea = ({
           </>
         )}
       </button>
+      {isReusedFromVault && !file && existingUrl && (
+        <KycReusedDocBadge onReplace={() => inputRef.current?.click()} />
+      )}
     </div>
   );
 };
 
 const PrestadorCarroOnboarding = () => {
   const navigate = useNavigate();
+  const { vault } = useKycVault();
   const [activeTab, setActiveTab] = useState("Status KYC");
 
   const [existingKyc, setExistingKyc] = useState<any | null>(null);
@@ -228,6 +236,21 @@ const PrestadorCarroOnboarding = () => {
     });
   }, []);
 
+  // Pré-preenchimento automático do Cofre KYC (estritamente CNH/selfie — NUNCA RG puro de outra categoria)
+  useEffect(() => {
+    if (!vault) return;
+    if (vault.cpf) setCpf((prev) => prev || maskCPF(vault.cpf!));
+    if (vault.gender) setSex((prev) => prev || (vault.gender === "feminino" || vault.gender === "F" ? "F" : "M"));
+    if (vault.cnh_categoria) setCnhCategoria((prev) => prev || vault.cnh_categoria!);
+  }, [vault]);
+
+  const effectiveCnhFrenteUrl = existingKyc?.cnh_frente_url || vault?.cnh_frente_url || null;
+  const effectiveCnhVersoUrl = existingKyc?.cnh_verso_url || vault?.cnh_verso_url || null;
+  const effectiveSelfieUrl = existingKyc?.selfie_url || vault?.selfie_url || null;
+  const isReusedCnhFrente = Boolean(!existingKyc?.cnh_frente_url && vault?.cnh_frente_url);
+  const isReusedCnhVerso = Boolean(!existingKyc?.cnh_verso_url && vault?.cnh_verso_url);
+  const isReusedSelfie = Boolean(!existingKyc?.selfie_url && vault?.selfie_url);
+
   const uploadDoc = async (file: File, docType: string, userId: string): Promise<string | null> => {
     try {
       const ext = file.name.split(".").pop() || "jpg";
@@ -306,9 +329,9 @@ const PrestadorCarroOnboarding = () => {
         carroPhotoUrl,
         carroInternoPhotoUrl,
       ] = await Promise.all([
-        cnhFront ? uploadDoc(cnhFront, "cnh_frente", user.id) : Promise.resolve(existingKyc?.cnh_frente_url || null),
-        cnhBack ? uploadDoc(cnhBack, "cnh_verso", user.id) : Promise.resolve(existingKyc?.cnh_verso_url || null),
-        selfie ? uploadDoc(selfie, "selfie", user.id) : Promise.resolve(existingKyc?.selfie_url || null),
+        cnhFront ? uploadDoc(cnhFront, "cnh_frente", user.id) : Promise.resolve(effectiveCnhFrenteUrl),
+        cnhBack ? uploadDoc(cnhBack, "cnh_verso", user.id) : Promise.resolve(effectiveCnhVersoUrl),
+        selfie ? uploadDoc(selfie, "selfie", user.id) : Promise.resolve(effectiveSelfieUrl),
         crlvFile ? uploadDoc(crlvFile, "crlv", user.id) : Promise.resolve(existingKyc?.crlv_url || null),
         carroFile ? uploadDoc(carroFile, "foto_carro", user.id) : Promise.resolve(existingKyc?.carro_photo_url || null),
         carroInternoFile
@@ -649,9 +672,27 @@ const PrestadorCarroOnboarding = () => {
         {activeTab === "Docs Condutor" && (
           <div className="space-y-3">
             <h2 className="font-display text-[18px] font-bold text-white">Documentos do Condutor</h2>
-            <UploadArea label="CNH — Frente" file={cnhFront} existingUrl={existingKyc?.cnh_frente_url} onFile={setCnhFront} />
-            <UploadArea label="CNH — Verso" file={cnhBack} existingUrl={existingKyc?.cnh_verso_url} onFile={setCnhBack} />
-            <UploadArea label="Selfie segurando a CNH" file={selfie} existingUrl={existingKyc?.selfie_url} onFile={setSelfie} />
+            <UploadArea
+              label="CNH — Frente"
+              file={cnhFront}
+              existingUrl={effectiveCnhFrenteUrl}
+              isReusedFromVault={isReusedCnhFrente}
+              onFile={setCnhFront}
+            />
+            <UploadArea
+              label="CNH — Verso"
+              file={cnhBack}
+              existingUrl={effectiveCnhVersoUrl}
+              isReusedFromVault={isReusedCnhVerso}
+              onFile={setCnhBack}
+            />
+            <UploadArea
+              label="Selfie segurando a CNH"
+              file={selfie}
+              existingUrl={effectiveSelfieUrl}
+              isReusedFromVault={isReusedSelfie}
+              onFile={setSelfie}
+            />
           </div>
         )}
 

@@ -22,6 +22,8 @@ import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { maskCPF, maskPhone } from "@/utils/masks";
 import { supabase } from "@/lib/supabase";
 import { toast } from "sonner";
+import { useKycVault } from "@/hooks/useKycVault";
+import { KycReusedDocBadge } from "@/components/KycReusedDocBadge";
 
 const BAIRROS_UBATUBA = [
   "Centro",
@@ -88,6 +90,7 @@ type TabKey = (typeof TABS)[number];
 const DiaristaOnboardingPage = () => {
   const navigate = useNavigate();
   const user = useCurrentUser();
+  const { vault } = useKycVault();
   const [activeTab, setActiveTab] = useState<TabKey>("Dados & KYC");
 
   // Mandatory KYC & profile fields
@@ -141,6 +144,7 @@ const DiaristaOnboardingPage = () => {
   const [calcM2, setCalcM2] = useState("");
 
   const [existingKycStatus, setExistingKycStatus] = useState<string>("none");
+  const [reusedDocs, setReusedDocs] = useState<Record<string, boolean>>({});
   const [uploadingKey, setUploadingKey] = useState<UploadKey | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
@@ -277,6 +281,59 @@ const DiaristaOnboardingPage = () => {
     };
   }, [user.uid, user.name, user.cpf]);
 
+  // Reaproveitamento automático do Cofre KYC (Diaristas aceita RG ou CNH + comprovante)
+  useEffect(() => {
+    if (!vault || loadingMateriais) return;
+    if (vault.nome) setNome((prev) => prev || vault.nome!);
+    if (vault.cpf) setCpf((prev) => prev || maskCPF(vault.cpf!));
+    if (vault.telefone) setTelefone((prev) => prev || maskPhone(vault.telefone!));
+    if (vault.chave_pix) setChavePix((prev) => prev || vault.chave_pix!);
+    if (vault.mei_cnpj) setMeiCnpj((prev) => prev || vault.mei_cnpj!);
+    if (vault.gender) {
+      const normalizedGender =
+        vault.gender === "feminino" || vault.gender === "F"
+          ? "feminino"
+          : vault.gender === "masculino" || vault.gender === "M"
+            ? "masculino"
+            : null;
+      if (normalizedGender) setSexo((prev) => prev || normalizedGender);
+    }
+
+    const vaultFrente = vault.rg_cnh_frente_url || vault.cnh_frente_url;
+    const vaultVerso = vault.rg_cnh_verso_url || vault.cnh_verso_url;
+    const vaultSelfie = vault.selfie_url;
+    const vaultComp = vault.comprovante_residencia_url;
+
+    setRgFrenteUrl((prev) => {
+      if (!prev && vaultFrente) {
+        setReusedDocs((r) => ({ ...r, rg_frente: true }));
+        return vaultFrente;
+      }
+      return prev;
+    });
+    setRgVersoUrl((prev) => {
+      if (!prev && vaultVerso) {
+        setReusedDocs((r) => ({ ...r, rg_verso: true }));
+        return vaultVerso;
+      }
+      return prev;
+    });
+    setSelfieUrl((prev) => {
+      if (!prev && vaultSelfie) {
+        setReusedDocs((r) => ({ ...r, selfie: true }));
+        return vaultSelfie;
+      }
+      return prev;
+    });
+    setComprovanteResidenciaUrl((prev) => {
+      if (!prev && vaultComp) {
+        setReusedDocs((r) => ({ ...r, comprovante_residencia: true }));
+        return vaultComp;
+      }
+      return prev;
+    });
+  }, [vault, loadingMateriais]);
+
   const handleUpload = async (key: UploadKey, e: ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file || !user.uid) return;
@@ -301,6 +358,7 @@ const DiaristaOnboardingPage = () => {
       if (key === "comprovante_residencia") setComprovanteResidenciaUrl(storedUrl);
       if (key === "antecedentes") setAntecedentesPhotoUrl(storedUrl);
       if (key === "certificado") setCertificadoPhotoUrl(storedUrl);
+      setReusedDocs((prev) => ({ ...prev, [key]: false }));
 
       toast.success("Documento enviado com segurança ✓");
     } catch (err: any) {
@@ -456,50 +514,57 @@ const DiaristaOnboardingPage = () => {
     const isUploading = uploadingKey === key;
     const done = Boolean(currentUrl);
     return (
-      <label
-        key={key}
-        style={{
-          display: "flex",
-          alignItems: "center",
-          gap: 12,
-          padding: 14,
-          borderRadius: 12,
-          cursor: "pointer",
-          background: done ? "rgba(0,255,102,0.08)" : "var(--prestador-card)",
-          border: `1px solid ${done ? "rgba(0,255,102,0.35)" : "var(--prestador-border)"}`,
-        }}
-      >
-        <div
+      <div key={key}>
+        <label
           style={{
-            width: 40,
-            height: 40,
-            borderRadius: 10,
-            background: done ? "rgba(0,255,102,0.18)" : "rgba(255,255,255,0.06)",
             display: "flex",
             alignItems: "center",
-            justifyContent: "center",
-            flexShrink: 0,
+            gap: 12,
+            padding: 14,
+            borderRadius: 12,
+            cursor: "pointer",
+            background: done ? "rgba(0,255,102,0.08)" : "var(--prestador-card)",
+            border: `1px solid ${done ? "rgba(0,255,102,0.35)" : "var(--prestador-border)"}`,
           }}
         >
-          {done ? <CheckCircle2 size={20} color="#00FF66" /> : key === "selfie" ? <Camera size={20} color="#A1A1AA" /> : <UploadCloud size={20} color="#A1A1AA" />}
-        </div>
-        <div style={{ flex: 1, minWidth: 0 }}>
-          <p style={{ fontFamily: "DM Sans", fontSize: 13, fontWeight: 600, color: "#FFFFFF", margin: 0 }}>
-            {label} {required ? <span style={{ color: "#F5A623" }}>*</span> : <span style={{ color: "#A1A1AA", fontWeight: 400 }}>(opcional)</span>}
-          </p>
-          <p style={{ fontFamily: "DM Sans", fontSize: 11, color: done ? "#00FF66" : "#A1A1AA", margin: "2px 0 0" }}>
-            {isUploading ? "Enviando..." : done ? "Arquivo enviado ✓ (toque para trocar)" : description}
-          </p>
-        </div>
-        <input
-          type="file"
-          accept="image/*,.pdf"
-          aria-label={label}
-          onChange={(e) => handleUpload(key, e)}
-          disabled={isUploading}
-          style={{ display: "none" }}
-        />
-      </label>
+          <div
+            style={{
+              width: 40,
+              height: 40,
+              borderRadius: 10,
+              background: done ? "rgba(0,255,102,0.18)" : "rgba(255,255,255,0.06)",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              flexShrink: 0,
+            }}
+          >
+            {done ? <CheckCircle2 size={20} color="#00FF66" /> : key === "selfie" ? <Camera size={20} color="#A1A1AA" /> : <UploadCloud size={20} color="#A1A1AA" />}
+          </div>
+          <div style={{ flex: 1, minWidth: 0 }}>
+            <p style={{ fontFamily: "DM Sans", fontSize: 13, fontWeight: 600, color: "#FFFFFF", margin: 0 }}>
+              {label} {required ? <span style={{ color: "#F5A623" }}>*</span> : <span style={{ color: "#A1A1AA", fontWeight: 400 }}>(opcional)</span>}
+            </p>
+            <p style={{ fontFamily: "DM Sans", fontSize: 11, color: done ? "#00FF66" : "#A1A1AA", margin: "2px 0 0" }}>
+              {isUploading ? "Enviando..." : done ? "Arquivo enviado ✓ (toque para trocar)" : description}
+            </p>
+          </div>
+          <input
+            id={`dia-upload-${key}`}
+            type="file"
+            accept="image/*,.pdf"
+            aria-label={label}
+            onChange={(e) => handleUpload(key, e)}
+            disabled={isUploading}
+            style={{ display: "none" }}
+          />
+        </label>
+        {reusedDocs[key] && done && (
+          <KycReusedDocBadge
+            onReplace={() => document.getElementById(`dia-upload-${key}`)?.click()}
+          />
+        )}
+      </div>
     );
   };
 

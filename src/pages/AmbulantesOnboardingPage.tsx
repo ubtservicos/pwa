@@ -18,6 +18,8 @@ import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { maskCPF, maskPhone } from "@/utils/masks";
 import Toast from "@/components/auth/Toast";
 import { useSimpleToast } from "@/hooks/useToast2";
+import { useKycVault } from "@/hooks/useKycVault";
+import { KycReusedDocBadge } from "@/components/KycReusedDocBadge";
 
 const PRAIAS_UBATUBA = [
   "Praia Grande",
@@ -60,6 +62,7 @@ type UploadFieldKey =
 export default function AmbulantesOnboardingPage() {
   const navigate = useNavigate();
   const user = useCurrentUser();
+  const { vault } = useKycVault();
   const { toast, showToast } = useSimpleToast();
 
   // Mandatory identity & operational fields
@@ -89,6 +92,7 @@ export default function AmbulantesOnboardingPage() {
   const [meiCnpj, setMeiCnpj] = useState("");
 
   const [existingKycStatus, setExistingKycStatus] = useState<string>("none");
+  const [reusedDocs, setReusedDocs] = useState<Record<string, boolean>>({});
   const [uploadingKey, setUploadingKey] = useState<UploadFieldKey | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [loadingInitial, setLoadingInitial] = useState(true);
@@ -160,6 +164,41 @@ export default function AmbulantesOnboardingPage() {
     };
   }, [user.uid, user.name]);
 
+  // Reaproveitamento automático do Cofre KYC (Ambulantes aceita RG ou CNH)
+  useEffect(() => {
+    if (!vault || loadingInitial) return;
+    if (vault.cpf) setCpf((prev) => prev || maskCPF(vault.cpf!));
+    if (vault.telefone) setTelefone((prev) => prev || maskPhone(vault.telefone!));
+    if (vault.chave_pix) setChavePix((prev) => prev || vault.chave_pix!);
+    if (vault.mei_cnpj) setMeiCnpj((prev) => prev || vault.mei_cnpj!);
+
+    const vaultFrente = vault.rg_cnh_frente_url || vault.cnh_frente_url;
+    const vaultVerso = vault.rg_cnh_verso_url || vault.cnh_verso_url;
+    const vaultSelfie = vault.selfie_url;
+
+    setRgFrenteUrl((prev) => {
+      if (!prev && vaultFrente) {
+        setReusedDocs((r) => ({ ...r, rg_frente: true }));
+        return vaultFrente;
+      }
+      return prev;
+    });
+    setRgVersoUrl((prev) => {
+      if (!prev && vaultVerso) {
+        setReusedDocs((r) => ({ ...r, rg_verso: true }));
+        return vaultVerso;
+      }
+      return prev;
+    });
+    setSelfieUrl((prev) => {
+      if (!prev && vaultSelfie) {
+        setReusedDocs((r) => ({ ...r, selfie: true }));
+        return vaultSelfie;
+      }
+      return prev;
+    });
+  }, [vault, loadingInitial]);
+
   const toggleModalidade = (mod: "entrega" | "retirada") => {
     setModalidades((prev) => {
       if (prev.includes(mod)) {
@@ -195,6 +234,7 @@ export default function AmbulantesOnboardingPage() {
       if (key === "alvara_photo") setAlvaraPhotoUrl(storedRef);
       if (key === "vigilancia_photo") setVigilanciaPhotoUrl(storedRef);
       if (key === "estrutura_photo") setEstruturaPhotoUrl(storedRef);
+      setReusedDocs((prev) => ({ ...prev, [key]: false }));
 
       showToast("Arquivo enviado com segurança ✓");
     } catch (err: any) {
@@ -388,36 +428,43 @@ export default function AmbulantesOnboardingPage() {
                   { key: "selfie" as const, label: "Selfie segurando o documento *", value: selfieUrl },
                 ] as const
               ).map((doc) => (
-                <label
-                  key={doc.key}
-                  className="flex items-center justify-between gap-3 border border-dashed rounded-xl px-3.5 py-3 bg-[#09090B] cursor-pointer transition-colors"
-                  style={{ borderColor: doc.value ? "#0DB87E" : "#27272A" }}
-                >
-                  <div className="flex items-center gap-2.5 min-w-0">
-                    {doc.value ? (
-                      <CheckCircle2 size={18} className="text-[#0DB87E] shrink-0" />
-                    ) : (
-                      <Camera size={18} className="text-zinc-400 shrink-0" />
-                    )}
-                    <div className="min-w-0">
-                      <p className="text-xs font-semibold text-white truncate">{doc.label}</p>
-                      <p className="text-[11px] text-zinc-400">
-                        {uploadingKey === doc.key
-                          ? "Enviando..."
-                          : doc.value
-                            ? "Documento anexado ✓"
-                            : "Toque para fotografar ou enviar"}
-                      </p>
+                <div key={doc.key}>
+                  <label
+                    className="flex items-center justify-between gap-3 border border-dashed rounded-xl px-3.5 py-3 bg-[#09090B] cursor-pointer transition-colors"
+                    style={{ borderColor: doc.value ? "#0DB87E" : "#27272A" }}
+                  >
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      {doc.value ? (
+                        <CheckCircle2 size={18} className="text-[#0DB87E] shrink-0" />
+                      ) : (
+                        <Camera size={18} className="text-zinc-400 shrink-0" />
+                      )}
+                      <div className="min-w-0">
+                        <p className="text-xs font-semibold text-white truncate">{doc.label}</p>
+                        <p className="text-[11px] text-zinc-400">
+                          {uploadingKey === doc.key
+                            ? "Enviando..."
+                            : doc.value
+                              ? "Documento anexado ✓"
+                              : "Toque para fotografar ou enviar"}
+                        </p>
+                      </div>
                     </div>
-                  </div>
-                  <UploadCloud size={18} className="text-zinc-400 shrink-0" />
-                  <input
-                    type="file"
-                    accept="image/*,application/pdf"
-                    onChange={(ev) => handleUpload(doc.key, ev)}
-                    className="hidden"
-                  />
-                </label>
+                    <UploadCloud size={18} className="text-zinc-400 shrink-0" />
+                    <input
+                      id={`amb-upload-${doc.key}`}
+                      type="file"
+                      accept="image/*,application/pdf"
+                      onChange={(ev) => handleUpload(doc.key, ev)}
+                      className="hidden"
+                    />
+                  </label>
+                  {reusedDocs[doc.key] && doc.value && (
+                    <KycReusedDocBadge
+                      onReplace={() => document.getElementById(`amb-upload-${doc.key}`)?.click()}
+                    />
+                  )}
+                </div>
               ))}
             </div>
           </section>

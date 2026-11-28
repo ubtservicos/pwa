@@ -32,6 +32,8 @@ import { maskPhone } from "@/utils/masks";
 import { supabase } from "@/lib/supabase";
 import { buildReferralLink } from "@/lib/referralLink";
 import { BAIRROS_LIST, PRAIAS_LIST } from "@/constants/ubatubaLocations";
+import { useActivationStatus } from "@/hooks/useActivationStatus";
+import { MercadoPagoConnectModal } from "@/components/MercadoPagoConnectModal";
 
 const Field = ({
   label,
@@ -180,7 +182,9 @@ const passwordStrength = (s: string) => {
 const ConfigPerfilPage = () => {
   const t = useTheme();
   const user = useCurrentUser();
+  const { status: activationStatus } = useActivationStatus();
   const navigate = useNavigate();
+  const [mpModalOpen, setMpModalOpen] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
   const [avatar, setAvatar] = useState<string | null>(null);
   const [copiedLink, setCopiedLink] = useState(false);
@@ -1035,7 +1039,52 @@ const ConfigPerfilPage = () => {
               </button>
             </div>
           )}
+
+          {referralLinkEnabled && activationStatus && !activationStatus.step3_mp_connected && (
+            <div
+              data-testid="referral-option-a-notice"
+              style={{
+                marginTop: 6,
+                padding: "12px 14px",
+                borderRadius: 12,
+                background: "rgba(9,9,11,0.55)",
+                border: "1px solid rgba(0,230,118,0.28)",
+                display: "flex",
+                flexDirection: "column",
+                gap: 10,
+                textAlign: "left",
+              }}
+            >
+              <p style={{ fontFamily: "DM Sans", fontSize: 12, color: t.text, opacity: 0.85, margin: 0, lineHeight: "1.45" }}>
+                <strong style={{ color: "#00E676" }}>Seu link já está ativo!</strong> Você já pode divulgar para amigos e comércios. Suas comissões de apadrinhamento ficam reservadas com segurança e serão liberadas assim que você vincular sua conta Mercado Pago.
+              </p>
+              <button
+                type="button"
+                onClick={() => setMpModalOpen(true)}
+                style={{
+                  width: "100%",
+                  padding: "10px 12px",
+                  borderRadius: 10,
+                  background: "rgba(0,230,118,0.14)",
+                  border: "1px solid rgba(0,230,118,0.4)",
+                  color: "#00E676",
+                  fontFamily: "Syne",
+                  fontSize: 12,
+                  fontWeight: 700,
+                  cursor: "pointer",
+                }}
+              >
+                Vincular Mercado Pago agora
+              </button>
+            </div>
+          )}
         </div>
+
+        <MercadoPagoConnectModal
+          isOpen={mpModalOpen}
+          onClose={() => setMpModalOpen(false)}
+          returnTo="/app/config/perfil"
+        />
 
         {/* Trocar Senha */}
         <div style={{ marginTop: 24 }}>

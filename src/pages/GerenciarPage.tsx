@@ -39,7 +39,7 @@ import {
   isSettledPaymentStatus,
   deduplicatePaymentHistory,
 } from "@/services/PaymentHistoryService";
-import MercadoPagoOnboardingCard from "@/components/finance/MercadoPagoOnboardingCard";
+import { MercadoPagoConnectModal } from "@/components/MercadoPagoConnectModal";
 
 const GREEN = "#0DB87E";
 
@@ -203,11 +203,13 @@ const GerenciarPage = () => {
   const [draftEnd, setDraftEnd] = useState<string>("");
   const [dbTransactions, setDbTransactions] = useState<Transaction[]>([]);
   const [loading, setLoading] = useState(true);
+  const [mpModalOpen, setMpModalOpen] = useState(false);
   const [referralSummary, setReferralSummary] = useState<{
     possui_chave_pix: boolean;
     chave_pix_atual: string | null;
     tipo_chave_pix: string | null;
     possui_mercadopago: boolean;
+    mp_connected?: boolean;
     total_contingenciado: number;
   } | null>(null);
 
@@ -534,21 +536,68 @@ const GerenciarPage = () => {
           })}
         </div>
 
-        {/* Alert Gamer/Bets Expansível no Topo — Mercado Pago & Chave PIX */}
-        {user.uid && referralSummary && (
-          <MercadoPagoOnboardingCard
-            userId={user.uid}
-            possuiMercadoPago={Boolean(referralSummary.possui_mercadopago)}
-            possuiChavePix={Boolean(referralSummary.possui_chave_pix)}
-            chavePixAtual={referralSummary.chave_pix_atual}
-            tipoChavePix={referralSummary.tipo_chave_pix}
-            saldoContingenciado={Number(referralSummary.total_contingenciado || 0)}
-            isDarkTheme={t.isDark}
-            onStatusChange={(possui) =>
-              setReferralSummary((prev) => (prev ? { ...prev, possui_mercadopago: possui } : prev))
-            }
-            onPixSaved={() => reloadReferralSummary(user.uid!)}
-          />
+        {/* Alerta Opção A — Contingência Real por OAuth Mercado Pago */}
+        {user.uid && referralSummary && referralSummary.mp_connected === false && (
+          <div
+            data-testid="gerenciar-mp-contingency-alert"
+            style={{
+              marginTop: 14,
+              padding: "16px",
+              borderRadius: 16,
+              background: "#121215",
+              border: "1px solid rgba(0,230,118,0.35)",
+              display: "flex",
+              flexDirection: "column",
+              gap: 10,
+            }}
+          >
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+              <span style={{ fontFamily: "Syne", fontSize: 14, fontWeight: 700, color: "#FFFFFF" }}>
+                Comissões de Apadrinhamento Reservadas
+              </span>
+              {Number(referralSummary.total_contingenciado || 0) > 0 && (
+                <span
+                  style={{
+                    fontFamily: "DM Sans",
+                    fontSize: 12,
+                    fontWeight: 700,
+                    color: "#00E676",
+                    background: "rgba(0,230,118,0.12)",
+                    border: "1px solid rgba(0,230,118,0.3)",
+                    borderRadius: 999,
+                    padding: "2px 10px",
+                  }}
+                >
+                  {formatBRLNumber(Number(referralSummary.total_contingenciado || 0))} retido
+                </span>
+              )}
+            </div>
+            <p style={{ fontFamily: "DM Sans", fontSize: 12.5, color: "#A1A1AA", margin: 0, lineHeight: 1.45 }}>
+              {Number(referralSummary.total_contingenciado || 0) > 0
+                ? `Você possui ${formatBRLNumber(Number(referralSummary.total_contingenciado || 0))} em comissões de apadrinhamento reservadas com segurança. Vincule sua conta Mercado Pago para liberar automaticamente o saldo para repasse.`
+                : "Suas comissões de apadrinhamento ficam reservadas com segurança e serão liberadas automaticamente assim que você vincular sua conta Mercado Pago."}
+            </p>
+            <button
+              type="button"
+              onClick={() => setMpModalOpen(true)}
+              style={{
+                width: "100%",
+                padding: "11px 14px",
+                borderRadius: 12,
+                background: "#00E676",
+                color: "#09090B",
+                border: "none",
+                fontFamily: "Syne",
+                fontSize: 12.5,
+                fontWeight: 800,
+                textTransform: "uppercase",
+                letterSpacing: "0.5px",
+                cursor: "pointer",
+              }}
+            >
+              Vincular Mercado Pago agora
+            </button>
+          </div>
         )}
 
         {/* Summary grid */}
@@ -912,6 +961,12 @@ const GerenciarPage = () => {
           Cancelar
         </button>
       </BottomSheet>
+
+      <MercadoPagoConnectModal
+        isOpen={mpModalOpen}
+        onClose={() => setMpModalOpen(false)}
+        returnTo="/app/gerenciar"
+      />
     </div>
   );
 };
