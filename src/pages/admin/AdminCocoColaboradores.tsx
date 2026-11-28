@@ -24,6 +24,7 @@ import { Card, PrimaryButton, GhostButton } from "@/components/admin/ui";
 import { useAdminToast } from "@/components/admin/AdminToast";
 import { supabase } from "@/lib/supabase";
 import { useNavigate } from "react-router-dom";
+import { useCurrentUser } from "@/hooks/useCurrentUser";
 
 export type ColaboradorPerfil = "prestador" | "colaborador_administrativo" | "alta_gestao";
 export type ColaboradorStatusAprovacao = "pendente" | "aprovado" | "rejeitado";
@@ -105,9 +106,11 @@ const PERFIL_META: Record<
 export default function AdminCocoColaboradores() {
   const toast = useAdminToast();
   const navigate = useNavigate();
+  const currentUser = useCurrentUser();
 
   const [colaboradores, setColaboradores] = useState<ColaboradorCoco[]>([]);
-  const [ubtAccounts, setUbtAccounts] = useState<UbtAccountOption[]>([]);
+  const [ubtAccounts] = useState<UbtAccountOption[]>([]);
+  const [canManageAltaGestao, setCanManageAltaGestao] = useState<boolean>(false);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [search, setSearch] = useState("");
@@ -184,25 +187,34 @@ export default function AdminCocoColaboradores() {
     }
   };
 
-  const fetchUbtAccounts = async () => {
-    try {
-      const { data, error } = await supabase
-        .from("usuarios")
-        .select("id, nome, email, telefone, referral_code, role")
-        .order("nome", { ascending: true })
-        .limit(400);
-
-      if (!error && data) {
-        setUbtAccounts(data as UbtAccountOption[]);
+  useEffect(() => {
+    const checkAltaGestao = async () => {
+      const role = String(currentUser.role || "").toLowerCase();
+      if (
+        ["super_admin", "superadmin", "admin", "cocoecia", "cocoecia-dirigentes"].includes(role) ||
+        currentUser.email === "ubt.servicos@gmail.com"
+      ) {
+        setCanManageAltaGestao(true);
+        return;
       }
-    } catch (err) {
-      console.warn("[AdminCocoColaboradores] Erro ao carregar contas UBT:", err);
-    }
-  };
+      if (currentUser.uid) {
+        const { data: ownColab } = await supabase
+          .from("coco_colaboradores")
+          .select("perfil, is_ativo, status_aprovacao")
+          .eq("user_id", currentUser.uid)
+          .eq("is_ativo", true)
+          .eq("status_aprovacao", "aprovado")
+          .maybeSingle();
+        setCanManageAltaGestao(ownColab?.perfil === "alta_gestao");
+      } else {
+        setCanManageAltaGestao(false);
+      }
+    };
+    checkAltaGestao();
+  }, [currentUser.uid, currentUser.role, currentUser.email]);
 
   useEffect(() => {
     fetchColaboradores();
-    fetchUbtAccounts();
   }, []);
 
   const resolveSlugAccount = async (rawSlug: string): Promise<UbtAccountOption | null> => {
@@ -1088,7 +1100,7 @@ export default function AdminCocoColaboradores() {
                       <td style={{ padding: "16px 20px" }}>
                         <button
                           type="button"
-                          disabled={isToggling}
+                          disabled={isToggling || (c.perfil === "alta_gestao" && !canManageAltaGestao)}
                           onClick={() => handleToggleStatus(c.id, c.is_ativo)}
                           style={{
                             border: "none",
@@ -1098,8 +1110,11 @@ export default function AdminCocoColaboradores() {
                             borderRadius: 999,
                             fontSize: 12,
                             fontWeight: 700,
-                            cursor: isToggling ? "wait" : "pointer",
-                            opacity: isToggling ? 0.6 : 1,
+                            cursor:
+                              isToggling || (c.perfil === "alta_gestao" && !canManageAltaGestao)
+                                ? "not-allowed"
+                                : "pointer",
+                            opacity: isToggling || (c.perfil === "alta_gestao" && !canManageAltaGestao) ? 0.5 : 1,
                             transition: "opacity 150ms",
                           }}
                         >
@@ -1109,6 +1124,11 @@ export default function AdminCocoColaboradores() {
 
                       {/* Ações */}
                       <td style={{ padding: "16px 20px", textAlign: "right" }}>
+                        {c.perfil === "alta_gestao" && !canManageAltaGestao ? (
+                          <span style={{ fontSize: 11, color: "var(--admin-muted)" }}>
+                            Restrito à Alta Gestão
+                          </span>
+                        ) : (
                         <div style={{ display: "inline-flex", gap: 6, alignItems: "center" }}>
                           {c.status_aprovacao === "pendente" && (
                             <>
@@ -1175,6 +1195,7 @@ export default function AdminCocoColaboradores() {
                             {isDeleting ? <Loader2 size={16} className="animate-spin" /> : <Trash2 size={16} />}
                           </button>
                         </div>
+                        )}
                       </td>
                     </tr>
                   );
@@ -1435,7 +1456,10 @@ export default function AdminCocoColaboradores() {
                   Perfil de Acesso *
                 </label>
                 <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-                  {(["prestador", "colaborador_administrativo", "alta_gestao"] as ColaboradorPerfil[]).map((pKey) => {
+                  {(canManageAltaGestao
+                    ? (["prestador", "colaborador_administrativo", "alta_gestao"] as ColaboradorPerfil[])
+                    : (["prestador", "colaborador_administrativo"] as ColaboradorPerfil[])
+                  ).map((pKey) => {
                     const meta = PERFIL_META[pKey];
                     const selected = perfil === pKey;
                     return (

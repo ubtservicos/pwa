@@ -77,6 +77,7 @@ export default function AdminClientesPage() {
   const [ambulantesMap, setAmbulantesMap] = useState<Map<string, any>>(new Map());
   const [diaristasMap, setDiaristasMap] = useState<Map<string, any>>(new Map());
   const [caminhoesMap, setCaminhoesMap] = useState<Map<string, any>>(new Map());
+  const [cocoColabsMap, setCocoColabsMap] = useState<Map<string, any>>(new Map());
   const [loading, setLoading] = useState(true);
 
   const [tab, setTab] = useState<Tab>("todos");
@@ -129,6 +130,7 @@ export default function AdminClientesPage() {
           ambRes,
           diaristasRes,
           caminhoesRes,
+          cocoColabsRes,
           waitlistRes,
         ] = await Promise.allSettled([
           supabase.from("profiles").select("*"),
@@ -137,6 +139,7 @@ export default function AdminClientesPage() {
           supabase.from("prestador_ambulante").select("user_id, nome_comercial, kyc_status, praia_referencia, delivery_fee, possui_alvara, alvara_verificado, is_online"),
           supabase.from("diarista_perfis").select("user_id, kyc_status, valor_por_m2, bairros_atendimento, rating, total_servicos, is_online"),
           supabase.from("coco_caminhoes").select("prestador_id, plate, status_aprovacao, is_online"),
+          supabase.from("coco_colaboradores").select("user_id, perfil, status_aprovacao, is_ativo"),
           supabase
             .from("waitlist")
             .select("id, email, telefone, user_id, cadastro_completo, status, referral_code, referral_slug, slug, padrinho_id, tipo_cadastro, cnpj, chave_pix, pix_chave, tipo_chave_pix, data_nascimento"),
@@ -175,6 +178,14 @@ export default function AdminClientesPage() {
           caminhoesRes.value.data.forEach((c: any) => cMap.set(c.prestador_id, c));
         }
         setCaminhoesMap(cMap);
+
+        const ccMap = new Map<string, any>();
+        if (cocoColabsRes.status === "fulfilled" && cocoColabsRes.value.data) {
+          cocoColabsRes.value.data.forEach((cc: any) => {
+            if (cc.user_id) ccMap.set(cc.user_id, cc);
+          });
+        }
+        setCocoColabsMap(ccMap);
 
         if (waitlistRes.status === "fulfilled" && waitlistRes.value.data) {
           setDbWaitlist(waitlistRes.value.data);
@@ -234,6 +245,7 @@ export default function AdminClientesPage() {
         const ambulante = ambulantesMap.get(u.id);
         const diarista = diaristasMap.get(u.id);
         const caminhao = caminhoesMap.get(u.id);
+        const cocoColab = cocoColabsMap.get(u.id);
 
         const services: string[] = [];
         if (moto && moto.kyc_status === "approved") {
@@ -251,7 +263,8 @@ export default function AdminClientesPage() {
         const isColab =
           u.role === "cocoecia-colaborador" ||
           u.role === "cocoecia-dirigentes" ||
-          u.role === "cocoecia";
+          u.role === "cocoecia" ||
+          (cocoColab && cocoColab.status_aprovacao === "aprovado" && cocoColab.is_ativo !== false);
         if (isColab || (caminhao && caminhao.status_aprovacao === "approved")) {
           services.push("Reciclagem");
         }

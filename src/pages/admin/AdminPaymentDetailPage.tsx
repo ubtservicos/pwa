@@ -320,8 +320,8 @@ export default function AdminPaymentDetailPage() {
 📊 *Status:* ${payment.status === "approved" || payment.status === "captured" ? "✅ APROVADO / LIQUIDADO" : "⏳ PENDENTE"}
 
 👤 *Tomador (Cliente):* ${tomName}
-${payment.service_type === "carro" ? "🚗" : payment.service_type === "ambulante" ? "🥥" : payment.service_type === "diarista" ? "✨" : "🛵"} *Prestador (${payment.service_type === "ambulante" ? "Ambulante" : payment.service_type === "diarista" ? "Diarista" : "Motorista"}):* ${prestName}
-🏷️ *Serviço:* ${payment.service_type === "carro" ? "Carros UBT" : payment.service_type === "ambulante" ? "Ambulantes UBT" : payment.service_type === "diarista" ? "Diária Diaristas UBT" : "Mototáxi UBT"}
+${payment.service_type === "carro" ? "🚗" : payment.service_type === "ambulante" ? "🥥" : payment.service_type === "diarista" ? "✨" : payment.service_type === "coco" ? "♻️" : "🛵"} *Prestador (${payment.service_type === "ambulante" ? "Ambulante" : payment.service_type === "diarista" ? "Diarista" : payment.service_type === "coco" ? "Côco & Cia" : "Motorista"}):* ${prestName}
+🏷️ *Serviço:* ${payment.service_type === "carro" ? "Carros UBT" : payment.service_type === "ambulante" ? "Ambulantes UBT" : payment.service_type === "diarista" ? "Diária Diaristas UBT" : payment.service_type === "coco" ? "Côco & Cia" : "Mototáxi UBT"}
 
 💰 *VALOR BRUTO:* ${formatBR(payment.total_amount)}
 💵 *Taxa Plataforma Retida:* ${formatBR(appFee)}

@@ -23,6 +23,7 @@ import { useGeolocation } from "@/hooks/useGeolocation";
 import { trackEvent } from "@/services/AnalyticsService";
 import { logSystem } from "@/services/LoggingService";
 import Toast from "@/components/auth/Toast";
+import { resolveCocoPontoPhotoUrl } from "@/utils/cocoStorage";
 
 interface CaminhaoVinculado {
   id: string;
@@ -79,8 +80,23 @@ const CocoOnlinePage = () => {
   const [myLocation, setMyLocation] = useState({ lat: -23.4332, lng: -45.0834 });
   const [collectionsToday, setCollectionsToday] = useState(0);
   const [selectedPonto, setSelectedPonto] = useState<PontoOperacional | null>(null);
+  const [selectedPhotoUrl, setSelectedPhotoUrl] = useState<string | null>(null);
   const [confirmingId, setConfirmingId] = useState<string | null>(null);
   const [mounted, setMounted] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    if (!selectedPonto?.fotoUrl) {
+      setSelectedPhotoUrl(null);
+      return;
+    }
+    resolveCocoPontoPhotoUrl(selectedPonto.fotoUrl).then((url) => {
+      if (active) setSelectedPhotoUrl(url);
+    });
+    return () => {
+      active = false;
+    };
+  }, [selectedPonto?.id, selectedPonto?.fotoUrl]);
 
   const { coords: geoCoords } = useGeolocation(isOnline);
 
@@ -114,7 +130,9 @@ const CocoOnlinePage = () => {
       const colabId = colabData?.id || null;
       const isAdminOrGestao =
         user.role === "admin" ||
+        user.role === "super_admin" ||
         user.role === "superadmin" ||
+        user.role === "cocoecia" ||
         user.role === "cocoecia-dirigentes" ||
         colabData?.perfil === "alta_gestao";
 
@@ -236,7 +254,7 @@ const CocoOnlinePage = () => {
           if (error) console.warn("Erro ao atualizar GPS do caminhão:", error.message);
         });
     }
-  }, [isOnline, geoCoords, activeCaminhaoId]);
+  }, [isOnline, geoCoords?.lat, geoCoords?.lng, activeCaminhaoId]);
 
   const toggleOnline = async () => {
     if (!activeCaminhaoId) return;
@@ -519,7 +537,7 @@ const CocoOnlinePage = () => {
             ))}
           </div>
         )}
-        <Toast message={toastState.message} visible={toastState.visible} />
+        <Toast message={toastState.msg} visible={toastState.visible} />
       </div>
     );
   }
@@ -781,6 +799,22 @@ const CocoOnlinePage = () => {
               </div>
             )}
 
+            {selectedPhotoUrl && (
+              <div style={{ marginTop: 10 }}>
+                <img
+                  src={selectedPhotoUrl}
+                  alt="Foto do ponto de descarte"
+                  style={{
+                    width: "100%",
+                    maxHeight: 180,
+                    objectFit: "cover",
+                    borderRadius: 12,
+                    border: "1px solid rgba(16,185,129,0.28)",
+                  }}
+                />
+              </div>
+            )}
+
             <div style={{ display: "flex", gap: 8, marginTop: 12 }}>
               <a
                 href={`https://www.google.com/maps/dir/?api=1&destination=${selectedPonto.lat},${selectedPonto.lng}`}
@@ -981,7 +1015,7 @@ const CocoOnlinePage = () => {
         </div>
       </div>
 
-      <Toast message={toastState.message} visible={toastState.visible} />
+      <Toast message={toastState.msg} visible={toastState.visible} />
     </div>
   );
 };

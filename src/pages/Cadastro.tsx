@@ -200,7 +200,26 @@ const Cadastro = () => {
     logSystem("INFO", "AUTH", "signup_submit", "started", undefined, undefined, undefined, { email: values.email });
     
     try {
-      const referral = searchParams.get("ref") || "";
+      const referral = (searchParams.get("ref") || "").trim();
+      const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+      let resolvedPadrinhoId: string | null = null;
+      if (referral) {
+        if (uuidPattern.test(referral)) {
+          resolvedPadrinhoId = referral;
+        } else if (typeof (supabase as any).rpc === "function") {
+          try {
+            const { data: resolvedUuid } = await (supabase as any).rpc(
+              "resolve_padrinho_by_vanity_slug",
+              { p_slug: referral },
+            );
+            if (typeof resolvedUuid === "string" && uuidPattern.test(resolvedUuid)) {
+              resolvedPadrinhoId = resolvedUuid;
+            }
+          } catch (refErr) {
+            console.warn("[Cadastro] Erro ao resolver slug do padrinho:", refErr);
+          }
+        }
+      }
 
       const { data, error } = await supabase.auth.signUp({
         email: values.email,
@@ -211,7 +230,8 @@ const Cadastro = () => {
             cpf: values.perfil === "associacao" ? null : values.cpf,
             telefone: values.telefone,
             pix: values.perfil === "associacao" ? null : values.pix,
-            padrinho_id: referral || null,
+            padrinho_id: resolvedPadrinhoId,
+            referral_slug: referral || null,
           }
         }
       });
@@ -219,7 +239,7 @@ const Cadastro = () => {
       if (error) throw error;
 
       const duration = Date.now() - startTime;
-      logSystem("INFO", "AUTH", "signup_submit", "success", duration, undefined, undefined, { email: values.email, referral });
+      logSystem("INFO", "AUTH", "signup_submit", "success", duration, undefined, undefined, { email: values.email, referral, resolvedPadrinhoId });
 
       if (data?.user) {
         trackEvent("signup_completed", { method: "email" }, data.user.id);
@@ -235,7 +255,7 @@ const Cadastro = () => {
           telefone: values.telefone,
           chave_pix: values.perfil === "associacao" ? null : values.pix,
           status: "pending", // Created as pending for administrative review
-          padrinho_id: referral || null,
+          padrinho_id: resolvedPadrinhoId,
           bairro_moradia: (values.perfil === "tomador" || values.perfil === "mototaxista") ? values.bairro_moradia : null,
           bairro_trabalho: values.perfil === "tomador" ? values.bairro_trabalho : null,
           praias_frequenta: values.perfil === "tomador" ? values.praias_frequentadas : null,

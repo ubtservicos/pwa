@@ -106,6 +106,7 @@ export default function AdminClienteDetailPage() {
   const [ambulante, setAmbulante] = useState<any | null>(null);
   const [diarista, setDiarista] = useState<any | null>(null);
   const [caminhao, setCaminhao] = useState<any | null>(null);
+  const [cocoColab, setCocoColab] = useState<any | null>(null);
   const [associacaoNome, setAssociacaoNome] = useState<string | null>(null);
   const [padrinhoNome, setPadrinhoNome] = useState<string | null>(null);
   const [mpAccountInfo, setMpAccountInfo] = useState<MpAccountInfo | null>(null);
@@ -160,6 +161,7 @@ export default function AdminClienteDetailPage() {
           ambRes,
           diaristaRes,
           caminhaoRes,
+          cocoColabRes,
           provAssocRes,
           membAssocRes,
           mpAccountRes,
@@ -170,6 +172,7 @@ export default function AdminClienteDetailPage() {
           supabase.from("prestador_ambulante").select("nome_comercial, kyc_status, praia_referencia, ponto_referencia, delivery_fee, modalidades, possui_alvara, alvara_verificado, alvara_numero, possui_vigilancia_sanitaria, tipo_estrutura, is_online").eq("user_id", id).maybeSingle(),
           supabase.from("diarista_perfis").select("nome, kyc_status, valor_por_m2, valor_minimo, bairros_atendimento, endereco, rating, total_servicos, is_online, anos_experiencia, leva_kit_proprio, atende_pets, antecedentes_verificado, mei_cnpj").eq("user_id", id).maybeSingle(),
           supabase.from("coco_caminhoes").select("plate, status_aprovacao").eq("prestador_id", id).maybeSingle(),
+          supabase.from("coco_colaboradores").select("id, nome, perfil, status_aprovacao, is_ativo, ubt_slug").eq("user_id", id).maybeSingle(),
           supabase.from("provider_associations").select("association_id").eq("provider_id", id).maybeSingle(),
           supabase.from("associacao_membros").select("association_id").eq("prestador_id", id).maybeSingle(),
           supabase
@@ -187,6 +190,7 @@ export default function AdminClienteDetailPage() {
         const ambData = ambRes.status === "fulfilled" ? ambRes.value.data : null;
         const diaristaData = diaristaRes.status === "fulfilled" ? diaristaRes.value.data : null;
         const caminhaoData = caminhaoRes.status === "fulfilled" ? caminhaoRes.value.data : null;
+        const cocoColabData = cocoColabRes.status === "fulfilled" ? cocoColabRes.value.data : null;
         const provAssoc = provAssocRes.status === "fulfilled" ? provAssocRes.value.data : null;
         const membAssoc = membAssocRes.status === "fulfilled" ? membAssocRes.value.data : null;
         const mpAccounts = mpAccountRes.status === "fulfilled" ? mpAccountRes.value.data || [] : [];
@@ -241,6 +245,7 @@ export default function AdminClienteDetailPage() {
         setCarro(carroData);
         setAmbulante(ambData);
         setCaminhao(caminhaoData);
+        setCocoColab(cocoColabData);
         setDiarista(diaristaData);
         setAssociacaoNome(assocName);
         setPadrinhoNome(padrinhoLabel);
@@ -301,7 +306,8 @@ export default function AdminClienteDetailPage() {
     const isColab =
       dbUser.role === "cocoecia-colaborador" ||
       dbUser.role === "cocoecia-dirigentes" ||
-      dbUser.role === "cocoecia";
+      dbUser.role === "cocoecia" ||
+      (cocoColab && cocoColab.status_aprovacao === "aprovado" && cocoColab.is_ativo !== false);
 
     const services: string[] = [];
     if (mototaxi && mototaxi.kyc_status === "approved") {
@@ -432,7 +438,7 @@ export default function AdminClienteDetailPage() {
       blockedReason,
       isBlockedActive: isUserBlockedActive({ isBlocked, blockedUntil }),
     };
-  }, [dbUser, dbProfile, dbWaitlist, mototaxi, carro, diarista, caminhao, associacaoNome, padrinhoNome, mpAccountInfo]);
+  }, [dbUser, dbProfile, dbWaitlist, mototaxi, carro, ambulante, diarista, caminhao, cocoColab, associacaoNome, padrinhoNome, mpAccountInfo]);
 
   const handleSaveReferralCode = async () => {
     if (!id) return;
@@ -957,6 +963,37 @@ export default function AdminClienteDetailPage() {
                         <span className="text-amber-400 font-semibold">✓ Atende Pets</span>
                       )}
                       {diarista.mei_cnpj && <span>MEI: <strong>{diarista.mei_cnpj}</strong></span>}
+                    </div>
+                  </div>
+                )}
+
+                {cocoColab && (
+                  <div className="p-3 rounded-xl bg-[#09090B] border border-emerald-500/30 space-y-1.5">
+                    <div className="flex items-center justify-between gap-2 flex-wrap">
+                      <span className="inline-flex items-center gap-1.5 text-xs font-bold text-emerald-400">
+                        ♻️ Côco &amp; Cia
+                      </span>
+                      <div className="flex items-center gap-1.5">
+                        <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-zinc-900 border border-zinc-700 text-zinc-200">
+                          Vínculo: {cocoColab.status_aprovacao || "aprovado"}
+                        </span>
+                        <span className={`text-[10px] font-semibold px-2 py-0.5 rounded ${cocoColab.is_ativo !== false ? "bg-emerald-500/15 text-emerald-400" : "bg-zinc-900 text-zinc-400"}`}>
+                          {cocoColab.is_ativo !== false ? "Ativo" : "Inativo"}
+                        </span>
+                      </div>
+                    </div>
+                    <div className="text-xs text-zinc-300 flex flex-wrap gap-x-3 gap-y-1">
+                      <span>
+                        Papel:{" "}
+                        <strong className="text-zinc-100">
+                          {cocoColab.perfil === "alta_gestao"
+                            ? "Alta Gestão (Admin Côco & Cia)"
+                            : cocoColab.perfil === "colaborador_administrativo"
+                              ? "Colaborador Administrativo"
+                              : "Prestador de Campo"}
+                        </strong>
+                      </span>
+                      {cocoColab.ubt_slug && <span>Slug: <strong className="font-mono">{cocoColab.ubt_slug}</strong></span>}
                     </div>
                   </div>
                 )}

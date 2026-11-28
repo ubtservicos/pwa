@@ -63,7 +63,7 @@ const BASELINE_VOLUME = 54200.00;
 // Hardcoded entities for the collective donations
 const ENTITIES = [
   { name: "Lar dos Velhinhos de Ubatuba", sigla: "LVU", weight: 0.50, color: "#9B59B6" },
-  { name: "Recicla Ubatuba Coletivo", sigla: "RUC", weight: 0.30, color: "#2B6EE8" },
+  { name: "Côco & Cia (Logística Reversa)", sigla: "C&C", weight: 0.30, color: "#2B6EE8" },
   { name: "Santa Casa de Ubatuba", sigla: "SCU", weight: 0.20, color: "#0DB87E" }
 ];
 

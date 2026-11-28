@@ -83,17 +83,20 @@ export function paymentToTransaction(row: PaymentHistoryRow): Transaction {
   const isCarro = normalizedServiceType === "carro";
   const isAmbulante = normalizedServiceType === "ambulante";
   const isDiarista = normalizedServiceType === "diarista";
-  const baseDesc = isDiarista
-    ? "Diária Diaristas UBT"
-    : isAmbulante
-      ? "Pedido Ambulantes UBT"
-      : isCarro
-        ? row.ride_type === "entrega"
-          ? "Entrega Carros UBT"
-          : "Corrida Carros UBT"
-        : row.ride_type === "entrega"
-          ? "Entrega Mototáxi UBT"
-          : "Corrida Mototáxi UBT";
+  const isCoco = normalizedServiceType === "coco";
+  const baseDesc = isCoco
+    ? "Côco & Cia"
+    : isDiarista
+      ? "Diária Diaristas UBT"
+      : isAmbulante
+        ? "Pedido Ambulantes UBT"
+        : isCarro
+          ? row.ride_type === "entrega"
+            ? "Entrega Carros UBT"
+            : "Corrida Carros UBT"
+          : row.ride_type === "entrega"
+            ? "Entrega Mototáxi UBT"
+            : "Corrida Mototáxi UBT";
 
   return {
     id: row.payment_id,

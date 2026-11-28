@@ -100,15 +100,19 @@ export default function CocoSmartBanner({ currentAddress, onCtaClick }: CocoSmar
 
         const normalizedUser = normalizeBairro(userBairro);
 
-        // 3. Procurar match do bairro do usuário na agenda
-        let matchedItem = allSchedules.find((item) => {
-          const normItem = normalizeBairro(item.bairro_nome);
-          return (
-            normItem === normalizedUser ||
-            normItem.includes(normalizedUser) ||
-            (normalizedUser.length >= 3 && normalizedUser.includes(normItem))
-          );
-        });
+        // 3. Procurar match do bairro do usuário na agenda (somente quando o bairro foi informado)
+        let matchedItem =
+          normalizedUser.length >= 2
+            ? allSchedules.find((item) => {
+                const normItem = normalizeBairro(item.bairro_nome);
+                if (!normItem) return false;
+                return (
+                  normItem === normalizedUser ||
+                  normItem.includes(normalizedUser) ||
+                  (normalizedUser.length >= 3 && normalizedUser.includes(normItem))
+                );
+              })
+            : undefined;
 
         // 4. Se não houver match direto pelo bairro do usuário, buscar escalas de amanhã ou de hoje
         if (!matchedItem) {

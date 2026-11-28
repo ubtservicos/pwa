@@ -56,6 +56,7 @@ export default function AdminOperacoesPage() {
     activePedidos: 0,
     activeAgendamentos: 0,
     activeCaminhoes: 0,
+    pendingCocoPontos: 0,
     activeAmbulantes: 0,
     highRiskRides: 0
   });
@@ -125,10 +126,36 @@ export default function AdminOperacoesPage() {
           id: payload.new?.id || Math.random().toString(),
           timestamp: new Date().toISOString(),
           source: "reciclagem",
-          event: `Caminhão de Coleta ${payload.new?.nome || "Côco"} ${payload.eventType === "INSERT" ? "entrou em serviço" : payload.eventType === "DELETE" ? "saiu de serviço" : "atualizou telemetria"}.`,
+          event: `Caminhão de Coleta ${payload.new?.apelido || payload.new?.nome || "Côco"} ${payload.eventType === "INSERT" ? "entrou em serviço" : payload.eventType === "DELETE" ? "saiu de serviço" : "atualizou telemetria"}.`,
           payload: payload.new || payload.old
         };
         setLiveLogs(prev => [newLog, ...prev.slice(0, 19)]);
+      })
+      .subscribe();
+
+    const channelCocoPontos = supabase
+      .channel("realtime-coco-pontos-log")
+      .on("postgres_changes", { event: "*", schema: "public", table: "coco_pontos" }, (payload: any) => {
+        if (payload.eventType === "INSERT" && payload.new?.status === "aguardando") {
+          setStats((prev) => ({ ...prev, pendingCocoPontos: prev.pendingCocoPontos + 1 }));
+        } else if (payload.eventType === "UPDATE") {
+          if (payload.old?.status === "aguardando" && payload.new?.status !== "aguardando") {
+            setStats((prev) => ({ ...prev, pendingCocoPontos: Math.max(0, prev.pendingCocoPontos - 1) }));
+          } else if (payload.old?.status !== "aguardando" && payload.new?.status === "aguardando") {
+            setStats((prev) => ({ ...prev, pendingCocoPontos: prev.pendingCocoPontos + 1 }));
+          }
+        } else if (payload.eventType === "DELETE" && payload.old?.status === "aguardando") {
+          setStats((prev) => ({ ...prev, pendingCocoPontos: Math.max(0, prev.pendingCocoPontos - 1) }));
+        }
+
+        const newLog: LiveLogItem = {
+          id: `coco-pt-${payload.new?.id || payload.old?.id || Math.random().toString()}`,
+          timestamp: new Date().toISOString(),
+          source: "reciclagem",
+          event: `Ponto Côco & Cia ${payload.eventType === "INSERT" ? "registrado" : payload.eventType === "UPDATE" ? `atualizado para ${payload.new?.status}` : "removido"}.`,
+          payload: payload.new || payload.old,
+        };
+        setLiveLogs((prev) => [newLog, ...prev.slice(0, 19)]);
       })
       .subscribe();
 
@@ -208,6 +235,7 @@ export default function AdminOperacoesPage() {
       supabase.removeChannel(channelPedidos);
       supabase.removeChannel(channelDiaristas);
       supabase.removeChannel(channelCaminhoes);
+      supabase.removeChannel(channelCocoPontos);
       supabase.removeChannel(channelAmbulantes);
       supabase.removeChannel(channelCorridas);
     };
@@ -220,6 +248,7 @@ export default function AdminOperacoesPage() {
         { count: pedCount },
         { count: agCount },
         { count: camCount },
+        { count: cocoPontosCount },
         { count: ambCount },
         { count: riskCount },
         { count: carroRiskCount },
@@ -229,6 +258,7 @@ export default function AdminOperacoesPage() {
         supabase.from("pedidos").select("*", { count: "exact", head: true }).in("status", ["pending", "confirmed", "preparing", "ready"]),
         supabase.from("diarista_agendamentos").select("*", { count: "exact", head: true }).in("status", ["pending_confirm", "confirmed", "in_progress"]),
         supabase.from("coco_caminhoes").select("*", { count: "exact", head: true }),
+        supabase.from("coco_pontos").select("*", { count: "exact", head: true }).eq("status", "aguardando"),
         supabase.from("ambulante_sessions").select("*", { count: "exact", head: true }).eq("is_online", true),
         supabase.from("mototaxi_corridas").select("*", { count: "exact", head: true }).in("risk_level", ["risk_high", "risk_medium"]),
         supabase.from("carro_corridas").select("*", { count: "exact", head: true }).in("risk_level", ["risk_high", "risk_medium"]),
@@ -247,6 +277,7 @@ export default function AdminOperacoesPage() {
         activePedidos: pedCount || 0,
         activeAgendamentos: agCount || 0,
         activeCaminhoes: camCount || 0,
+        pendingCocoPontos: cocoPontosCount || 0,
         activeAmbulantes: ambCount || 0,
         highRiskRides: (riskCount || 0) + (carroRiskCount || 0)
       });
@@ -397,12 +428,15 @@ export default function AdminOperacoesPage() {
         <Card style={{ padding: 20 }}>
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
             <span style={{ fontSize: 11, fontWeight: 600, color: "var(--admin-muted)", textTransform: "uppercase", letterSpacing: 1 }}>
-              Veículos Reciclagem
+              Côco &amp; Cia (Frota / Pontos)
             </span>
             <Truck size={20} color="#0DB87E" />
           </div>
           <div style={{ fontFamily: "Syne", fontSize: 32, fontWeight: 700, color: "var(--admin-text)", marginTop: 12 }}>
-            {loading ? "..." : stats.activeCaminhoes}
+            {loading ? "..." : `${stats.activeCaminhoes} / ${stats.pendingCocoPontos}`}
+          </div>
+          <div style={{ fontSize: 11, color: "var(--admin-subtle)", marginTop: 4 }}>
+            {stats.pendingCocoPontos} ponto(s) aguardando coleta
           </div>
         </Card>
       </div>

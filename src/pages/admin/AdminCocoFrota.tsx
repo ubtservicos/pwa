@@ -315,11 +315,10 @@ export default function AdminCocoFrota() {
 
   const handleAprovar = async (
     id: string,
-    prestadorId: string | null | undefined,
+    _prestadorId: string | null | undefined,
     truckName: string,
-    role?: string
+    _role?: string
   ) => {
-    const finalRole = role || "cocoecia-colaborador";
     try {
       const { error } = await supabase
         .from("coco_caminhoes")
@@ -330,10 +329,6 @@ export default function AdminCocoFrota() {
         .eq("id", id);
       if (error) throw error;
 
-      if (prestadorId) {
-        await supabase.from("usuarios").update({ role: finalRole }).eq("id", prestadorId);
-        await supabase.from("profiles").update({ role: finalRole }).eq("id", prestadorId);
-      }
       toast.show(`Vinculação do caminhão "${truckName}" aprovada com sucesso!`);
       fetchCaminhoes();
     } catch (err: any) {

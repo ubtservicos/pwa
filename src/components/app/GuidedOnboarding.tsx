@@ -57,12 +57,14 @@ export default function GuidedOnboarding({ role, onClose }: GuidedOnboardingProp
           icon: Bike,
           iconColor: "#2B6EE8"
         },
-        {
-          title: "Ubatuba Limpa com a Côco & Cia 🌱",
-          description: "Descarte seus recicláveis de maneira correta! Marque um ponto de coleta de descarte no mapa e os caminhões da Côco & Cia vão buscar.",
-          icon: Recycle,
-          iconColor: "#10B981"
-        },
+        ...(isVerticalEnabled("coco_cia")
+          ? [{
+              title: "Ubatuba Limpa com a Côco & Cia 🌱",
+              description: "Descarte seus recicláveis de maneira correta! Marque um ponto de coleta de descarte no mapa e os caminhões da Côco & Cia vão buscar.",
+              icon: Recycle,
+              iconColor: "#10B981"
+            }]
+          : []),
         ...(isVerticalEnabled("diaristas")
           ? [{
               title: "Diaristas Certificadas 🧹",

@@ -83,11 +83,13 @@ export default function AdminCocoAgenda() {
         .select("*")
         .order("bairro_nome", { ascending: true });
 
-      if (!error && data && data.length > 0) {
+      if (!error && Array.isArray(data)) {
         setAgendas(data);
+      } else if (error) {
+        toast.show(`Erro ao carregar escalas: ${error.message}`);
       }
-    } catch (e) {
-      console.warn("Offline fallback para escala de bairros:", e);
+    } catch (e: any) {
+      toast.show(`Erro de conexão ao carregar escalas: ${e?.message || "tente novamente."}`);
     } finally {
       setLoading(false);
     }
@@ -129,8 +131,7 @@ export default function AdminCocoAgenda() {
     setSaving(true);
     try {
       if (editingAgenda) {
-        // Atualizar janela existente
-        const { error } = await supabase
+        const { data, error } = await supabase
           .from("coco_agenda_bairros")
           .update({
             bairro_nome: agendaBairroNome,
@@ -138,13 +139,15 @@ export default function AdminCocoAgenda() {
             horario_inicio: agendaHoraInicio,
             horario_fim: agendaHoraFim
           })
-          .eq("id", editingAgenda.id);
+          .eq("id", editingAgenda.id)
+          .select("id")
+          .maybeSingle();
 
         if (error) throw error;
+        if (!data) throw new Error("Nenhuma escala atualizada. Verifique suas permissões.");
         toast.show(`Escala de ${agendaBairroNome} atualizada com sucesso!`);
       } else {
-        // Inserir nova rota
-        const { error } = await supabase
+        const { data, error } = await supabase
           .from("coco_agenda_bairros")
           .insert([{
             bairro_nome: agendaBairroNome,
@@ -152,36 +155,20 @@ export default function AdminCocoAgenda() {
             horario_inicio: agendaHoraInicio,
             horario_fim: agendaHoraFim,
             is_active: true
-          }]);
+          }])
+          .select("id")
+          .single();
 
         if (error) throw error;
+        if (!data) throw new Error("Falha ao confirmar inserção no banco de dados.");
         toast.show(`Bairro ${agendaBairroNome} adicionado à escala de coleta!`);
       }
 
       setIsAgendaModalOpen(false);
-      fetchAgendas();
+      await fetchAgendas();
     } catch (err: any) {
-      // Fallback local
-      if (editingAgenda) {
-        setAgendas(prev => prev.map(a => a.id === editingAgenda.id ? {
-          ...a,
-          bairro_nome: agendaBairroNome,
-          dia_semana: agendaDiaSemana,
-          horario_inicio: agendaHoraInicio,
-          horario_fim: agendaHoraFim
-        } : a));
-      } else {
-        setAgendas(prev => [...prev, {
-          id: `local-${Date.now()}`,
-          bairro_nome: agendaBairroNome,
-          dia_semana: agendaDiaSemana,
-          horario_inicio: agendaHoraInicio,
-          horario_fim: agendaHoraFim,
-          is_active: true
-        }]);
-      }
-      toast.show("Escala salva localmente.");
-      setIsAgendaModalOpen(false);
+      console.error("[AdminCocoAgenda] Erro ao salvar escala:", err);
+      toast.show(`Erro ao salvar escala no banco: ${err?.message || "verifique sua conexão."}`);
     } finally {
       setSaving(false);
     }
@@ -192,15 +179,19 @@ export default function AdminCocoAgenda() {
     setAgendas(prev => prev.map(a => a.id === id ? { ...a, is_active: nextStatus } : a));
 
     try {
-      const { error } = await supabase
+      const { data, error } = await supabase
         .from("coco_agenda_bairros")
         .update({ is_active: nextStatus })
-        .eq("id", id);
+        .eq("id", id)
+        .select("id")
+        .maybeSingle();
       if (error) throw error;
+      if (!data) throw new Error("Alteração não aplicada no banco.");
       toast.show(`Status da rota ${nextStatus ? "ativado" : "pausado"} com sucesso!`);
-      fetchAgendas();
-    } catch {
-      toast.show(`Status atualizado localmente para ${nextStatus ? "Ativo" : "Pausado"}.`);
+      await fetchAgendas();
+    } catch (err: any) {
+      setAgendas(prev => prev.map(a => a.id === id ? { ...a, is_active: currentStatus } : a));
+      toast.show(`Erro ao atualizar status da rota: ${err?.message || "tente novamente."}`);
     }
   };
 
@@ -208,16 +199,17 @@ export default function AdminCocoAgenda() {
     if (!window.confirm(`Tem certeza que deseja remover "${bairroNome}" da rota de coleta?`)) return;
 
     try {
-      const { error } = await supabase
+      const { data, error } = await supabase
         .from("coco_agenda_bairros")
         .delete()
-        .eq("id", id);
+        .eq("id", id)
+        .select("id");
       if (error) throw error;
+      if (!data || data.length === 0) throw new Error("Exclusão não aplicada no banco.");
       toast.show(`Bairro ${bairroNome} removido da escala.`);
-      fetchAgendas();
-    } catch {
-      setAgendas(prev => prev.filter(a => a.id !== id));
-      toast.show("Bairro removido localmente.");
+      await fetchAgendas();
+    } catch (err: any) {
+      toast.show(`Erro ao remover bairro: ${err?.message || "verifique sua conexão."}`);
     }
   };
 

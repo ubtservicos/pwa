@@ -21,28 +21,51 @@ export default function AdminCocoCaptacao() {
   const [slug, setSlug] = useState("cocoecia");
   const [savedSlug, setSavedSlug] = useState("cocoecia");
   const [slugStatus, setSlugStatus] = useState<"idle" | "saving" | "saved">("idle");
-  const [pixKey, setPixKey] = useState("contato@cocoecia.ubatuba.sp.gov.br");
+  const [pixKey, setPixKey] = useState("");
+  const [apadrinhadosCount, setApadrinhadosCount] = useState<number>(0);
   const [loading, setLoading] = useState(true);
 
-  // Carregar slug e config do Supabase
+  const fetchApadrinhadosCount = async (targetSlug: string) => {
+    if (!targetSlug || typeof (supabase as any).rpc !== "function") {
+      setApadrinhadosCount(0);
+      return;
+    }
+    try {
+      const { data: ownerUuid } = await (supabase as any).rpc(
+        "resolve_padrinho_by_vanity_slug",
+        { p_slug: targetSlug },
+      );
+      if (typeof ownerUuid === "string" && ownerUuid) {
+        const { count } = await supabase
+          .from("usuarios")
+          .select("id", { count: "exact", head: true })
+          .eq("padrinho_id", ownerUuid);
+        setApadrinhadosCount(Number(count || 0));
+      } else {
+        setApadrinhadosCount(0);
+      }
+    } catch {
+      setApadrinhadosCount(0);
+    }
+  };
+
+  // Carregar slug, config e contagem real de apadrinhados do Supabase
   useEffect(() => {
     const fetchConfig = async () => {
       try {
-        const { data, error } = await supabase
+        const { data } = await supabase
           .from("coco_config")
           .select("vanity_slug, pix_key")
           .limit(1)
           .maybeSingle();
 
-        if (data) {
-          if (data.vanity_slug) {
-            setSlug(data.vanity_slug);
-            setSavedSlug(data.vanity_slug);
-          }
-          if (data.pix_key) {
-            setPixKey(data.pix_key);
-          }
+        const effectiveSlug = String(data?.vanity_slug || "cocoecia").trim() || "cocoecia";
+        setSlug(effectiveSlug);
+        setSavedSlug(effectiveSlug);
+        if (data?.pix_key) {
+          setPixKey(data.pix_key);
         }
+        await fetchApadrinhadosCount(effectiveSlug);
       } catch (e) {
         console.warn("Erro ao buscar coco_config para captação:", e);
       } finally {
@@ -101,6 +124,7 @@ export default function AdminCocoCaptacao() {
 
       setSavedSlug(slug);
       setSlugStatus("saved");
+      await fetchApadrinhadosCount(slug);
       toast.show("Slug oficial da Côco & Cia atualizado com sucesso!");
       setTimeout(() => setSlugStatus("idle"), 3000);
     } catch (err: any) {
@@ -148,8 +172,31 @@ export default function AdminCocoCaptacao() {
           </h1>
         </div>
         <p style={{ fontFamily: "DM Sans", fontSize: 14, color: "var(--admin-subtle)", margin: 0 }}>
-          Gerencie o link de indicação exclusivo da Côco & Cia (/cadastro?ref=slug) e gere materiais de divulgação impressos e digitais.
+          Gerencie o link de indicação exclusivo da Côco &amp; Cia (/cadastro?ref=slug) e acompanhe os cadastros apadrinhados.
         </p>
+        <div
+          style={{
+            marginTop: 14,
+            display: "inline-flex",
+            alignItems: "center",
+            gap: 10,
+            padding: "8px 14px",
+            borderRadius: 12,
+            background: "rgba(13,184,126,0.12)",
+            border: "1px solid rgba(13,184,126,0.32)",
+            fontFamily: "DM Sans",
+            fontSize: 13,
+            color: "var(--admin-text)",
+          }}
+        >
+          <Sparkles size={15} color="#0DB87E" />
+          <span>
+            Usuários apadrinhados pelo link oficial:{" "}
+            <strong style={{ color: "#0DB87E", fontFamily: "Syne" }}>
+              {apadrinhadosCount.toLocaleString("pt-BR")}
+            </strong>
+          </span>
+        </div>
       </div>
 
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(360px, 1fr))", gap: 24 }}>

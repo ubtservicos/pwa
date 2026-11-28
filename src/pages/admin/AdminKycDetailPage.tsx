@@ -136,8 +136,6 @@ export default function AdminKycDetailPage() {
     if (diarista?.kyc_status === "pending" && ambulante?.kyc_status !== "pending" && carro?.kyc_status !== "pending" && mototaxi?.kyc_status !== "pending") return "Diaristas";
     if (ambulante?.kyc_status === "pending" && carro?.kyc_status !== "pending" && mototaxi?.kyc_status !== "pending") return "Ambulantes";
     if (carro?.kyc_status === "pending" && mototaxi?.kyc_status !== "pending") return "Carros";
-    const isColab = dbUser.role === "cocoecia-colaborador" || dbUser.role === "cocoecia-dirigentes" || dbUser.role === "cocoecia";
-    if (isColab || caminhaoPlate) return "Reciclagem";
     if (diarista) return "Diaristas";
     if (ambulante && !carro && !mototaxi) return "Ambulantes";
     if (carro && !mototaxi) return "Carros";
@@ -170,13 +168,6 @@ export default function AdminKycDetailPage() {
         return [
           { id: "cnh_a", label: "CNH categoria A ativa com observação EAR (Exerce Ativ. Remunerada)" },
           { id: "crlv_moto", label: "CRLV da motocicleta regularizado e licenciado" },
-        ];
-      case "Reciclagem":
-        return [
-          { id: "rg_responsavel", label: "Documento de Identidade do motorista/responsável válido" },
-          { id: "crlv_caminhao", label: "CRLV do caminhão regularizado" },
-          { id: "ong_vinculo", label: "Declaração de vínculo ativa com a Associação/ONG Côco & Cia" },
-          { id: "pix_valido", label: "Chave Pix cadastrada válida em nome da Associação (Dirigentes)" },
         ];
       default:
         return [
@@ -416,24 +407,6 @@ export default function AdminKycDetailPage() {
         description: "Conta de água, luz ou telefone recente.",
       },
     ];
-
-    if (category === "Reciclagem") {
-      return [
-        ...defaultDocs,
-        {
-          name: "CRLV - Caminhão de Coleta",
-          type: "Documento do Veículo",
-          status: "valid",
-          description: "Licenciamento anual do caminhão cadastrado.",
-        },
-        {
-          name: "Autorização / Vínculo da Associação",
-          type: "Carta Credencial",
-          status: "valid",
-          description: "Autorização oficial emitida pela Côco & Cia.",
-        },
-      ];
-    }
 
     return defaultDocs;
   })();

@@ -101,7 +101,8 @@ const AppHome = () => {
         setLoadingOrders(true);
         const ambulantesActive = isVerticalEnabled("ambulantes");
         const diaristasActive = isVerticalEnabled("diaristas");
-        const [pedidosRes, carrosRes, diaristasRes] = await Promise.all([
+        const cocoActive = isVerticalEnabled("coco_cia");
+        const [pedidosRes, carrosRes, diaristasRes, cocoRes] = await Promise.all([
           ambulantesActive
             ? supabase
                 .from("pedidos")
@@ -124,6 +125,15 @@ const AppHome = () => {
                 .select("id, status, valor_total, data, hora, local, created_at, diarista_id")
                 .eq("tomador_id", user.uid)
                 .in("status", ["pending_confirm", "confirmed", "in_progress", "completed"])
+                .order("created_at", { ascending: false })
+                .limit(5)
+            : Promise.resolve({ data: [], error: null }),
+          cocoActive
+            ? supabase
+                .from("coco_pontos")
+                .select("id, status, address, material, horario_previsto, created_at")
+                .eq("tomador_id", user.uid)
+                .eq("status", "aguardando")
                 .order("created_at", { ascending: false })
                 .limit(5)
             : Promise.resolve({ data: [], error: null }),
@@ -165,6 +175,18 @@ const AppHome = () => {
               created_at: ag.created_at || (ag.data ? `${ag.data}T${ag.hora || "08:00"}:00` : new Date().toISOString()),
               prestador_id: ag.diarista_id,
               delivery_address: [datePart, locObj?.endereco].filter(Boolean).join(" · ") || undefined,
+            });
+          }
+        }
+        if (!cocoRes.error && Array.isArray(cocoRes.data)) {
+          for (const pt of cocoRes.data as any[]) {
+            merged.push({
+              id: pt.id,
+              modalidade: "coco",
+              status: pt.status || "aguardando",
+              total: 0,
+              created_at: pt.created_at || new Date().toISOString(),
+              delivery_address: [pt.address, pt.horario_previsto].filter(Boolean).join(" · ") || undefined,
             });
           }
         }

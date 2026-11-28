@@ -47,11 +47,10 @@ export default function AdminCocoSettings() {
   const [loadingInitial, setLoadingInitial] = useState(true);
 
   // RBAC Permission Logic
-  // Superadmin ('super_admin', 'admin', 'operator') and Alta Gestão ('cocoecia', 'cocoecia-dirigentes') have full financial access.
-  // Colaborador ('cocoecia-colaborador') has restricted Pix / financial view.
+  // Superadmin ('super_admin', 'superadmin', 'admin') e Alta Gestão ('cocoecia', 'cocoecia-dirigentes') têm acesso à Chave PIX.
   const isColaborador = user.role === "cocoecia-colaborador";
   const canManagePix = !isColaborador && (
-    ["super_admin", "admin", "operator", "cocoecia", "cocoecia-dirigentes"].includes(user.role) ||
+    ["super_admin", "superadmin", "admin", "cocoecia", "cocoecia-dirigentes"].includes(user.role) ||
     user.email === "ubt.servicos@gmail.com"
   );
 
@@ -66,21 +65,7 @@ export default function AdminCocoSettings() {
           setNewEmail(authData.user.email);
         }
 
-        // 2. Get Profile data
-        if (user.uid) {
-          const { data: profile } = await supabase
-            .from("profiles")
-            .select("name, phone")
-            .eq("id", user.uid)
-            .maybeSingle();
-
-          if (profile) {
-            if (profile.name) setNomeEntidade(profile.name);
-            if (profile.phone) setTelefone(profile.phone);
-          }
-        }
-
-        // 3. Get Entity Operational Config from coco_config
+        // 2. Get Entity Operational Config exclusively from coco_config (nunca sobrescrever perfil pessoal do admin)
         const { data: config } = await supabase
           .from("coco_config")
           .select("*")
@@ -92,10 +77,6 @@ export default function AdminCocoSettings() {
           if (config.missao) setMissao(config.missao);
           if (config.descricao) setDescricao(config.descricao);
           if (config.logo_url) setLogoUrl(config.logo_url);
-        } else {
-          // Fallback to localStorage pix
-          const localPix = localStorage.getItem("coco_pix_fallback");
-          if (localPix) setPixKey(localPix);
         }
       } catch (err) {
         console.warn("Erro ao carregar configuracoes:", err);
@@ -123,28 +104,19 @@ export default function AdminCocoSettings() {
       const fileName = `logo-${Date.now()}.${fileExt}`;
       const filePath = `logos/${fileName}`;
 
-      // Tenta bucket entidades primeiro, com fallback para public-assets
-      let publicUrl = "";
+      // Upload exclusivo no bucket oficial `entidades` (protegido por is_coco_alta_gestao())
       const { data: uploadData, error: uploadError } = await supabase.storage
         .from("entidades")
         .upload(filePath, file, { upsert: true });
 
-      if (!uploadError && uploadData) {
-        const { data: urlData } = supabase.storage
-          .from("entidades")
-          .getPublicUrl(filePath);
-        publicUrl = urlData.publicUrl;
-      } else {
-        const { data: fallbackUpload, error: fallbackErr } = await supabase.storage
-          .from("public-assets")
-          .upload(filePath, file, { upsert: true });
-
-        if (fallbackErr) throw fallbackErr || uploadError;
-        const { data: fbUrlData } = supabase.storage
-          .from("public-assets")
-          .getPublicUrl(filePath);
-        publicUrl = fbUrlData.publicUrl;
+      if (uploadError || !uploadData) {
+        throw uploadError || new Error("Falha ao enviar logo para o bucket entidades.");
       }
+
+      const { data: urlData } = supabase.storage
+        .from("entidades")
+        .getPublicUrl(filePath);
+      const publicUrl = urlData.publicUrl;
 
       setLogoUrl(publicUrl);
 
@@ -231,32 +203,12 @@ export default function AdminCocoSettings() {
     }
   };
 
-  // Update Operational Settings (Phone, PIX, Entity Name, Mission)
+  // Update Operational Settings exclusively in public.coco_config (NUNCA altera profiles/usuarios do Admin logado)
   const handleUpdateOps = async (e: React.FormEvent) => {
     e.preventDefault();
     setLoadingOps(true);
 
     try {
-      // 1. Update Profile
-      if (user.uid) {
-        await supabase
-          .from("profiles")
-          .update({
-            full_name: nomeEntidade.trim(),
-            phone: telefone.trim(),
-          })
-          .eq("id", user.uid);
-
-        await supabase
-          .from("usuarios")
-          .update({
-            nome: nomeEntidade.trim(),
-            telefone: telefone.trim(),
-          })
-          .eq("id", user.uid);
-      }
-
-      // 2. Update or Insert into coco_config
       const { data: existingConfig } = await supabase
         .from("coco_config")
         .select("id")
@@ -269,7 +221,7 @@ export default function AdminCocoSettings() {
         updated_at: new Date().toISOString(),
       };
 
-      // RBAC: Only update pix_key if authorized
+      // RBAC: Only update pix_key if authorized (Alta Gestão / Superadmin)
       if (canManagePix) {
         configPayload.pix_key = pixKey.trim();
       }
@@ -281,16 +233,13 @@ export default function AdminCocoSettings() {
           .eq("id", existingConfig.id);
         if (error) throw error;
       } else {
-        const { error } = await supabase.from("coco_config").insert([configPayload]);
+        const { error } = await supabase
+          .from("coco_config")
+          .insert([{ id: 1, ...configPayload }]);
         if (error) throw error;
       }
 
-      // 3. Update localStorage fallback if authorized
-      if (canManagePix) {
-        localStorage.setItem("coco_pix_fallback", pixKey.trim());
-      }
-
-      toast.show("Dados operacionais atualizados com sucesso!");
+      toast.show("Configurações da Côco & Cia salvas com sucesso!");
     } catch (err: any) {
       toast.show(`Erro ao salvar dados operacionais: ${err.message}`);
     } finally {

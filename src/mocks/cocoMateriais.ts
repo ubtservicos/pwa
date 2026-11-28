@@ -3,17 +3,30 @@ export interface MaterialCoco {
   nome: string;
   emoji: string;
   cor: string;
+  aliases?: string[];
 }
 
 export const MATERIAIS_COCO: MaterialCoco[] = [
   { id: "plastico", nome: "Plástico", emoji: "♻️", cor: "#2B6EE8" },
   { id: "vidro", nome: "Vidro", emoji: "🫙", cor: "#9B59B6" },
-  { id: "organico", nome: "Orgânico", emoji: "🌱", cor: "#0DB87E" },
-  { id: "metal", nome: "Metal/Lata", emoji: "🥫", cor: "#9399AD" },
-  { id: "papel", nome: "Papel/Papelão", emoji: "📦", cor: "#F5A623" },
-  { id: "misto", nome: "Misto", emoji: "🗑️", cor: "#5B6178" },
+  { id: "papelao", nome: "Papel / Papelão", emoji: "📦", cor: "#F5A623", aliases: ["papel"] },
+  { id: "latinhas", nome: "Metal / Latinhas", emoji: "🥫", cor: "#9399AD", aliases: ["metal", "aluminio"] },
+  { id: "oleo", nome: "Óleo de Cozinha", emoji: "🛢️", cor: "#E67E22" },
+  { id: "coco", nome: "Casca de Côco", emoji: "🥥", cor: "#0DB87E", aliases: ["organico"] },
   { id: "eletronico", nome: "Eletrônico", emoji: "📱", cor: "#E84040" },
+  { id: "misto", nome: "Misto / Recicláveis", emoji: "🗑️", cor: "#5B6178" },
 ];
 
-export const getMaterial = (id: string): MaterialCoco =>
-  MATERIAIS_COCO.find((m) => m.id === id) ?? MATERIAIS_COCO[5];
+export const normalizeMaterialId = (id?: string | null): string => {
+  const clean = String(id || "").toLowerCase().trim();
+  if (!clean) return "misto";
+  const direct = MATERIAIS_COCO.find((m) => m.id === clean);
+  if (direct) return direct.id;
+  const byAlias = MATERIAIS_COCO.find((m) => m.aliases?.includes(clean));
+  return byAlias ? byAlias.id : clean;
+};
+
+export const getMaterial = (id?: string | null): MaterialCoco => {
+  const norm = normalizeMaterialId(id);
+  return MATERIAIS_COCO.find((m) => m.id === norm) ?? MATERIAIS_COCO[MATERIAIS_COCO.length - 1];
+};

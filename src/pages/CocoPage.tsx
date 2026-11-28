@@ -21,22 +21,19 @@ import {
   Calendar,
   AlertTriangle
 } from "lucide-react";
-import { MATERIAIS_COCO, getMaterial } from "@/mocks/cocoMateriais";
-import {
-  MOCK_COCO_CONFIG,
-  type PontoColeta,
-  type CaminhaoCoco,
-} from "@/mocks/cocoMock";
-import { getPinIcon, getTruckIcon, getTruckIconUrl } from "@/utils/cocoIcons";
+import { MATERIAIS_COCO, getMaterial, normalizeMaterialId } from "@/mocks/cocoMateriais";
+import type { PontoColeta, CaminhaoCoco } from "@/mocks/cocoMock";
+import { getTruckIconUrl } from "@/utils/cocoIcons";
 import { TomadorMarker, ColetaMarker, CaminhaoMarker } from "@/lib/mapIcons";
 import { reverseGeocode } from "@/lib/geoService";
-import UBTMap, { UBATUBA_CENTER, isValidLatLng } from "@/components/UBTMap";
+import UBTMap, { MapFlyTo, isValidLatLng } from "@/components/UBTMap";
 import { supabase } from "@/lib/supabase";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { useGeolocation } from "@/hooks/useGeolocation";
 import { validateGeofence } from "@/services/GeofenceService";
 import InAppNotificationBell, { sendInAppNotification } from "@/components/notifications/InAppNotificationBell";
 import CocoSmartBanner from "@/components/notifications/CocoSmartBanner";
+import { uploadCocoPontoPhoto, resolveCocoPontoPhotoUrl, stripHtmlToParagraphs } from "@/utils/cocoStorage";
 
 
 type Tab = "informar" | "acompanhar" | "contribuir";
@@ -93,6 +90,9 @@ const CocoPage = () => {
   const [coordenadas, setCoordenadas] = useState<{ lat: number; lng: number } | null>(null);
   const [materialSel, setMaterialSel] = useState<string | null>(null);
   const [fotoSel, setFotoSel] = useState<string | null>(null);
+  const [fotoFile, setFotoFile] = useState<File | null>(null);
+  const [fotoPreviewUrl, setFotoPreviewUrl] = useState<string | null>(null);
+  const [uploadingPhoto, setUploadingPhoto] = useState(false);
   const [quantidadeEstimada, setQuantidadeEstimada] = useState<string>("");
   const [localArmazenamento, setLocalArmazenamento] = useState<string>("");
   const [dicasMateriais, setDicasMateriais] = useState<Record<string, { titulo: string; conteudo_html: string }>>({});
@@ -104,16 +104,46 @@ const CocoPage = () => {
   const [showManualKey, setShowManualKey] = useState(false);
   const [pontos, setPontos] = useState<PontoColeta[]>([]);
   const [caminhoes, setCaminhoes] = useState<CaminhaoCoco[]>([]);
-  const [pixDoador, setPixDoador] = useState(MOCK_COCO_CONFIG.pixKey);
-  const [bairrosCount, setBairrosCount] = useState(4);
+  const [cocoConfig, setCocoConfig] = useState<{
+    pixKey: string;
+    missao: string;
+    descricao: string;
+    logoUrl: string | null;
+  }>({
+    pixKey: "",
+    missao: "",
+    descricao: "",
+    logoUrl: null,
+  });
+  const [bairrosCount, setBairrosCount] = useState(0);
   const [center, setCenter] = useState(FALLBACK_CENTER);
+  const [mapCamera, setMapCamera] = useState<{ lat: number; lng: number; zoom: number } | null>(null);
   const [selectedPonto, setSelectedPonto] = useState<PontoColeta | null>(null);
+  const [selectedPontoPhotoUrl, setSelectedPontoPhotoUrl] = useState<string | null>(null);
   const [selectedCaminhao, setSelectedCaminhao] = useState<CaminhaoCoco | null>(null);
   const [mounted, setMounted] = useState(false);
   const [locatingGps, setLocatingGps] = useState(false);
   const [recentCollectedBanner, setRecentCollectedBanner] = useState<{ address: string; at: string } | null>(null);
   const addressInputRef = useRef<HTMLInputElement | null>(null);
-  const mapRef = useRef<L.Map | null>(null);
+
+  const flyMapTo = (lat: number, lng: number, zoom = 16) => {
+    if (!isValidLatLng(lat, lng)) return;
+    setMapCamera({ lat: Number(lat), lng: Number(lng), zoom });
+  };
+
+  useEffect(() => {
+    let active = true;
+    if (!selectedPonto?.fotoUrl) {
+      setSelectedPontoPhotoUrl(null);
+      return;
+    }
+    resolveCocoPontoPhotoUrl(selectedPonto.fotoUrl).then((url) => {
+      if (active) setSelectedPontoPhotoUrl(url);
+    });
+    return () => {
+      active = false;
+    };
+  }, [selectedPonto?.id, selectedPonto?.fotoUrl]);
 
   const { coords: geoCoords, address: geoAddress, refresh: refreshGeo } = useGeolocation();
 
@@ -121,33 +151,49 @@ const CocoPage = () => {
     setMounted(true);
   }, []);
 
-  // Fetch educational tips and active neighborhood agenda
+  // Fetch educational tips, active neighborhood agenda, and official coco_config
   useEffect(() => {
     const fetchDicasEAgenda = async () => {
       try {
-        const { data: dicasData } = await supabase.from("coco_dicas_materiais").select("*");
+        const [{ data: dicasData }, { data: agendaData }, { data: cfgData }] = await Promise.all([
+          supabase.from("coco_dicas_materiais").select("*"),
+          supabase.from("coco_agenda_bairros").select("*").eq("is_active", true),
+          supabase.from("coco_config").select("pix_key, missao, descricao, logo_url").eq("id", 1).maybeSingle(),
+        ]);
+
         if (dicasData && dicasData.length > 0) {
           const mapped: Record<string, { titulo: string; conteudo_html: string }> = {};
           dicasData.forEach((d: any) => {
             if (d.is_active !== false) {
-              mapped[d.material_id] = {
-                titulo: d.titulo || `Como descartar ${d.material_id}`,
-                conteudo_html: d.conteudo_html
+              const entry = {
+                titulo: d.titulo || `Como descartar ${getMaterial(d.material_id).nome}`,
+                conteudo_html: d.conteudo_html,
               };
+              mapped[d.material_id] = entry;
+              mapped[normalizeMaterialId(d.material_id)] = entry;
             }
           });
           setDicasMateriais(mapped);
         }
 
-        const { data: agendaData } = await supabase
-          .from("coco_agenda_bairros")
-          .select("*")
-          .eq("is_active", true);
         if (agendaData) {
           setAgendaBairros(agendaData);
+          if (agendaData.length > 0) {
+            const uniqueAgendaBairros = new Set(agendaData.map((a: any) => a.bairro_nome).filter(Boolean));
+            setBairrosCount((prev) => Math.max(prev, uniqueAgendaBairros.size));
+          }
+        }
+
+        if (cfgData) {
+          setCocoConfig({
+            pixKey: String(cfgData.pix_key || "").trim(),
+            missao: String(cfgData.missao || "").trim(),
+            descricao: String(cfgData.descricao || "").trim(),
+            logoUrl: cfgData.logo_url || null,
+          });
         }
       } catch (e) {
-        console.warn("Offline fallback para dicas/agenda:", e);
+        console.warn("Erro ao carregar dicas/agenda/config Côco & Cia:", e);
       }
     };
     fetchDicasEAgenda();
@@ -191,20 +237,15 @@ const CocoPage = () => {
       }));
       setCaminhoes(mapped);
 
-      const activeCaminhoes = mapped.filter(c => c.isOnline);
-      if (activeCaminhoes.length > 0) {
-        setPixDoador(activeCaminhoes[0].pixKey || MOCK_COCO_CONFIG.pixKey);
-      } else if (mapped.length > 0) {
-        setPixDoador(mapped[0].pixKey || MOCK_COCO_CONFIG.pixKey);
-      }
-
       const uniqueBairros = new Set<string>();
       data.forEach(c => {
         if (c.areas_atendidas) {
           c.areas_atendidas.forEach((a: string) => uniqueBairros.add(a));
         }
       });
-      setBairrosCount(uniqueBairros.size > 0 ? uniqueBairros.size : 4);
+      if (uniqueBairros.size > 0) {
+        setBairrosCount((prev) => Math.max(prev, uniqueBairros.size));
+      }
     }
   };
 
@@ -237,7 +278,7 @@ const CocoPage = () => {
     if (geoCoords) {
       setCenter({ lat: geoCoords.lat, lng: geoCoords.lng });
     }
-  }, [geoCoords]);
+  }, [geoCoords?.lat, geoCoords?.lng]);
 
   useEffect(() => {
     fetchCaminhoes();
@@ -310,7 +351,7 @@ const CocoPage = () => {
 
       setCoordenadas(targetCoords);
       setCenter(targetCoords);
-      mapRef.current?.panTo([targetCoords.lat, targetCoords.lng]);
+      flyMapTo(targetCoords.lat, targetCoords.lng, 16);
 
       const resolvedFullAddress = await reverseGeocode(targetCoords.lat, targetCoords.lng);
       setEndereco(resolvedFullAddress || geoAddress || "");
@@ -346,6 +387,16 @@ const CocoPage = () => {
       : "Aguardando rota";
 
     try {
+      let finalFotoUrl: string | null = fotoSel || null;
+      if (fotoFile) {
+        setUploadingPhoto(true);
+        try {
+          finalFotoUrl = await uploadCocoPontoPhoto(user.uid, fotoFile);
+        } finally {
+          setUploadingPhoto(false);
+        }
+      }
+
       const { data, error } = await supabase
         .from("coco_pontos")
         .insert({
@@ -354,7 +405,7 @@ const CocoPage = () => {
           lng,
           address: endereco,
           material: materialSel ?? "misto",
-          foto_url: fotoSel || null,
+          foto_url: finalFotoUrl,
           quantidade_estimada: quantidadeEstimada || null,
           local_armazenamento: localArmazenamento || null,
           horario_previsto: horarioPrevisto,
@@ -387,14 +438,17 @@ const CocoPage = () => {
     setEndereco("");
     setMaterialSel(null);
     setFotoSel(null);
+    setFotoFile(null);
+    setFotoPreviewUrl(null);
     setQuantidadeEstimada("");
     setLocalArmazenamento("");
     setCoordenadas(null);
   };
 
   const copyPix = async () => {
+    if (!cocoConfig.pixKey) return;
     try {
-      await navigator.clipboard.writeText(pixDoador);
+      await navigator.clipboard.writeText(cocoConfig.pixKey);
       setCopied(true);
       window.setTimeout(() => setCopied(false), 3000);
     } catch {
@@ -434,6 +488,7 @@ const CocoPage = () => {
             zoom={14}
             style={{ width: "100%", height: "100%" }}
           >
+            {mapCamera && <MapFlyTo center={{ lat: mapCamera.lat, lng: mapCamera.lng }} zoom={mapCamera.zoom} />}
             <AdvancedMarker position={{ lat: center?.lat ?? -23.4332, lng: center?.lng ?? -45.0834 }}>
               <TomadorMarker />
             </AdvancedMarker>
@@ -443,7 +498,11 @@ const CocoPage = () => {
                 <AdvancedMarker
                   key={p.id}
                   position={{ lat: Number(p.lat), lng: Number(p.lng) }}
-                  onClick={() => setSelectedPonto(p)}
+                  onClick={() => {
+                    setSelectedCaminhao(null);
+                    setSelectedPonto(p);
+                    flyMapTo(Number(p.lat), Number(p.lng), 16);
+                  }}
                 >
                   <ColetaMarker material={p.material} />
                 </AdvancedMarker>
@@ -455,7 +514,11 @@ const CocoPage = () => {
                 <AdvancedMarker
                   key={c.id}
                   position={{ lat: Number(c.location.lat), lng: Number(c.location.lng) }}
-                  onClick={() => setSelectedCaminhao(c)}
+                  onClick={() => {
+                    setSelectedPonto(null);
+                    setSelectedCaminhao(c);
+                    flyMapTo(Number(c.location.lat), Number(c.location.lng), 16);
+                  }}
                 >
                   <CaminhaoMarker isOnline={c.isOnline} />
                 </AdvancedMarker>
@@ -464,6 +527,56 @@ const CocoPage = () => {
           </UBTMap>
         )}
       </div>
+
+      {/* Pin Detail Card (Selected Truck or Collection Point) */}
+      {(selectedPonto || selectedCaminhao) && (
+        <div
+          className="absolute top-16 left-4 right-4 z-[1015] max-w-md mx-auto rounded-2xl bg-[#121215]/95 backdrop-blur-md border border-emerald-500/40 p-3.5 text-zinc-100 shadow-2xl"
+        >
+          <div className="flex items-start justify-between gap-2">
+            {selectedPonto ? (
+              <div className="min-w-0 flex-1">
+                <span className="text-[10px] font-mono uppercase tracking-wider text-[#00E676]">
+                  Ponto de Coleta · {selectedPonto.status === "coletado" ? "Coletado" : "Aguardando"}
+                </span>
+                <p className="text-sm font-semibold text-white truncate mt-0.5">{selectedPonto.address}</p>
+                <p className="text-xs text-zinc-400 mt-0.5">
+                  {getMaterial(selectedPonto.material).emoji} {getMaterial(selectedPonto.material).nome}
+                  {selectedPonto.horarioPrevisto ? ` · ${selectedPonto.horarioPrevisto}` : ""}
+                </p>
+                {selectedPontoPhotoUrl && (
+                  <img
+                    src={selectedPontoPhotoUrl}
+                    alt="Foto do ponto de descarte"
+                    className="mt-2 w-full max-h-32 object-cover rounded-xl border border-zinc-800"
+                  />
+                )}
+              </div>
+            ) : selectedCaminhao ? (
+              <div className="min-w-0 flex-1">
+                <span className="text-[10px] font-mono uppercase tracking-wider text-[#00E676]">
+                  Caminhão · {selectedCaminhao.isOnline ? "Online em Rota" : "Offline"}
+                </span>
+                <p className="text-sm font-semibold text-white truncate mt-0.5">{selectedCaminhao.apelido}</p>
+                <p className="text-xs text-zinc-400 mt-0.5">
+                  Placa {selectedCaminhao.plate || "—"} · {selectedCaminhao.collectionsToday} coletas hoje
+                </p>
+              </div>
+            ) : null}
+            <button
+              type="button"
+              aria-label="Fechar detalhes do mapa"
+              onClick={() => {
+                setSelectedPonto(null);
+                setSelectedCaminhao(null);
+              }}
+              className="p-1.5 rounded-lg bg-zinc-900 border border-zinc-800 text-zinc-400 hover:text-white cursor-pointer"
+            >
+              <X size={14} />
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Bottom sheet */}
       <div
@@ -868,15 +981,15 @@ const CocoPage = () => {
                   </label>
                   
                   <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
-                    {/* Botão Direto de Câmera / Upload */}
+                    {/* Botão Direto de Câmera / Upload (Storage privado coco-pontos) */}
                     <label
                       style={{
                         gridColumn: "span 2",
                         borderRadius: 12,
                         padding: "12px 16px",
-                        background: fotoSel && !fotoSel.startsWith("preset_") ? "rgba(13,184,126,0.20)" : "rgba(255,255,255,0.06)",
+                        background: fotoFile ? "rgba(13,184,126,0.20)" : "rgba(255,255,255,0.06)",
                         border: "1.5px dashed",
-                        borderColor: fotoSel && !fotoSel.startsWith("preset_") ? "#0DB87E" : "rgba(255,255,255,0.20)",
+                        borderColor: fotoFile ? "#0DB87E" : "rgba(255,255,255,0.20)",
                         color: "white",
                         fontFamily: "DM Sans",
                         fontSize: 13,
@@ -890,7 +1003,13 @@ const CocoPage = () => {
                       }}
                     >
                       <Camera size={18} color="#0DB87E" />
-                      <span>{fotoSel && !fotoSel.startsWith("preset_") ? "Foto Carregada (Substituir)" : "Tirar Foto com a Câmera"}</span>
+                      <span>
+                        {uploadingPhoto
+                          ? "Enviando foto..."
+                          : fotoFile
+                            ? `Foto selecionada: ${fotoFile.name}`
+                            : "Tirar Foto com a Câmera"}
+                      </span>
                       <input
                         type="file"
                         accept="image/*"
@@ -898,16 +1017,33 @@ const CocoPage = () => {
                         onChange={(e) => {
                           const file = e.target.files?.[0];
                           if (file) {
-                            const reader = new FileReader();
-                            reader.onloadend = () => {
-                              setFotoSel(reader.result as string);
-                            };
-                            reader.readAsDataURL(file);
+                            setFotoFile(file);
+                            setFotoSel(null);
+                            try {
+                              setFotoPreviewUrl(URL.createObjectURL(file));
+                            } catch {
+                              setFotoPreviewUrl(null);
+                            }
                           }
                         }}
                         style={{ display: "none" }}
                       />
                     </label>
+                    {fotoPreviewUrl && (
+                      <div style={{ gridColumn: "span 2", position: "relative" }}>
+                        <img
+                          src={fotoPreviewUrl}
+                          alt="Prévia da foto selecionada"
+                          style={{
+                            width: "100%",
+                            maxHeight: 140,
+                            objectFit: "cover",
+                            borderRadius: 10,
+                            border: "1px solid rgba(13,184,126,0.35)",
+                          }}
+                        />
+                      </div>
+                    )}
 
                     {/* Presets Rápidos de Embalagem */}
                     {[
@@ -921,7 +1057,11 @@ const CocoPage = () => {
                         <button
                           key={p.id}
                           type="button"
-                          onClick={() => setFotoSel(sel ? null : p.id)}
+                          onClick={() => {
+                            setFotoFile(null);
+                            setFotoPreviewUrl(null);
+                            setFotoSel(sel ? null : p.id);
+                          }}
                           style={{
                             borderRadius: 10,
                             padding: "8px 12px",
@@ -1150,7 +1290,9 @@ const CocoPage = () => {
                     onClick={() => {
                       const p = pontos.find((x) => x.id === pontoConfirmadoId);
                       if (p && isValidLatLng(p.lat, p.lng)) {
-                        mapRef.current?.flyTo([Number(p.lat), Number(p.lng)], 17);
+                        setSelectedCaminhao(null);
+                        setSelectedPonto(p);
+                        flyMapTo(Number(p.lat), Number(p.lng), 17);
                       }
                     }}
                     style={{
@@ -1223,7 +1365,9 @@ const CocoPage = () => {
                   key={c.id}
                   onClick={() => {
                     if (c?.location && isValidLatLng(c.location.lat, c.location.lng)) {
-                      mapRef.current?.flyTo([Number(c.location.lat), Number(c.location.lng)], 16);
+                      setSelectedPonto(null);
+                      setSelectedCaminhao(c);
+                      flyMapTo(Number(c.location.lat), Number(c.location.lng), 16);
                     }
                   }}
                   style={{
@@ -1358,7 +1502,9 @@ const CocoPage = () => {
                     key={p.id}
                     onClick={() => {
                       if (isValidLatLng(p.lat, p.lng)) {
-                        mapRef.current?.flyTo([Number(p.lat), Number(p.lng)], 17);
+                        setSelectedCaminhao(null);
+                        setSelectedPonto(p);
+                        flyMapTo(Number(p.lat), Number(p.lng), 17);
                       }
                     }}
                     style={{
@@ -1515,6 +1661,20 @@ const CocoPage = () => {
                 textAlign: "center",
               }}
             >
+              {cocoConfig.logoUrl && (
+                <img
+                  src={cocoConfig.logoUrl}
+                  alt="Logo Côco & Cia"
+                  style={{
+                    width: 56,
+                    height: 56,
+                    objectFit: "cover",
+                    borderRadius: 14,
+                    margin: "0 auto 10px",
+                    border: "1px solid rgba(13,184,126,0.35)",
+                  }}
+                />
+              )}
               <p style={{ fontFamily: "Syne", fontSize: 18, fontWeight: 700, color: "white" }}>
                 🌴 Côco & Cia
               </p>
@@ -1522,13 +1682,27 @@ const CocoPage = () => {
                 style={{
                   fontFamily: "DM Sans",
                   fontSize: 13,
-                  color: "rgba(255,255,255,0.70)",
+                  color: "rgba(255,255,255,0.75)",
                   lineHeight: 1.6,
                   marginTop: 8,
                 }}
               >
-                {MOCK_COCO_CONFIG.missao}
+                {cocoConfig.missao ||
+                  "Coleta seletiva e logística reversa em Ubatuba conectando cidadãos e equipes de reciclagem."}
               </p>
+              {cocoConfig.descricao && (
+                <p
+                  style={{
+                    fontFamily: "DM Sans",
+                    fontSize: 12,
+                    color: "rgba(255,255,255,0.55)",
+                    lineHeight: 1.5,
+                    marginTop: 6,
+                  }}
+                >
+                  {cocoConfig.descricao}
+                </p>
+              )}
               <div
                 style={{
                   display: "grid",
@@ -1538,8 +1712,16 @@ const CocoPage = () => {
                 }}
               >
                 {[
-                  { v: "312", l: "toneladas recicladas" },
-                  { v: String(caminhoes.length || 2), l: "caminhões na frota" },
+                  {
+                    v: String(
+                      Math.max(
+                        coletadosCount,
+                        caminhoes.reduce((acc, c) => acc + (Number(c.totalCollections) || 0), 0),
+                      ),
+                    ),
+                    l: "coletas concluídas",
+                  },
+                  { v: String(caminhoes.length), l: "caminhões na frota" },
                   { v: String(bairrosCount), l: "bairros atendidos" },
                 ].map((it, i) => (
                   <div key={i} style={{ textAlign: "center" }}>
@@ -1582,68 +1764,100 @@ const CocoPage = () => {
                 style={{
                   fontFamily: "DM Sans",
                   fontSize: 13,
-                  color: "rgba(255,255,255,0.60)",
+                  color: "rgba(255,255,255,0.75)",
+                  fontWeight: 600,
                 }}
               >
-                Quer apoiar financeiramente?
+                Quer apoiar a iniciativa diretamente?
               </p>
               <p
                 style={{
                   fontFamily: "DM Sans",
                   fontSize: 12,
-                  color: "rgba(255,255,255,0.40)",
+                  color: "rgba(255,255,255,0.45)",
                   marginTop: 4,
                 }}
               >
-                Qualquer valor faz diferença. A transferência é feita direto no seu banco.
+                Doação 100% direta no aplicativo do seu banco para a Chave PIX oficial da Côco & Cia (sem intermediação financeira da UBT).
               </p>
 
-              <button
-                onClick={copyPix}
-                style={{
-                  marginTop: 16,
-                  width: "100%",
-                  minHeight: 52,
-                  borderRadius: 999,
-                  border: "none",
-                  cursor: "pointer",
-                  background: copied ? "#0C9562" : "#0DB87E",
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: "center",
-                  gap: 10,
-                  transition: "background 300ms",
-                }}
-              >
-                {copied ? (
-                  <>
-                    <Check size={16} color="white" />
-                    <span
-                      style={{
-                        fontFamily: "Syne",
-                        fontSize: 15,
-                        fontWeight: 700,
-                        color: "white",
-                      }}
-                    >
-                      Chave copiada!
-                    </span>
-                  </>
-                ) : (
-                  <span
+              {cocoConfig.pixKey ? (
+                <>
+                  <div
                     style={{
-                      fontFamily: "Syne",
-                      fontSize: 15,
-                      fontWeight: 700,
-                      color: "white",
+                      marginTop: 12,
+                      padding: "10px 12px",
+                      borderRadius: 10,
+                      background: "rgba(0,0,0,0.35)",
+                      border: "1px solid rgba(16,185,129,0.28)",
+                      fontFamily: "monospace",
+                      fontSize: 13,
+                      color: "#ECFDF5",
+                      wordBreak: "break-all",
                     }}
                   >
-                    💚 Quero Contribuir
-                  </span>
-                )}
-              </button>
+                    {cocoConfig.pixKey}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={copyPix}
+                    style={{
+                      marginTop: 12,
+                      width: "100%",
+                      minHeight: 50,
+                      borderRadius: 999,
+                      border: "none",
+                      cursor: "pointer",
+                      background: copied ? "#0C9562" : "#0DB87E",
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "center",
+                      gap: 10,
+                      transition: "background 300ms",
+                    }}
+                  >
+                    {copied ? (
+                      <>
+                        <Check size={16} color="white" />
+                        <span
+                          style={{
+                            fontFamily: "Syne",
+                            fontSize: 15,
+                            fontWeight: 700,
+                            color: "white",
+                          }}
+                        >
+                          Chave PIX copiada!
+                        </span>
+                      </>
+                    ) : (
+                      <span
+                        style={{
+                          fontFamily: "Syne",
+                          fontSize: 15,
+                          fontWeight: 700,
+                          color: "white",
+                        }}
+                      >
+                        Copiar Chave PIX Oficial
+                      </span>
+                    )}
+                  </button>
+                </>
+              ) : (
+                <p
+                  style={{
+                    marginTop: 14,
+                    fontFamily: "DM Sans",
+                    fontSize: 12,
+                    color: "rgba(255,255,255,0.45)",
+                  }}
+                >
+                  Chave PIX oficial ainda não configurada pela gestão Côco & Cia.
+                </p>
+              )}
 
-              {copied && (
+              {copied && cocoConfig.pixKey && (
                 <div
                   style={{
                     marginTop: 14,
@@ -1708,18 +1922,18 @@ const CocoPage = () => {
                     style={{
                       fontFamily: "DM Sans",
                       fontSize: 11,
-                      color: "rgba(255,255,255,0.35)",
+                      color: "rgba(255,255,255,0.45)",
                       fontStyle: "italic",
                       marginTop: 12,
                       textAlign: "center",
                     }}
                   >
-                    Chave copiada: {pixDoador}
+                    Chave copiada: {cocoConfig.pixKey}
                   </p>
                 </div>
               )}
 
-              {showManualKey && (
+              {showManualKey && cocoConfig.pixKey && (
                 <div
                   style={{
                     marginTop: 14,
@@ -1750,57 +1964,10 @@ const CocoPage = () => {
                       letterSpacing: 0.5,
                     }}
                   >
-                    {pixDoador}
-                  </p>
-                  <p
-                    style={{
-                      fontFamily: "DM Sans",
-                      fontSize: 11,
-                      color: "rgba(255,255,255,0.35)",
-                      marginTop: 8,
-                    }}
-                  >
-                    Use no app do seu banco para transferir o valor que desejar.
+                    {cocoConfig.pixKey}
                   </p>
                 </div>
               )}
-            </div>
-
-            <div style={{ marginTop: 20, textAlign: "center" }}>
-              <p
-                style={{
-                  fontFamily: "DM Sans",
-                  fontSize: 10,
-                  color: "rgba(255,255,255,0.30)",
-                  textTransform: "uppercase",
-                  letterSpacing: 1,
-                  marginBottom: 10,
-                }}
-              >
-                Siga nosso trabalho
-              </p>
-              <div style={{ display: "flex", justifyContent: "center", gap: 16 }}>
-                {["IG", "FB", "WA"].map((n) => (
-                  <button
-                    key={n}
-                    onClick={() => alert("Redes sociais em breve!")}
-                    style={{
-                      width: 36,
-                      height: 36,
-                      borderRadius: 999,
-                      background: "rgba(255,255,255,0.06)",
-                      border: "1px solid rgba(255,255,255,0.08)",
-                      color: "rgba(255,255,255,0.55)",
-                      fontFamily: "DM Sans",
-                      fontSize: 11,
-                      fontWeight: 600,
-                      cursor: "pointer",
-                    }}
-                  >
-                    {n}
-                  </button>
-                ))}
-              </div>
             </div>
           </div>
         )}
@@ -1899,8 +2066,16 @@ const CocoPage = () => {
                 border: "1px solid rgba(255,255,255,0.06)",
                 marginBottom: 20
               }}
-              dangerouslySetInnerHTML={{ __html: activeMaterialDica.html || "<p>Separe o material limpo e seco.</p>" }}
-            />
+            >
+              {(stripHtmlToParagraphs(activeMaterialDica.html).length > 0
+                ? stripHtmlToParagraphs(activeMaterialDica.html)
+                : ["Separe o material limpo e seco para os caminhões da Côco & Cia."]
+              ).map((paragraph, idx) => (
+                <p key={idx} style={{ margin: idx > 0 ? "8px 0 0" : 0 }}>
+                  {paragraph}
+                </p>
+              ))}
+            </div>
 
             <button
               type="button"

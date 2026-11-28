@@ -663,7 +663,7 @@ const PrestadorHome = () => {
             </div>
           )}
 
-          {registeredServices.coco && (
+          {isVerticalEnabled("coco_cia") && registeredServices.coco && (
             <div
               className="flex items-center w-full rounded-[20px] p-4 text-left"
               style={{ background: theme.surface, border: `1px solid ${theme.border}` }}

@@ -1,6 +1,6 @@
 import { useState, useEffect } from "react";
 import { useNavigate } from "react-router-dom";
-import { Recycle, ArrowLeft, Info, MapPin, Wallet, Users, RefreshCw } from "lucide-react";
+import { Recycle } from "lucide-react";
 import { useTheme } from "@/hooks/useTheme";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { supabase } from "@/lib/supabase";
@@ -9,8 +9,7 @@ import SettingsGroup from "@/components/settings/SettingsGroup";
 import SectionHeader from "@/components/settings/SectionHeader";
 import Toast from "@/components/auth/Toast";
 import { useSimpleToast } from "@/hooks/useToast2";
-
-const NEIGHBORHOODS = ["Centro", "Itaguá", "Perequê-Açu", "Praia Grande", "Tenório", "Toninhas"];
+import { BAIRROS_UBATUBA_COCO } from "@/utils/cocoStorage";
 
 const ConfigCocoPage = () => {
   const t = useTheme();
@@ -18,150 +17,121 @@ const ConfigCocoPage = () => {
   const user = useCurrentUser();
   const { toast, showToast } = useSimpleToast();
 
-  const [caminhaoId, setCaminhaoId] = useState<string>(() => {
-    try {
-      return localStorage.getItem("caminhaoId") || "";
-    } catch {
-      return "";
-    }
-  });
-
+  const [caminhoes, setCaminhoes] = useState<any[]>([]);
+  const [caminhaoId, setCaminhaoId] = useState<string>("");
   const [caminhao, setCaminhao] = useState<any | null>(null);
   const [loading, setLoading] = useState(true);
   const [selectedAreas, setSelectedAreas] = useState<string[]>([]);
-  const [equipe, setEquipe] = useState<any[]>([]);
-  const [loadingEquipe, setLoadingEquipe] = useState(false);
   const [saving, setSaving] = useState(false);
 
-  // Fetch truck data
   useEffect(() => {
-    if (!caminhaoId) {
-      setLoading(false);
-      return;
-    }
-
-    const fetchCaminhao = async () => {
+    const loadLinkedTrucks = async () => {
+      if (!user.uid) {
+        setLoading(false);
+        return;
+      }
       setLoading(true);
       try {
-        const { data, error } = await supabase
-          .from("coco_caminhoes")
-          .select("*")
-          .eq("id", caminhaoId)
-          .single();
+        const [{ data: colab }, { data: allTrucks, error }] = await Promise.all([
+          supabase
+            .from("coco_colaboradores")
+            .select("id, perfil, status_aprovacao, is_ativo")
+            .eq("user_id", user.uid)
+            .eq("status_aprovacao", "aprovado")
+            .eq("is_ativo", true)
+            .maybeSingle(),
+          supabase
+            .from("coco_caminhoes")
+            .select("*")
+            .in("status_aprovacao", ["approved", "aprovado"])
+            .order("created_at", { ascending: true }),
+        ]);
 
         if (error) throw error;
-        if (data) {
-          setCaminhao(data);
-          setSelectedAreas(data.areas_atendidas || ["Centro"]);
+
+        const isGestor =
+          ["admin", "super_admin", "superadmin", "cocoecia", "cocoecia-dirigentes", "cocoecia-colaborador"].includes(
+            String(user.role || "").toLowerCase(),
+          ) ||
+          colab?.perfil === "alta_gestao" ||
+          colab?.perfil === "colaborador_administrativo";
+
+        const linked = (allTrucks || []).filter((truck: any) => {
+          if (isGestor) return true;
+          if (truck.prestador_id === user.uid) return true;
+          const colabIds: string[] = Array.isArray(truck.colaboradores_ids)
+            ? truck.colaboradores_ids.map(String)
+            : [];
+          return Boolean(colab?.id && colabIds.includes(String(colab.id)));
+        });
+
+        setCaminhoes(linked);
+
+        const preferredId = (() => {
+          try {
+            return localStorage.getItem("caminhaoId") || "";
+          } catch {
+            return "";
+          }
+        })();
+
+        const chosen = linked.find((tr: any) => tr.id === preferredId) || linked[0] || null;
+        if (chosen) {
+          setCaminhaoId(chosen.id);
+          setCaminhao(chosen);
+          setSelectedAreas(Array.isArray(chosen.areas_atendidas) ? chosen.areas_atendidas : []);
+        } else {
+          setCaminhaoId("");
+          setCaminhao(null);
+          setSelectedAreas([]);
         }
       } catch (err) {
-        console.error("Erro ao buscar caminhão:", err);
+        console.error("Erro ao buscar caminhões vinculados:", err);
       } finally {
         setLoading(false);
       }
     };
 
-    fetchCaminhao();
-  }, [caminhaoId]);
+    loadLinkedTrucks();
+  }, [user.uid, user.role]);
 
-  // Fetch team members if user is dirigente
-  useEffect(() => {
-    if (!caminhaoId || user.role !== "cocoecia-dirigentes") return;
-
-    const fetchEquipe = async () => {
-      setLoadingEquipe(true);
-      try {
-        const { data, error } = await supabase
-          .from("usuarios")
-          .select("id, nome, email, role")
-          .in("role", ["cocoecia", "cocoecia-colaborador", "cocoecia-dirigentes"])
-          .order("nome", { ascending: true });
-
-        if (error) throw error;
-        if (data) setEquipe(data);
-      } catch (err) {
-        console.error("Erro ao buscar equipe da ONG:", err);
-      } finally {
-        setLoadingEquipe(false);
-      }
-    };
-
-    fetchEquipe();
-  }, [caminhaoId, user.role]);
+  const handleSelectTruck = (id: string) => {
+    const found = caminhoes.find((tr) => tr.id === id) || null;
+    setCaminhaoId(id);
+    setCaminhao(found);
+    setSelectedAreas(Array.isArray(found?.areas_atendidas) ? found.areas_atendidas : []);
+    try {
+      if (id) localStorage.setItem("caminhaoId", id);
+    } catch {
+      // ignore storage errors
+    }
+  };
 
   const toggleArea = (area: string) => {
     setSelectedAreas((prev) =>
-      prev.includes(area) ? prev.filter((a) => a !== area) : [...prev, area]
+      prev.includes(area) ? prev.filter((a) => a !== area) : [...prev, area],
     );
-  };
-
-  const alterarRoleMembro = async (membroId: string, novaRole: string) => {
-    try {
-      const { error: errU } = await supabase
-        .from("usuarios")
-        .update({ role: novaRole })
-        .eq("id", membroId);
-
-      if (errU) throw errU;
-
-      const { error: errP } = await supabase
-        .from("profiles")
-        .update({ role: novaRole })
-        .eq("id", membroId);
-
-      if (errP) console.warn("Erro ao atualizar profiles do membro:", errP);
-
-      showToast("Função alterada com sucesso!");
-      
-      // Update local state
-      setEquipe((prev) =>
-        prev.map((m) => (m.id === membroId ? { ...m, role: novaRole } : m))
-      );
-    } catch (err: any) {
-      alert("Erro ao alterar função: " + err.message);
-    }
   };
 
   const salvarConfiguracoes = async () => {
     if (!caminhaoId) return;
     setSaving(true);
     try {
-      const updateData: any = { areas_atendidas: selectedAreas };
-
       const { error } = await supabase
         .from("coco_caminhoes")
-        .update(updateData)
+        .update({ areas_atendidas: selectedAreas })
         .eq("id", caminhaoId);
 
       if (error) throw error;
-      setCaminhao((prev: any) => ({ ...prev, ...updateData }));
-      showToast("🗺️ Configurações salvas com sucesso!");
+      setCaminhao((prev: any) => (prev ? { ...prev, areas_atendidas: selectedAreas } : prev));
+      setCaminhoes((prev) =>
+        prev.map((tr) => (tr.id === caminhaoId ? { ...tr, areas_atendidas: selectedAreas } : tr)),
+      );
+      showToast("Regiões de atendimento salvas com sucesso!");
     } catch (err: any) {
-      alert("Erro ao salvar configurações: " + err.message);
+      showToast(`Erro ao salvar: ${err?.message || "verifique suas permissões."}`);
     } finally {
       setSaving(false);
-    }
-  };
-
-  const desconectarVeiculo = async () => {
-    if (!window.confirm("Deseja desconectar deste veículo? Você ficará offline automaticamente.")) return;
-    try {
-      // Set offline in DB first if it was online
-      if (caminhao && caminhao.is_online) {
-        await supabase
-          .from("coco_caminhoes")
-          .update({ is_online: false })
-          .eq("id", caminhaoId);
-      }
-
-      localStorage.removeItem("caminhaoId");
-      localStorage.setItem("ignorarAutoSelecaoCaminhao", "true");
-      
-      setCaminhaoId("");
-      setCaminhao(null);
-      showToast("Veículo desconectado");
-    } catch (err) {
-      console.error("Erro ao desconectar veículo:", err);
     }
   };
 
@@ -187,7 +157,7 @@ const ConfigCocoPage = () => {
               textAlign: "center",
               marginTop: 24,
               border: `1px solid ${t.border}`,
-              boxShadow: t.isDark ? "none" : "0 4px 12px rgba(11,27,62,0.05)"
+              boxShadow: t.isDark ? "none" : "0 4px 12px rgba(11,27,62,0.05)",
             }}
           >
             <div
@@ -199,18 +169,19 @@ const ConfigCocoPage = () => {
                 display: "flex",
                 alignItems: "center",
                 justifyContent: "center",
-                margin: "0 auto 20px"
+                margin: "0 auto 20px",
               }}
             >
               <Recycle size={32} color="#0DB87E" />
             </div>
             <h3 style={{ fontFamily: "Syne", fontSize: 18, fontWeight: 700, color: t.text, margin: "0 0 8px" }}>
-              Nenhum Veículo Selecionado
+              Nenhum Veículo Vinculado
             </h3>
             <p style={{ fontFamily: "DM Sans", fontSize: 14, color: t.subtle, lineHeight: "20px", margin: "0 0 24px" }}>
-              Você precisa selecionar um veículo na Central do Coletor para ver e gerenciar as configurações da ONG.
+              Seu perfil ainda não está vinculado a nenhum caminhão aprovado da Côco & Cia.
             </p>
             <button
+              type="button"
               onClick={() => navigate("/app/prestador/coco/online")}
               style={{
                 width: "100%",
@@ -223,7 +194,7 @@ const ConfigCocoPage = () => {
                 fontSize: 15,
                 fontWeight: 700,
                 cursor: "pointer",
-                boxShadow: "0 4px 12px rgba(13,184,126,0.2)"
+                boxShadow: "0 4px 12px rgba(13,184,126,0.2)",
               }}
             >
               Ir para Central do Coletor
@@ -231,7 +202,33 @@ const ConfigCocoPage = () => {
           </div>
         ) : (
           <>
-            {/* Info do caminhão selecionado */}
+            {caminhoes.length > 1 && (
+              <div style={{ marginTop: 16 }}>
+                <SectionHeader>Selecionar Caminhão</SectionHeader>
+                <select
+                  value={caminhaoId}
+                  onChange={(e) => handleSelectTruck(e.target.value)}
+                  style={{
+                    width: "100%",
+                    height: 44,
+                    borderRadius: 12,
+                    padding: "0 12px",
+                    background: t.surface,
+                    color: t.text,
+                    border: `1px solid ${t.border}`,
+                    fontFamily: "DM Sans",
+                    fontSize: 14,
+                  }}
+                >
+                  {caminhoes.map((tr) => (
+                    <option key={tr.id} value={tr.id}>
+                      {tr.apelido || "Caminhão"} ({tr.plate || "Sem placa"})
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+
             <div
               style={{
                 background: t.surface,
@@ -241,7 +238,7 @@ const ConfigCocoPage = () => {
                 marginTop: 16,
                 display: "flex",
                 alignItems: "center",
-                gap: 14
+                gap: 14,
               }}
             >
               <div
@@ -252,7 +249,7 @@ const ConfigCocoPage = () => {
                   background: "rgba(13,184,126,0.12)",
                   display: "flex",
                   alignItems: "center",
-                  justifyContent: "center"
+                  justifyContent: "center",
                 }}
               >
                 <Recycle size={24} color="#0DB87E" />
@@ -262,19 +259,18 @@ const ConfigCocoPage = () => {
                   {caminhao?.apelido || "Caminhão Selecionado"}
                 </h4>
                 <p style={{ fontFamily: "DM Sans", fontSize: 13, color: t.subtle, margin: "2px 0 0" }}>
-                  Placa: {caminhao?.plate || "Sem placa"} • {caminhao?.is_online ? "🟢 Online" : "🔴 Offline"}
+                  Placa: {caminhao?.plate || "Sem placa"} • {caminhao?.is_online ? "Online" : "Offline"}
                 </p>
               </div>
             </div>
 
-            {/* Bairros de Atendimento */}
-            <SectionHeader>Regiões de Atendimento</SectionHeader>
+            <SectionHeader>Regiões de Atendimento ({selectedAreas.length})</SectionHeader>
             <SettingsGroup style={{ padding: 20 }}>
               <p style={{ fontFamily: "DM Sans", fontSize: 13, color: t.subtle, margin: "0 0 16px", lineHeight: "18px" }}>
-                Selecione as regiões de Ubatuba que este caminhão atende atualmente.
+                Selecione os bairros de Ubatuba que este caminhão atende atualmente.
               </p>
               <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
-                {NEIGHBORHOODS.map((n) => {
+                {BAIRROS_UBATUBA_COCO.map((n) => {
                   const sel = selectedAreas.includes(n);
                   return (
                     <button
@@ -283,7 +279,7 @@ const ConfigCocoPage = () => {
                       onClick={() => toggleArea(n)}
                       style={{
                         borderRadius: 10,
-                        padding: "8px 16px",
+                        padding: "8px 14px",
                         fontSize: 13,
                         fontWeight: 600,
                         cursor: "pointer",
@@ -291,7 +287,7 @@ const ConfigCocoPage = () => {
                         borderColor: sel ? "#0DB87E" : t.border,
                         background: sel ? "rgba(13,184,126,0.08)" : t.inputBg,
                         color: sel ? "#0DB87E" : t.subtle,
-                        transition: "all 200ms"
+                        transition: "all 200ms",
                       }}
                     >
                       {n}
@@ -302,6 +298,7 @@ const ConfigCocoPage = () => {
             </SettingsGroup>
 
             <button
+              type="button"
               onClick={salvarConfiguracoes}
               disabled={saving}
               style={{
@@ -320,10 +317,10 @@ const ConfigCocoPage = () => {
                 display: "flex",
                 alignItems: "center",
                 justifyContent: "center",
-                gap: 8
+                gap: 8,
               }}
             >
-              {saving ? "Salvando..." : "Salvar Configurações"}
+              {saving ? "Salvando..." : "Salvar Regiões de Atendimento"}
             </button>
           </>
         )}
