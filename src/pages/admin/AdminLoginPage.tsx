@@ -136,6 +136,8 @@ export default function AdminLoginPage() {
           navigate("/admin/carros");
         } else if (assocCat === "ambulante") {
           navigate("/admin/ambulantes/dashboard");
+        } else if (assocCat === "diarista") {
+          navigate("/admin/diaristas/dashboard");
         } else if (assocCat === "coco" || assocCat === "reciclagem") {
           navigate("/admin/coco");
         } else {

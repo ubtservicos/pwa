@@ -11,13 +11,13 @@ export default function AdminKycListPage() {
   const [users, setUsers] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [q, setQ] = useState("");
-  const [verticalFilter, setVerticalFilter] = useState<"all" | "mototaxi" | "carro" | "ambulante">("all");
+  const [verticalFilter, setVerticalFilter] = useState<"all" | "mototaxi" | "carro" | "ambulante" | "diarista">("all");
 
   const fetchPendingKycs = async () => {
     setLoading(true);
     try {
-      // 1. Fetch pending mototaxi, carros & ambulantes records directly from SSOT
-      const [motoRes, carroRes, ambRes, profilesRes, usersRes] = await Promise.all([
+      // 1. Fetch pending mototaxi, carros, ambulantes & diaristas records directly from SSOT
+      const [motoRes, carroRes, ambRes, diaRes, profilesRes, usersRes] = await Promise.all([
         supabase
           .from("prestador_mototaxi")
           .select("*")
@@ -30,6 +30,11 @@ export default function AdminKycListPage() {
           .order("created_at", { ascending: false }),
         supabase
           .from("prestador_ambulante")
+          .select("*")
+          .eq("kyc_status", "pending")
+          .order("created_at", { ascending: false }),
+        supabase
+          .from("diarista_perfis")
           .select("*")
           .eq("kyc_status", "pending")
           .order("created_at", { ascending: false }),
@@ -50,11 +55,14 @@ export default function AdminKycListPage() {
       if (ambRes.error) {
         console.error("Erro ao buscar prestador_ambulante:", ambRes.error);
       }
+      if (diaRes.error) {
+        console.error("Erro ao buscar diarista_perfis:", diaRes.error);
+      }
 
       const profilesMap = new Map((profilesRes.data || []).map((p: any) => [p.id, p]));
       const usuariosMap = new Map((usersRes.data || []).map((u: any) => [u.id, u]));
 
-      const mapCandidate = (row: any, vertical: "mototaxi" | "carro" | "ambulante") => {
+      const mapCandidate = (row: any, vertical: "mototaxi" | "carro" | "ambulante" | "diarista") => {
         const profile = profilesMap.get(row.user_id);
         const usuario = usuariosMap.get(row.user_id);
         const defaultName =
@@ -62,9 +70,12 @@ export default function AdminKycListPage() {
             ? "Candidato Carros"
             : vertical === "ambulante"
               ? "Candidato Ambulantes"
-              : "Candidato Mototaxi";
+              : vertical === "diarista"
+                ? "Candidata Diaristas"
+                : "Candidato Mototaxi";
         const candidateName =
           (vertical === "ambulante" ? row.nome_comercial : null) ||
+          (vertical === "diarista" ? row.nome : null) ||
           usuario?.nome ||
           profile?.name ||
           defaultName;
@@ -87,7 +98,9 @@ export default function AdminKycListPage() {
               ? "Carros"
               : vertical === "ambulante"
                 ? "Ambulantes"
-                : "Mototaxi",
+                : vertical === "diarista"
+                  ? "Diaristas"
+                  : "Mototaxi",
           plate: row.plate,
           model: row.model,
           praia: row.praia_referencia,
@@ -98,7 +111,8 @@ export default function AdminKycListPage() {
       const mappedMototaxi = (motoRes.data || []).map((moto: any) => mapCandidate(moto, "mototaxi"));
       const mappedCarros = (carroRes.data || []).map((carro: any) => mapCandidate(carro, "carro"));
       const mappedAmbulantes = (ambRes.data || []).map((amb: any) => mapCandidate(amb, "ambulante"));
-      const combined = [...mappedAmbulantes, ...mappedCarros, ...mappedMototaxi].sort(
+      const mappedDiaristas = (diaRes.data || []).map((dia: any) => mapCandidate(dia, "diarista"));
+      const combined = [...mappedDiaristas, ...mappedAmbulantes, ...mappedCarros, ...mappedMototaxi].sort(
         (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime(),
       );
 
@@ -117,7 +131,7 @@ export default function AdminKycListPage() {
 
   const setKyc = async (
     id: string,
-    vertical: "mototaxi" | "carro" | "ambulante",
+    vertical: "mototaxi" | "carro" | "ambulante" | "diarista",
     status: "approved" | "rejected",
   ) => {
     const targetTable =
@@ -125,13 +139,17 @@ export default function AdminKycListPage() {
         ? "prestador_carro"
         : vertical === "ambulante"
           ? "prestador_ambulante"
-          : "prestador_mototaxi";
+          : vertical === "diarista"
+            ? "diarista_perfis"
+            : "prestador_mototaxi";
     const verticalLabel =
       vertical === "carro"
         ? "Carros"
         : vertical === "ambulante"
           ? "Ambulantes"
-          : "Mototáxi";
+          : vertical === "diarista"
+            ? "Diaristas"
+            : "Mototáxi";
     try {
       if (status === "approved") {
         // 1. Update usuarios table to active prestador
@@ -268,7 +286,7 @@ export default function AdminKycListPage() {
           <select
             aria-label="Filtrar categoria KYC"
             value={verticalFilter}
-            onChange={(e) => setVerticalFilter(e.target.value as "all" | "mototaxi" | "carro" | "ambulante")}
+            onChange={(e) => setVerticalFilter(e.target.value as "all" | "mototaxi" | "carro" | "ambulante" | "diarista")}
             style={{
               height: 40,
               background: "var(--admin-bg)",
@@ -286,6 +304,7 @@ export default function AdminKycListPage() {
             <option value="mototaxi">Mototaxi</option>
             <option value="carro">Carros</option>
             <option value="ambulante">Ambulantes</option>
+            <option value="diarista">Diaristas</option>
           </select>
 
           <div style={{ position: "relative", width: 260 }}>
@@ -365,8 +384,20 @@ export default function AdminKycListPage() {
                     </td>
                     <td style={{ padding: "14px 20px" }}>
                       <Pill
-                        bg={u.vertical === "carro" ? "rgba(6,182,212,0.14)" : "rgba(13,184,126,0.10)"}
-                        color={u.vertical === "carro" ? "#22D3EE" : "#0DB87E"}
+                        bg={
+                          u.vertical === "carro"
+                            ? "rgba(6,182,212,0.14)"
+                            : u.vertical === "diarista"
+                              ? "rgba(168,85,247,0.14)"
+                              : "rgba(13,184,126,0.10)"
+                        }
+                        color={
+                          u.vertical === "carro"
+                            ? "#22D3EE"
+                            : u.vertical === "diarista"
+                              ? "#C084FC"
+                              : "#0DB87E"
+                        }
                         size="sm"
                       >
                         {u.category}

@@ -29,6 +29,7 @@ import {
   Car,
   Bike,
   ShoppingBag,
+  Sparkles,
 } from "lucide-react";
 import { Card, Avatar, Pill, KYC_PILL } from "@/components/admin/ui";
 import { useAdminToast } from "@/components/admin/AdminToast";
@@ -167,7 +168,7 @@ export default function AdminClienteDetailPage() {
           supabase.from("prestador_mototaxi").select("kyc_status, modalidade, plate, model, is_online").eq("user_id", id).maybeSingle(),
           supabase.from("prestador_carro").select("kyc_status, modalidade, plate, model, is_online, cor, ano, portas, ar_condicionado, cnh_categoria, possui_ear, alvara_municipal, vehicle_subtype").eq("user_id", id).maybeSingle(),
           supabase.from("prestador_ambulante").select("nome_comercial, kyc_status, praia_referencia, ponto_referencia, delivery_fee, modalidades, possui_alvara, alvara_verificado, alvara_numero, possui_vigilancia_sanitaria, tipo_estrutura, is_online").eq("user_id", id).maybeSingle(),
-          supabase.from("diarista_perfis").select("rating, total_servicos").eq("user_id", id).maybeSingle(),
+          supabase.from("diarista_perfis").select("nome, kyc_status, valor_por_m2, valor_minimo, bairros_atendimento, endereco, rating, total_servicos, is_online, anos_experiencia, leva_kit_proprio, atende_pets, antecedentes_verificado, mei_cnpj").eq("user_id", id).maybeSingle(),
           supabase.from("coco_caminhoes").select("plate, status_aprovacao").eq("prestador_id", id).maybeSingle(),
           supabase.from("provider_associations").select("association_id").eq("provider_id", id).maybeSingle(),
           supabase.from("associacao_membros").select("association_id").eq("prestador_id", id).maybeSingle(),
@@ -312,7 +313,9 @@ export default function AdminClienteDetailPage() {
     if (ambulante && ambulante.kyc_status === "approved") {
       services.push("Ambulantes");
     }
-    if (diarista) services.push("Diarista");
+    if (diarista && diarista.kyc_status === "approved") {
+      services.push("Diaristas");
+    }
     if (isColab || (caminhao && caminhao.status_aprovacao === "approved")) {
       services.push("Reciclagem");
     }
@@ -321,7 +324,8 @@ export default function AdminClienteDetailPage() {
     if (
       mototaxi?.kyc_status === "approved" ||
       carro?.kyc_status === "approved" ||
-      ambulante?.kyc_status === "approved"
+      ambulante?.kyc_status === "approved" ||
+      diarista?.kyc_status === "approved"
     ) {
       kycStatus = "approved";
     } else if (mototaxi) {
@@ -330,10 +334,10 @@ export default function AdminClienteDetailPage() {
       kycStatus = carro.kyc_status;
     } else if (ambulante) {
       kycStatus = ambulante.kyc_status;
+    } else if (diarista) {
+      kycStatus = diarista.kyc_status || "pending";
     } else if (caminhao) {
       kycStatus = caminhao.status_aprovacao === "approved" ? "approved" : "pending";
-    } else if (diarista) {
-      kycStatus = "approved";
     } else if (dbUser.role === "prestador" || isColab) {
       kycStatus = "pending";
     }
@@ -814,8 +818,8 @@ export default function AdminClienteDetailPage() {
             )}
           </div>
 
-          {/* Perfis de Prestação Cadastrados (Mototáxi / Carros / Ambulantes — convivência limpa) */}
-          {(mototaxi || carro || ambulante) && (
+          {/* Perfis de Prestação Cadastrados (Mototáxi / Carros / Ambulantes / Diaristas — convivência limpa) */}
+          {(mototaxi || carro || ambulante || diarista) && (
             <div className="mt-4 pt-4 border-t border-zinc-800 space-y-2.5">
               <div className="text-[11px] uppercase tracking-wider font-bold text-zinc-400">
                 Perfis de Prestador Cadastrados
@@ -911,6 +915,48 @@ export default function AdminClienteDetailPage() {
                         <span className="text-sky-400 font-semibold">✓ Vigilância Sanitária</span>
                       )}
                       {ambulante.tipo_estrutura && <span>Estrutura: <strong>{ambulante.tipo_estrutura}</strong></span>}
+                    </div>
+                  </div>
+                )}
+
+                {diarista && (
+                  <div className="p-3 rounded-xl bg-[#09090B] border border-purple-500/30 space-y-1.5">
+                    <div className="flex items-center justify-between gap-2 flex-wrap">
+                      <span className="inline-flex items-center gap-1.5 text-xs font-bold text-purple-400">
+                        <Sparkles size={14} /> Diaristas
+                      </span>
+                      <div className="flex items-center gap-1.5">
+                        <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-zinc-900 border border-zinc-700 text-zinc-200">
+                          KYC: {diarista.kyc_status || "pending"}
+                        </span>
+                        <span className={`text-[10px] font-semibold px-2 py-0.5 rounded ${diarista.is_online ? "bg-emerald-500/15 text-emerald-400" : "bg-zinc-900 text-zinc-400"}`}>
+                          {diarista.is_online ? "Online" : "Offline"}
+                        </span>
+                      </div>
+                    </div>
+                    <div className="text-xs text-zinc-300 flex flex-wrap gap-x-3 gap-y-1">
+                      <span>
+                        Valor/m²:{" "}
+                        <strong className="text-zinc-100">
+                          R$ {Number(diarista.valor_por_m2 || 0).toFixed(2).replace(".", ",")}
+                        </strong>
+                      </span>
+                      {Array.isArray(diarista.bairros_atendimento) && diarista.bairros_atendimento.length > 0 && (
+                        <span>Bairros: <strong>{diarista.bairros_atendimento.join(", ")}</strong></span>
+                      )}
+                      {diarista.anos_experiencia != null && (
+                        <span>Exp.: <strong>{diarista.anos_experiencia} ano(s)</strong></span>
+                      )}
+                      {diarista.antecedentes_verificado && (
+                        <span className="text-emerald-400 font-semibold">✓ Antecedentes Verificados</span>
+                      )}
+                      {diarista.leva_kit_proprio && (
+                        <span className="text-sky-400 font-semibold">✓ Kit Próprio</span>
+                      )}
+                      {diarista.atende_pets && (
+                        <span className="text-amber-400 font-semibold">✓ Atende Pets</span>
+                      )}
+                      {diarista.mei_cnpj && <span>MEI: <strong>{diarista.mei_cnpj}</strong></span>}
                     </div>
                   </div>
                 )}

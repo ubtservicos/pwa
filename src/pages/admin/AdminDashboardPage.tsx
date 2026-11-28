@@ -133,10 +133,11 @@ export default function AdminDashboardPage() {
   const loadDashboardData = useCallback(async (isManual = false) => {
     if (isManual) setRefreshing(true);
     try {
-      const [{ data: rpcData, error }, carroRidesRes, ambPedidosRes] = await Promise.all([
+      const [{ data: rpcData, error }, carroRidesRes, ambPedidosRes, diaristasAgRes] = await Promise.all([
         supabase.rpc("get_executive_dashboard_kpis"),
         supabase.from("carro_corridas").select("status, duration_min"),
         supabase.from("pedidos").select("status"),
+        supabase.from("diarista_agendamentos").select("status"),
       ]);
       if (error) throw error;
       if (rpcData) {
@@ -163,6 +164,14 @@ export default function AdminDashboardPage() {
           ["pending", "confirmed", "preparing", "ready"].includes(String(p.status || "").toLowerCase()),
         ).length;
 
+        const diaRows = diaristasAgRes.data || [];
+        const diaConcluidos = diaRows.filter((d: any) =>
+          ["completed", "paid"].includes(String(d.status || "").toLowerCase()),
+        ).length;
+        const diaPendentes = diaRows.filter((d: any) =>
+          ["pending_confirm", "confirmed", "in_progress"].includes(String(d.status || "").toLowerCase()),
+        ).length;
+
         const hydrated = {
           ...(rpcData as ExecutiveDashboardData),
           operacao: {
@@ -177,6 +186,11 @@ export default function AdminDashboardPage() {
               pedidos: ambRows.length,
               entregues: ambEntregues,
               pendentes: ambPendentes,
+            },
+            diaristas: {
+              agendamentos: diaRows.length,
+              concluidos: diaConcluidos,
+              pendentes: diaPendentes,
             },
           },
         };

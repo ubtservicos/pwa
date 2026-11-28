@@ -88,9 +88,9 @@ import AdminPrecoPage from "./pages/admin/AdminPrecoPage.tsx";
 import AdminArbitragemPage from "./pages/admin/AdminArbitragemPage.tsx";
 import AdminConteudoPage from "./pages/admin/AdminConteudoPage.tsx";
 import AdminCocoPage from "./pages/admin/AdminCocoPage.tsx";
-import AdminDiaristasPage from "./pages/admin/AdminDiaristasPage.tsx";
 import AdminDiaristasDashboardPage from "./pages/admin/AdminDiaristasDashboardPage.tsx";
 import AdminDiaristasMateriaisPage from "./pages/admin/AdminDiaristasMateriaisPage.tsx";
+import AdminDiaristasAssociacaoPage from "./pages/admin/AdminDiaristasAssociacaoPage.tsx";
 import AdminMototaxistasDashboardPage from "./pages/admin/AdminMototaxistasDashboardPage.tsx";
 import AdminMototaxiAssociacaoPage from "./pages/admin/AdminMototaxiAssociacaoPage.tsx";
 import AdminCarrosDashboardPage from "./pages/admin/AdminCarrosDashboardPage.tsx";
@@ -148,7 +148,7 @@ const adminGuard = (
   el: React.ReactNode,
   allowedRoles?: string[],
   permission?: string,
-  associationCategory?: "mototaxi" | "carro" | "ambulante",
+  associationCategory?: "mototaxi" | "carro" | "ambulante" | "diarista",
 ) => (
   <AdminRoute
     allowedRoles={allowedRoles}
@@ -319,9 +319,10 @@ const App = () => (
               <Route path="/admin/coco/frota" element={adminGuard(<AdminCocoFrota />, ["operator", "admin", "super_admin", "superadmin", "cocoecia", "associacao", "associacao_lider", "cocoecia-dirigentes", "cocoecia-colaborador"])} />
               <Route path="/admin/coco/colaboradores" element={adminGuard(<AdminCocoColaboradores />, ["operator", "admin", "super_admin", "superadmin", "cocoecia", "associacao", "associacao_lider", "cocoecia-dirigentes", "cocoecia-colaborador"])} />
               <Route path="/admin/coco/config" element={adminGuard(<AdminCocoSettings />, ["operator", "admin", "super_admin", "superadmin", "cocoecia", "associacao", "associacao_lider", "cocoecia-dirigentes"])} />
-              <Route path="/admin/diaristas" element={adminGuard(<AdminDiaristasDashboardPage />, ["operator", "admin", "super_admin", "superadmin"])} />
-              <Route path="/admin/diaristas/dashboard" element={adminGuard(<AdminDiaristasDashboardPage />, ["operator", "admin", "super_admin", "superadmin"])} />
+              <Route path="/admin/diaristas" element={<Navigate to="/admin/diaristas/dashboard" replace />} />
+              <Route path="/admin/diaristas/dashboard" element={adminGuard(<AdminDiaristasDashboardPage />, ["operator", "admin", "super_admin", "superadmin", "associacao", "associacao_lider"], undefined, "diarista")} />
               <Route path="/admin/diaristas/materiais" element={adminGuard(<AdminDiaristasMateriaisPage />, ["operator", "admin", "super_admin", "superadmin"])} />
+              <Route path="/admin/diaristas/associacao" element={adminGuard(<AdminDiaristasAssociacaoPage />, ["admin", "super_admin", "superadmin", "associacao", "associacao_lider"], undefined, "diarista")} />
               <Route path="/admin/mototaxistas" element={<Navigate to="/admin/mototaxistas/dashboard" replace />} />
               <Route path="/admin/mototaxistas/dashboard" element={adminGuard(<AdminMototaxistasDashboardPage />, ["operator", "admin", "super_admin", "superadmin", "associacao", "associacao_lider"], undefined, "mototaxi")} />
               <Route path="/admin/mototaxistas/preco-dinamico" element={adminGuard(<AdminPrecoPage />, ["operator", "admin", "super_admin", "superadmin"])} />

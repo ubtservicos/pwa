@@ -227,7 +227,7 @@ export default function AdminOperacoesPage() {
         { data: carroRidesData }
       ] = await Promise.all([
         supabase.from("pedidos").select("*", { count: "exact", head: true }).in("status", ["pending", "confirmed", "preparing", "ready"]),
-        supabase.from("diarista_agendamentos").select("*", { count: "exact", head: true }).eq("status", "pending"),
+        supabase.from("diarista_agendamentos").select("*", { count: "exact", head: true }).in("status", ["pending_confirm", "confirmed", "in_progress"]),
         supabase.from("coco_caminhoes").select("*", { count: "exact", head: true }),
         supabase.from("ambulante_sessions").select("*", { count: "exact", head: true }).eq("is_online", true),
         supabase.from("mototaxi_corridas").select("*", { count: "exact", head: true }).in("risk_level", ["risk_high", "risk_medium"]),

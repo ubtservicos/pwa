@@ -135,7 +135,7 @@ export default function AdminClientesPage() {
           supabase.from("prestador_mototaxi").select("user_id, kyc_status, modalidade, plate, is_online"),
           supabase.from("prestador_carro").select("user_id, kyc_status, modalidade, plate, model, is_online"),
           supabase.from("prestador_ambulante").select("user_id, nome_comercial, kyc_status, praia_referencia, delivery_fee, possui_alvara, alvara_verificado, is_online"),
-          supabase.from("diarista_perfis").select("user_id, rating, total_servicos, is_online"),
+          supabase.from("diarista_perfis").select("user_id, kyc_status, valor_por_m2, bairros_atendimento, rating, total_servicos, is_online"),
           supabase.from("coco_caminhoes").select("prestador_id, plate, status_aprovacao, is_online"),
           supabase
             .from("waitlist")
@@ -245,8 +245,8 @@ export default function AdminClientesPage() {
         if (ambulante && ambulante.kyc_status === "approved") {
           services.push("Ambulantes");
         }
-        if (diarista) {
-          services.push("Diarista");
+        if (diarista && diarista.kyc_status === "approved") {
+          services.push("Diaristas");
         }
         const isColab =
           u.role === "cocoecia-colaborador" ||
@@ -595,7 +595,7 @@ export default function AdminClientesPage() {
             <option value="Mototáxi">Mototáxi</option>
             <option value="Carros">Carros</option>
             <option value="Ambulantes">Ambulantes</option>
-            <option value="Diarista">Diarista</option>
+            <option value="Diaristas">Diaristas</option>
             <option value="Reciclagem">Reciclagem</option>
             <option value="Entrega">Entrega</option>
           </select>

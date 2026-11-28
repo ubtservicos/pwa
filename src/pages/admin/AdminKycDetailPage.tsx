@@ -41,6 +41,7 @@ export default function AdminKycDetailPage() {
   const [carro, setCarro] = useState<any | null>(null);
   const [ambulante, setAmbulante] = useState<any | null>(null);
   const [alvaraVerificado, setAlvaraVerificado] = useState<boolean>(false);
+  const [antecedentesVerificado, setAntecedentesVerificado] = useState<boolean>(false);
   const [loading, setLoading] = useState(true);
   const [activeTab, setActiveTab] = useState<"docs" | "checklist">("docs");
 
@@ -109,6 +110,7 @@ export default function AdminKycDetailPage() {
       setCarro(carroData);
       setAmbulante(ambulanteData);
       setAlvaraVerificado(Boolean(ambulanteData?.alvara_verificado));
+      setAntecedentesVerificado(Boolean(diaristaData?.antecedentes_verificado));
 
     } catch (err) {
       console.error("Erro ao carregar KYC do usuário:", err);
@@ -127,14 +129,16 @@ export default function AdminKycDetailPage() {
   // Determine user category
   const category = (() => {
     if (!dbUser) return "Geral";
+    if (verticalParam === "diarista" && diarista) return "Diaristas";
     if (verticalParam === "ambulante" && ambulante) return "Ambulantes";
     if (verticalParam === "carro" && carro) return "Carros";
     if (verticalParam === "mototaxi" && mototaxi) return "Mototaxi";
+    if (diarista?.kyc_status === "pending" && ambulante?.kyc_status !== "pending" && carro?.kyc_status !== "pending" && mototaxi?.kyc_status !== "pending") return "Diaristas";
     if (ambulante?.kyc_status === "pending" && carro?.kyc_status !== "pending" && mototaxi?.kyc_status !== "pending") return "Ambulantes";
     if (carro?.kyc_status === "pending" && mototaxi?.kyc_status !== "pending") return "Carros";
     const isColab = dbUser.role === "cocoecia-colaborador" || dbUser.role === "cocoecia-dirigentes" || dbUser.role === "cocoecia";
     if (isColab || caminhaoPlate) return "Reciclagem";
-    if (diarista) return "Diarista";
+    if (diarista) return "Diaristas";
     if (ambulante && !carro && !mototaxi) return "Ambulantes";
     if (carro && !mototaxi) return "Carros";
     if (mototaxi || dbUser.role === "prestador" || dbUser.under_review) return "Mototaxi";
@@ -150,11 +154,12 @@ export default function AdminKycDetailPage() {
           { id: "selfie_amb", label: "Selfie com documento em mãos compatível com o titular" },
           { id: "dados_pix_amb", label: "CPF, telefone e chave PIX conferidos" },
         ];
-      case "Diarista":
+      case "Diaristas":
         return [
-          { id: "rg_cnh", label: "RG/CNH legível e dentro do prazo de validade" },
+          { id: "rg_cnh", label: "RG/CNH (frente e verso) legível e dentro do prazo de validade" },
           { id: "residencia", label: "Comprovante de residência emitido nos últimos 90 dias" },
-          { id: "selfie", label: "Selfie com documento em mãos bate com a foto de perfil" },
+          { id: "selfie", label: "Selfie com documento em mãos compatível com o titular" },
+          { id: "dados_pix_dia", label: "CPF, telefone, chave PIX e bairros de atendimento conferidos" },
         ];
       case "Carros":
         return [
@@ -183,6 +188,62 @@ export default function AdminKycDetailPage() {
 
   // Define docs based on category
   const documents: KycDocument[] = (() => {
+    if (category === "Diaristas") {
+      const rgFrente = diarista?.rg_cnh_frente_url || null;
+      const rgVerso = diarista?.rg_cnh_verso_url || null;
+      const selfie = diarista?.selfie_url || null;
+      const residencia = diarista?.comprovante_residencia_url || null;
+      const antecedentes = diarista?.antecedentes_photo_url || null;
+      const certificado = diarista?.certificado_photo_url || null;
+
+      return [
+        {
+          name: "RG ou CNH (Frente)",
+          type: "Documento Oficial",
+          status: rgFrente ? "valid" : "missing",
+          previewUrl: rgFrente,
+          description: "Frente do documento oficial de identificação da diarista.",
+        },
+        {
+          name: "RG ou CNH (Verso)",
+          type: "Documento Oficial",
+          status: rgVerso ? "valid" : "missing",
+          previewUrl: rgVerso,
+          description: "Verso do documento oficial de identificação da diarista.",
+        },
+        {
+          name: "Selfie com Documento",
+          type: "Validação Facial",
+          status: selfie ? "valid" : "missing",
+          previewUrl: selfie,
+          description: "Selfie da diarista segurando o documento oficial.",
+        },
+        {
+          name: "Comprovante de Residência",
+          type: "Conta de Consumo",
+          status: residencia ? "valid" : "missing",
+          previewUrl: residencia,
+          description: "Comprovante de endereço residencial recente em Ubatuba.",
+        },
+        {
+          name: "Certidão de Antecedentes (Opcional)",
+          type: "Informativo · Não impeditivo",
+          status: antecedentes ? "valid" : "missing",
+          optional: true,
+          previewUrl: antecedentes,
+          description: "Documento opcional para validação do selo Antecedentes Verificados (não bloqueia aprovação).",
+        },
+        {
+          name: "Certificado de Curso / Treinamento (Opcional)",
+          type: "Informativo · Não impeditivo",
+          status: certificado ? "valid" : "missing",
+          optional: true,
+          previewUrl: certificado,
+          description: "Certificado opcional exibido ao cliente no perfil (não bloqueia aprovação).",
+        },
+      ];
+    }
+
     if (category === "Ambulantes") {
       const rgFrente = ambulante?.rg_cnh_frente_url || null;
       const rgVerso = ambulante?.rg_cnh_verso_url || null;
@@ -398,13 +459,15 @@ export default function AdminKycDetailPage() {
         })
         .eq("id", dbUser.id);
 
-      // 2. Update vertical provider table (prestador_ambulante vs prestador_carro vs prestador_mototaxi)
+      // 2. Update vertical provider table (diarista_perfis vs prestador_ambulante vs prestador_carro vs prestador_mototaxi)
       const providerTable =
-        category === "Ambulantes"
-          ? "prestador_ambulante"
-          : category === "Carros"
-            ? "prestador_carro"
-            : "prestador_mototaxi";
+        category === "Diaristas"
+          ? "diarista_perfis"
+          : category === "Ambulantes"
+            ? "prestador_ambulante"
+            : category === "Carros"
+              ? "prestador_carro"
+              : "prestador_mototaxi";
       const updatePayload: Record<string, any> = {
         kyc_status: "approved",
         kyc_notes: null,
@@ -412,6 +475,10 @@ export default function AdminKycDetailPage() {
       };
       if (category === "Ambulantes") {
         updatePayload.alvara_verificado = Boolean(alvaraVerificado);
+      }
+      if (category === "Diaristas") {
+        updatePayload.antecedentes_verificado = Boolean(antecedentesVerificado);
+        updatePayload.kyc_rejection_reason = null;
       }
       await supabase
         .from(providerTable)
@@ -439,6 +506,7 @@ export default function AdminKycDetailPage() {
             details: {
               category,
               alvara_verificado: category === "Ambulantes" ? Boolean(alvaraVerificado) : undefined,
+              antecedentes_verificado: category === "Diaristas" ? Boolean(antecedentesVerificado) : undefined,
             },
           });
         }
@@ -452,7 +520,12 @@ export default function AdminKycDetailPage() {
           title: `Cadastro ${category} aprovado!`,
           message: `Seus documentos de ${category} foram aprovados. Você já pode atuar na plataforma.`,
           read_status: false,
-          link: category === "Ambulantes" ? "/app/prestador/ambulantes/online" : "/app/prestador/home",
+          link:
+            category === "Diaristas"
+              ? "/app/prestador/diaristas/agenda"
+              : category === "Ambulantes"
+                ? "/app/prestador/ambulantes/online"
+                : "/app/prestador/home",
         });
       } catch {
         // noop
@@ -490,11 +563,13 @@ export default function AdminKycDetailPage() {
 
       // 2. Update vertical provider table
       const providerTable =
-        category === "Ambulantes"
-          ? "prestador_ambulante"
-          : category === "Carros"
-            ? "prestador_carro"
-            : "prestador_mototaxi";
+        category === "Diaristas"
+          ? "diarista_perfis"
+          : category === "Ambulantes"
+            ? "prestador_ambulante"
+            : category === "Carros"
+              ? "prestador_carro"
+              : "prestador_mototaxi";
       const rejectPayload: Record<string, any> = {
         kyc_status: "rejected",
         kyc_notes: rejectReason || "Dados incoerentes",
@@ -502,6 +577,10 @@ export default function AdminKycDetailPage() {
       };
       if (category === "Ambulantes") {
         rejectPayload.alvara_verificado = Boolean(alvaraVerificado);
+      }
+      if (category === "Diaristas") {
+        rejectPayload.kyc_rejection_reason = rejectReason || "Dados incoerentes";
+        rejectPayload.antecedentes_verificado = Boolean(antecedentesVerificado);
       }
       await supabase
         .from(providerTable)
@@ -530,7 +609,12 @@ export default function AdminKycDetailPage() {
           title: `KYC ${category} reprovado`,
           message: `Motivo: ${rejectReason || "Dados incoerentes"}. Reenvie seus documentos pelo app.`,
           read_status: false,
-          link: category === "Ambulantes" ? "/app/prestador/ambulantes/onboarding" : "/app/prestador/home",
+          link:
+            category === "Diaristas"
+              ? "/app/prestador/diaristas/onboarding"
+              : category === "Ambulantes"
+                ? "/app/prestador/ambulantes/onboarding"
+                : "/app/prestador/home",
         });
       } catch {
         // noop
@@ -669,6 +753,123 @@ export default function AdminKycDetailPage() {
           A UBT mantém política de tolerância zero para fraude, violência, assédio ou qualquer atividade ilegal.
         </p>
       </div>
+
+      {/* Selos de Confiança & Experiência — Diaristas (Informativos · Não Impeditivos) */}
+      {category === "Diaristas" && diarista && (
+        <Card
+          style={{
+            padding: 20,
+            marginBottom: 24,
+            background: "#121215",
+            border: "1px solid rgba(0,230,118,0.28)",
+            borderRadius: 14,
+          }}
+        >
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 10, marginBottom: 14 }}>
+            <div style={{ display: "flex", alignItems: "center", gap: 8, fontFamily: "Syne", fontSize: 15, fontWeight: 700, color: "#00E676" }}>
+              <ShieldCheck size={18} /> Selos de Confiança & Experiência (Informativos · Não Impeditivos)
+            </div>
+            <Pill bg="rgba(0,230,118,0.12)" color="#00E676" size="sm">
+              Informativos · Não Impeditivos
+            </Pill>
+          </div>
+          <p style={{ fontFamily: "DM Sans", fontSize: 12, color: "var(--admin-subtle)", margin: "0 0 14px" }}>
+            Dados cadastrais e selos opcionais exibidos ao tomador na busca e perfil. A ausência de antecedentes, certificado ou MEI não impede a aprovação do KYC de identidade.
+          </p>
+
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(175px, 1fr))", gap: 10 }}>
+            {[
+              { label: "Nome", value: diarista.nome || dbUser.nome || "Não informado" },
+              { label: "CPF", value: diarista.cpf || "Não informado" },
+              { label: "Telefone", value: diarista.telefone || "Não informado" },
+              { label: "Chave PIX", value: diarista.chave_pix || "Não informada" },
+              {
+                label: "Bairros de Atendimento",
+                value:
+                  Array.isArray(diarista.bairros_atendimento) && diarista.bairros_atendimento.length > 0
+                    ? diarista.bairros_atendimento.join(", ")
+                    : diarista.endereco || "Não informado",
+              },
+              {
+                label: "Valor por m²",
+                value: diarista.valor_por_m2 ? `R$ ${Number(diarista.valor_por_m2).toFixed(2).replace(".", ",")}/m²` : "Não informado",
+              },
+              {
+                label: "Valor Mínimo",
+                value: diarista.valor_minimo ? `R$ ${Number(diarista.valor_minimo).toFixed(2).replace(".", ",")}` : "Não informado",
+              },
+              {
+                label: "Disponibilidade",
+                value:
+                  diarista.disponibilidade && typeof diarista.disponibilidade === "object"
+                    ? Object.entries(diarista.disponibilidade)
+                        .filter(([, v]) => Boolean(v))
+                        .map(([k]) => k.toUpperCase())
+                        .join(", ") || "Não informada"
+                    : "Não informada",
+              },
+              {
+                label: "Anos de Experiência",
+                value: diarista.anos_experiencia != null ? `${diarista.anos_experiencia} ano(s)` : "Não informado",
+              },
+              { label: "Leva Kit Próprio", value: diarista.leva_kit_proprio ? "Sim" : "Não informado" },
+              { label: "Atende Pets", value: diarista.atende_pets ? "Sim" : "Não informado" },
+              { label: "MEI / CNPJ", value: diarista.mei_cnpj || "Não informado" },
+              { label: "Referências", value: diarista.referencias_texto || "Não informado" },
+            ].map((attr) => (
+              <div
+                key={attr.label}
+                style={{
+                  background: "#09090B",
+                  border: "1px solid #27272A",
+                  borderRadius: 10,
+                  padding: "10px 12px",
+                }}
+              >
+                <div style={{ fontSize: 10, fontFamily: "DM Sans", textTransform: "uppercase", letterSpacing: 0.8, color: "#71717A" }}>
+                  {attr.label}
+                </div>
+                <div style={{ fontSize: 13, fontFamily: "DM Sans", fontWeight: 600, color: "#F4F4F5", marginTop: 3 }}>
+                  {attr.value}
+                </div>
+              </div>
+            ))}
+          </div>
+
+          <div
+            style={{
+              marginTop: 14,
+              padding: "12px 14px",
+              borderRadius: 12,
+              background: antecedentesVerificado ? "rgba(0,230,118,0.10)" : "#09090B",
+              border: `1px solid ${antecedentesVerificado ? "rgba(0,230,118,0.40)" : "#27272A"}`,
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+              gap: 12,
+            }}
+          >
+            <div>
+              <div style={{ fontSize: 13, fontWeight: 700, color: "#F4F4F5", fontFamily: "DM Sans" }}>
+                Validar Selo &quot;Antecedentes Verificados&quot;
+              </div>
+              <div style={{ fontSize: 11, color: "#A1A1AA", fontFamily: "DM Sans", marginTop: 2 }}>
+                Marque esta opção quando a Certidão de Antecedentes Criminais estiver conferida. Será persistido em <code>diarista_perfis.antecedentes_verificado</code>.
+              </div>
+            </div>
+            <label style={{ display: "inline-flex", alignItems: "center", gap: 8, cursor: "pointer", fontSize: 12, fontWeight: 700, color: antecedentesVerificado ? "#00E676" : "#D4D4D8" }}>
+              <input
+                type="checkbox"
+                aria-label="Antecedentes Verificados"
+                checked={antecedentesVerificado}
+                onChange={(e) => setAntecedentesVerificado(e.target.checked)}
+                style={{ width: 18, height: 18, accentColor: "#00E676" }}
+              />
+              Antecedentes Verificados
+            </label>
+          </div>
+        </Card>
+      )}
 
       {/* Selos de Confiança & Estrutura — Ambulantes (Informativos · Não Impeditivos) */}
       {category === "Ambulantes" && ambulante && (

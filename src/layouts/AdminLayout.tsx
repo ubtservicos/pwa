@@ -72,8 +72,9 @@ export const COCO_NAV_ITEMS = [
 ];
 
 export const DIARISTAS_NAV_ITEMS = [
-  { icon: LayoutDashboard, label: "Dashboard", path: "/admin/diaristas/dashboard", roles: ["operator", "admin", "super_admin"] },
-  { icon: Sparkles, label: "Gestão de Materiais", path: "/admin/diaristas/materiais", roles: ["operator", "admin", "super_admin"] },
+  { icon: LayoutDashboard, label: "Dashboard", path: "/admin/diaristas/dashboard", roles: ["operator", "admin", "super_admin", "superadmin", "associacao", "associacao_lider"] },
+  { icon: Sparkles, label: "Materiais & Kit", path: "/admin/diaristas/materiais", roles: ["operator", "admin", "super_admin", "superadmin"] },
+  { icon: Building2, label: "Associação", path: "/admin/diaristas/associacao", roles: ["admin", "super_admin", "superadmin", "associacao", "associacao_lider"] },
 ];
 
 export const MOTOTAXI_NAV_ITEMS = [
@@ -134,6 +135,10 @@ const sectionTitle = (path: string) => {
   if (path.startsWith("/admin/ambulantes")) {
     const match = AMBULANTES_NAV_ITEMS.find((n) => n.path === path);
     return match ? `Ambulantes › ${match.label}` : "Ambulantes";
+  }
+  if (path.startsWith("/admin/diaristas")) {
+    const match = DIARISTAS_NAV_ITEMS.find((n) => n.path === path);
+    return match ? `Diaristas › ${match.label}` : "Diaristas";
   }
   const all = [...NAV_ITEMS, ...COCO_NAV_ITEMS, ...DIARISTAS_NAV_ITEMS, ...MOTOTAXI_NAV_ITEMS, ...CARROS_NAV_ITEMS, ...AMBULANTES_NAV_ITEMS];
   return all.find((n) => n.path === path)?.label ?? "Painel";
@@ -246,7 +251,7 @@ const Sidebar = ({ onItemClick }: { onItemClick?: () => void }) => {
 
   const cocoItems =
     isAssocRole &&
-    (assocCategory === "carro" || assocCategory === "mototaxi" || assocCategory === "ambulante")
+    (assocCategory === "carro" || assocCategory === "mototaxi" || assocCategory === "ambulante" || assocCategory === "diarista")
       ? []
       : COCO_NAV_ITEMS.filter((item) => {
           if (!item.roles) return true;
@@ -260,9 +265,10 @@ const Sidebar = ({ onItemClick }: { onItemClick?: () => void }) => {
   const complianceItems = filteredItems.filter(item => ["/app/admin/documentos", "/admin/disputes", "/admin/arbitragem", "/admin/cancellations", "/admin/antifraude", "/admin/analytics"].includes(item.path));
   const sistemaItems = filteredItems.filter(item => ["/admin/configuracoes", "/admin/security", "/admin/lgpd", "/admin/auditoria", "/app/admin/wiki", "/admin/quality", "/admin/permissoes"].includes(item.path));
 
-  const diaristasItems = isAdminVerticalEnabled("diaristas")
-    ? DIARISTAS_NAV_ITEMS.filter((item) => !item.roles || isSuperOrAdmin || item.roles.includes(role))
-    : [];
+  const diaristasItems =
+    !isAdminVerticalEnabled("diaristas") || (isAssocRole && assocCategory !== "diarista")
+      ? []
+      : DIARISTAS_NAV_ITEMS.filter((item) => !item.roles || isSuperOrAdmin || item.roles.includes(role));
   const mototaxiItems =
     isAssocRole && assocCategory !== "mototaxi"
       ? []
@@ -311,12 +317,16 @@ const Sidebar = ({ onItemClick }: { onItemClick?: () => void }) => {
       setExpanded((prev) => ({ ...prev, mototaxi: true }));
     } else if (pathname.startsWith("/admin/ambulantes")) {
       setExpanded((prev) => ({ ...prev, ambulantes: true }));
+    } else if (pathname.startsWith("/admin/diaristas")) {
+      setExpanded((prev) => ({ ...prev, diaristas: true }));
     } else if (isAssocRole && assocCategory === "carro") {
       setExpanded((prev) => ({ ...prev, carros: true }));
     } else if (isAssocRole && assocCategory === "mototaxi") {
       setExpanded((prev) => ({ ...prev, mototaxi: true }));
     } else if (isAssocRole && assocCategory === "ambulante") {
       setExpanded((prev) => ({ ...prev, ambulantes: true }));
+    } else if (isAssocRole && assocCategory === "diarista") {
+      setExpanded((prev) => ({ ...prev, diaristas: true }));
     }
   }, [pathname, isAssocRole, assocCategory]);
 

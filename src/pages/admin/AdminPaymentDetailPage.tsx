@@ -226,6 +226,72 @@ export default function AdminPaymentDetailPage() {
             );
           }
         }
+      } else if (p.service_type === "diarista" && p.service_id) {
+        const { data: agData } = await supabase
+          .from("diarista_agendamentos")
+          .select("id, tomador_id, diarista_id, data, hora, local, materiais_solicitados, diarista_snapshot")
+          .eq("id", p.service_id)
+          .maybeSingle();
+
+        if (agData) {
+          const snap = (agData.diarista_snapshot || {}) as Record<string, any>;
+          const locObj =
+            typeof agData.local === "string"
+              ? (() => { try { return JSON.parse(agData.local); } catch { return { endereco: agData.local }; } })()
+              : agData.local || {};
+          const kitCount = Array.isArray(agData.materiais_solicitados) ? agData.materiais_solicitados.length : 0;
+          const dateLabel = agData.data
+            ? `${String(agData.data).split("-").reverse().join("/")} às ${String(agData.hora || "").slice(0, 5)}`
+            : "";
+          const destAddr = [
+            locObj.endereco,
+            locObj.m2 ? `${locObj.m2}m²` : null,
+            dateLabel || null,
+            kitCount > 0 ? `Kit (${kitCount} itens)` : null,
+          ]
+            .filter(Boolean)
+            .join(" · ");
+
+          setService({
+            id: agData.id,
+            tomador_id: agData.tomador_id,
+            prestador_id: agData.diarista_id,
+            type: "diaria",
+            origin: { address: snap.nome ? `Diarista: ${snap.nome}` : "Diária Diaristas UBT" },
+            destination: { address: destAddr || "Endereço residencial" },
+          });
+
+          if (agData.tomador_id) {
+            const { data: tomProfile } = await supabase
+              .from("profiles")
+              .select("id, name, phone, pix_key")
+              .eq("id", agData.tomador_id)
+              .maybeSingle();
+            if (tomProfile) setTomador(tomProfile);
+          }
+
+          if (agData.diarista_id) {
+            const { data: prestProfile } = await supabase
+              .from("profiles")
+              .select("id, name, phone, pix_key")
+              .eq("id", agData.diarista_id)
+              .maybeSingle();
+            if (prestProfile) setPrestador(prestProfile);
+
+            const { data: provAssoc } = await supabase
+              .from("provider_associations")
+              .select("association_id")
+              .eq("provider_id", agData.diarista_id)
+              .eq("service_type", "diarista")
+              .maybeSingle();
+
+            setAssociationName(
+              provAssoc?.association_id
+                ? `Associação (${provAssoc.association_id.slice(0, 8)})`
+                : "Associação Diaristas",
+            );
+          }
+        }
       }
     } catch (err: any) {
       console.error("Erro ao carregar detalhes do pagamento:", err);
@@ -254,8 +320,8 @@ export default function AdminPaymentDetailPage() {
 📊 *Status:* ${payment.status === "approved" || payment.status === "captured" ? "✅ APROVADO / LIQUIDADO" : "⏳ PENDENTE"}
 
 👤 *Tomador (Cliente):* ${tomName}
-${payment.service_type === "carro" ? "🚗" : payment.service_type === "ambulante" ? "🥥" : "🛵"} *Prestador (${payment.service_type === "ambulante" ? "Ambulante" : "Motorista"}):* ${prestName}
-🏷️ *Serviço:* ${payment.service_type === "carro" ? "Carros UBT" : payment.service_type === "ambulante" ? "Ambulantes UBT" : "Mototáxi UBT"}
+${payment.service_type === "carro" ? "🚗" : payment.service_type === "ambulante" ? "🥥" : payment.service_type === "diarista" ? "✨" : "🛵"} *Prestador (${payment.service_type === "ambulante" ? "Ambulante" : payment.service_type === "diarista" ? "Diarista" : "Motorista"}):* ${prestName}
+🏷️ *Serviço:* ${payment.service_type === "carro" ? "Carros UBT" : payment.service_type === "ambulante" ? "Ambulantes UBT" : payment.service_type === "diarista" ? "Diária Diaristas UBT" : "Mototáxi UBT"}
 
 💰 *VALOR BRUTO:* ${formatBR(payment.total_amount)}
 💵 *Taxa Plataforma Retida:* ${formatBR(appFee)}
