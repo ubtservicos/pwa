@@ -1486,6 +1486,7 @@ async function handlePayment(req: Request, body: Record<string, any>, customerId
     "create_mototaxi_pix_charge",
     "create_carro_pix_charge",
     "create_ambulante_pix_charge",
+    "create_diarista_pix_charge",
     "create_ride_pix_charge",
   ].includes(action);
   const requestedAmount = validateAmount(body.transaction_amount ?? body.amount);
@@ -1495,10 +1496,15 @@ async function handlePayment(req: Request, body: Record<string, any>, customerId
       ? (body.service_type ?? body.serviceType ?? "mototaxi")
       : action === "create_ambulante_pix_charge"
         ? (body.service_type ?? body.serviceType ?? "ambulante")
-        : (body.service_type ?? body.serviceType);
+        : action === "create_diarista_pix_charge"
+          ? (body.service_type ?? body.serviceType ?? "diarista")
+          : (body.service_type ?? body.serviceType);
   const serviceType = normalizeServiceType(inferredServiceType);
   const rideTable = isRideServiceType(serviceType) ? RIDE_TABLE_BY_SERVICE[serviceType] : null;
-  const serviceId = assertUuid(body.service_id ?? body.serviceId, "service_id");
+  const serviceId = assertUuid(
+    body.service_id ?? body.serviceId ?? body.agendamento_id ?? body.pedido_id,
+    "service_id",
+  );
   const providerId = assertUuid(body.provider_id ?? body.providerId, "provider_id");
   const paymentAttempt = resolvePaymentAttemptId(body);
   const paymentAttemptId = paymentAttempt.id;
@@ -1512,7 +1518,9 @@ async function handlePayment(req: Request, body: Record<string, any>, customerId
       ? `Corrida UBT Mototáxi ${shortRideId}`
       : serviceType === "ambulante"
         ? `Pedido UBT Ambulantes ${shortRideId}`
-        : `Serviço UBT ${serviceType}`;
+        : serviceType === "diarista"
+          ? `Diária UBT Diaristas ${shortRideId}`
+          : `Serviço UBT ${serviceType}`;
   const description = String(body.description || defaultDescription).trim().slice(0, 250);
   const paymentMethodId = String(body.payment_method_id || (body.card_token ? "master" : "pix")).trim().toLowerCase();
   const normalizedMethodCategory: "pix" | "card" = paymentMethodId === "pix" ? "pix" : "card";
@@ -1791,6 +1799,135 @@ async function handlePayment(req: Request, body: Record<string, any>, customerId
         payer_identification: payerCpf.length === 11 ? { type: "CPF", number: payerCpf } : undefined,
       };
     }
+  } else if (serviceType === "diarista") {
+    const { data: agendamento, error: agError } = await adminClient()
+      .from("diarista_agendamentos")
+      .select("id, tomador_id, diarista_id, status, valor_base, valor_materiais, valor_total, pix_payment_id, pix_transaction_id, pix_copy_paste, pix_qr_code_base64, pix_charge_status, pix_charge_expires_at")
+      .eq("id", serviceId)
+      .maybeSingle();
+    if (agError) {
+      throw new HttpError(503, "booking_lookup_failed", "Não foi possível validar o agendamento antes da cobrança.");
+    }
+    if (!agendamento) throw new HttpError(404, "booking_not_found", "Agendamento de diarista não encontrado.");
+
+    if (providerInitiatedRidePix) {
+      if (paymentMethodId !== "pix") {
+        throw new HttpError(400, "invalid_provider_pix_charge", "A cobrança presencial aceita apenas Pix.");
+      }
+      if (agendamento.diarista_id !== customerId || providerId !== customerId) {
+        throw new HttpError(403, "provider_not_assigned", "Somente a diarista atribuída pode gerar esta cobrança Pix.");
+      }
+    } else if (agendamento.tomador_id && agendamento.tomador_id !== customerId) {
+      throw new HttpError(403, "customer_not_assigned", "Somente o contratante do agendamento pode realizar este pagamento.");
+    }
+
+    // Idempotency Guard 1: already paid
+    const { data: existingApproved } = await adminClient()
+      .from("pagamentos_split")
+      .select("id, transaction_id, gateway_payment_id, total_amount, base_amount, provider_amount, payment_method")
+      .eq("service_type", "diarista")
+      .eq("service_id", serviceId)
+      .in("status", ["approved", "paid", "confirmed", "captured"])
+      .maybeSingle();
+
+    if (agendamento.status === "paid" || existingApproved) {
+      const settledMethod = String(existingApproved?.payment_method || normalizedMethodCategory || "pix");
+      return json(req, {
+        success: true,
+        already_paid: true,
+        status: "approved",
+        payment_id: existingApproved?.gateway_payment_id || agendamento.pix_payment_id || null,
+        transaction_id: existingApproved?.transaction_id || agendamento.pix_transaction_id || null,
+        payment: {
+          id: existingApproved?.gateway_payment_id || agendamento.pix_payment_id || null,
+          status: "approved",
+          payment_method_id: settledMethod,
+          transaction_amount: Number(existingApproved?.total_amount ?? agendamento.valor_total ?? 0),
+        },
+      }, 200);
+    }
+
+    if (["cancelled_tomador", "cancelled_diarista", "cancelled"].includes(String(agendamento.status || "").toLowerCase())) {
+      throw new HttpError(409, "booking_cancelled", "Agendamentos cancelados não podem ser pagos.");
+    }
+    if (String(agendamento.status || "").toLowerCase() !== "completed") {
+      throw new HttpError(409, "booking_not_ready_for_payment", "O pagamento de diaristas é liberado somente ao final (após o check-out concluído).");
+    }
+    if (!agendamento.tomador_id) {
+      throw new HttpError(409, "booking_payer_missing", "O agendamento não possui um Tomador vinculado.");
+    }
+
+    // Idempotency Guard 2: reuse active non-expired pending PIX charge
+    if (providerInitiatedRidePix && agendamento.pix_payment_id && agendamento.pix_copy_paste) {
+      const chargeSt = String(agendamento.pix_charge_status || "pending").toLowerCase();
+      const notExpired = !agendamento.pix_charge_expires_at ||
+        new Date(agendamento.pix_charge_expires_at).getTime() > Date.now() + 30_000;
+      if (["pending", "in_process"].includes(chargeSt) && notExpired) {
+        return json(req, {
+          success: true,
+          idempotent_reuse: true,
+          payment_id: agendamento.pix_payment_id,
+          status: chargeSt,
+          transaction_id: agendamento.pix_transaction_id,
+          payment: {
+            id: agendamento.pix_payment_id,
+            status: chargeSt,
+            payment_method_id: "pix",
+            transaction_amount: roundMoney(
+              validateAmount(agendamento.valor_total) * (1 + appliedFeePct / 100),
+            ),
+          },
+          pix: {
+            payment_id: agendamento.pix_payment_id,
+            status: chargeSt,
+            external_reference: agendamento.pix_transaction_id,
+            qr_code: agendamento.pix_copy_paste,
+            qr_code_base64: agendamento.pix_qr_code_base64 ?? null,
+            date_of_expiration: agendamento.pix_charge_expires_at ?? null,
+          },
+        }, 200);
+      }
+    }
+
+    const canonicalAmount = validateAmount(agendamento.valor_total);
+    const canonicalFeeAmount = roundMoney(canonicalAmount * (appliedFeePct / 100));
+    const canonicalTotalAmount = roundMoney(canonicalAmount + canonicalFeeAmount);
+
+    const matchesTotal = Math.abs(canonicalTotalAmount - requestedAmount) <= 0.05;
+    const matchesBase = Math.abs(canonicalAmount - requestedAmount) <= 0.02;
+    if (!matchesTotal && !matchesBase) {
+      throw new HttpError(409, "booking_amount_mismatch", "O valor da cobrança diverge do valor total registrado no agendamento.");
+    }
+
+    baseAmount = canonicalAmount;
+    feeAmount = canonicalFeeAmount;
+    amount = canonicalTotalAmount;
+    effectiveTomadorId = agendamento.tomador_id;
+
+    if (providerInitiatedRidePix) {
+      const [{ data: payerAuth }, { data: payerProfile }] = await Promise.all([
+        adminClient().auth.admin.getUserById(agendamento.tomador_id),
+        adminClient().from("usuarios").select("nome, email, cpf").eq("id", agendamento.tomador_id).maybeSingle(),
+      ]);
+
+      const resolvedEmail = String(
+        payerAuth?.user?.email ||
+        payerProfile?.email ||
+        body.payer_email ||
+        `tomador+${agendamento.tomador_id.slice(0, 8)}@ubtservicos.com.br`
+      ).trim().toLowerCase();
+
+      const payerName = String(payerProfile?.nome || payerAuth?.user?.user_metadata?.full_name || "Cliente UBT").trim();
+      const [payerFirstName = "Cliente", ...payerLastParts] = payerName.split(/\s+/).filter(Boolean);
+      const payerCpf = String(payerProfile?.cpf || payerAuth?.user?.user_metadata?.cpf || "").replace(/\D/g, "");
+      payerSource = {
+        ...body,
+        payer_email: resolvedEmail,
+        payer_first_name: payerFirstName || "Cliente",
+        payer_last_name: payerLastParts.join(" ") || "UBT",
+        payer_identification: payerCpf.length === 11 ? { type: "CPF", number: payerCpf } : undefined,
+      };
+    }
   } else {
     baseAmount = requestedAmount;
     feeAmount = 0;
@@ -2018,16 +2155,25 @@ async function handlePayment(req: Request, body: Record<string, any>, customerId
   }
 
   if (serviceType === "diarista" && mpStatus === "approved") {
-    const { error } = await adminClient().from("services_requests").update({
+    const paidNowIso = new Date().toISOString();
+    const { error } = await adminClient().from("diarista_agendamentos").update({
       status: "paid",
-      payment_id: String(mpResult.data.id),
-      updated_at: new Date().toISOString(),
+      payment_status: "paid",
+      payment_method: normalizedMethodCategory,
+      ...(normalizedMethodCategory === "pix" ? { pix_charge_status: "approved" } : { pix_charge_status: "cancelled" }),
+      paid_at: paidNowIso,
+      updated_at: paidNowIso,
     }).eq("id", serviceId);
-    if (error) console.error("[payment-gateway] service request status update failed", error.message);
+    if (error) console.error("[payment-gateway] diarista_agendamentos status update failed", error.message);
   }
 
   const txData = mpResult.data?.point_of_interaction?.transaction_data;
-  const targetPixTable = rideTable || (serviceType === "ambulante" ? "pedidos" : null);
+  const targetPixTable = rideTable ||
+    (serviceType === "ambulante"
+      ? "pedidos"
+      : serviceType === "diarista"
+        ? "diarista_agendamentos"
+        : null);
   if (providerInitiatedRidePix && targetPixTable) {
     const pixCopyPaste = String(txData?.qr_code || "").trim();
     const pixQrCodeBase64 = String(txData?.qr_code_base64 || "").trim();
@@ -2129,18 +2275,30 @@ async function handleCheckRidePixStatus(
       ? "carro"
       : action === "check_ambulante_pix_status"
         ? "ambulante"
-        : "mototaxi");
+        : action === "check_diarista_pix_status"
+          ? "diarista"
+          : "mototaxi");
   const normalizedService = normalizeServiceType(rawServiceType);
   const isAmbulante = normalizedService === "ambulante";
-  if (!isRideServiceType(normalizedService) && !isAmbulante) {
-    throw new HttpError(400, "invalid_service_type", "Verificação de Pix suporta apenas mototaxi, carro ou ambulante.");
+  const isDiarista = normalizedService === "diarista";
+  if (!isRideServiceType(normalizedService) && !isAmbulante && !isDiarista) {
+    throw new HttpError(400, "invalid_service_type", "Verificação de Pix suporta apenas mototaxi, carro, ambulante ou diarista.");
   }
-  const rideTable = isAmbulante ? "pedidos" : RIDE_TABLE_BY_SERVICE[normalizedService];
-  const serviceId = assertUuid(body.service_id ?? body.serviceId ?? body.ride_id ?? body.pedido_id, "service_id");
+  const rideTable = isAmbulante
+    ? "pedidos"
+    : isDiarista
+      ? "diarista_agendamentos"
+      : RIDE_TABLE_BY_SERVICE[normalizedService];
+  const serviceId = assertUuid(
+    body.service_id ?? body.serviceId ?? body.ride_id ?? body.pedido_id ?? body.agendamento_id,
+    "service_id",
+  );
 
   const selectCols = isAmbulante
     ? "id, tomador_id, prestador_id, status, total, pix_payment_id, pix_transaction_id, pix_charge_status"
-    : "id, tomador_id, prestador_id, status, final_price, estimated_price, pix_payment_id, pix_transaction_id, pix_charge_status";
+    : isDiarista
+      ? "id, tomador_id, diarista_id, status, valor_total, pix_payment_id, pix_transaction_id, pix_charge_status"
+      : "id, tomador_id, prestador_id, status, final_price, estimated_price, pix_payment_id, pix_transaction_id, pix_charge_status";
 
   const { data: ride, error: rideErr } = await adminClient()
     .from(rideTable)
@@ -2148,11 +2306,25 @@ async function handleCheckRidePixStatus(
     .eq("id", serviceId)
     .maybeSingle();
 
-  if (rideErr) throw new HttpError(503, "ride_lookup_failed", isAmbulante ? "Erro ao consultar pedido." : "Erro ao consultar corrida.");
-  if (!ride) throw new HttpError(404, isAmbulante ? "order_not_found" : "ride_not_found", isAmbulante ? "Pedido não encontrado." : "Corrida não encontrada.");
+  if (rideErr) {
+    throw new HttpError(
+      503,
+      "ride_lookup_failed",
+      isAmbulante ? "Erro ao consultar pedido." : isDiarista ? "Erro ao consultar agendamento." : "Erro ao consultar corrida.",
+    );
+  }
+  if (!ride) {
+    throw new HttpError(
+      404,
+      isAmbulante ? "order_not_found" : isDiarista ? "booking_not_found" : "ride_not_found",
+      isAmbulante ? "Pedido não encontrado." : isDiarista ? "Agendamento não encontrado." : "Corrida não encontrada.",
+    );
+  }
+
+  const assignedProviderId = isDiarista ? ride.diarista_id : ride.prestador_id;
 
   // Check caller authorization (tomador, prestador, or legacy email match)
-  let authorized = ride.tomador_id === userId || ride.prestador_id === userId;
+  let authorized = ride.tomador_id === userId || assignedProviderId === userId;
   if (!authorized) {
     const { data: callerAuth } = await adminClient().auth.admin.getUserById(userId);
     const callerEmail = String(callerAuth?.user?.email || "").trim().toLowerCase();
@@ -2165,11 +2337,11 @@ async function handleCheckRidePixStatus(
       const isAdminRole = (callerUsuarios || []).some((u: any) =>
         ["admin", "superadmin", "super_admin"].includes(String(u.role || "").toLowerCase())
       );
-      authorized = isAdminRole || ids.includes(ride.tomador_id) || ids.includes(ride.prestador_id);
+      authorized = isAdminRole || ids.includes(ride.tomador_id) || ids.includes(assignedProviderId);
     }
   }
   if (!authorized) {
-    throw new HttpError(403, "forbidden", "Você não tem permissão para consultar o pagamento desta corrida.");
+    throw new HttpError(403, "forbidden", "Você não tem permissão para consultar o pagamento deste serviço.");
   }
 
   if (ride.status === "paid") {
@@ -2181,7 +2353,7 @@ async function handleCheckRidePixStatus(
     return json(req, { success: true, status: ride.pix_charge_status || "pending", paid: false, ride_status: ride.status }, 200);
   }
 
-  const route = await resolvePaymentRoute(ride.prestador_id || userId, environment);
+  const route = await resolvePaymentRoute(assignedProviderId || userId, environment);
   const mpRes = await fetch(`https://api.mercadopago.com/v1/payments/${encodeURIComponent(paymentId)}`, {
     headers: {
       Authorization: `Bearer ${route.authToken}`,
@@ -2227,6 +2399,18 @@ async function handleCheckRidePixStatus(
     if (isAmbulante) {
       await adminClient()
         .from("pedidos")
+        .update({
+          status: "paid",
+          payment_status: "paid",
+          payment_method: "pix",
+          pix_charge_status: "approved",
+          paid_at: nowIso,
+          updated_at: nowIso,
+        })
+        .eq("id", ride.id);
+    } else if (isDiarista) {
+      await adminClient()
+        .from("diarista_agendamentos")
         .update({
           status: "paid",
           payment_status: "paid",
@@ -2319,10 +2503,10 @@ serve(async (req: Request): Promise<Response> => {
     if (["delete_saved_card", "wallet_delete_card"].includes(action)) {
       return await handleDeleteSavedCard(req, body, userId);
     }
-    if (["check_mototaxi_pix_status", "check_carro_pix_status", "check_ambulante_pix_status", "check_ride_pix_status", "verify_pix_payment"].includes(action)) {
+    if (["check_mototaxi_pix_status", "check_carro_pix_status", "check_ambulante_pix_status", "check_diarista_pix_status", "check_ride_pix_status", "verify_pix_payment"].includes(action)) {
       return await handleCheckRidePixStatus(req, body, userId);
     }
-    if (["create_payment_intent", "checkout", "create_mototaxi_pix_charge", "create_carro_pix_charge", "create_ambulante_pix_charge", "create_ride_pix_charge"].includes(action)) {
+    if (["create_payment_intent", "checkout", "create_mototaxi_pix_charge", "create_carro_pix_charge", "create_ambulante_pix_charge", "create_diarista_pix_charge", "create_ride_pix_charge"].includes(action)) {
       return await handlePayment(req, body, userId);
     }
     throw new HttpError(400, "unknown_action", `Ação não reconhecida: ${action}`);

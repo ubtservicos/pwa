@@ -416,17 +416,20 @@ async function orchestrateApprovedPayment(mpPayment: MercadoPagoPaymentDetail): 
     if (orderError) {
       throw new Error(`pedidos update failed for ${split.service_id}: ${orderError.message}`);
     }
-  } else if (split.service_type === "diarista") {
-    const { error: requestError } = await supabaseAdmin
-      .from("services_requests")
+  } else if (String(split.service_type || "").toLowerCase() === "diarista") {
+    const paidTimestamp = date_approved ?? new Date().toISOString();
+    const { error: bookingError } = await supabaseAdmin
+      .from("diarista_agendamentos")
       .update({
         status: "paid",
-        payment_id: String(mpId),
-        updated_at: date_approved ?? new Date().toISOString(),
+        payment_status: "paid",
+        pix_charge_status: "approved",
+        paid_at: paidTimestamp,
+        updated_at: paidTimestamp,
       })
       .eq("id", split.service_id);
-    if (requestError) {
-      throw new Error(`services_requests update failed for ${split.service_id}: ${requestError.message}`);
+    if (bookingError) {
+      throw new Error(`diarista_agendamentos update failed for ${split.service_id}: ${bookingError.message}`);
     }
   }
 
