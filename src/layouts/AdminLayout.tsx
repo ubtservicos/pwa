@@ -89,8 +89,9 @@ export const CARROS_NAV_ITEMS = [
 ];
 
 export const AMBULANTES_NAV_ITEMS = [
-  { icon: LayoutDashboard, label: "Dashboard", path: "/admin/ambulantes/dashboard", roles: ["operator", "admin", "super_admin"] },
-  { icon: Utensils, label: "Produtos", path: "/admin/ambulantes/produtos", roles: ["operator", "admin", "super_admin"] },
+  { icon: LayoutDashboard, label: "Dashboard", path: "/admin/ambulantes/dashboard", roles: ["operator", "admin", "super_admin", "superadmin", "associacao", "associacao_lider"] },
+  { icon: Utensils, label: "Produtos & Catálogo", path: "/admin/ambulantes/produtos", roles: ["operator", "admin", "super_admin", "superadmin"] },
+  { icon: Building2, label: "Associação", path: "/admin/ambulantes/associacao", roles: ["admin", "super_admin", "superadmin", "associacao", "associacao_lider"] },
 ];
 
 export const NAV_ITEMS = [
@@ -129,6 +130,10 @@ const sectionTitle = (path: string) => {
   if (path.startsWith("/admin/carros")) {
     const match = CARROS_NAV_ITEMS.find((n) => n.path === path);
     return match ? `Carros › ${match.label}` : "Carros";
+  }
+  if (path.startsWith("/admin/ambulantes")) {
+    const match = AMBULANTES_NAV_ITEMS.find((n) => n.path === path);
+    return match ? `Ambulantes › ${match.label}` : "Ambulantes";
   }
   const all = [...NAV_ITEMS, ...COCO_NAV_ITEMS, ...DIARISTAS_NAV_ITEMS, ...MOTOTAXI_NAV_ITEMS, ...CARROS_NAV_ITEMS, ...AMBULANTES_NAV_ITEMS];
   return all.find((n) => n.path === path)?.label ?? "Painel";
@@ -240,7 +245,8 @@ const Sidebar = ({ onItemClick }: { onItemClick?: () => void }) => {
   });
 
   const cocoItems =
-    isAssocRole && (assocCategory === "carro" || assocCategory === "mototaxi")
+    isAssocRole &&
+    (assocCategory === "carro" || assocCategory === "mototaxi" || assocCategory === "ambulante")
       ? []
       : COCO_NAV_ITEMS.filter((item) => {
           if (!item.roles) return true;
@@ -265,9 +271,10 @@ const Sidebar = ({ onItemClick }: { onItemClick?: () => void }) => {
     !isAdminVerticalEnabled("carros") || (isAssocRole && assocCategory !== "carro")
       ? []
       : CARROS_NAV_ITEMS.filter((item) => !item.roles || isSuperOrAdmin || item.roles.includes(role));
-  const ambulantesItems = isAdminVerticalEnabled("ambulantes")
-    ? AMBULANTES_NAV_ITEMS.filter((item) => !item.roles || isSuperOrAdmin || item.roles.includes(role))
-    : [];
+  const ambulantesItems =
+    !isAdminVerticalEnabled("ambulantes") || (isAssocRole && assocCategory !== "ambulante")
+      ? []
+      : AMBULANTES_NAV_ITEMS.filter((item) => !item.roles || isSuperOrAdmin || item.roles.includes(role));
 
   const [expanded, setExpanded] = useState<Record<string, boolean>>(() => {
     const initial: Record<string, boolean> = {
@@ -302,10 +309,14 @@ const Sidebar = ({ onItemClick }: { onItemClick?: () => void }) => {
       setExpanded((prev) => ({ ...prev, carros: true }));
     } else if (pathname.startsWith("/admin/mototaxistas")) {
       setExpanded((prev) => ({ ...prev, mototaxi: true }));
+    } else if (pathname.startsWith("/admin/ambulantes")) {
+      setExpanded((prev) => ({ ...prev, ambulantes: true }));
     } else if (isAssocRole && assocCategory === "carro") {
       setExpanded((prev) => ({ ...prev, carros: true }));
     } else if (isAssocRole && assocCategory === "mototaxi") {
       setExpanded((prev) => ({ ...prev, mototaxi: true }));
+    } else if (isAssocRole && assocCategory === "ambulante") {
+      setExpanded((prev) => ({ ...prev, ambulantes: true }));
     }
   }, [pathname, isAssocRole, assocCategory]);
 

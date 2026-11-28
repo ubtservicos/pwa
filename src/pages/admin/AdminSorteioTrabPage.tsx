@@ -89,7 +89,10 @@ export default function AdminSorteioTrabPage() {
         const { data: carrosPrestadores } = await supabase.from("prestador_carro").select("user_id");
         const carrosSet = new Set(carrosPrestadores?.map(c => c.user_id) || []);
 
-        const validStatuses = ["confirmed", "completed", "rating"];
+        const { data: ambulantesPrestadores } = await supabase.from("prestador_ambulante").select("user_id");
+        const ambulantesSet = new Set(ambulantesPrestadores?.map(a => a.user_id) || []);
+
+        const validStatuses = ["confirmed", "completed", "paid", "rating"];
         const confirmedPedidos = dbPedidos || [];
 
         // Total volume from DB + baseline R$ 54.200,00
@@ -111,7 +114,8 @@ export default function AdminSorteioTrabPage() {
             if (isDiarista) categories.push("Diarista");
             if (caminhoesSet.has(u.id)) categories.push("Reciclagem");
             if (carrosSet.has(u.id)) categories.push("Carros");
-            if (u.role === "prestador" && !isColab && !isDiarista && !carrosSet.has(u.id)) categories.push("Mototaxi");
+            if (ambulantesSet.has(u.id)) categories.push("Ambulantes");
+            if (u.role === "prestador" && !isColab && !isDiarista && !carrosSet.has(u.id) && !ambulantesSet.has(u.id)) categories.push("Mototaxi");
             if (categories.length === 0) categories.push("Geral");
 
             const completed = confirmedPedidos.filter(

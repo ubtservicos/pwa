@@ -11,13 +11,13 @@ export default function AdminKycListPage() {
   const [users, setUsers] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [q, setQ] = useState("");
-  const [verticalFilter, setVerticalFilter] = useState<"all" | "mototaxi" | "carro">("all");
+  const [verticalFilter, setVerticalFilter] = useState<"all" | "mototaxi" | "carro" | "ambulante">("all");
 
   const fetchPendingKycs = async () => {
     setLoading(true);
     try {
-      // 1. Fetch pending mototaxi & carros records directly from SSOT
-      const [motoRes, carroRes, profilesRes, usersRes] = await Promise.all([
+      // 1. Fetch pending mototaxi, carros & ambulantes records directly from SSOT
+      const [motoRes, carroRes, ambRes, profilesRes, usersRes] = await Promise.all([
         supabase
           .from("prestador_mototaxi")
           .select("*")
@@ -25,6 +25,11 @@ export default function AdminKycListPage() {
           .order("created_at", { ascending: false }),
         supabase
           .from("prestador_carro")
+          .select("*")
+          .eq("kyc_status", "pending")
+          .order("created_at", { ascending: false }),
+        supabase
+          .from("prestador_ambulante")
           .select("*")
           .eq("kyc_status", "pending")
           .order("created_at", { ascending: false }),
@@ -42,17 +47,30 @@ export default function AdminKycListPage() {
       if (carroRes.error) {
         console.error("Erro ao buscar prestador_carro:", carroRes.error);
       }
+      if (ambRes.error) {
+        console.error("Erro ao buscar prestador_ambulante:", ambRes.error);
+      }
 
       const profilesMap = new Map((profilesRes.data || []).map((p: any) => [p.id, p]));
       const usuariosMap = new Map((usersRes.data || []).map((u: any) => [u.id, u]));
 
-      const mapCandidate = (row: any, vertical: "mototaxi" | "carro") => {
+      const mapCandidate = (row: any, vertical: "mototaxi" | "carro" | "ambulante") => {
         const profile = profilesMap.get(row.user_id);
         const usuario = usuariosMap.get(row.user_id);
-        const defaultName = vertical === "carro" ? "Candidato Carros" : "Candidato Mototaxi";
-        const candidateName = usuario?.nome || profile?.name || defaultName;
+        const defaultName =
+          vertical === "carro"
+            ? "Candidato Carros"
+            : vertical === "ambulante"
+              ? "Candidato Ambulantes"
+              : "Candidato Mototaxi";
+        const candidateName =
+          (vertical === "ambulante" ? row.nome_comercial : null) ||
+          usuario?.nome ||
+          profile?.name ||
+          defaultName;
         const candidateContact =
           usuario?.email ||
+          (row.telefone ? `Tel: ${row.telefone}` : null) ||
           (usuario?.telefone ? `Tel: ${usuario.telefone}` : null) ||
           (profile?.phone ? `Tel: ${profile.phone}` : `${candidateName.toLowerCase().replace(/\s+/g, ".")}@ubt.app`);
 
@@ -64,16 +82,23 @@ export default function AdminKycListPage() {
           email: candidateContact,
           createdAt: row.created_at || row.updated_at || usuario?.created_at || profile?.created_at || new Date().toISOString(),
           kycStatus: "pending",
-          category: vertical === "carro" ? "Carros" : "Mototaxi",
+          category:
+            vertical === "carro"
+              ? "Carros"
+              : vertical === "ambulante"
+                ? "Ambulantes"
+                : "Mototaxi",
           plate: row.plate,
           model: row.model,
+          praia: row.praia_referencia,
           cpf: row.cpf,
         };
       };
 
       const mappedMototaxi = (motoRes.data || []).map((moto: any) => mapCandidate(moto, "mototaxi"));
       const mappedCarros = (carroRes.data || []).map((carro: any) => mapCandidate(carro, "carro"));
-      const combined = [...mappedCarros, ...mappedMototaxi].sort(
+      const mappedAmbulantes = (ambRes.data || []).map((amb: any) => mapCandidate(amb, "ambulante"));
+      const combined = [...mappedAmbulantes, ...mappedCarros, ...mappedMototaxi].sort(
         (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime(),
       );
 
@@ -90,9 +115,23 @@ export default function AdminKycListPage() {
     fetchPendingKycs();
   }, []);
 
-  const setKyc = async (id: string, vertical: "mototaxi" | "carro", status: "approved" | "rejected") => {
-    const targetTable = vertical === "carro" ? "prestador_carro" : "prestador_mototaxi";
-    const verticalLabel = vertical === "carro" ? "Carros" : "Mototáxi";
+  const setKyc = async (
+    id: string,
+    vertical: "mototaxi" | "carro" | "ambulante",
+    status: "approved" | "rejected",
+  ) => {
+    const targetTable =
+      vertical === "carro"
+        ? "prestador_carro"
+        : vertical === "ambulante"
+          ? "prestador_ambulante"
+          : "prestador_mototaxi";
+    const verticalLabel =
+      vertical === "carro"
+        ? "Carros"
+        : vertical === "ambulante"
+          ? "Ambulantes"
+          : "Mototáxi";
     try {
       if (status === "approved") {
         // 1. Update usuarios table to active prestador
@@ -229,7 +268,7 @@ export default function AdminKycListPage() {
           <select
             aria-label="Filtrar categoria KYC"
             value={verticalFilter}
-            onChange={(e) => setVerticalFilter(e.target.value as "all" | "mototaxi" | "carro")}
+            onChange={(e) => setVerticalFilter(e.target.value as "all" | "mototaxi" | "carro" | "ambulante")}
             style={{
               height: 40,
               background: "var(--admin-bg)",
@@ -246,6 +285,7 @@ export default function AdminKycListPage() {
             <option value="all">Todas Categorias</option>
             <option value="mototaxi">Mototaxi</option>
             <option value="carro">Carros</option>
+            <option value="ambulante">Ambulantes</option>
           </select>
 
           <div style={{ position: "relative", width: 260 }}>

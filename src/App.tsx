@@ -97,8 +97,8 @@ import AdminCarrosDashboardPage from "./pages/admin/AdminCarrosDashboardPage.tsx
 import AdminCarrosPrecoPage from "./pages/admin/AdminCarrosPrecoPage.tsx";
 import AdminCarrosAssociacaoPage from "./pages/admin/AdminCarrosAssociacaoPage.tsx";
 import AdminAmbulantesDashboardPage from "./pages/admin/AdminAmbulantesDashboardPage.tsx";
-import AdminAmbulantesCardapiosPage from "./pages/admin/AdminAmbulantesCardapiosPage.tsx";
 import AdminAmbulantesProdutosPage from "./pages/admin/AdminAmbulantesProdutosPage.tsx";
+import AdminAmbulantesAssociacaoPage from "./pages/admin/AdminAmbulantesAssociacaoPage.tsx";
 import AdminSorteioTrabPage from "./pages/admin/AdminSorteioTrabPage.tsx";
 import AdminSorteioConsPage from "./pages/admin/AdminSorteioConsPage.tsx";
 import AdminPaymentsPage from "./pages/admin/AdminPaymentsPage.tsx";
@@ -148,7 +148,7 @@ const adminGuard = (
   el: React.ReactNode,
   allowedRoles?: string[],
   permission?: string,
-  associationCategory?: "mototaxi" | "carro",
+  associationCategory?: "mototaxi" | "carro" | "ambulante",
 ) => (
   <AdminRoute
     allowedRoles={allowedRoles}
@@ -329,10 +329,12 @@ const App = () => (
               <Route path="/admin/carros/dashboard" element={<Navigate to="/admin/carros" replace />} />
               <Route path="/admin/carros/preco-dinamico" element={<VerticalRouteGuard vertical="carros" redirectTo="/admin">{adminGuard(<AdminCarrosPrecoPage />, ["operator", "admin", "super_admin", "superadmin"])}</VerticalRouteGuard>} />
               <Route path="/admin/carros/associacao" element={<VerticalRouteGuard vertical="carros" redirectTo="/admin">{adminGuard(<AdminCarrosAssociacaoPage />, ["admin", "super_admin", "superadmin", "associacao", "associacao_lider"], undefined, "carro")}</VerticalRouteGuard>} />
-              <Route path="/admin/ambulantes/dashboard" element={adminGuard(<AdminAmbulantesDashboardPage />, ["operator", "admin", "super_admin", "superadmin"])} />
+              <Route path="/admin/ambulantes" element={<Navigate to="/admin/ambulantes/dashboard" replace />} />
+              <Route path="/admin/ambulantes/dashboard" element={adminGuard(<AdminAmbulantesDashboardPage />, ["operator", "admin", "super_admin", "superadmin", "associacao", "associacao_lider"], undefined, "ambulante")} />
               <Route path="/admin/ambulantes/produtos" element={adminGuard(<AdminAmbulantesProdutosPage />, ["operator", "admin", "super_admin", "superadmin"])} />
               <Route path="/admin/ambulantes/produtos/:categoriaSlug" element={adminGuard(<AdminAmbulantesProdutosPage />, ["operator", "admin", "super_admin", "superadmin"])} />
               <Route path="/admin/ambulantes/cardapios" element={adminGuard(<AdminAmbulantesProdutosPage />, ["operator", "admin", "super_admin", "superadmin"])} />
+              <Route path="/admin/ambulantes/associacao" element={adminGuard(<AdminAmbulantesAssociacaoPage />, ["admin", "super_admin", "superadmin", "associacao", "associacao_lider"], undefined, "ambulante")} />
               <Route path="/admin/associacao/dashboard" element={adminGuard(<AssociacaoDashboard />, ["operator", "admin", "super_admin", "associacao", "associacao_lider"])} />
               <Route path="/admin/mensageria" element={adminGuard(<AdminMensageriaPage />, ["admin", "super_admin", "superadmin"])} />
               <Route path="/app/admin/aprovacoes" element={adminGuard(<AdminAprovacoesPage />, ["admin", "super_admin"])} />

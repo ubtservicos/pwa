@@ -133,9 +133,10 @@ export default function AdminDashboardPage() {
   const loadDashboardData = useCallback(async (isManual = false) => {
     if (isManual) setRefreshing(true);
     try {
-      const [{ data: rpcData, error }, carroRidesRes] = await Promise.all([
+      const [{ data: rpcData, error }, carroRidesRes, ambPedidosRes] = await Promise.all([
         supabase.rpc("get_executive_dashboard_kpis"),
         supabase.from("carro_corridas").select("status, duration_min"),
+        supabase.from("pedidos").select("status"),
       ]);
       if (error) throw error;
       if (rpcData) {
@@ -154,6 +155,14 @@ export default function AdminDashboardPage() {
             ? Math.round(durations.reduce((a: number, b: number) => a + b, 0) / durations.length)
             : 0;
 
+        const ambRows = ambPedidosRes.data || [];
+        const ambEntregues = ambRows.filter((p: any) =>
+          ["completed", "paid"].includes(String(p.status || "").toLowerCase()),
+        ).length;
+        const ambPendentes = ambRows.filter((p: any) =>
+          ["pending", "confirmed", "preparing", "ready"].includes(String(p.status || "").toLowerCase()),
+        ).length;
+
         const hydrated = {
           ...(rpcData as ExecutiveDashboardData),
           operacao: {
@@ -163,6 +172,11 @@ export default function AdminDashboardPage() {
               completed: completedCarros.length,
               avg_duration_min: avgDuration,
               cancelled: cancelledCarros.length,
+            },
+            ambulantes: {
+              pedidos: ambRows.length,
+              entregues: ambEntregues,
+              pendentes: ambPendentes,
             },
           },
         };

@@ -136,12 +136,12 @@ export default function AdminOperacoesPage() {
     const channelAmbulantes = supabase
       .channel("realtime-ambulantes-log")
       .on("postgres_changes", { event: "*", schema: "public", table: "ambulante_sessions" }, (payload: any) => {
-        if (payload.eventType === "INSERT" && payload.new?.is_active) {
+        if (payload.eventType === "INSERT" && payload.new?.is_online) {
           setStats(prev => ({ ...prev, activeAmbulantes: prev.activeAmbulantes + 1 }));
         } else if (payload.eventType === "UPDATE") {
-          if (payload.new?.is_active && !payload.old?.is_active) {
+          if (payload.new?.is_online && !payload.old?.is_online) {
             setStats(prev => ({ ...prev, activeAmbulantes: prev.activeAmbulantes + 1 }));
-          } else if (!payload.new?.is_active && payload.old?.is_active) {
+          } else if (!payload.new?.is_online && payload.old?.is_online) {
             setStats(prev => ({ ...prev, activeAmbulantes: Math.max(0, prev.activeAmbulantes - 1) }));
           }
         }
@@ -226,10 +226,10 @@ export default function AdminOperacoesPage() {
         { data: ridesData },
         { data: carroRidesData }
       ] = await Promise.all([
-        supabase.from("pedidos").select("*", { count: "exact", head: true }).in("status", ["pending", "confirmed", "accepted", "preparing"]),
+        supabase.from("pedidos").select("*", { count: "exact", head: true }).in("status", ["pending", "confirmed", "preparing", "ready"]),
         supabase.from("diarista_agendamentos").select("*", { count: "exact", head: true }).eq("status", "pending"),
         supabase.from("coco_caminhoes").select("*", { count: "exact", head: true }),
-        supabase.from("ambulante_sessions").select("*", { count: "exact", head: true }).eq("is_active", true),
+        supabase.from("ambulante_sessions").select("*", { count: "exact", head: true }).eq("is_online", true),
         supabase.from("mototaxi_corridas").select("*", { count: "exact", head: true }).in("risk_level", ["risk_high", "risk_medium"]),
         supabase.from("carro_corridas").select("*", { count: "exact", head: true }).in("risk_level", ["risk_high", "risk_medium"]),
         supabase.from("mototaxi_corridas").select("*").order("created_at", { ascending: false }).limit(25),

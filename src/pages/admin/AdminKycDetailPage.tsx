@@ -39,6 +39,8 @@ export default function AdminKycDetailPage() {
   const [caminhao, setCaminhao] = useState<any | null>(null);
   const [mototaxi, setMototaxi] = useState<any | null>(null);
   const [carro, setCarro] = useState<any | null>(null);
+  const [ambulante, setAmbulante] = useState<any | null>(null);
+  const [alvaraVerificado, setAlvaraVerificado] = useState<boolean>(false);
   const [loading, setLoading] = useState(true);
   const [activeTab, setActiveTab] = useState<"docs" | "checklist">("docs");
 
@@ -93,11 +95,20 @@ export default function AdminKycDetailPage() {
         .eq("user_id", id)
         .maybeSingle();
 
+      // Buscar ambulante
+      const { data: ambulanteData } = await supabase
+        .from("prestador_ambulante")
+        .select("*")
+        .eq("user_id", id)
+        .maybeSingle();
+
       setDbUser(userData);
       setDiarista(diaristaData);
       setCaminhao(caminhaoData);
       setMototaxi(motoData);
       setCarro(carroData);
+      setAmbulante(ambulanteData);
+      setAlvaraVerificado(Boolean(ambulanteData?.alvara_verificado));
 
     } catch (err) {
       console.error("Erro ao carregar KYC do usuário:", err);
@@ -116,12 +127,15 @@ export default function AdminKycDetailPage() {
   // Determine user category
   const category = (() => {
     if (!dbUser) return "Geral";
+    if (verticalParam === "ambulante" && ambulante) return "Ambulantes";
     if (verticalParam === "carro" && carro) return "Carros";
     if (verticalParam === "mototaxi" && mototaxi) return "Mototaxi";
+    if (ambulante?.kyc_status === "pending" && carro?.kyc_status !== "pending" && mototaxi?.kyc_status !== "pending") return "Ambulantes";
     if (carro?.kyc_status === "pending" && mototaxi?.kyc_status !== "pending") return "Carros";
     const isColab = dbUser.role === "cocoecia-colaborador" || dbUser.role === "cocoecia-dirigentes" || dbUser.role === "cocoecia";
     if (isColab || caminhaoPlate) return "Reciclagem";
     if (diarista) return "Diarista";
+    if (ambulante && !carro && !mototaxi) return "Ambulantes";
     if (carro && !mototaxi) return "Carros";
     if (mototaxi || dbUser.role === "prestador" || dbUser.under_review) return "Mototaxi";
     return "Geral";
@@ -130,6 +144,12 @@ export default function AdminKycDetailPage() {
   // Define checklist based on category
   const checklistItems = (() => {
     switch (category) {
+      case "Ambulantes":
+        return [
+          { id: "rg_cnh_amb", label: "RG/CNH (frente e verso) legível e válido" },
+          { id: "selfie_amb", label: "Selfie com documento em mãos compatível com o titular" },
+          { id: "dados_pix_amb", label: "CPF, telefone e chave PIX conferidos" },
+        ];
       case "Diarista":
         return [
           { id: "rg_cnh", label: "RG/CNH legível e dentro do prazo de validade" },
@@ -163,6 +183,63 @@ export default function AdminKycDetailPage() {
 
   // Define docs based on category
   const documents: KycDocument[] = (() => {
+    if (category === "Ambulantes") {
+      const rgFrente = ambulante?.rg_cnh_frente_url || null;
+      const rgVerso = ambulante?.rg_cnh_verso_url || null;
+      const selfie = ambulante?.selfie_url || null;
+      const alvaraPhoto = ambulante?.alvara_photo_url || null;
+      const vigilanciaPhoto = ambulante?.vigilancia_photo_url || null;
+      const estruturaPhoto = ambulante?.estrutura_photo_url || null;
+
+      return [
+        {
+          name: "RG ou CNH (Frente)",
+          type: "Documento Oficial",
+          status: rgFrente ? "valid" : "missing",
+          previewUrl: rgFrente,
+          description: "Frente do documento de identificação oficial do ambulante.",
+        },
+        {
+          name: "RG ou CNH (Verso)",
+          type: "Documento Oficial",
+          status: rgVerso ? "valid" : "missing",
+          previewUrl: rgVerso,
+          description: "Verso do documento de identificação oficial do ambulante.",
+        },
+        {
+          name: "Selfie com Documento",
+          type: "Validação Facial",
+          status: selfie ? "valid" : "missing",
+          previewUrl: selfie,
+          description: "Selfie do titular segurando o documento oficial.",
+        },
+        {
+          name: "Alvará Municipal (Opcional)",
+          type: "Informativo · Não impeditivo",
+          status: alvaraPhoto ? "valid" : "missing",
+          optional: true,
+          previewUrl: alvaraPhoto,
+          description: "Foto do Alvará Municipal para validação do selo Alvará Verificado (não bloqueia aprovação).",
+        },
+        {
+          name: "Certificado Vigilância Sanitária (Opcional)",
+          type: "Informativo · Não impeditivo",
+          status: vigilanciaPhoto ? "valid" : "missing",
+          optional: true,
+          previewUrl: vigilanciaPhoto,
+          description: "Certificado opcional da Vigilância Sanitária (não bloqueia aprovação).",
+        },
+        {
+          name: "Foto da Barraca / Carrinho (Opcional)",
+          type: "Informativo · Não impeditivo",
+          status: estruturaPhoto ? "valid" : "missing",
+          optional: true,
+          previewUrl: estruturaPhoto,
+          description: "Foto da estrutura exibida ao banhista no catálogo (não bloqueia aprovação).",
+        },
+      ];
+    }
+
     if (category === "Carros") {
       const cnhFrente = carro?.cnh_frente_url || null;
       const cnhVerso = carro?.cnh_verso_url || null;
@@ -321,14 +398,24 @@ export default function AdminKycDetailPage() {
         })
         .eq("id", dbUser.id);
 
-      // 2. Update vertical provider table (prestador_carro vs prestador_mototaxi)
-      const providerTable = category === "Carros" ? "prestador_carro" : "prestador_mototaxi";
+      // 2. Update vertical provider table (prestador_ambulante vs prestador_carro vs prestador_mototaxi)
+      const providerTable =
+        category === "Ambulantes"
+          ? "prestador_ambulante"
+          : category === "Carros"
+            ? "prestador_carro"
+            : "prestador_mototaxi";
+      const updatePayload: Record<string, any> = {
+        kyc_status: "approved",
+        kyc_notes: null,
+        updated_at: new Date().toISOString(),
+      };
+      if (category === "Ambulantes") {
+        updatePayload.alvara_verificado = Boolean(alvaraVerificado);
+      }
       await supabase
         .from(providerTable)
-        .update({
-          kyc_status: "approved",
-          updated_at: new Date().toISOString(),
-        })
+        .update(updatePayload)
         .eq("user_id", dbUser.id);
 
       // 3. Update profiles
@@ -340,7 +427,37 @@ export default function AdminKycDetailPage() {
         })
         .eq("id", dbUser.id);
 
-      // 4. Notificação in-app (best effort)
+      // 4. Auditoria + Notificação in-app (best effort)
+      try {
+        const { data: authData } = await supabase.auth.getUser();
+        if (authData?.user?.id) {
+          await supabase.from("admin_audit_logs").insert({
+            admin_id: authData.user.id,
+            action: "approve_kyc",
+            target_table: providerTable,
+            target_id: dbUser.id,
+            details: {
+              category,
+              alvara_verificado: category === "Ambulantes" ? Boolean(alvaraVerificado) : undefined,
+            },
+          });
+        }
+      } catch {
+        // noop
+      }
+
+      try {
+        await supabase.from("in_app_notifications").insert({
+          user_id: dbUser.id,
+          title: `Cadastro ${category} aprovado!`,
+          message: `Seus documentos de ${category} foram aprovados. Você já pode atuar na plataforma.`,
+          read_status: false,
+          link: category === "Ambulantes" ? "/app/prestador/ambulantes/online" : "/app/prestador/home",
+        });
+      } catch {
+        // noop
+      }
+
       try {
         await supabase.from("notificacoes").insert({
           user_id: dbUser.id,
@@ -372,17 +489,53 @@ export default function AdminKycDetailPage() {
         .eq("id", dbUser.id);
 
       // 2. Update vertical provider table
-      const providerTable = category === "Carros" ? "prestador_carro" : "prestador_mototaxi";
+      const providerTable =
+        category === "Ambulantes"
+          ? "prestador_ambulante"
+          : category === "Carros"
+            ? "prestador_carro"
+            : "prestador_mototaxi";
+      const rejectPayload: Record<string, any> = {
+        kyc_status: "rejected",
+        kyc_notes: rejectReason || "Dados incoerentes",
+        updated_at: new Date().toISOString(),
+      };
+      if (category === "Ambulantes") {
+        rejectPayload.alvara_verificado = Boolean(alvaraVerificado);
+      }
       await supabase
         .from(providerTable)
-        .update({
-          kyc_status: "rejected",
-          kyc_notes: rejectReason || "Dados incoerentes",
-          updated_at: new Date().toISOString(),
-        })
+        .update(rejectPayload)
         .eq("user_id", dbUser.id);
 
-      // 3. Notificação in-app (best effort)
+      // 3. Auditoria + Notificação in-app (best effort)
+      try {
+        const { data: authData } = await supabase.auth.getUser();
+        if (authData?.user?.id) {
+          await supabase.from("admin_audit_logs").insert({
+            admin_id: authData.user.id,
+            action: "reject_kyc",
+            target_table: providerTable,
+            target_id: dbUser.id,
+            details: { category, reason: rejectReason || "Dados incoerentes" },
+          });
+        }
+      } catch {
+        // noop
+      }
+
+      try {
+        await supabase.from("in_app_notifications").insert({
+          user_id: dbUser.id,
+          title: `KYC ${category} reprovado`,
+          message: `Motivo: ${rejectReason || "Dados incoerentes"}. Reenvie seus documentos pelo app.`,
+          read_status: false,
+          link: category === "Ambulantes" ? "/app/prestador/ambulantes/onboarding" : "/app/prestador/home",
+        });
+      } catch {
+        // noop
+      }
+
       try {
         await supabase.from("notificacoes").insert({
           user_id: dbUser.id,
@@ -516,6 +669,114 @@ export default function AdminKycDetailPage() {
           A UBT mantém política de tolerância zero para fraude, violência, assédio ou qualquer atividade ilegal.
         </p>
       </div>
+
+      {/* Selos de Confiança & Estrutura — Ambulantes (Informativos · Não Impeditivos) */}
+      {category === "Ambulantes" && ambulante && (
+        <Card
+          style={{
+            padding: 20,
+            marginBottom: 24,
+            background: "#121215",
+            border: "1px solid rgba(0,230,118,0.28)",
+            borderRadius: 14,
+          }}
+        >
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 10, marginBottom: 14 }}>
+            <div style={{ display: "flex", alignItems: "center", gap: 8, fontFamily: "Syne", fontSize: 15, fontWeight: 700, color: "#00E676" }}>
+              <ShieldCheck size={18} /> Selos de Confiança & Estrutura (Ambulantes)
+            </div>
+            <Pill bg="rgba(0,230,118,0.12)" color="#00E676" size="sm">
+              Informativos · Não Impeditivos
+            </Pill>
+          </div>
+          <p style={{ fontFamily: "DM Sans", fontSize: 12, color: "var(--admin-subtle)", margin: "0 0 14px" }}>
+            Dados operacionais e selos opcionais exibidos ao banhista no catálogo. A ausência de alvará, vigilância sanitária ou MEI não impede a aprovação do KYC de identidade.
+          </p>
+
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(175px, 1fr))", gap: 10 }}>
+            {[
+              { label: "Nome Comercial", value: ambulante.nome_comercial || "Não informado" },
+              { label: "CPF", value: ambulante.cpf || "Não informado" },
+              { label: "Telefone", value: ambulante.telefone || "Não informado" },
+              { label: "Chave PIX", value: ambulante.chave_pix || "Não informada" },
+              { label: "Praia de Referência", value: ambulante.praia_referencia || "Não informada" },
+              { label: "Ponto de Referência", value: ambulante.ponto_referencia || "Não informado" },
+              {
+                label: "Taxa de Entrega Individual",
+                value:
+                  Number(ambulante.delivery_fee || 0) <= 0
+                    ? "Grátis (R$ 0,00)"
+                    : `R$ ${Number(ambulante.delivery_fee).toFixed(2).replace(".", ",")}`,
+              },
+              {
+                label: "Modalidades",
+                value: Array.isArray(ambulante.modalidades)
+                  ? ambulante.modalidades.join(", ")
+                  : "entrega, retirada",
+              },
+              { label: "Possui Alvará", value: ambulante.possui_alvara ? "Sim" : "Não informado" },
+              { label: "Nº Alvará", value: ambulante.alvara_numero || "Não informado" },
+              { label: "Validade Alvará", value: ambulante.alvara_validade || "Não informada" },
+              {
+                label: "Vigilância Sanitária",
+                value: ambulante.possui_vigilancia_sanitaria ? "Sim" : "Não informado",
+              },
+              { label: "Tipo de Estrutura", value: ambulante.tipo_estrutura || "Não informado" },
+              { label: "MEI / CNPJ", value: ambulante.mei_cnpj || "Não informado" },
+            ].map((attr) => (
+              <div
+                key={attr.label}
+                style={{
+                  background: "#09090B",
+                  border: "1px solid #27272A",
+                  borderRadius: 10,
+                  padding: "10px 12px",
+                }}
+              >
+                <div style={{ fontSize: 10, fontFamily: "DM Sans", textTransform: "uppercase", letterSpacing: 0.8, color: "#71717A" }}>
+                  {attr.label}
+                </div>
+                <div style={{ fontSize: 13, fontFamily: "DM Sans", fontWeight: 600, color: "#F4F4F5", marginTop: 3 }}>
+                  {attr.value}
+                </div>
+              </div>
+            ))}
+          </div>
+
+          <div
+            style={{
+              marginTop: 14,
+              padding: "12px 14px",
+              borderRadius: 12,
+              background: alvaraVerificado ? "rgba(0,230,118,0.10)" : "#09090B",
+              border: `1px solid ${alvaraVerificado ? "rgba(0,230,118,0.40)" : "#27272A"}`,
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+              gap: 12,
+            }}
+          >
+            <div>
+              <div style={{ fontSize: 13, fontWeight: 700, color: "#F4F4F5", fontFamily: "DM Sans" }}>
+                Validar Selo &quot;Alvará Verificado&quot;
+              </div>
+              <div style={{ fontSize: 11, color: "#A1A1AA", fontFamily: "DM Sans", marginTop: 2 }}>
+                Marque esta opção quando a foto/número do Alvará Municipal estiver conferido. Será persistido em <code>prestador_ambulante.alvara_verificado</code>.
+              </div>
+            </div>
+            <label style={{ display: "inline-flex", alignItems: "center", gap: 8, cursor: "pointer", fontSize: 12, fontWeight: 700, color: alvaraVerificado ? "#00E676" : "#D4D4D8" }}>
+              <input
+                type="checkbox"
+                aria-label="Alvará Verificado"
+                checked={alvaraVerificado}
+                onChange={(e) => setAlvaraVerificado(e.target.checked)}
+                style={{ width: 18, height: 18, accentColor: "#00E676" }}
+              />
+              Alvará Verificado
+            </label>
+          </div>
+        </Card>
+      )}
 
       {/* Atributos Descritivos do Veículo — Carros (Informativos / Não Impeditivos) */}
       {category === "Carros" && carro && (

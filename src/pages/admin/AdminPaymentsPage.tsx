@@ -126,6 +126,10 @@ export default function AdminPaymentsPage() {
           .filter((row) => row.service_type === "carro")
           .map((row) => row.service_id)
           .filter(Boolean);
+        const ambulanteIds = data
+          .filter((row) => row.service_type === "ambulante")
+          .map((row) => row.service_id)
+          .filter(Boolean);
         const rideMethods = new Map<string, unknown>();
         if (mototaxiIds.length > 0) {
           const { data: rides, error: ridesError } = await supabase
@@ -148,6 +152,15 @@ export default function AdminPaymentsPage() {
           } else {
             (carRides || []).forEach((ride) => rideMethods.set(String(ride.id), ride.payment_method));
           }
+        }
+        if (ambulanteIds.length > 0) {
+          const { data: ambPedidos } = await supabase
+            .from("pedidos")
+            .select("id, payment_method")
+            .in("id", ambulanteIds);
+          (ambPedidos || []).forEach((ped: any) =>
+            rideMethods.set(String(ped.id), ped.payment_method),
+          );
         }
 
         const mapped: PaymentRecord[] = data.map((d) => ({

@@ -8,7 +8,7 @@ interface AdminRouteProps {
   children: React.ReactNode;
   allowedRoles?: string[];
   permission?: string;
-  associationCategory?: "mototaxi" | "carro";
+  associationCategory?: "mototaxi" | "carro" | "ambulante";
 }
 
 export const AdminRoute = ({
@@ -79,7 +79,12 @@ export const AdminRoute = ({
                 // fallback to mototaxi
               }
             }
-            const assocHome = assocCat === "carro" ? "/admin/carros" : "/admin/mototaxistas/dashboard";
+            const assocHome =
+              assocCat === "carro"
+                ? "/admin/carros"
+                : assocCat === "ambulante"
+                  ? "/admin/ambulantes/dashboard"
+                  : "/admin/mototaxistas/dashboard";
             const roleAllowed = Boolean(allowedRoles && allowedRoles.includes(role));
             const categoryAllowed = !associationCategory || associationCategory === assocCat;
 

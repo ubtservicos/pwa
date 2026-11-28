@@ -28,6 +28,7 @@ import {
   AlertCircle,
   Car,
   Bike,
+  ShoppingBag,
 } from "lucide-react";
 import { Card, Avatar, Pill, KYC_PILL } from "@/components/admin/ui";
 import { useAdminToast } from "@/components/admin/AdminToast";
@@ -101,6 +102,7 @@ export default function AdminClienteDetailPage() {
   const [dbWaitlist, setDbWaitlist] = useState<any | null>(null);
   const [mototaxi, setMototaxi] = useState<any | null>(null);
   const [carro, setCarro] = useState<any | null>(null);
+  const [ambulante, setAmbulante] = useState<any | null>(null);
   const [diarista, setDiarista] = useState<any | null>(null);
   const [caminhao, setCaminhao] = useState<any | null>(null);
   const [associacaoNome, setAssociacaoNome] = useState<string | null>(null);
@@ -154,6 +156,7 @@ export default function AdminClienteDetailPage() {
           profileRes,
           motoRes,
           carroRes,
+          ambRes,
           diaristaRes,
           caminhaoRes,
           provAssocRes,
@@ -163,6 +166,7 @@ export default function AdminClienteDetailPage() {
           supabase.from("profiles").select("*").eq("id", id).maybeSingle(),
           supabase.from("prestador_mototaxi").select("kyc_status, modalidade, plate, model, is_online").eq("user_id", id).maybeSingle(),
           supabase.from("prestador_carro").select("kyc_status, modalidade, plate, model, is_online, cor, ano, portas, ar_condicionado, cnh_categoria, possui_ear, alvara_municipal, vehicle_subtype").eq("user_id", id).maybeSingle(),
+          supabase.from("prestador_ambulante").select("nome_comercial, kyc_status, praia_referencia, ponto_referencia, delivery_fee, modalidades, possui_alvara, alvara_verificado, alvara_numero, possui_vigilancia_sanitaria, tipo_estrutura, is_online").eq("user_id", id).maybeSingle(),
           supabase.from("diarista_perfis").select("rating, total_servicos").eq("user_id", id).maybeSingle(),
           supabase.from("coco_caminhoes").select("plate, status_aprovacao").eq("prestador_id", id).maybeSingle(),
           supabase.from("provider_associations").select("association_id").eq("provider_id", id).maybeSingle(),
@@ -179,6 +183,7 @@ export default function AdminClienteDetailPage() {
         const profileData = profileRes.status === "fulfilled" ? profileRes.value.data : null;
         const motoData = motoRes.status === "fulfilled" ? motoRes.value.data : null;
         const carroData = carroRes.status === "fulfilled" ? carroRes.value.data : null;
+        const ambData = ambRes.status === "fulfilled" ? ambRes.value.data : null;
         const diaristaData = diaristaRes.status === "fulfilled" ? diaristaRes.value.data : null;
         const caminhaoData = caminhaoRes.status === "fulfilled" ? caminhaoRes.value.data : null;
         const provAssoc = provAssocRes.status === "fulfilled" ? provAssocRes.value.data : null;
@@ -233,6 +238,7 @@ export default function AdminClienteDetailPage() {
         setDbWaitlist(waitlistRow);
         setMototaxi(motoData);
         setCarro(carroData);
+        setAmbulante(ambData);
         setCaminhao(caminhaoData);
         setDiarista(diaristaData);
         setAssociacaoNome(assocName);
@@ -303,18 +309,27 @@ export default function AdminClienteDetailPage() {
     if (carro && carro.kyc_status === "approved") {
       services.push("Carros");
     }
+    if (ambulante && ambulante.kyc_status === "approved") {
+      services.push("Ambulantes");
+    }
     if (diarista) services.push("Diarista");
     if (isColab || (caminhao && caminhao.status_aprovacao === "approved")) {
       services.push("Reciclagem");
     }
 
     let kycStatus: "approved" | "pending" | "rejected" | undefined;
-    if (mototaxi?.kyc_status === "approved" || carro?.kyc_status === "approved") {
+    if (
+      mototaxi?.kyc_status === "approved" ||
+      carro?.kyc_status === "approved" ||
+      ambulante?.kyc_status === "approved"
+    ) {
       kycStatus = "approved";
     } else if (mototaxi) {
       kycStatus = mototaxi.kyc_status;
     } else if (carro) {
       kycStatus = carro.kyc_status;
+    } else if (ambulante) {
+      kycStatus = ambulante.kyc_status;
     } else if (caminhao) {
       kycStatus = caminhao.status_aprovacao === "approved" ? "approved" : "pending";
     } else if (diarista) {
@@ -799,11 +814,11 @@ export default function AdminClienteDetailPage() {
             )}
           </div>
 
-          {/* Perfis de Mobilidade Cadastrados (Mototáxi / Carros — convivência limpa) */}
-          {(mototaxi || carro) && (
+          {/* Perfis de Prestação Cadastrados (Mototáxi / Carros / Ambulantes — convivência limpa) */}
+          {(mototaxi || carro || ambulante) && (
             <div className="mt-4 pt-4 border-t border-zinc-800 space-y-2.5">
               <div className="text-[11px] uppercase tracking-wider font-bold text-zinc-400">
-                Perfis de Mobilidade Cadastrados
+                Perfis de Prestador Cadastrados
               </div>
               <div className="grid grid-cols-1 gap-2.5">
                 {mototaxi && (
@@ -859,6 +874,43 @@ export default function AdminClienteDetailPage() {
                         <span>EAR: <strong>{carro.possui_ear ? "Sim" : "Não"}</strong></span>
                       )}
                       {carro.alvara_municipal && <span>Alvará: <strong>{carro.alvara_municipal}</strong></span>}
+                    </div>
+                  </div>
+                )}
+
+                {ambulante && (
+                  <div className="p-3 rounded-xl bg-[#09090B] border border-amber-500/30 space-y-1.5">
+                    <div className="flex items-center justify-between gap-2 flex-wrap">
+                      <span className="inline-flex items-center gap-1.5 text-xs font-bold text-amber-400">
+                        <ShoppingBag size={14} /> Ambulantes
+                      </span>
+                      <div className="flex items-center gap-1.5">
+                        <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-zinc-900 border border-zinc-700 text-zinc-200">
+                          KYC: {ambulante.kyc_status || "pending"}
+                        </span>
+                        <span className={`text-[10px] font-semibold px-2 py-0.5 rounded ${ambulante.is_online ? "bg-emerald-500/15 text-emerald-400" : "bg-zinc-900 text-zinc-400"}`}>
+                          {ambulante.is_online ? "Online" : "Offline"}
+                        </span>
+                      </div>
+                    </div>
+                    <div className="text-xs text-zinc-300 flex flex-wrap gap-x-3 gap-y-1">
+                      <span>Nome Comercial: <strong className="text-zinc-100">{ambulante.nome_comercial || "—"}</strong></span>
+                      {ambulante.praia_referencia && <span>Praia: <strong>{ambulante.praia_referencia}</strong></span>}
+                      <span>
+                        Taxa Entrega:{" "}
+                        <strong>
+                          {Number(ambulante.delivery_fee || 0) <= 0
+                            ? "Grátis"
+                            : `R$ ${Number(ambulante.delivery_fee).toFixed(2).replace(".", ",")}`}
+                        </strong>
+                      </span>
+                      {ambulante.alvara_verificado && (
+                        <span className="text-emerald-400 font-semibold">✓ Alvará Verificado</span>
+                      )}
+                      {ambulante.possui_vigilancia_sanitaria && (
+                        <span className="text-sky-400 font-semibold">✓ Vigilância Sanitária</span>
+                      )}
+                      {ambulante.tipo_estrutura && <span>Estrutura: <strong>{ambulante.tipo_estrutura}</strong></span>}
                     </div>
                   </div>
                 )}

@@ -74,6 +74,7 @@ export default function AdminClientesPage() {
   const [dbWaitlist, setDbWaitlist] = useState<any[]>([]);
   const [mototaxisMap, setMototaxisMap] = useState<Map<string, any>>(new Map());
   const [carrosMap, setCarrosMap] = useState<Map<string, any>>(new Map());
+  const [ambulantesMap, setAmbulantesMap] = useState<Map<string, any>>(new Map());
   const [diaristasMap, setDiaristasMap] = useState<Map<string, any>>(new Map());
   const [caminhoesMap, setCaminhoesMap] = useState<Map<string, any>>(new Map());
   const [loading, setLoading] = useState(true);
@@ -125,6 +126,7 @@ export default function AdminClientesPage() {
           profilesRes,
           motoRes,
           carroRes,
+          ambRes,
           diaristasRes,
           caminhoesRes,
           waitlistRes,
@@ -132,6 +134,7 @@ export default function AdminClientesPage() {
           supabase.from("profiles").select("*"),
           supabase.from("prestador_mototaxi").select("user_id, kyc_status, modalidade, plate, is_online"),
           supabase.from("prestador_carro").select("user_id, kyc_status, modalidade, plate, model, is_online"),
+          supabase.from("prestador_ambulante").select("user_id, nome_comercial, kyc_status, praia_referencia, delivery_fee, possui_alvara, alvara_verificado, is_online"),
           supabase.from("diarista_perfis").select("user_id, rating, total_servicos, is_online"),
           supabase.from("coco_caminhoes").select("prestador_id, plate, status_aprovacao, is_online"),
           supabase
@@ -154,6 +157,12 @@ export default function AdminClientesPage() {
           carroRes.value.data.forEach((c: any) => carMap.set(c.user_id, c));
         }
         setCarrosMap(carMap);
+
+        const ambMap = new Map<string, any>();
+        if (ambRes.status === "fulfilled" && ambRes.value.data) {
+          ambRes.value.data.forEach((a: any) => ambMap.set(a.user_id, a));
+        }
+        setAmbulantesMap(ambMap);
 
         const dMap = new Map<string, any>();
         if (diaristasRes.status === "fulfilled" && diaristasRes.value.data) {
@@ -222,6 +231,7 @@ export default function AdminClientesPage() {
         const prof = profMap.get(u.id);
         const moto = mototaxisMap.get(u.id);
         const carro = carrosMap.get(u.id);
+        const ambulante = ambulantesMap.get(u.id);
         const diarista = diaristasMap.get(u.id);
         const caminhao = caminhoesMap.get(u.id);
 
@@ -231,6 +241,9 @@ export default function AdminClientesPage() {
         }
         if (carro && carro.kyc_status === "approved") {
           services.push("Carros");
+        }
+        if (ambulante && ambulante.kyc_status === "approved") {
+          services.push("Ambulantes");
         }
         if (diarista) {
           services.push("Diarista");
@@ -320,7 +333,7 @@ export default function AdminClientesPage() {
           isBlockedActive: isUserBlockedActive({ isBlocked, blockedUntil }),
         };
       });
-  }, [dbUsers, dbProfiles, mototaxisMap, carrosMap, diaristasMap, caminhoesMap, dbWaitlist]);
+  }, [dbUsers, dbProfiles, mototaxisMap, carrosMap, ambulantesMap, diaristasMap, caminhoesMap, dbWaitlist]);
 
   const filteredAndSorted = useMemo(() => {
     const ql = q.trim().toLowerCase();
@@ -581,6 +594,7 @@ export default function AdminClientesPage() {
             <option value="all">Serviço: Todos</option>
             <option value="Mototáxi">Mototáxi</option>
             <option value="Carros">Carros</option>
+            <option value="Ambulantes">Ambulantes</option>
             <option value="Diarista">Diarista</option>
             <option value="Reciclagem">Reciclagem</option>
             <option value="Entrega">Entrega</option>

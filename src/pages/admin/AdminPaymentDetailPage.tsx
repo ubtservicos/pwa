@@ -166,6 +166,66 @@ export default function AdminPaymentDetailPage() {
             }
           }
         }
+      } else if (p.service_type === "ambulante" && p.service_id) {
+        const { data: pedidoData } = await supabase
+          .from("pedidos")
+          .select("id, tomador_id, prestador_id, modalidade, delivery_address, delivery_referencia, prestador_snapshot, pedido_itens(nome, qty)")
+          .eq("id", p.service_id)
+          .maybeSingle();
+
+        if (pedidoData) {
+          const snap = (pedidoData.prestador_snapshot || {}) as Record<string, any>;
+          const itensSummary =
+            Array.isArray(pedidoData.pedido_itens) && pedidoData.pedido_itens.length > 0
+              ? pedidoData.pedido_itens.map((i: any) => `${i.qty}x ${i.nome}`).join(", ")
+              : "";
+          const originAddr =
+            [snap.nome_comercial, snap.praia_referencia].filter(Boolean).join(" · ") ||
+            "Ambulante UBT";
+          const destAddr = pedidoData.delivery_address
+            ? `${pedidoData.delivery_address}${pedidoData.delivery_referencia ? ` (${pedidoData.delivery_referencia})` : ""}`
+            : "Retirada no ponto";
+
+          setService({
+            id: pedidoData.id,
+            tomador_id: pedidoData.tomador_id,
+            prestador_id: pedidoData.prestador_id,
+            type: pedidoData.modalidade,
+            origin: { address: originAddr },
+            destination: { address: itensSummary ? `${destAddr} · Itens: ${itensSummary}` : destAddr },
+          });
+
+          if (pedidoData.tomador_id) {
+            const { data: tomProfile } = await supabase
+              .from("profiles")
+              .select("id, name, phone, pix_key")
+              .eq("id", pedidoData.tomador_id)
+              .maybeSingle();
+            if (tomProfile) setTomador(tomProfile);
+          }
+
+          if (pedidoData.prestador_id) {
+            const { data: prestProfile } = await supabase
+              .from("profiles")
+              .select("id, name, phone, pix_key")
+              .eq("id", pedidoData.prestador_id)
+              .maybeSingle();
+            if (prestProfile) setPrestador(prestProfile);
+
+            const { data: provAssoc } = await supabase
+              .from("provider_associations")
+              .select("association_id")
+              .eq("provider_id", pedidoData.prestador_id)
+              .eq("service_type", "ambulante")
+              .maybeSingle();
+
+            setAssociationName(
+              provAssoc?.association_id
+                ? `Associação (${provAssoc.association_id.slice(0, 8)})`
+                : "Associação Ambulantes",
+            );
+          }
+        }
       }
     } catch (err: any) {
       console.error("Erro ao carregar detalhes do pagamento:", err);
@@ -194,8 +254,8 @@ export default function AdminPaymentDetailPage() {
 📊 *Status:* ${payment.status === "approved" || payment.status === "captured" ? "✅ APROVADO / LIQUIDADO" : "⏳ PENDENTE"}
 
 👤 *Tomador (Cliente):* ${tomName}
-${payment.service_type === "carro" ? "🚗" : "🛵"} *Prestador (Motorista):* ${prestName}
-🏷️ *Serviço:* ${payment.service_type === "carro" ? "Carros UBT" : "Mototáxi UBT"}
+${payment.service_type === "carro" ? "🚗" : payment.service_type === "ambulante" ? "🥥" : "🛵"} *Prestador (${payment.service_type === "ambulante" ? "Ambulante" : "Motorista"}):* ${prestName}
+🏷️ *Serviço:* ${payment.service_type === "carro" ? "Carros UBT" : payment.service_type === "ambulante" ? "Ambulantes UBT" : "Mototáxi UBT"}
 
 💰 *VALOR BRUTO:* ${formatBR(payment.total_amount)}
 💵 *Taxa Plataforma Retida:* ${formatBR(appFee)}
