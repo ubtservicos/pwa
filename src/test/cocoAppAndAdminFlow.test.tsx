@@ -79,6 +79,7 @@ vi.mock("@/components/notifications/CocoSmartBanner", () => ({
 vi.mock("@/services/AnalyticsService", () => ({ trackEvent: vi.fn() }));
 vi.mock("@/services/LoggingService", () => ({ logSystem: vi.fn() }));
 vi.mock("react-confetti", () => ({ default: () => null }));
+vi.mock("canvas-confetti", () => ({ default: vi.fn() }));
 
 import CocoPage from "@/pages/CocoPage";
 import CocoOnlinePage from "@/pages/CocoOnlinePage";
@@ -430,13 +431,23 @@ describe("Reforma Completa Côco & Cia — App + Admin + Cadastro (Fase 2 — v1
     expect(screen.getAllByTestId("map-marker").length).toBe(2);
   });
 
-  it("7. Cadastro: resolve ?ref=cocoecia via RPC resolve_padrinho_by_vanity_slug gravando UUID válido em usuarios.padrinho_id", async () => {
+  it("7. Cadastro: resolve ?ref=cocoecia via RPC resolve_referral_slug_details gravando UUID válido em waitlist e usuarios.padrinho_id", async () => {
     const resolvedUuid = "6fdb50f0-0ca1-45cf-8bdd-5bd2a0e86c5f";
-    const upsertSpy = vi.fn(() => buildChain({ data: null, error: null }));
+    const usuariosUpsertSpy = vi.fn(() => buildChain({ data: null, error: null }));
+    const waitlistUpsertSpy = vi.fn(() => buildChain({ data: [{ id: "wl-1", nome: "Maria Ubatuba", email: "maria@ubatuba.app" }], error: null }));
 
     mocks.rpc.mockImplementation((fn: string, params: any) => {
-      if (fn === "resolve_padrinho_by_vanity_slug" && params?.p_slug === "cocoecia") {
-        return Promise.resolve({ data: resolvedUuid, error: null });
+      if (fn === "resolve_referral_slug_details" && params?.p_slug === "cocoecia") {
+        return Promise.resolve({
+          data: {
+            found: true,
+            allowed: true,
+            padrinho_id: resolvedUuid,
+            canonical_slug: "cocoecia",
+            display_name: "Côco & Cia",
+          },
+          error: null,
+        });
       }
       return Promise.resolve({ data: null, error: null });
     });
@@ -447,7 +458,12 @@ describe("Reforma Completa Côco & Cia — App + Admin + Cadastro (Fase 2 — v1
     mocks.from.mockImplementation((table: string) => {
       if (table === "usuarios") {
         const ch = buildChain({ data: null });
-        ch.upsert = upsertSpy;
+        ch.upsert = usuariosUpsertSpy;
+        return ch;
+      }
+      if (table === "waitlist") {
+        const ch = buildChain({ data: [{ id: "wl-1" }] });
+        ch.upsert = waitlistUpsertSpy;
         return ch;
       }
       return buildChain({ data: null });
@@ -459,33 +475,27 @@ describe("Reforma Completa Côco & Cia — App + Admin + Cadastro (Fase 2 — v1
       </MemoryRouter>,
     );
 
-    fireEvent.change(screen.getByPlaceholderText("Como você se chama?"), { target: { value: "Maria Ubatuba" } });
+    await waitFor(() => {
+      expect(screen.getByTestId("cadastro-referral-badge")).toHaveTextContent(/Côco & Cia/i);
+    });
+
+    fireEvent.change(screen.getByPlaceholderText("Seu nome completo"), { target: { value: "Maria Ubatuba" } });
     fireEvent.change(screen.getByPlaceholderText("000.000.000-00"), { target: { value: "52998224725" } });
-    fireEvent.change(screen.getByPlaceholderText("(00) 00000-0000"), { target: { value: "(12) 99888-7766" } });
-    fireEvent.change(screen.getByPlaceholderText("seu@email.com"), { target: { value: "maria@ubatuba.app" } });
-    fireEvent.change(screen.getByPlaceholderText("CPF, e-mail ou telefone"), { target: { value: "maria@ubatuba.app" } });
-
-    const bairroMoradia = container.querySelector('select[name="bairro_moradia"]') as HTMLSelectElement | null;
-    if (bairroMoradia) {
-      fireEvent.change(bairroMoradia, { target: { value: "Centro" } });
-    }
-    const bairroTrabalho = container.querySelector('select[name="bairro_trabalho"]') as HTMLSelectElement | null;
-    if (bairroTrabalho) {
-      fireEvent.change(bairroTrabalho, { target: { value: "Itaguá" } });
-    }
-
-    fireEvent.change(screen.getByLabelText(/^Senha$/i), { target: { value: "SenhaForte123!" } });
-    fireEvent.change(screen.getByLabelText(/Confirmar senha/i), { target: { value: "SenhaForte123!" } });
+    fireEvent.change(screen.getByPlaceholderText("(12) 99999-9999"), { target: { value: "(12) 99888-7766" } });
+    fireEvent.change(screen.getByPlaceholderText("seu.email@exemplo.com"), { target: { value: "maria@ubatuba.app" } });
+    fireEvent.change(screen.getByPlaceholderText("Mínimo 6 caracteres"), { target: { value: "SenhaForte123!" } });
+    fireEvent.change(screen.getByPlaceholderText("Repita sua senha"), { target: { value: "SenhaForte123!" } });
 
     const submitBtn = container.querySelector('button[type="submit"]') as HTMLButtonElement;
-    await waitFor(() => {
-      expect(submitBtn.disabled).toBe(false);
-    });
     fireEvent.click(submitBtn);
 
     await waitFor(() => {
-      expect(mocks.rpc).toHaveBeenCalledWith("resolve_padrinho_by_vanity_slug", { p_slug: "cocoecia" });
-      expect(upsertSpy).toHaveBeenCalledWith(
+      expect(mocks.rpc).toHaveBeenCalledWith("resolve_referral_slug_details", { p_slug: "cocoecia" });
+      expect(waitlistUpsertSpy).toHaveBeenCalledWith(
+        expect.objectContaining({ padrinho_id: resolvedUuid }),
+        { onConflict: "telefone" },
+      );
+      expect(usuariosUpsertSpy).toHaveBeenCalledWith(
         expect.objectContaining({ padrinho_id: resolvedUuid }),
         { onConflict: "id" },
       );

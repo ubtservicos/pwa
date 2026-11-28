@@ -3,15 +3,10 @@ import {
   ArrowLeft,
   ArrowRight,
   Award,
-  Check,
-  CheckCircle2,
   ChevronDown,
-  Copy,
   HelpCircle,
   LogIn,
   Menu,
-  Share2,
-  ShieldCheck,
   UserPlus,
   Users,
   X,
@@ -19,16 +14,13 @@ import {
 import { useNavigate } from "react-router-dom";
 import { trackEvent } from "@/services/AnalyticsService";
 import { usePwaInstall } from "@/hooks/usePwaInstall";
-import { generateReferralSlug } from "@/utils/masks";
-import { buildReferralLink } from "@/lib/referralLink";
 import {
   isVerticalEnabled,
   SHOW_PUBLIC_LOGIN_BUTTON,
   type VerticalKey,
 } from "@/config/verticalFlags";
-import WelcomeFundadorModal from "@/components/WelcomeFundadorModal";
 import IosInstallModal from "@/components/IosInstallModal";
-import FounderForm from "@/components/FounderForm";
+import { CadastroForm } from "@/components/CadastroForm";
 import UbtVectorLogo from "@/components/landing/UbtVectorLogo";
 import PublicFooter from "@/components/landing/PublicFooter";
 
@@ -169,19 +161,10 @@ const PROTAGONISTS: Array<{
 ];
 
 export default function SaibaMaisPage() {
-  const { isStandalone, isIOS, install } = usePwaInstall();
+  const { isIOS, install } = usePwaInstall();
   const [showIosGuide, setShowIosGuide] = useState(false);
   const [showGenericGuide, setShowGenericGuide] = useState(false);
-  const [copiedReferral, setCopiedReferral] = useState(false);
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
-  const [submitSuccess, setSubmitSuccess] = useState(false);
-  const [showWelcomeModal, setShowWelcomeModal] = useState(false);
-  const [registeredUser, setRegisteredUser] = useState<{
-    id?: string;
-    nome: string;
-    email: string;
-    referral_code?: string;
-  } | null>(null);
 
   const navigate = useNavigate();
 
@@ -681,115 +664,7 @@ export default function SaibaMaisPage() {
         </div>
 
         <div className="bg-[#0b1329]/30 border border-white/5 rounded-[40px] p-3 md:p-8 backdrop-blur-xl shadow-2xl relative overflow-hidden">
-          {submitSuccess ? (
-            <div className="text-center py-10 max-w-lg mx-auto px-4">
-              <div className="w-20 h-20 rounded-full bg-[#00E676]/10 border border-[#00E676]/30 flex items-center justify-center text-[#00E676] mx-auto mb-6">
-                <CheckCircle2 size={40} />
-              </div>
-              <span className="text-[10px] tracking-[0.2em] font-mono text-[#00E676] uppercase block mb-2">
-                Sucesso no Cadastro
-              </span>
-              <h3 className="font-display font-extrabold text-3xl text-white mb-3">
-                Cadastro realizado com sucesso! 🎉
-              </h3>
-              <p className="text-sm text-white/70 leading-relaxed font-sans mb-6">
-                Seu cadastro foi registrado com sucesso na UBT Serviços. Juntos
-                vamos construir uma Ubatuba mais conectada e próspera.
-              </p>
-
-              <div className="w-full p-5 rounded-2xl bg-white/5 border border-white/10 text-left mb-6 flex flex-col gap-3">
-                <div className="flex items-center gap-2 text-xs font-bold text-white">
-                  <Users className="w-4 h-4 text-[#00E676]" />
-                  <span>Seu Link Exclusivo de Indicação:</span>
-                </div>
-                <div className="flex items-center gap-2">
-                  <input
-                    type="text"
-                    readOnly
-                    value={
-                      registeredUser?.referral_code
-                        ? buildReferralLink(registeredUser.referral_code, window.location.origin)
-                        : `${window.location.origin}/#cadastro`
-                    }
-                    className="w-full px-3.5 py-2.5 rounded-xl bg-black/60 border border-white/10 text-white/90 text-xs font-mono select-all outline-none"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const refCode =
-                        registeredUser?.referral_code ||
-                        generateReferralSlug(
-                          registeredUser?.nome || "",
-                          registeredUser?.id,
-                        );
-                      const link = refCode
-                        ? buildReferralLink(refCode, window.location.origin)
-                        : `${window.location.origin}/#cadastro`;
-                      navigator.clipboard?.writeText(link).catch(() => {});
-                      setCopiedReferral(true);
-                      setTimeout(() => setCopiedReferral(false), 3000);
-                    }}
-                    className="px-3.5 py-2.5 rounded-xl bg-white/10 hover:bg-white/20 text-white font-display font-bold text-xs flex items-center gap-1.5 shrink-0 border border-white/10 cursor-pointer"
-                  >
-                    {copiedReferral ? (
-                      <>
-                        <Check className="w-3.5 h-3.5 text-[#00E676]" />
-                        <span className="text-[#00E676]">Copiado</span>
-                      </>
-                    ) : (
-                      <>
-                        <Copy className="w-3.5 h-3.5" />
-                        <span>Copiar</span>
-                      </>
-                    )}
-                  </button>
-                </div>
-              </div>
-
-              {!isStandalone && (
-                <div className="mb-6 p-5 rounded-2xl bg-white/5 border border-white/10 text-center">
-                  <h4 className="font-display font-bold text-sm text-white mb-2">
-                    Deixe a UBT sempre à mão
-                  </h4>
-                  <button
-                    type="button"
-                    onClick={handlePwaInstallClick}
-                    className="px-6 py-2.5 rounded-full bg-[#005BFF] hover:bg-[#005BFF]/90 text-white font-display font-bold text-xs uppercase tracking-wider cursor-pointer"
-                  >
-                    Instalar UBT
-                  </button>
-                </div>
-              )}
-
-              <div className="p-4 rounded-xl bg-white/5 border border-white/5 text-[11px] text-white/40 leading-relaxed font-sans flex items-center gap-2">
-                <ShieldCheck className="w-5 h-5 text-[#00E676] shrink-0" />
-                Seus dados estão protegidos nos termos estritos da Lei Geral de
-                Proteção de Dados (LGPD).
-              </div>
-            </div>
-          ) : (
-            <FounderForm
-              isUpdateMode={false}
-              submitButtonText="Cadastrar"
-              onSuccess={(data) => {
-                const wData = data.waitlistData;
-                const refCode =
-                  wData?.referral_code ||
-                  generateReferralSlug(
-                    wData?.nome || "",
-                    wData?.id || data?.user?.id,
-                  );
-                setSubmitSuccess(true);
-                setRegisteredUser({
-                  id: wData?.id || data?.user?.id,
-                  nome: wData?.nome || "",
-                  email: wData?.email || "",
-                  referral_code: refCode,
-                });
-                setShowWelcomeModal(true);
-              }}
-            />
-          )}
+          <CadastroForm variant="embedded" />
         </div>
       </section>
 
@@ -817,17 +692,6 @@ export default function SaibaMaisPage() {
       <PublicFooter />
 
       {/* Modais auxiliares */}
-      <WelcomeFundadorModal
-        isOpen={showWelcomeModal}
-        onClose={() => setShowWelcomeModal(false)}
-        userName={registeredUser?.nome}
-        userEmail={registeredUser?.email}
-        userId={registeredUser?.id}
-        referralCode={registeredUser?.referral_code}
-        ctaText="Concluir"
-        onCtaClick={() => setShowWelcomeModal(false)}
-      />
-
       <IosInstallModal
         isOpen={showIosGuide}
         onClose={() => setShowIosGuide(false)}
