@@ -8,6 +8,8 @@ import { useEffect, useRef, useState } from "react";
 import { Check, CreditCard, Plus, Trash2, Wallet } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import { formatBRL } from "@/utils/ride";
+import { calculateCheckoutBreakdown, formatFeePercentBR } from "@/lib/checkoutPricing";
+import { useCheckoutFeeConfig } from "@/hooks/useCheckoutFeeConfig";
 import type { CheckoutUniversalProps } from "./types";
 
 interface MpField {
@@ -254,6 +256,7 @@ async function invokeErrorMessage(error: unknown): Promise<string> {
 
 export default function CheckoutUniversal({
   amount,
+  creditCardFeePercent: propCardFeePercent,
   providerId,
   providerName,
   serviceType,
@@ -262,6 +265,8 @@ export default function CheckoutUniversal({
   onSuccess,
   onError,
 }: CheckoutUniversalProps) {
+  const { creditCardFeePercent: hookCardFeePercent } = useCheckoutFeeConfig();
+  const [serverCardFeePercent, setServerCardFeePercent] = useState<number | null>(null);
   const [resolvedEnv, setResolvedEnv] = useState<"sandbox" | "production">(() => checkoutEnvironment());
   const [cardHolder, setCardHolder] = useState(() =>
     checkoutEnvironment() === "sandbox" ? "APRO" : "",
@@ -283,6 +288,11 @@ export default function CheckoutUniversal({
   const binRef = useRef("");
 
   const isSandbox = resolvedEnv === "sandbox";
+  const effectiveCardFeePercent =
+    typeof propCardFeePercent === "number" && Number.isFinite(propCardFeePercent)
+      ? propCardFeePercent
+      : serverCardFeePercent ?? hookCardFeePercent;
+  const cardBreakdown = calculateCheckoutBreakdown(amount, "card", effectiveCardFeePercent);
 
   // 1. Initialize MercadoPago.js SDK and fetch saved cards from Wallet
   useEffect(() => {
@@ -312,8 +322,15 @@ export default function CheckoutUniversal({
       }
 
       const env = checkoutEnvironment(checkoutConfig.environment);
+      const remoteFeePct = Number(
+        checkoutConfig.fee_settings?.credit_card_fee_percent ??
+          checkoutConfig.fee_settings?.taxa_cartao_pct,
+      );
       if (!disposed) {
         setResolvedEnv(env);
+        if (Number.isFinite(remoteFeePct) && remoteFeePct >= 0 && remoteFeePct < 50) {
+          setServerCardFeePercent(remoteFeePct);
+        }
         if (env === "sandbox") {
           setCardHolder((prev) => prev || "APRO");
         }
@@ -517,14 +534,17 @@ export default function CheckoutUniversal({
       const firstName = nameParts[0] || "";
       const lastName = nameParts.slice(1).join(" ");
       const resolvedServiceId = serviceId || crypto.randomUUID();
-      const finalAmount = Number(amount.toFixed(2));
+      const baseAmountValue = cardBreakdown.baseAmount;
+      const finalAmount = cardBreakdown.chargedAmount;
 
       const payload = {
         action: "create_payment_intent",
         payment_attempt_id: paymentAttemptId,
         service_type: serviceType,
         service_id: resolvedServiceId,
+        base_amount: baseAmountValue,
         transaction_amount: finalAmount,
+        payment_method: "card",
         provider_id: providerId,
         provider_name: providerName || undefined,
         ...(payerIdentity.email ? { payer_email: payerIdentity.email } : {}),
@@ -536,7 +556,7 @@ export default function CheckoutUniversal({
             ? { identification: { type: "CPF", number: payerIdentity.cpf } }
             : {}),
         },
-        description: `Serviço UBT ${serviceType} - ${formatBRL(finalAmount)}`,
+        description: `Serviço UBT ${serviceType} - ${formatBRL(baseAmountValue)}`,
         payment_method_id: paymentMethodId,
         card_token: token,
         ...(savedCardId ? { saved_card_id: savedCardId } : {}),
@@ -811,6 +831,24 @@ export default function CheckoutUniversal({
         </div>
       )}
 
+      <div
+        data-testid="checkout-card-fee-breakdown"
+        className="rounded-xl p-3 bg-amber-500/[0.08] border border-amber-400/30 space-y-1 text-[12px]"
+      >
+        <div className="flex items-center justify-between text-white/75">
+          <span>Valor do serviço:</span>
+          <span>{formatBRL(cardBreakdown.baseAmount)}</span>
+        </div>
+        <div className="flex items-center justify-between text-amber-300 font-medium">
+          <span>Taxa do cartão de crédito ({formatFeePercentBR(cardBreakdown.cardFeePercent)}):</span>
+          <span>+ {formatBRL(cardBreakdown.cardFeeAmount)}</span>
+        </div>
+        <div className="flex items-center justify-between pt-1.5 border-t border-white/15 font-display text-[14px] font-bold text-white">
+          <span>Total no cartão:</span>
+          <span className="text-[#0DB87E]">{formatBRL(cardBreakdown.chargedAmount)}</span>
+        </div>
+      </div>
+
       <button
         type="button"
         disabled={!canSubmit}
@@ -823,7 +861,7 @@ export default function CheckoutUniversal({
         ) : !sdkReady || (cardMode === "new" && !fieldsReady) ? (
           "Carregando pagamento seguro..."
         ) : (
-          `Pagar com Cartão (${formatBRL(amount)})`
+          `Pagar com Cartão (${formatBRL(cardBreakdown.chargedAmount)})`
         )}
       </button>
     </div>

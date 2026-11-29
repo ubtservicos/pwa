@@ -20,6 +20,9 @@ import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { useAmbulantePedido } from "@/contexts/AmbulantePedidoContext";
 import { useAmbulanteQuickMessages } from "@/hooks/useAmbulanteQuickMessages";
 import CheckoutUniversal from "@/components/Payment/CheckoutUniversal";
+import { CheckoutPriceTransparencyCard } from "@/components/Payment/CheckoutPriceTransparencyCard";
+import { useCheckoutFeeConfig } from "@/hooks/useCheckoutFeeConfig";
+import { calculateCheckoutBreakdown } from "@/lib/checkoutPricing";
 import AmbulanteTrustBadges, { isDeliveryModalidade } from "@/components/ambulantes/AmbulanteTrustBadges";
 import Toast from "@/components/auth/Toast";
 import { useSimpleToast } from "@/hooks/useToast2";
@@ -97,6 +100,7 @@ const AmbulantePedidoPage = () => {
 
   // Payment UI (only shown at 'ready' or 'completed')
   const [payTab, setPayTab] = useState<"pix" | "card">("pix");
+  const { creditCardFeePercent } = useCheckoutFeeConfig();
   const [pixLoading, setPixLoading] = useState(false);
   const [pixData, setPixData] = useState<{
     qr_code?: string;
@@ -255,10 +259,19 @@ const AmbulantePedidoPage = () => {
     if (!id || !pedido) return;
     setPixLoading(true);
     try {
+      const baseAmount = Number(Number(pedido.total).toFixed(2));
       const { data, error } = await supabase.functions.invoke("payment-gateway", {
         body: {
           action: "create_ambulante_pix_charge",
+          service_type: "ambulante",
+          service_id: id,
           pedido_id: id,
+          provider_id: pedido.prestador_id,
+          payment_attempt_id: crypto.randomUUID(),
+          base_amount: baseAmount,
+          transaction_amount: baseAmount,
+          payment_method: "pix",
+          payment_method_id: "pix",
         },
       });
       if (error || !data || data.error) {
@@ -565,7 +578,10 @@ const AmbulantePedidoPage = () => {
               Finalizar Pagamento
             </h3>
             <span className="font-display text-[18px] font-extrabold text-[#0DB87E]">
-              R$ {Number(pedido.total).toFixed(2).replace(".", ",")}
+              R${" "}
+              {calculateCheckoutBreakdown(Number(pedido.total), payTab, creditCardFeePercent)
+                .chargedAmount.toFixed(2)
+                .replace(".", ",")}
             </span>
           </div>
 
@@ -595,6 +611,13 @@ const AmbulantePedidoPage = () => {
               <CreditCard size={15} /> Cartão
             </button>
           </div>
+
+          <CheckoutPriceTransparencyCard
+            baseAmount={Number(pedido.total)}
+            selectedMethod={payTab}
+            creditCardFeePercent={creditCardFeePercent}
+            className="mb-3"
+          />
 
           {payTab === "pix" ? (
             <div className="space-y-3">
@@ -644,6 +667,7 @@ const AmbulantePedidoPage = () => {
               providerId={pedido.prestador_id}
               providerName={vendorName}
               amount={Number(pedido.total)}
+              creditCardFeePercent={creditCardFeePercent}
               onSuccess={() => {
                 setPedido((prev) =>
                   prev ? { ...prev, status: "paid", payment_method: "credit_card" } : prev,

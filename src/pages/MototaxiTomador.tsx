@@ -24,7 +24,9 @@ import SplitBreakdown from "@/components/mototaxi/SplitBreakdown";
 import QuickStatusMessages, { type QuickMessageItem } from "@/components/mototaxi/QuickStatusMessages";
 import { useMototaxiQuickMessages, type MototaxiChatStatus } from "@/hooks/useMototaxiQuickMessages";
 import { FullscreenConfetti } from "@/components/ui/FullscreenConfetti";
-import { fetchGatewayFeeSettings, calculatePaymentWithFee, type GatewayFeeSettings, DEFAULT_FEE_SETTINGS } from "@/services/FinancialFeeService";
+import { calculateCheckoutBreakdown, formatFeePercentBR } from "@/lib/checkoutPricing";
+import { useCheckoutFeeConfig } from "@/hooks/useCheckoutFeeConfig";
+import { CheckoutPriceTransparencyCard } from "@/components/Payment/CheckoutPriceTransparencyCard";
 import {
   calcPrice,
   calculateMototaxiQuote,
@@ -843,18 +845,13 @@ const CompletedScreen = ({
   const [checkingPix, setCheckingPix] = useState(false);
   const [copiedPix, setCopiedPix] = useState(false);
   const [paymentError, setPaymentError] = useState<string | null>(null);
-  const [feeSettings, setFeeSettings] = useState<GatewayFeeSettings>(DEFAULT_FEE_SETTINGS);
+  const { creditCardFeePercent } = useCheckoutFeeConfig();
   const paidTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  useEffect(() => {
-    fetchGatewayFeeSettings().then(setFeeSettings);
-  }, []);
-
   const rawBase = price > 0 ? price : 10.00;
-  const pixCalc = calculatePaymentWithFee(rawBase, "pix", feeSettings);
-  const cardCalc = calculatePaymentWithFee(rawBase, "card", feeSettings);
-  const activeFeeCalc = method === "card" ? cardCalc : method === "pix_checkout" ? pixCalc : null;
-  const formatPct = (pct: number) => `${pct.toFixed(2).replace(".", ",")}%`;
+  const pixCalc = calculateCheckoutBreakdown(rawBase, "pix", creditCardFeePercent);
+  const cardCalc = calculateCheckoutBreakdown(rawBase, "card", creditCardFeePercent);
+  const selectedTransparencyMethod = method === "card" ? "card" : method === "pix_checkout" ? "pix" : null;
 
   const transitionToPaid = useCallback(() => {
     setConfirming(true);
@@ -994,46 +991,12 @@ const CompletedScreen = ({
 
         <div className="my-3 h-px" style={{ background: "rgba(255,255,255,0.08)" }} />
 
-        {/* Detailed Price & Payment Method Fee Display (paid by Tomador) */}
-        <div className="space-y-1.5">
-          <div className="flex justify-between font-sans text-[13px] text-white/70">
-            <span>Valor base da corrida:</span>
-            <span>{formatBRL(rawBase)}</span>
-          </div>
-
-          {activeFeeCalc ? (
-            <>
-              <div className="flex justify-between font-sans text-[13px] text-[#F5A623]">
-                <span>
-                  Taxa {method === "card" ? "Cartão de Crédito" : "PIX"} ({formatPct(activeFeeCalc.feePct)} · arcada pelo Tomador):
-                </span>
-                <span>+ {formatBRL(activeFeeCalc.feeAmount)}</span>
-              </div>
-              <p className="font-sans text-[11px] text-white/45 leading-snug">
-                A taxa do meio de pagamento varia entre PIX ({formatPct(pixCalc.feePct)}) e Cartão ({formatPct(cardCalc.feePct)}) e garante que o mototaxista receba 90% líquidos da tarifa base.
-              </p>
-              <div className="flex justify-between font-display text-[18px] font-bold text-white pt-1.5 border-t border-white/10">
-                <span>Total a pagar</span>
-                <span style={{ color: "#0DB87E" }}>{formatBRL(activeFeeCalc.totalAmount)}</span>
-              </div>
-            </>
-          ) : (
-            <>
-              <div className="flex justify-between font-sans text-[12px] text-white/55">
-                <span>Taxa PIX ({formatPct(pixCalc.feePct)} · Tomador):</span>
-                <span>+ {formatBRL(pixCalc.feeAmount)} (Total {formatBRL(pixCalc.totalAmount)})</span>
-              </div>
-              <div className="flex justify-between font-sans text-[12px] text-white/55">
-                <span>Taxa Cartão ({formatPct(cardCalc.feePct)} · Tomador):</span>
-                <span>+ {formatBRL(cardCalc.feeAmount)} (Total {formatBRL(cardCalc.totalAmount)})</span>
-              </div>
-              <div className="flex justify-between font-display text-[18px] font-bold text-white pt-1.5 border-t border-white/10">
-                <span>Tarifa base</span>
-                <span style={{ color: "#0DB87E" }}>{formatBRL(rawBase)}</span>
-              </div>
-            </>
-          )}
-        </div>
+        {/* Transparent Price & Credit Card Fee Display (Lei 13.455/2017) */}
+        <CheckoutPriceTransparencyCard
+          baseAmount={rawBase}
+          selectedMethod={selectedTransparencyMethod}
+          creditCardFeePercent={creditCardFeePercent}
+        />
       </div>
 
       <p className="mt-6 font-sans text-[12px] font-semibold tracking-wider uppercase" style={{ color: "rgba(255,255,255,0.55)" }}>
@@ -1054,8 +1017,8 @@ const CompletedScreen = ({
             <Smartphone size={18} className={method === "pix_checkout" ? "text-white" : "text-white/70"} />
           </div>
           <span className="font-display text-[12px] font-bold leading-tight">Pix presencial</span>
-          <span className="font-sans text-[10px] text-white/55 mt-0.5">
-            Taxa {formatPct(pixCalc.feePct)} · Total {formatBRL(pixCalc.totalAmount)}
+          <span className="font-sans text-[10px] text-[#0DB87E] font-semibold mt-0.5">
+            Sem acréscimo · {formatBRL(pixCalc.chargedAmount)}
           </span>
         </button>
 
@@ -1072,8 +1035,8 @@ const CompletedScreen = ({
             <CreditCard size={18} className={method === "card" ? "text-white" : "text-white/70"} />
           </div>
           <span className="font-display text-[12px] font-bold leading-tight">Cartão</span>
-          <span className="font-sans text-[10px] text-white/55 mt-0.5">
-            Taxa {formatPct(cardCalc.feePct)} · Total {formatBRL(cardCalc.totalAmount)}
+          <span className="font-sans text-[10px] text-amber-300 mt-0.5">
+            Taxa {formatFeePercentBR(cardCalc.cardFeePercent)} · {formatBRL(cardCalc.chargedAmount)}
           </span>
         </button>
       </div>
@@ -1091,7 +1054,7 @@ const CompletedScreen = ({
           <div className="w-12 h-12 rounded-full bg-[#0DB87E]/20 flex items-center justify-center mb-2">
             <Smartphone size={24} className="text-[#0DB87E]" />
           </div>
-          <h3 className="font-display text-[16px] font-bold text-white">Pix Presencial ({formatBRL(pixCalc.totalAmount)})</h3>
+          <h3 className="font-display text-[16px] font-bold text-white">Pix Presencial ({formatBRL(pixCalc.chargedAmount)})</h3>
           <p className="font-sans text-[12px] text-white/70 text-center mt-1 mb-3">
             {pixCopiaCola
               ? "Escaneie o QR Code no celular do mototaxista ou copie o código abaixo para pagar no app do seu banco:"
@@ -1152,7 +1115,8 @@ const CompletedScreen = ({
       {method === "card" && (
         prestadorInfo?.id ? (
           <CheckoutUniversal
-            amount={cardCalc.totalAmount}
+            amount={rawBase}
+            creditCardFeePercent={creditCardFeePercent}
             providerId={prestadorInfo.id}
             providerName={prestadorInfo.name || "Motorista UBT"}
             serviceType="mototaxi"

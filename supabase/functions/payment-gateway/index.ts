@@ -47,6 +47,18 @@ interface GatewayFeeSettings {
   source: "database" | "defaults";
 }
 
+interface PlatformFinancialSettings {
+  ubtTotalFeePercent: number;
+  ubtProfitPercent: number;
+  premioTrabalhadorPercent: number;
+  premioConsumidorPercent: number;
+  godparentTomadorPercent: number;
+  godparentPrestadorPercent: number;
+  associacaoPercent: number;
+  creditCardFeePercent: number;
+  source: "platform_financial_settings" | "defaults";
+}
+
 interface RoutingDecision {
   mode: PaymentRoute;
   authToken: string;
@@ -169,61 +181,95 @@ function roundMoney(value: number): number {
   return Math.round((value + Number.EPSILON) * 100) / 100;
 }
 
-const DEFAULT_FEE_SETTINGS: GatewayFeeSettings = {
-  taxaPixPct: 0.0,
-  taxaCardPct: 2.99,
+const DEFAULT_PLATFORM_FINANCIAL_SETTINGS: PlatformFinancialSettings = {
+  ubtTotalFeePercent: 10.0,
+  ubtProfitPercent: 7.5,
+  premioTrabalhadorPercent: 0.5,
+  premioConsumidorPercent: 0.5,
+  godparentTomadorPercent: 0.5,
+  godparentPrestadorPercent: 0.5,
+  associacaoPercent: 0.5,
+  creditCardFeePercent: 4.99,
   source: "defaults",
 };
 
-function normalizeFeePct(raw: unknown): number | null {
-  let value = raw;
-  if (typeof value === "string") {
-    try {
-      value = JSON.parse(value);
-    } catch {
-      // keep raw string
-    }
+const DEFAULT_FEE_SETTINGS: GatewayFeeSettings = {
+  taxaPixPct: 0.0,
+  taxaCardPct: DEFAULT_PLATFORM_FINANCIAL_SETTINGS.creditCardFeePercent,
+  source: "defaults",
+};
+
+function calculateGrossUpCardCharge(baseAmount: number, cardFeePercent: number): {
+  baseAmount: number;
+  cardFeePercent: number;
+  cardFeeAmount: number;
+  chargedAmount: number;
+} {
+  const base = roundMoney(baseAmount);
+  const pct = Number.isFinite(cardFeePercent) && cardFeePercent > 0 && cardFeePercent < 50
+    ? roundMoney(cardFeePercent)
+    : 0;
+  if (pct <= 0) {
+    return {
+      baseAmount: base,
+      cardFeePercent: 0,
+      cardFeeAmount: 0,
+      chargedAmount: base,
+    };
   }
-  const parsed = typeof value === "number" ? value : Number.parseFloat(String(value));
-  if (!Number.isFinite(parsed) || parsed < 0 || parsed > 30) return null;
-  // Convert strict fractional notation (e.g. 0.0299 -> 2.99) without altering 0.99% -> 0.99.
-  return parsed > 0 && parsed < 0.2 ? roundMoney(parsed * 100) : parsed;
+  const chargedAmount = Math.round((base / (1 - pct / 100)) * 100) / 100;
+  const cardFeeAmount = Number((chargedAmount - base).toFixed(2));
+  return {
+    baseAmount: base,
+    cardFeePercent: pct,
+    cardFeeAmount,
+    chargedAmount,
+  };
+}
+
+async function fetchPlatformFinancialSettings(): Promise<PlatformFinancialSettings> {
+  const { data, error } = await adminClient()
+    .from("platform_financial_settings")
+    .select(
+      "ubt_total_fee_percent, ubt_profit_percent, premio_trabalhador_percent, premio_consumidor_percent, godparent_tomador_percent, godparent_prestador_percent, associacao_percent, credit_card_fee_percent",
+    )
+    .eq("id", 1)
+    .maybeSingle();
+
+  if (error || !data) {
+    console.warn("[payment-gateway] platform_financial_settings unavailable; using defaults", error?.message);
+    return DEFAULT_PLATFORM_FINANCIAL_SETTINGS;
+  }
+
+  const parsed: PlatformFinancialSettings = {
+    ubtTotalFeePercent: Number(data.ubt_total_fee_percent ?? 10.0),
+    ubtProfitPercent: Number(data.ubt_profit_percent ?? 7.5),
+    premioTrabalhadorPercent: Number(data.premio_trabalhador_percent ?? 0.5),
+    premioConsumidorPercent: Number(data.premio_consumidor_percent ?? 0.5),
+    godparentTomadorPercent: Number(data.godparent_tomador_percent ?? 0.5),
+    godparentPrestadorPercent: Number(data.godparent_prestador_percent ?? 0.5),
+    associacaoPercent: Number(data.associacao_percent ?? 0.5),
+    creditCardFeePercent: Number(data.credit_card_fee_percent ?? 4.99),
+    source: "platform_financial_settings",
+  };
+
+  if (
+    !Number.isFinite(parsed.creditCardFeePercent) ||
+    parsed.creditCardFeePercent < 0 ||
+    parsed.creditCardFeePercent >= 50
+  ) {
+    parsed.creditCardFeePercent = DEFAULT_PLATFORM_FINANCIAL_SETTINGS.creditCardFeePercent;
+  }
+
+  return parsed;
 }
 
 async function fetchGatewayFeeSettings(): Promise<GatewayFeeSettings> {
-  const { data, error } = await adminClient()
-    .from("system_settings")
-    .select("chave, valor")
-    .in("chave", ["taxa_pix", "taxa_cartao", "taxa_gateway_pix", "taxa_gateway_cartao", "taxa_credito"]);
-
-  if (error || !data || data.length === 0) {
-    return DEFAULT_FEE_SETTINGS;
-  }
-
-  let taxaPixPct = DEFAULT_FEE_SETTINGS.taxaPixPct;
-  let taxaCardPct = DEFAULT_FEE_SETTINGS.taxaCardPct;
-  let found = false;
-
-  for (const row of data) {
-    const pct = normalizeFeePct(row.valor);
-    if (pct === null) continue;
-    if (row.chave === "taxa_pix" || row.chave === "taxa_gateway_pix") {
-      taxaPixPct = pct;
-      found = true;
-    } else if (
-      row.chave === "taxa_cartao" ||
-      row.chave === "taxa_gateway_cartao" ||
-      row.chave === "taxa_credito"
-    ) {
-      taxaCardPct = pct;
-      found = true;
-    }
-  }
-
+  const pf = await fetchPlatformFinancialSettings();
   return {
-    taxaPixPct,
-    taxaCardPct,
-    source: found ? "database" : "defaults",
+    taxaPixPct: 0.0,
+    taxaCardPct: pf.creditCardFeePercent,
+    source: pf.source === "platform_financial_settings" ? "database" : "defaults",
   };
 }
 
@@ -232,6 +278,7 @@ function calculateSplitAmounts(
   config: SplitConfig,
   feePct = 0,
   feeAmount = 0,
+  ubtTotalFeePct = 10.0,
 ): SplitAmounts {
   const totalPct =
     config.prestador_pct +
@@ -246,8 +293,8 @@ function calculateSplitAmounts(
     throw new HttpError(500, "invalid_split_configuration", "A configuração de split ultrapassa 100%.");
   }
 
-  // Largest Remainder Method (Hamilton) em centavos inteiros:
-  // garante soma exata === baseAmount e zero buckets negativos mesmo em valores baixos (ex: R$ 1,35 / R$ 1,36).
+  // Largest Remainder Method (Hamilton) em centavos inteiros sobre base_amount:
+  // garante soma exata === baseAmount e zero buckets negativos mesmo em valores baixos.
   const totalCents = Math.max(0, Math.round(baseAmount * 100));
   const buckets = [
     { key: "prestador", pct: config.prestador_pct, priority: 0 },
@@ -287,6 +334,9 @@ function calculateSplitAmounts(
   const padrinhoTomadorAmount = roundMoney(centsByKey.padrinho_tomador / 100);
 
   const totalAmount = roundMoney(baseAmount + feeAmount);
+  // application_fee enviado ao Mercado Pago é sempre exatamente ubtTotalFeePct (10%) sobre base_amount
+  // para que o acréscimo de cartão cubra integralmente a taxa do MP preservando 90% líquidos ao Prestador e 10% íntegros à UBT.
+  const applicationFee = Number((baseAmount * (ubtTotalFeePct / 100)).toFixed(2));
 
   return {
     base_amount: baseAmount,
@@ -301,11 +351,38 @@ function calculateSplitAmounts(
     padrinho_tomador_amount: padrinhoTomadorAmount,
     padrinho_prestador_amount: padrinhoPrestadorAmount,
     padrinho_amount: roundMoney(padrinhoTomadorAmount + padrinhoPrestadorAmount),
-    application_fee: roundMoney(totalAmount - prestadorAmount),
+    application_fee: applicationFee,
   };
 }
 
-async function fetchSplitConfig(): Promise<{ config: SplitConfig; source: "database" | "defaults" }> {
+async function fetchSplitConfig(
+  platformSettings?: PlatformFinancialSettings,
+): Promise<{ config: SplitConfig; source: "database" | "defaults" }> {
+  const pf = platformSettings ?? await fetchPlatformFinancialSettings();
+  if (pf.source === "platform_financial_settings") {
+    const ubtShareSum =
+      pf.ubtProfitPercent +
+      pf.associacaoPercent +
+      pf.premioTrabalhadorPercent +
+      pf.premioConsumidorPercent +
+      pf.godparentTomadorPercent +
+      pf.godparentPrestadorPercent;
+    const prestadorPct = roundMoney(100 - ubtShareSum);
+    const config: SplitConfig = {
+      prestador_pct: prestadorPct,
+      ubt_pct: pf.ubtProfitPercent,
+      comunidade_pct: pf.associacaoPercent,
+      premio_trabalhador_pct: pf.premioTrabalhadorPercent,
+      premio_consumidor_pct: pf.premioConsumidorPercent,
+      padrinho_tomador_pct: pf.godparentTomadorPercent,
+      padrinho_prestador_pct: pf.godparentPrestadorPercent,
+    };
+    const percentageTotal = Object.values(config).reduce((sum, value) => sum + value, 0);
+    if (Object.values(config).every(Number.isFinite) && Math.abs(Math.round(percentageTotal * 100) - 10000) <= 1) {
+      return { config, source: "database" };
+    }
+  }
+
   const { data, error } = await adminClient()
     .from("split_config")
     .select("prestador_pct, ubt_pct, comunidade_pct, premio_trabalhador_pct, premio_consumidor_pct, padrinho_tomador_pct, padrinho_prestador_pct")
@@ -588,9 +665,9 @@ async function resolvePaymentRoute(providerId: string, environment: MpEnvironmen
 async function handleGetCheckoutConfig(req: Request, body: Record<string, any>): Promise<Response> {
   const environment = paymentEnvironment();
   const providerId = assertUuid(body.provider_id ?? body.providerId, "provider_id");
-  const [route, feeSettings] = await Promise.all([
+  const [route, platformSettings] = await Promise.all([
     resolvePaymentRoute(providerId, environment),
-    fetchGatewayFeeSettings(),
+    fetchPlatformFinancialSettings(),
   ]);
   if (route.mode === "seller_oauth_split" && !route.checkoutPublicKey) {
     throw new HttpError(
@@ -607,9 +684,11 @@ async function handleGetCheckoutConfig(req: Request, body: Record<string, any>):
     public_key: route.checkoutPublicKey || platformPublicKey,
     fallback_reason: route.fallbackReason,
     fee_settings: {
-      taxa_pix_pct: feeSettings.taxaPixPct,
-      taxa_cartao_pct: feeSettings.taxaCardPct,
-      source: feeSettings.source,
+      taxa_pix_pct: 0.0,
+      taxa_cartao_pct: platformSettings.creditCardFeePercent,
+      credit_card_fee_percent: platformSettings.creditCardFeePercent,
+      ubt_total_fee_percent: platformSettings.ubtTotalFeePercent,
+      source: platformSettings.source === "platform_financial_settings" ? "database" : "defaults",
     },
   });
 }
@@ -782,6 +861,86 @@ async function resolveGodparentSplitContext(
   };
 }
 
+async function resolveProviderAssociationContext(
+  providerId: string,
+  explicitEntityId: string | null,
+): Promise<{
+  entityId: string | null;
+  statusRepasseEntity: "nao_aplicavel" | "pendente_repasse" | "contingenciado";
+}> {
+  let resolvedEntityId = explicitEntityId;
+
+  if (!resolvedEntityId) {
+    const { data: providerUser } = await adminClient()
+      .from("usuarios")
+      .select("associacao_id")
+      .eq("id", providerId)
+      .maybeSingle();
+    if (providerUser?.associacao_id) {
+      resolvedEntityId = String(providerUser.associacao_id);
+    }
+  }
+
+  if (!resolvedEntityId) {
+    const { data: providerAssoc } = await adminClient()
+      .from("provider_associations")
+      .select("association_id")
+      .eq("provider_id", providerId)
+      .order("created_at", { ascending: false })
+      .limit(1)
+      .maybeSingle();
+    if (providerAssoc?.association_id) {
+      resolvedEntityId = String(providerAssoc.association_id);
+    }
+  }
+
+  if (!resolvedEntityId) {
+    return { entityId: null, statusRepasseEntity: "nao_aplicavel" };
+  }
+
+  const { data: assocRow } = await adminClient()
+    .from("associations")
+    .select("id, chave_pix")
+    .eq("id", resolvedEntityId)
+    .maybeSingle();
+
+  if (!assocRow?.id) {
+    return { entityId: null, statusRepasseEntity: "nao_aplicavel" };
+  }
+
+  const hasPixKey = Boolean(String(assocRow.chave_pix || "").trim());
+  return {
+    entityId: String(assocRow.id),
+    statusRepasseEntity: hasPixKey ? "pendente_repasse" : "contingenciado",
+  };
+}
+
+async function populateSplitLedgerSafe(transactionIdOrPagamentoId: {
+  pagamentoId?: string | null;
+  transactionId?: string | null;
+}): Promise<void> {
+  try {
+    let pagamentoId = transactionIdOrPagamentoId.pagamentoId || null;
+    if (!pagamentoId && transactionIdOrPagamentoId.transactionId) {
+      const { data: row } = await adminClient()
+        .from("pagamentos_split")
+        .select("id")
+        .eq("transaction_id", transactionIdOrPagamentoId.transactionId)
+        .maybeSingle();
+      pagamentoId = row?.id ? String(row.id) : null;
+    }
+    if (!pagamentoId) return;
+    const { error } = await adminClient().rpc("populate_split_ledger_for_payment", {
+      p_pagamento_id: pagamentoId,
+    });
+    if (error) {
+      console.error("[payment-gateway] populate_split_ledger_for_payment failed:", error.message);
+    }
+  } catch (err) {
+    console.error("[payment-gateway] populate_split_ledger_for_payment exception:", err);
+  }
+}
+
 async function reserveSplitRecord(input: {
   transactionId: string;
   idempotencyKey: string;
@@ -793,12 +952,16 @@ async function reserveSplitRecord(input: {
   route: RoutingDecision;
   environment: MpEnvironment;
   entityId: string | null;
+  statusRepasseEntity: "nao_aplicavel" | "pendente_repasse" | "contingenciado";
   godparentTomadorId: string | null;
   godparentPrestadorId: string | null;
   statusRepasseGodparentTomador: "nao_aplicavel" | "pendente_repasse" | "contingenciado";
   statusRepasseGodparentPrestador: "nao_aplicavel" | "pendente_repasse" | "contingenciado";
   paymentMethod: "pix" | "card";
 }): Promise<void> {
+  const cardFeeAmount = input.paymentMethod === "card" ? input.split.fee_amount : 0;
+  const cardFeePctApplied = input.paymentMethod === "card" ? input.split.fee_pct : 0;
+  const chargedAmount = input.split.total_amount;
   const record = {
     transaction_id: input.transactionId,
     idempotency_key: input.idempotencyKey,
@@ -808,14 +971,18 @@ async function reserveSplitRecord(input: {
     provider_id: input.providerId,
     tomador_id: input.tomadorId,
     base_amount: input.split.base_amount,
+    card_fee_amount: cardFeeAmount,
+    charged_amount: chargedAmount,
+    card_fee_percent_applied: cardFeePctApplied,
     payment_method_fee_pct: input.split.fee_pct,
     payment_method_fee_amount: input.split.fee_amount,
     payment_method: input.paymentMethod,
-    total_amount: input.split.total_amount,
+    total_amount: chargedAmount,
     provider_amount: input.split.prestador_amount,
     ubt_amount: input.split.ubt_amount,
     entity_amount: input.split.comunidade_amount,
     entity_id: input.entityId,
+    status_repasse_entity: input.statusRepasseEntity,
     prize_worker_amount: input.split.premio_trabalhador,
     prize_consumer_amount: input.split.premio_consumidor,
     godparent_tomador_amount: input.split.padrinho_tomador_amount,
@@ -1505,7 +1672,7 @@ async function handlePayment(req: Request, body: Record<string, any>, customerId
     "create_diarista_pix_charge",
     "create_ride_pix_charge",
   ].includes(action);
-  const requestedAmount = validateAmount(body.transaction_amount ?? body.amount);
+  const requestedAmount = validateAmount(body.base_amount ?? body.baseAmount ?? body.transaction_amount ?? body.amount);
   const inferredServiceType = action === "create_carro_pix_charge"
     ? (body.service_type ?? body.serviceType ?? "carro")
     : action === "create_mototaxi_pix_charge"
@@ -1539,7 +1706,11 @@ async function handlePayment(req: Request, body: Record<string, any>, customerId
           : `Serviço UBT ${serviceType}`;
   const description = String(body.description || defaultDescription).trim().slice(0, 250);
   const paymentMethodId = String(body.payment_method_id || (body.card_token ? "master" : "pix")).trim().toLowerCase();
-  const normalizedMethodCategory: "pix" | "card" = paymentMethodId === "pix" ? "pix" : "card";
+  const explicitPaymentMethod = String(body.payment_method || "").trim().toLowerCase();
+  const normalizedMethodCategory: "pix" | "card" =
+    explicitPaymentMethod === "card" || explicitPaymentMethod === "credit_card" || paymentMethodId !== "pix"
+      ? "card"
+      : "pix";
   const cardToken = String(body.card_token || body.token || "").trim() || undefined;
   const savedCardId = String(body.saved_card_id || "").trim() || undefined;
   const shouldSaveCard = Boolean(body.save_card) && normalizedMethodCategory === "card" && !savedCardId;
@@ -1549,10 +1720,27 @@ async function handlePayment(req: Request, body: Record<string, any>, customerId
     throw new HttpError(400, "missing_card_token", "Pagamento com cartão exige tokenização prévia.");
   }
 
-  const feeSettings = await fetchGatewayFeeSettings();
+  const platformSettings = await fetchPlatformFinancialSettings();
+  const feeSettings: GatewayFeeSettings = {
+    taxaPixPct: 0.0,
+    taxaCardPct: platformSettings.creditCardFeePercent,
+    source: platformSettings.source === "platform_financial_settings" ? "database" : "defaults",
+  };
   const appliedFeePct = normalizedMethodCategory === "pix"
-    ? feeSettings.taxaPixPct
-    : feeSettings.taxaCardPct;
+    ? 0.0
+    : platformSettings.creditCardFeePercent;
+
+  const computeCanonicalCharge = (canonicalBase: number) => {
+    if (normalizedMethodCategory === "card") {
+      return calculateGrossUpCardCharge(canonicalBase, platformSettings.creditCardFeePercent);
+    }
+    return {
+      baseAmount: roundMoney(canonicalBase),
+      cardFeePercent: 0,
+      cardFeeAmount: 0,
+      chargedAmount: roundMoney(canonicalBase),
+    };
+  };
 
   let baseAmount = requestedAmount;
   let feeAmount = 0;
@@ -1631,9 +1819,7 @@ async function handlePayment(req: Request, body: Record<string, any>, customerId
             id: ride.pix_payment_id,
             status: chargeSt,
             payment_method_id: "pix",
-            transaction_amount: roundMoney(
-              validateAmount(ride.final_price ?? ride.estimated_price) * (1 + appliedFeePct / 100),
-            ),
+            transaction_amount: validateAmount(ride.final_price ?? ride.estimated_price),
           },
           pix: {
             payment_id: ride.pix_payment_id,
@@ -1648,8 +1834,9 @@ async function handlePayment(req: Request, body: Record<string, any>, customerId
     }
 
     const canonicalAmount = validateAmount(ride.final_price ?? ride.estimated_price);
-    const canonicalFeeAmount = roundMoney(canonicalAmount * (appliedFeePct / 100));
-    const canonicalTotalAmount = roundMoney(canonicalAmount + canonicalFeeAmount);
+    const chargeCalc = computeCanonicalCharge(canonicalAmount);
+    const canonicalFeeAmount = chargeCalc.cardFeeAmount;
+    const canonicalTotalAmount = chargeCalc.chargedAmount;
 
     const matchesTotal = Math.abs(canonicalTotalAmount - requestedAmount) <= 0.05;
     const matchesBase = Math.abs(canonicalAmount - requestedAmount) <= 0.02;
@@ -1760,9 +1947,7 @@ async function handlePayment(req: Request, body: Record<string, any>, customerId
             id: pedido.pix_payment_id,
             status: chargeSt,
             payment_method_id: "pix",
-            transaction_amount: roundMoney(
-              validateAmount(pedido.total) * (1 + appliedFeePct / 100),
-            ),
+            transaction_amount: validateAmount(pedido.total),
           },
           pix: {
             payment_id: pedido.pix_payment_id,
@@ -1777,8 +1962,9 @@ async function handlePayment(req: Request, body: Record<string, any>, customerId
     }
 
     const canonicalAmount = validateAmount(pedido.total);
-    const canonicalFeeAmount = roundMoney(canonicalAmount * (appliedFeePct / 100));
-    const canonicalTotalAmount = roundMoney(canonicalAmount + canonicalFeeAmount);
+    const chargeCalc = computeCanonicalCharge(canonicalAmount);
+    const canonicalFeeAmount = chargeCalc.cardFeeAmount;
+    const canonicalTotalAmount = chargeCalc.chargedAmount;
 
     const matchesTotal = Math.abs(canonicalTotalAmount - requestedAmount) <= 0.05;
     const matchesBase = Math.abs(canonicalAmount - requestedAmount) <= 0.02;
@@ -1889,9 +2075,7 @@ async function handlePayment(req: Request, body: Record<string, any>, customerId
             id: agendamento.pix_payment_id,
             status: chargeSt,
             payment_method_id: "pix",
-            transaction_amount: roundMoney(
-              validateAmount(agendamento.valor_total) * (1 + appliedFeePct / 100),
-            ),
+            transaction_amount: validateAmount(agendamento.valor_total),
           },
           pix: {
             payment_id: agendamento.pix_payment_id,
@@ -1906,8 +2090,9 @@ async function handlePayment(req: Request, body: Record<string, any>, customerId
     }
 
     const canonicalAmount = validateAmount(agendamento.valor_total);
-    const canonicalFeeAmount = roundMoney(canonicalAmount * (appliedFeePct / 100));
-    const canonicalTotalAmount = roundMoney(canonicalAmount + canonicalFeeAmount);
+    const chargeCalc = computeCanonicalCharge(canonicalAmount);
+    const canonicalFeeAmount = chargeCalc.cardFeeAmount;
+    const canonicalTotalAmount = chargeCalc.chargedAmount;
 
     const matchesTotal = Math.abs(canonicalTotalAmount - requestedAmount) <= 0.05;
     const matchesBase = Math.abs(canonicalAmount - requestedAmount) <= 0.02;
@@ -1945,9 +2130,10 @@ async function handlePayment(req: Request, body: Record<string, any>, customerId
       };
     }
   } else {
-    baseAmount = requestedAmount;
-    feeAmount = 0;
-    amount = requestedAmount;
+    const chargeCalc = computeCanonicalCharge(requestedAmount);
+    baseAmount = chargeCalc.baseAmount;
+    feeAmount = chargeCalc.cardFeeAmount;
+    amount = chargeCalc.chargedAmount;
   }
 
   const clientMetadata = body.metadata && typeof body.metadata === "object" ? body.metadata : {};
@@ -1985,17 +2171,26 @@ async function handlePayment(req: Request, body: Record<string, any>, customerId
     };
   }
 
-  const { config, source: splitConfigSource } = await fetchSplitConfig();
-  const split = calculateSplitAmounts(baseAmount, config, appliedFeePct, feeAmount);
+  const { config, source: splitConfigSource } = await fetchSplitConfig(platformSettings);
+  const split = calculateSplitAmounts(
+    baseAmount,
+    config,
+    appliedFeePct,
+    feeAmount,
+    platformSettings.ubtTotalFeePercent,
+  );
   const transactionId = paymentAttemptId;
   const idempotencyKey = paymentAttemptId;
 
-  const godparentCtx = await resolveGodparentSplitContext(
-    effectiveTomadorId,
-    providerId,
-    godparentTomadorId,
-    godparentPrestadorId,
-  );
+  const [godparentCtx, associationCtx] = await Promise.all([
+    resolveGodparentSplitContext(
+      effectiveTomadorId,
+      providerId,
+      godparentTomadorId,
+      godparentPrestadorId,
+    ),
+    resolveProviderAssociationContext(providerId, entityId),
+  ]);
 
   await reserveSplitRecord({
     transactionId,
@@ -2007,7 +2202,8 @@ async function handlePayment(req: Request, body: Record<string, any>, customerId
     split,
     route,
     environment,
-    entityId,
+    entityId: associationCtx.entityId,
+    statusRepasseEntity: associationCtx.statusRepasseEntity,
     godparentTomadorId: godparentCtx.godparentTomadorId,
     godparentPrestadorId: godparentCtx.godparentPrestadorId,
     statusRepasseGodparentTomador: godparentCtx.statusRepasseTomador,
@@ -2021,6 +2217,8 @@ async function handlePayment(req: Request, body: Record<string, any>, customerId
     service_id: serviceId,
     provider_id: providerId,
     customer_id: customerId,
+    entity_id: associationCtx.entityId,
+    status_repasse_entity: associationCtx.statusRepasseEntity,
     payment_attempt_source: paymentAttempt.source,
     payment_method: normalizedMethodCategory,
     route: route.mode,
@@ -2048,6 +2246,9 @@ async function handlePayment(req: Request, body: Record<string, any>, customerId
       ubt_provider_id: providerId,
       ubt_payment_route: route.mode,
       ubt_base_amount: baseAmount,
+      ubt_card_fee_amount: feeAmount,
+      ubt_card_fee_pct: appliedFeePct,
+      ubt_charged_amount: amount,
       ubt_fee_pct: appliedFeePct,
       ubt_fee_amount: feeAmount,
     },
@@ -2144,6 +2345,9 @@ async function handlePayment(req: Request, body: Record<string, any>, customerId
     if (cancelPendingErr) {
       console.warn("[payment-gateway] failed to cancel superseded pending attempts:", cancelPendingErr.message);
     }
+
+    // Popula livro-razão imutável de 6 linhas do split UBT (idempotente)
+    await populateSplitLedgerSafe({ transactionId });
   }
 
   if (rideTable && mpStatus === "approved") {
@@ -2246,6 +2450,9 @@ async function handlePayment(req: Request, body: Record<string, any>, customerId
     saved_card: savedCardResult,
     fee_breakdown: {
       base_amount: baseAmount,
+      card_fee_amount: normalizedMethodCategory === "card" ? feeAmount : 0,
+      charged_amount: amount,
+      card_fee_percent_applied: normalizedMethodCategory === "card" ? appliedFeePct : 0,
       fee_pct: appliedFeePct,
       fee_amount: feeAmount,
       total_amount: amount,
@@ -2389,7 +2596,7 @@ async function handleCheckRidePixStatus(
     const txId = String(ride.pix_transaction_id || mpData?.external_reference || "");
 
     // Strictly promote ONLY the row matching this exact Mercado Pago payment ID
-    await adminClient()
+    const { data: promotedRow } = await adminClient()
       .from("pagamentos_split")
       .update({
         status: "approved",
@@ -2398,7 +2605,14 @@ async function handleCheckRidePixStatus(
         updated_at: nowIso,
       })
       .eq("gateway_payment_id", paymentId)
-      .eq("status", "pending");
+      .eq("status", "pending")
+      .select("id")
+      .maybeSingle();
+
+    await populateSplitLedgerSafe({
+      pagamentoId: promotedRow?.id ? String(promotedRow.id) : null,
+      transactionId: txId || null,
+    });
 
     // Cancel any other stale pending attempts for the same ride
     await adminClient()

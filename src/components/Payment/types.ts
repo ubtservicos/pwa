@@ -30,8 +30,11 @@ export interface PaymentResult {
 
 /** Props do componente <CheckoutUniversal /> */
 export interface CheckoutUniversalProps {
-  /** Valor total da transação em BRL (float, ex: 12.50) */
+  /** Valor base do serviço em BRL (float, ex: 12.50); o acréscimo de cartão é calculado por gross-up */
   amount: number;
+
+  /** Taxa percentual opcional do cartão de crédito (quando omitida, busca get_public_checkout_fee_config com fallback 4.99%) */
+  creditCardFeePercent?: number;
 
   /** UUID do prestador de serviço (Seller/Provider) */
   providerId: string;

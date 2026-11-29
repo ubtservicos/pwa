@@ -10,12 +10,7 @@ import PrestadorMapLight from "@/components/prestador/PrestadorMapLight";
 import PrimaryButtonLight from "@/components/prestador/PrimaryButtonLight";
 import { FullscreenConfetti } from "@/components/ui/FullscreenConfetti";
 import { calcSplit, formatBRL, SPLIT_META } from "@/utils/ride";
-import {
-  fetchGatewayFeeSettings,
-  calculatePaymentWithFee,
-  DEFAULT_FEE_SETTINGS,
-  type GatewayFeeSettings,
-} from "@/services/FinancialFeeService";
+import { calculateCheckoutBreakdown } from "@/lib/checkoutPricing";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { supabase } from "@/lib/supabase";
 import QuickStatusMessages from "@/components/mototaxi/QuickStatusMessages";
@@ -99,7 +94,6 @@ const PrestadorMototaxiActive = () => {
   const [isPaymentConfirmed, setIsPaymentConfirmed] = useState(false);
   const [paymentMethodSelected, setPaymentMethodSelected] = useState<string | null>(null);
   const [copiedPix, setCopiedPix] = useState(false);
-  const [feeSettings, setFeeSettings] = useState<GatewayFeeSettings>(DEFAULT_FEE_SETTINGS);
   const [pixQrBase64, setPixQrBase64] = useState<string>("");
   const [pixCopiaColaCode, setPixCopiaColaCode] = useState<string>("");
   const [pixChargeStatus, setPixChargeStatus] = useState<string | null>(null);
@@ -111,9 +105,6 @@ const PrestadorMototaxiActive = () => {
   const autoPixTriggeredRef = useRef<string | null>(null);
   const pixInFlightRef = useRef<boolean>(false);
 
-  useEffect(() => {
-    fetchGatewayFeeSettings().then(setFeeSettings);
-  }, []);
   const mototaxiChat = useMototaxiQuickMessages(ride?.id, "prestador", (message) => {
     setIncomingMessage({ text: message.text, sender: "Passageiro(a)" });
   });
@@ -435,7 +426,7 @@ const PrestadorMototaxiActive = () => {
     return () => window.clearInterval(timer);
   }, [ride?.id, phase, isPaymentConfirmed, transitionToPaid]);
 
-  const pixFeeCalc = calculatePaymentWithFee(ride?.price || 0, "pix", feeSettings);
+  const pixBreakdown = calculateCheckoutBreakdown(ride?.price || 0, "pix", 0);
   const activePixValid = hasValidActivePixCharge(pixCopiaColaCode, pixChargeStatus, pixChargeExpiresAt);
 
   const generatePixCharge = useCallback(async (forceRetry = false) => {
@@ -447,7 +438,7 @@ const PrestadorMototaxiActive = () => {
     setIsPixLoading(true);
     setPixError(null);
     const paymentAttemptId = crypto.randomUUID();
-    const totalPixAmount = calculatePaymentWithFee(ride.price || 0, "pix", feeSettings).totalAmount;
+    const totalPixAmount = calculateCheckoutBreakdown(ride.price || 0, "pix", 0).chargedAmount;
     try {
       const { data, error } = await supabase.functions.invoke("payment-gateway", {
         body: {
@@ -456,7 +447,9 @@ const PrestadorMototaxiActive = () => {
           service_id: ride.id,
           provider_id: user.uid,
           payment_attempt_id: paymentAttemptId,
+          base_amount: Number(totalPixAmount.toFixed(2)),
           transaction_amount: Number(totalPixAmount.toFixed(2)),
+          payment_method: "pix",
           payment_method_id: "pix",
           description: `Corrida UBT Mototáxi ${ride.id.slice(0, 8)}`,
         },
@@ -505,7 +498,7 @@ const PrestadorMototaxiActive = () => {
       pixInFlightRef.current = false;
       setIsPixLoading(false);
     }
-  }, [ride?.id, ride?.price, user.uid, isPixLoading, pixCopiaColaCode, pixChargeStatus, pixChargeExpiresAt, feeSettings]);
+  }, [ride?.id, ride?.price, user.uid, isPixLoading, pixCopiaColaCode, pixChargeStatus, pixChargeExpiresAt]);
 
   // Dispara automaticamente o QR Code PIX assim que a corrida termina e o passageiro escolhe PIX
   useEffect(() => {
@@ -641,7 +634,6 @@ const PrestadorMototaxiActive = () => {
   if (phase === "completed") {
     const split = calcSplit(ride.price || 0);
     const youReceive = split.prestador;
-    const formatPct = (pct: number) => `${pct.toFixed(2).replace(".", ",")}%`;
     return (
       <div
         className="min-h-[100svh] overflow-y-auto text-zinc-100 relative overflow-hidden"
@@ -694,10 +686,10 @@ const PrestadorMototaxiActive = () => {
                 )}
 
                 <p className="mt-3 font-display text-[22px] font-bold text-[#0DB87E]">
-                  {formatBRL(pixFeeCalc.totalAmount)}
+                  {formatBRL(pixBreakdown.chargedAmount)}
                 </p>
                 <p className="font-sans text-[11px] text-white/60 mt-0.5">
-                  Corrida {formatBRL(pixFeeCalc.basePrice)} + taxa PIX {formatPct(pixFeeCalc.feePct)} ({formatBRL(pixFeeCalc.feeAmount)}) paga pelo passageiro
+                  Corrida {formatBRL(pixBreakdown.baseAmount)} · PIX sem acréscimo
                 </p>
                 <button
                   type="button"
@@ -746,8 +738,8 @@ const PrestadorMototaxiActive = () => {
                   {isPixLoading
                     ? "Gerando cobrança..."
                     : pixError
-                      ? `Tentar Gerar Cobrança Pix (${formatBRL(pixFeeCalc.totalAmount)})`
-                      : `Gerar Cobrança Pix (${formatBRL(pixFeeCalc.totalAmount)})`}
+                      ? `Tentar Gerar Cobrança Pix (${formatBRL(pixBreakdown.chargedAmount)})`
+                      : `Gerar Cobrança Pix (${formatBRL(pixBreakdown.chargedAmount)})`}
                 </button>
                 {pixError && <p className="mt-3 text-[12px] text-red-300">{pixError}</p>}
               </div>

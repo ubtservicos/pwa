@@ -433,6 +433,20 @@ async function orchestrateApprovedPayment(mpPayment: MercadoPagoPaymentDetail): 
     }
   }
 
+  // --- Populate immutable 6-line split ledger (idempotent via UNIQUE(pagamento_id, role_origem)) ---
+  const { error: ledgerErr } = await supabaseAdmin.rpc("populate_split_ledger_for_payment", {
+    p_pagamento_id: split.id,
+  });
+  if (ledgerErr) {
+    console.error(`[payment-webhook] populate_split_ledger_for_payment failed for ${split.id}:`, ledgerErr.message);
+    await logAuditEvent({
+      transactionType: "split_ledger_populate_failed",
+      status: "error",
+      payload: { split_id: split.id, mp_payment_id: mpId, external_reference },
+      errorDetails: ledgerErr.message,
+    });
+  }
+
   // --- Audit: order fulfilled ---
   await logAuditEvent({
     transactionType: "order_fulfilled",
@@ -443,6 +457,76 @@ async function orchestrateApprovedPayment(mpPayment: MercadoPagoPaymentDetail): 
       mp_status: status,
       external_reference,
       date_approved,
+    },
+  });
+}
+
+// ============================================================
+// ORCHESTRATION — reverse split ledger on refund / cancel / chargeback
+// ============================================================
+async function orchestrateReversedPayment(
+  mpPayment: MercadoPagoPaymentDetail,
+  verifiedStatus: "refunded" | "cancelled" | "charged_back",
+): Promise<void> {
+  const mpId = mpPayment.id ? String(mpPayment.id) : null;
+  const externalRef = mpPayment.external_reference ? String(mpPayment.external_reference) : null;
+
+  let split: { id: string; status: string; transaction_id: string } | null = null;
+  if (externalRef) {
+    const { data } = await supabaseAdmin
+      .from("pagamentos_split")
+      .select("id, status, transaction_id")
+      .eq("transaction_id", externalRef)
+      .limit(1)
+      .maybeSingle();
+    if (data) split = data;
+  }
+  if (!split && mpId) {
+    const { data } = await supabaseAdmin
+      .from("pagamentos_split")
+      .select("id, status, transaction_id")
+      .eq("gateway_payment_id", mpId)
+      .limit(1)
+      .maybeSingle();
+    if (data) split = data;
+  }
+
+  if (!split) {
+    console.warn(`[payment-webhook] No pagamentos_split found to reverse for MP payment ${mpId} (${verifiedStatus}).`);
+    return;
+  }
+
+  const updatedAtIso = mpPayment.date_last_updated ?? new Date().toISOString();
+  const { error: updateErr } = await supabaseAdmin
+    .from("pagamentos_split")
+    .update({
+      status: verifiedStatus,
+      gateway_status: verifiedStatus,
+      gateway_status_detail: mpPayment.status_detail ?? verifiedStatus,
+      updated_at: updatedAtIso,
+    })
+    .eq("id", split.id);
+
+  if (updateErr) {
+    throw new Error(`pagamentos_split reversal update failed for ${split.id}: ${updateErr.message}`);
+  }
+
+  const { error: reverseErr } = await supabaseAdmin.rpc("reverse_split_ledger_for_payment", {
+    p_pagamento_id: split.id,
+    p_reason: verifiedStatus,
+  });
+  if (reverseErr) {
+    console.error(`[payment-webhook] reverse_split_ledger_for_payment failed for ${split.id}:`, reverseErr.message);
+  }
+
+  await logAuditEvent({
+    transactionType: "payment_reversed",
+    status: verifiedStatus,
+    payload: {
+      split_id: split.id,
+      mp_payment_id: mpId,
+      external_reference: externalRef,
+      status_detail: mpPayment.status_detail ?? null,
     },
   });
 }
@@ -723,9 +807,14 @@ serve(async (req: Request): Promise<Response> => {
       },
     });
 
-    // --- [8] Orchestration: update operational DB if payment is approved ---
+    // --- [8] Orchestration: update operational DB if payment is approved or reversed ---
     if (verifiedStatus === "approved") {
       await orchestrateApprovedPayment(effectivePayment);
+    } else if (["refunded", "cancelled", "charged_back"].includes(verifiedStatus)) {
+      await orchestrateReversedPayment(
+        effectivePayment,
+        verifiedStatus as "refunded" | "cancelled" | "charged_back",
+      );
     } else {
       console.log(`[payment-webhook] Payment ${paymentId} status=${verifiedStatus} — no DB orchestration needed.`);
     }

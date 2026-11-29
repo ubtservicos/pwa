@@ -22,6 +22,8 @@ import { supabase } from "@/lib/supabase";
 import { MATERIAIS_PADRAO, MATERIAIS_DETALHADOS } from "@/mocks/diaristasMateriais";
 import SplitBreakdown from "@/components/mototaxi/SplitBreakdown";
 import CheckoutUniversal from "@/components/Payment/CheckoutUniversal";
+import { CheckoutPriceTransparencyCard } from "@/components/Payment/CheckoutPriceTransparencyCard";
+import { useCheckoutFeeConfig } from "@/hooks/useCheckoutFeeConfig";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { useDiaristaQuickMessages } from "@/hooks/useDiaristaQuickMessages";
 import { toast } from "sonner";
@@ -68,6 +70,7 @@ const DiaristaAgendamentoPage = () => {
 
   // Payment (ONLY at completed)
   const [paymentTab, setPaymentTab] = useState<"pix" | "card">("pix");
+  const { creditCardFeePercent } = useCheckoutFeeConfig();
   const [pixData, setPixData] = useState<{ qr_code?: string; qr_code_base64?: string; payment_id?: string } | null>(null);
   const [pixLoading, setPixLoading] = useState(false);
   const [copiedPix, setCopiedPix] = useState(false);
@@ -258,6 +261,7 @@ const DiaristaAgendamentoPage = () => {
     if (!ag || ag.status !== "completed" || pixLoading) return;
     setPixLoading(true);
     try {
+      const baseAmount = Number(ag.valorTotal.toFixed(2));
       const { data, error } = await supabase.functions.invoke("payment-gateway", {
         body: {
           action: "create_diarista_pix_charge",
@@ -265,7 +269,10 @@ const DiaristaAgendamentoPage = () => {
           service_id: ag.id,
           agendamento_id: ag.id,
           provider_id: ag.diaristaId,
-          transaction_amount: Number(ag.valorTotal.toFixed(2)),
+          payment_attempt_id: crypto.randomUUID(),
+          base_amount: baseAmount,
+          transaction_amount: baseAmount,
+          payment_method: "pix",
           payment_method_id: "pix",
         },
       });
@@ -800,6 +807,13 @@ const DiaristaAgendamentoPage = () => {
             </button>
           </div>
 
+          <CheckoutPriceTransparencyCard
+            baseAmount={ag.valorTotal}
+            selectedMethod={paymentTab}
+            creditCardFeePercent={creditCardFeePercent}
+            className="mb-3.5"
+          />
+
           {paymentTab === "pix" && (
             <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
               {pixData?.qr_code_base64 && (
@@ -867,6 +881,7 @@ const DiaristaAgendamentoPage = () => {
               providerId={ag.diaristaId}
               providerName={diaristaInfo?.nome || "Diarista UBT"}
               amount={ag.valorTotal}
+              creditCardFeePercent={creditCardFeePercent}
               onSuccess={() => {
                 setAg((prev) => (prev ? { ...prev, status: "paid", paymentMethod: "card" } : prev));
                 toast.success("Pagamento aprovado! ✓");
