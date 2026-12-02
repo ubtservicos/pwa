@@ -25,7 +25,7 @@ import {
 } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import { useAdminToast } from "@/components/admin/AdminToast";
-import { AssociationMpStatusBanner } from "@/components/admin/AssociationMpStatusBanner";
+import { AssociationPixStatusBanner } from "@/components/admin/AssociationPixStatusBanner";
 import {
   buildWhatsAppLink,
   formatDataFiliacao,
@@ -555,7 +555,7 @@ export default function AdminAmbulantesAssociacaoPage() {
             </button>
           </div>
 
-          <AssociationMpStatusBanner
+          <AssociationPixStatusBanner
             associationId={currentAssoc.id}
             associationName={currentAssoc.nome}
           />

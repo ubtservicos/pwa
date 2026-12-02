@@ -33,7 +33,7 @@ import { supabase } from "@/lib/supabase";
 import { buildReferralLink } from "@/lib/referralLink";
 import { BAIRROS_LIST, PRAIAS_LIST } from "@/constants/ubatubaLocations";
 import { useActivationStatus } from "@/hooks/useActivationStatus";
-import { MercadoPagoConnectModal } from "@/components/MercadoPagoConnectModal";
+import { PixKeyQuickModal } from "@/components/PixKeyQuickModal";
 
 const Field = ({
   label,
@@ -182,9 +182,9 @@ const passwordStrength = (s: string) => {
 const ConfigPerfilPage = () => {
   const t = useTheme();
   const user = useCurrentUser();
-  const { status: activationStatus } = useActivationStatus();
+  const { status: activationStatus, refresh: refreshActivationStatus } = useActivationStatus();
   const navigate = useNavigate();
-  const [mpModalOpen, setMpModalOpen] = useState(false);
+  const [pixModalOpen, setPixModalOpen] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
   const [avatar, setAvatar] = useState<string | null>(null);
   const [copiedLink, setCopiedLink] = useState(false);
@@ -1040,7 +1040,7 @@ const ConfigPerfilPage = () => {
             </div>
           )}
 
-          {referralLinkEnabled && activationStatus && !activationStatus.step3_mp_connected && (
+          {referralLinkEnabled && activationStatus && !activationStatus.has_pix_key && (
             <div
               data-testid="referral-option-a-notice"
               style={{
@@ -1056,11 +1056,11 @@ const ConfigPerfilPage = () => {
               }}
             >
               <p style={{ fontFamily: "DM Sans", fontSize: 12, color: t.text, opacity: 0.85, margin: 0, lineHeight: "1.45" }}>
-                <strong style={{ color: "#00E676" }}>Seu link já está ativo!</strong> Você já pode divulgar para amigos e comércios. Suas comissões de apadrinhamento ficam reservadas com segurança e serão liberadas assim que você vincular sua conta Mercado Pago.
+                <strong style={{ color: "#00E676" }}>Seu link já está ativo!</strong> Cadastre sua Chave Pix para receber suas comissões todo dia 15 — enquanto isso, seus ganhos ficam reservados com segurança.
               </p>
               <button
                 type="button"
-                onClick={() => setMpModalOpen(true)}
+                onClick={() => setPixModalOpen(true)}
                 style={{
                   width: "100%",
                   padding: "10px 12px",
@@ -1074,16 +1074,20 @@ const ConfigPerfilPage = () => {
                   cursor: "pointer",
                 }}
               >
-                Vincular Mercado Pago agora
+                Cadastrar Chave Pix agora
               </button>
             </div>
           )}
         </div>
 
-        <MercadoPagoConnectModal
-          isOpen={mpModalOpen}
-          onClose={() => setMpModalOpen(false)}
-          returnTo="/app/config/perfil"
+        <PixKeyQuickModal
+          isOpen={pixModalOpen}
+          onClose={() => setPixModalOpen(false)}
+          initialPixKey={activationStatus?.chave_pix}
+          initialPixKeyType={activationStatus?.tipo_chave_pix}
+          onSaved={() => {
+            void refreshActivationStatus();
+          }}
         />
 
         {/* Trocar Senha */}

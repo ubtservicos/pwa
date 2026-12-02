@@ -829,27 +829,27 @@ async function resolveGodparentSplitContext(
   }
 
   const godparentIds = [godparentTomadorId, godparentPrestadorId].filter(Boolean) as string[];
-  const mpConnectedByUser = new Map<string, boolean>();
+  const hasPixKeyByUser = new Map<string, boolean>();
   if (godparentIds.length > 0) {
-    const { data: mpAccounts } = await adminClient()
-      .from("marketplace_accounts")
-      .select("user_id")
-      .in("user_id", godparentIds)
-      .eq("status", "CONNECTED");
-    for (const acc of mpAccounts || []) {
-      if (acc.user_id) mpConnectedByUser.set(acc.user_id, true);
+    const { data: godparentUsers } = await adminClient()
+      .from("usuarios")
+      .select("id, chave_pix")
+      .in("id", godparentIds);
+    for (const gp of godparentUsers || []) {
+      const hasPix = typeof gp.chave_pix === "string" && gp.chave_pix.trim().length > 0;
+      if (gp.id && hasPix) hasPixKeyByUser.set(gp.id, true);
     }
   }
 
   const statusRepasseTomador = !godparentTomadorId
     ? "nao_aplicavel"
-    : mpConnectedByUser.get(godparentTomadorId)
+    : hasPixKeyByUser.get(godparentTomadorId)
       ? "pendente_repasse"
       : "contingenciado";
 
   const statusRepassePrestador = !godparentPrestadorId
     ? "nao_aplicavel"
-    : mpConnectedByUser.get(godparentPrestadorId)
+    : hasPixKeyByUser.get(godparentPrestadorId)
       ? "pendente_repasse"
       : "contingenciado";
 

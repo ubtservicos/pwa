@@ -20,7 +20,7 @@ import {
 } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import { useAdminToast } from "@/components/admin/AdminToast";
-import { AssociationMpStatusBanner } from "@/components/admin/AssociationMpStatusBanner";
+import { AssociationPixStatusBanner } from "@/components/admin/AssociationPixStatusBanner";
 
 export interface MototaxiAssociacaoItem {
   id: string;
@@ -461,7 +461,7 @@ export default function AdminMototaxiAssociacaoPage() {
               </button>
             </div>
 
-            <AssociationMpStatusBanner
+            <AssociationPixStatusBanner
               associationId={activeAssociacao.id}
               associationName={activeAssociacao.nome}
             />

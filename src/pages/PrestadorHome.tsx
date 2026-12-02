@@ -528,8 +528,8 @@ const PrestadorHome = () => {
         </div>
       </section>
 
-      {/* Trilha de Ativação Progressiva (1 passo por vez) */}
-      <ActivationNextStepCard returnTo="/app/prestador/home" className="mt-5" />
+      {/* Trilha de Ativação Progressiva — Prestador (Cadastro Complementar -> Mercado Pago OAuth) */}
+      <ActivationNextStepCard mode="provider" returnTo="/app/prestador/home" className="mt-5" />
 
       {/* Ganhos Resumo - Clicável */}
       <button

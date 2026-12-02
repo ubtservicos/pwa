@@ -29,7 +29,7 @@ import { trackEvent } from "@/services/AnalyticsService";
 import { maskCPF, maskCNPJ, isValidEmail } from "@/utils/masks";
 import { toast } from "sonner";
 import { useActivationStatus } from "@/hooks/useActivationStatus";
-import { MercadoPagoConnectModal } from "@/components/MercadoPagoConnectModal";
+import { PixKeyQuickModal } from "@/components/PixKeyQuickModal";
 
 interface FounderProfile {
   id: string;
@@ -71,8 +71,8 @@ function sanitizeSlugInput(raw: string): string {
 
 export default function SouFundadorPage() {
   const navigate = useNavigate();
-  const { status: activationStatus } = useActivationStatus();
-  const [mpModalOpen, setMpModalOpen] = useState(false);
+  const { status: activationStatus, refresh: refreshActivationStatus } = useActivationStatus();
+  const [pixModalOpen, setPixModalOpen] = useState(false);
 
   // Estado de sessão e perfil real (fonte única: public.usuarios via get_my_cadastral_profile)
   const [authLoading, setAuthLoading] = useState(true);
@@ -1080,20 +1080,20 @@ export default function SouFundadorPage() {
                     )}
                   </button>
 
-                  {activationStatus && !activationStatus.step3_mp_connected && (
+                  {(activationStatus ? !activationStatus.has_pix_key : !profile.possui_chave_pix) && (
                     <div
                       data-testid="referral-option-a-notice"
                       className="mt-1 p-4 rounded-2xl bg-[#09090B] border border-emerald-500/30 flex flex-col gap-3"
                     >
                       <p className="text-xs text-zinc-300 leading-relaxed m-0">
-                        <strong className="text-[#00E676]">Seu link já está ativo!</strong> Você já pode divulgar para amigos e comércios. Suas comissões de apadrinhamento ficam reservadas com segurança e serão liberadas assim que você vincular sua conta Mercado Pago.
+                        <strong className="text-[#00E676]">Seu link já está ativo!</strong> Cadastre sua Chave Pix para receber suas comissões todo dia 15 — enquanto isso, seus ganhos ficam reservados com segurança.
                       </p>
                       <button
                         type="button"
-                        onClick={() => setMpModalOpen(true)}
+                        onClick={() => setPixModalOpen(true)}
                         className="w-full py-2.5 px-4 rounded-xl bg-[#00E676]/15 hover:bg-[#00E676]/25 border border-[#00E676]/40 text-[#00E676] font-display font-bold text-xs uppercase tracking-wider transition-colors cursor-pointer"
                       >
-                        Vincular Mercado Pago agora
+                        Cadastrar Chave Pix agora
                       </button>
                     </div>
                   )}
@@ -1104,10 +1104,24 @@ export default function SouFundadorPage() {
         )}
       </main>
 
-      <MercadoPagoConnectModal
-        isOpen={mpModalOpen}
-        onClose={() => setMpModalOpen(false)}
-        returnTo="/sou-fundador"
+      <PixKeyQuickModal
+        isOpen={pixModalOpen}
+        onClose={() => setPixModalOpen(false)}
+        initialPixKey={activationStatus?.chave_pix || profile?.chave_pix}
+        initialPixKeyType={activationStatus?.tipo_chave_pix || profile?.tipo_chave_pix}
+        onSaved={(saved) => {
+          setProfile((prev) =>
+            prev
+              ? {
+                  ...prev,
+                  chave_pix: saved.chave_pix,
+                  tipo_chave_pix: saved.tipo_chave_pix,
+                  possui_chave_pix: true,
+                }
+              : prev,
+          );
+          void refreshActivationStatus();
+        }}
       />
     </div>
   );

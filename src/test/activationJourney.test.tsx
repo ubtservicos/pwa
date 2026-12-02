@@ -78,15 +78,19 @@ describe("Trilha de Ativação Progressiva — Fase 1 (v1.14.0)", () => {
     });
   });
 
-  it("2. ActivationNextStepCard exibe SOMENTE Passo 3 quando step2 = true e step3_mp_connected = false", async () => {
+  it("2. ActivationNextStepCard mode='provider' exibe SOMENTE Passo 3 (Mercado Pago) quando step2 = true e step3_mp_connected = false", async () => {
     mockRpc.mockResolvedValueOnce({
       data: {
         user_id: "user-2",
         step1_initial_done: true,
         step2_complementary_done: true,
         step3_mp_connected: false,
-        next_step: "mercadopago",
-        completed_steps: 2,
+        has_pix_key: true,
+        step3_pix_done: true,
+        next_step: "completed",
+        completed_steps: 3,
+        provider_next_step: "mercadopago",
+        provider_completed_steps: 2,
         total_steps: 3,
         mp_connected_at: null,
         has_any_provider_profile: false,
@@ -96,8 +100,8 @@ describe("Trilha de Ativação Progressiva — Fase 1 (v1.14.0)", () => {
     });
 
     render(
-      <MemoryRouter initialEntries={["/app/home"]}>
-        <ActivationNextStepCard returnTo="/app/home" />
+      <MemoryRouter initialEntries={["/app/prestador/home"]}>
+        <ActivationNextStepCard mode="provider" returnTo="/app/prestador/home" />
       </MemoryRouter>,
     );
 

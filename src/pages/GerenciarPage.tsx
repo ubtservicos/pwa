@@ -39,9 +39,16 @@ import {
   isSettledPaymentStatus,
   deduplicatePaymentHistory,
 } from "@/services/PaymentHistoryService";
-import { MercadoPagoConnectModal } from "@/components/MercadoPagoConnectModal";
+import { PixKeyQuickModal } from "@/components/PixKeyQuickModal";
 
 const GREEN = "#0DB87E";
+
+function formatPayoutDateBr(iso?: string | null): string | null {
+  if (!iso || typeof iso !== "string") return null;
+  const match = iso.match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (!match) return iso;
+  return `${match[3]}/${match[2]}/${match[1]}`;
+}
 
 const SummaryCard = ({
   label,
@@ -203,14 +210,20 @@ const GerenciarPage = () => {
   const [draftEnd, setDraftEnd] = useState<string>("");
   const [dbTransactions, setDbTransactions] = useState<Transaction[]>([]);
   const [loading, setLoading] = useState(true);
-  const [mpModalOpen, setMpModalOpen] = useState(false);
+  const [pixModalOpen, setPixModalOpen] = useState(false);
   const [referralSummary, setReferralSummary] = useState<{
+    has_pix_key?: boolean;
     possui_chave_pix: boolean;
+    chave_pix?: string | null;
     chave_pix_atual: string | null;
     tipo_chave_pix: string | null;
-    possui_mercadopago: boolean;
+    possui_mercadopago?: boolean;
     mp_connected?: boolean;
     total_contingenciado: number;
+    total_aguardando_auditoria?: number;
+    total_pendente_repasse?: number;
+    total_pago?: number;
+    proxima_data_repasse?: string | null;
   } | null>(null);
 
   const reloadReferralSummary = async (uid: string) => {
@@ -536,69 +549,252 @@ const GerenciarPage = () => {
           })}
         </div>
 
-        {/* Alerta Opção A — Contingência Real por OAuth Mercado Pago */}
-        {user.uid && referralSummary && referralSummary.mp_connected === false && (
-          <div
-            data-testid="gerenciar-mp-contingency-alert"
-            style={{
-              marginTop: 14,
-              padding: "16px",
-              borderRadius: 16,
-              background: "#121215",
-              border: "1px solid rgba(0,230,118,0.35)",
-              display: "flex",
-              flexDirection: "column",
-              gap: 10,
-            }}
-          >
-            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
-              <span style={{ fontFamily: "Syne", fontSize: 14, fontWeight: 700, color: "#FFFFFF" }}>
-                Comissões de Apadrinhamento Reservadas
-              </span>
-              {Number(referralSummary.total_contingenciado || 0) > 0 && (
-                <span
+        {/* Resumo Financeiro de Apadrinhamento (Zero Atrito — Chave Pix + Auditoria Dia 15) */}
+        {user.uid &&
+          referralSummary &&
+          (() => {
+            const hasPixKey = Boolean(
+              referralSummary.has_pix_key ?? referralSummary.possui_chave_pix,
+            );
+            const totalContingenciado = Number(referralSummary.total_contingenciado || 0);
+            const totalAuditoria = Number(referralSummary.total_aguardando_auditoria || 0);
+            const totalPendente = Number(referralSummary.total_pendente_repasse || 0);
+            const totalPago = Number(referralSummary.total_pago || 0);
+            const proximaData = formatPayoutDateBr(referralSummary.proxima_data_repasse);
+
+            if (
+              hasPixKey &&
+              totalContingenciado <= 0 &&
+              totalAuditoria <= 0 &&
+              totalPendente <= 0 &&
+              totalPago <= 0
+            ) {
+              return null;
+            }
+
+            return (
+              <div
+                data-testid="gerenciar-pix-referral-summary"
+                style={{
+                  marginTop: 14,
+                  padding: "16px",
+                  borderRadius: 16,
+                  background: "#121215",
+                  border: "1px solid rgba(0,230,118,0.35)",
+                  display: "flex",
+                  flexDirection: "column",
+                  gap: 12,
+                }}
+              >
+                <div
                   style={{
-                    fontFamily: "DM Sans",
-                    fontSize: 12,
-                    fontWeight: 700,
-                    color: "#00E676",
-                    background: "rgba(0,230,118,0.12)",
-                    border: "1px solid rgba(0,230,118,0.3)",
-                    borderRadius: 999,
-                    padding: "2px 10px",
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "space-between",
+                    gap: 8,
+                    flexWrap: "wrap",
                   }}
                 >
-                  {formatBRLNumber(Number(referralSummary.total_contingenciado || 0))} retido
-                </span>
-              )}
-            </div>
-            <p style={{ fontFamily: "DM Sans", fontSize: 12.5, color: "#A1A1AA", margin: 0, lineHeight: 1.45 }}>
-              {Number(referralSummary.total_contingenciado || 0) > 0
-                ? `Você possui ${formatBRLNumber(Number(referralSummary.total_contingenciado || 0))} em comissões de apadrinhamento reservadas com segurança. Vincule sua conta Mercado Pago para liberar automaticamente o saldo para repasse.`
-                : "Suas comissões de apadrinhamento ficam reservadas com segurança e serão liberadas automaticamente assim que você vincular sua conta Mercado Pago."}
-            </p>
-            <button
-              type="button"
-              onClick={() => setMpModalOpen(true)}
-              style={{
-                width: "100%",
-                padding: "11px 14px",
-                borderRadius: 12,
-                background: "#00E676",
-                color: "#09090B",
-                border: "none",
-                fontFamily: "Syne",
-                fontSize: 12.5,
-                fontWeight: 800,
-                textTransform: "uppercase",
-                letterSpacing: "0.5px",
-                cursor: "pointer",
-              }}
-            >
-              Vincular Mercado Pago agora
-            </button>
-          </div>
-        )}
+                  <span style={{ fontFamily: "Syne", fontSize: 14, fontWeight: 700, color: "#FFFFFF" }}>
+                    Comissões de Apadrinhamento · Repasse Dia 15
+                  </span>
+                  {hasPixKey ? (
+                    <button
+                      type="button"
+                      onClick={() => setPixModalOpen(true)}
+                      style={{
+                        fontFamily: "DM Sans",
+                        fontSize: 11,
+                        fontWeight: 600,
+                        color: "#00E676",
+                        background: "rgba(0,230,118,0.1)",
+                        border: "1px solid rgba(0,230,118,0.3)",
+                        borderRadius: 999,
+                        padding: "3px 10px",
+                        cursor: "pointer",
+                      }}
+                    >
+                      Pix: {referralSummary.chave_pix_atual || "Cadastrada"} · Editar
+                    </button>
+                  ) : (
+                    <span
+                      style={{
+                        fontFamily: "DM Sans",
+                        fontSize: 11,
+                        fontWeight: 700,
+                        color: "#FBBF24",
+                        background: "rgba(251,191,36,0.12)",
+                        border: "1px solid rgba(251,191,36,0.3)",
+                        borderRadius: 999,
+                        padding: "3px 10px",
+                      }}
+                    >
+                      Chave Pix pendente
+                    </span>
+                  )}
+                </div>
+
+                {/* 4 estados claros do ledger de apadrinhamento */}
+                <div
+                  style={{
+                    display: "grid",
+                    gridTemplateColumns: "1fr 1fr",
+                    gap: 8,
+                  }}
+                >
+                  <div
+                    style={{
+                      padding: "10px 12px",
+                      borderRadius: 12,
+                      background: "#09090B",
+                      border: "1px solid rgba(251,191,36,0.25)",
+                    }}
+                  >
+                    <p style={{ fontFamily: "DM Sans", fontSize: 11, color: "#A1A1AA", margin: 0 }}>
+                      Reservado (sem Chave Pix)
+                    </p>
+                    <p
+                      style={{
+                        fontFamily: "Syne",
+                        fontSize: 15,
+                        fontWeight: 700,
+                        color: totalContingenciado > 0 ? "#FBBF24" : "#E4E4E7",
+                        margin: "4px 0 0",
+                      }}
+                    >
+                      R$ {formatBRLNumber(totalContingenciado)}
+                    </p>
+                  </div>
+
+                  <div
+                    style={{
+                      padding: "10px 12px",
+                      borderRadius: 12,
+                      background: "#09090B",
+                      border: "1px solid rgba(56,189,248,0.28)",
+                    }}
+                  >
+                    <p style={{ fontFamily: "DM Sans", fontSize: 11, color: "#A1A1AA", margin: 0 }}>
+                      Em Auditoria Financeira (dia 15)
+                    </p>
+                    <p
+                      style={{
+                        fontFamily: "Syne",
+                        fontSize: 15,
+                        fontWeight: 700,
+                        color: totalAuditoria > 0 ? "#38BDF8" : "#E4E4E7",
+                        margin: "4px 0 0",
+                      }}
+                    >
+                      R$ {formatBRLNumber(totalAuditoria)}
+                    </p>
+                  </div>
+
+                  <div
+                    style={{
+                      padding: "10px 12px",
+                      borderRadius: 12,
+                      background: "#09090B",
+                      border: "1px solid rgba(0,230,118,0.25)",
+                    }}
+                  >
+                    <p style={{ fontFamily: "DM Sans", fontSize: 11, color: "#A1A1AA", margin: 0 }}>
+                      Previsto para o Dia 15
+                    </p>
+                    <p
+                      style={{
+                        fontFamily: "Syne",
+                        fontSize: 15,
+                        fontWeight: 700,
+                        color: "#00E676",
+                        margin: "4px 0 0",
+                      }}
+                    >
+                      R$ {formatBRLNumber(totalPendente)}
+                    </p>
+                    {proximaData && (
+                      <p style={{ fontFamily: "DM Sans", fontSize: 10, color: "#71717A", margin: "2px 0 0" }}>
+                        Previsto: {proximaData}
+                      </p>
+                    )}
+                  </div>
+
+                  <div
+                    style={{
+                      padding: "10px 12px",
+                      borderRadius: 12,
+                      background: "#09090B",
+                      border: "1px solid #27272A",
+                    }}
+                  >
+                    <p style={{ fontFamily: "DM Sans", fontSize: 11, color: "#A1A1AA", margin: 0 }}>
+                      Já Recebido
+                    </p>
+                    <p
+                      style={{
+                        fontFamily: "Syne",
+                        fontSize: 15,
+                        fontWeight: 700,
+                        color: "#FFFFFF",
+                        margin: "4px 0 0",
+                      }}
+                    >
+                      R$ {formatBRLNumber(totalPago)}
+                    </p>
+                  </div>
+                </div>
+
+                {totalAuditoria > 0 && (
+                  <p
+                    data-testid="gerenciar-audit-explanation"
+                    style={{
+                      fontFamily: "DM Sans",
+                      fontSize: 12,
+                      color: "#BAE6FD",
+                      background: "rgba(56,189,248,0.08)",
+                      border: "1px solid rgba(56,189,248,0.25)",
+                      borderRadius: 10,
+                      padding: "8px 10px",
+                      margin: 0,
+                      lineHeight: 1.45,
+                    }}
+                  >
+                    Sua Chave Pix foi cadastrada e R$ {formatBRLNumber(totalAuditoria)} está em conferência pelo time financeiro para liberação no fechamento do dia 15{proximaData ? ` (${proximaData})` : ""}.
+                  </p>
+                )}
+
+                {(!hasPixKey || totalContingenciado > 0) && (
+                  <>
+                    <p style={{ fontFamily: "DM Sans", fontSize: 12.5, color: "#A1A1AA", margin: 0, lineHeight: 1.45 }}>
+                      {totalContingenciado > 0
+                        ? `Você possui R$ ${formatBRLNumber(totalContingenciado)} em comissões reservadas com segurança. Cadastre sua Chave Pix para enviar o saldo para auditoria financeira e receber no dia 15.`
+                        : "Cadastre sua Chave Pix (CPF/CNPJ) para receber suas comissões de apadrinhamento todo dia 15 — sem precisar criar conta bancária nova."}
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => setPixModalOpen(true)}
+                      style={{
+                        width: "100%",
+                        padding: "11px 14px",
+                        borderRadius: 12,
+                        background: "#00E676",
+                        color: "#09090B",
+                        border: "none",
+                        fontFamily: "Syne",
+                        fontSize: 12.5,
+                        fontWeight: 800,
+                        textTransform: "uppercase",
+                        letterSpacing: "0.5px",
+                        cursor: "pointer",
+                      }}
+                    >
+                      Cadastrar Chave Pix
+                    </button>
+                  </>
+                )}
+              </div>
+            );
+          })()}
 
         {/* Summary grid */}
         <div
@@ -962,10 +1158,16 @@ const GerenciarPage = () => {
         </button>
       </BottomSheet>
 
-      <MercadoPagoConnectModal
-        isOpen={mpModalOpen}
-        onClose={() => setMpModalOpen(false)}
-        returnTo="/app/gerenciar"
+      <PixKeyQuickModal
+        isOpen={pixModalOpen}
+        onClose={() => setPixModalOpen(false)}
+        initialPixKey={referralSummary?.chave_pix || undefined}
+        initialPixKeyType={referralSummary?.tipo_chave_pix || undefined}
+        onSaved={() => {
+          if (user.uid) {
+            void reloadReferralSummary(user.uid);
+          }
+        }}
       />
     </div>
   );

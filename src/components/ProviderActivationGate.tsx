@@ -17,7 +17,7 @@ export function ProviderActivationGate({
 }: ProviderActivationGateProps) {
   const navigate = useNavigate();
   const location = useLocation();
-  const { status, loading, step2Done, step3Done } = useActivationStatus();
+  const { status, loading, step2Done, step3MpDone } = useActivationStatus();
   const [mpModalOpen, setMpModalOpen] = useState(false);
 
   // Enquanto carrega ou quando não há status retornado (ex.: sessão ausente/fallback), não bloqueia indevidamente
@@ -29,7 +29,7 @@ export function ProviderActivationGate({
     );
   }
 
-  if (!status || (step2Done && step3Done)) {
+  if (!status || (step2Done && step3MpDone)) {
     return <>{children}</>;
   }
 

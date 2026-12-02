@@ -322,7 +322,7 @@ describe("Trilha de Ativação Progressiva — Fase 2 (Cofre KYC, Gates, Opção
     });
   });
 
-  it("4. Opção A em ConfigPerfilPage e GerenciarPage: mantém link liberado, exibe aviso de comissões reservadas e abre modal MP", async () => {
+  it("4. Opção A (Zero Atrito Pix) em ConfigPerfilPage e GerenciarPage: mantém link liberado, exibe aviso de Chave Pix e abre PixKeyQuickModal", async () => {
     mockFrom.mockImplementation((table: string) => {
       if (table === "usuarios") {
         return makeChain({
@@ -340,8 +340,12 @@ describe("Trilha de Ativação Progressiva — Fase 2 (Cofre KYC, Gates, Opção
             step1_initial_done: true,
             step2_complementary_done: true,
             step3_mp_connected: false,
-            next_step: "mercadopago",
+            step3_pix_done: false,
+            has_pix_key: false,
+            next_step: "pix",
             completed_steps: 2,
+            provider_next_step: "mercadopago",
+            provider_completed_steps: 2,
             total_steps: 3,
           },
           error: null,
@@ -350,12 +354,17 @@ describe("Trilha de Ativação Progressiva — Fase 2 (Cofre KYC, Gates, Opção
       if (fn === "obter_resumo_financeiro_apadrinhamento") {
         return Promise.resolve({
           data: {
-            possui_chave_pix: true,
-            chave_pix_atual: "mar***app",
-            tipo_chave_pix: "email",
+            has_pix_key: false,
+            possui_chave_pix: false,
+            chave_pix_atual: null,
+            tipo_chave_pix: null,
             possui_mercadopago: false,
             mp_connected: false,
             total_contingenciado: 12.5,
+            total_aguardando_auditoria: 0,
+            total_pendente_repasse: 0,
+            total_pago: 0,
+            proxima_data_repasse: "2027-01-15",
           },
           error: null,
         });
@@ -374,10 +383,10 @@ describe("Trilha de Ativação Progressiva — Fase 2 (Cofre KYC, Gates, Opção
       expect(screen.getByTestId("referral-option-a-notice")).toBeInTheDocument();
     });
     expect(screen.getByText(/Copiar Link/i)).toBeInTheDocument();
-    expect(screen.getByText(/Suas comissões de apadrinhamento ficam reservadas com segurança/i)).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: /Vincular Mercado Pago agora/i }));
+    expect(screen.getByText(/Cadastre sua Chave Pix para receber suas comissões todo dia 15/i)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /Cadastrar Chave Pix agora/i }));
     await waitFor(() => {
-      expect(screen.getByText(/Você já tem conta no Mercado Pago\?/i)).toBeInTheDocument();
+      expect(screen.getByTestId("pix-key-quick-modal")).toBeInTheDocument();
     });
     unmount();
 
@@ -389,19 +398,29 @@ describe("Trilha de Ativação Progressiva — Fase 2 (Cofre KYC, Gates, Opção
     );
 
     await waitFor(() => {
-      expect(screen.getByTestId("gerenciar-mp-contingency-alert")).toBeInTheDocument();
+      expect(screen.getByTestId("gerenciar-pix-referral-summary")).toBeInTheDocument();
     });
-    expect(screen.getByText(/12,50 retido/i)).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: /Vincular Mercado Pago agora/i }));
+    expect(screen.getByTestId("gerenciar-pix-referral-summary")).toHaveTextContent(/12,50/);
+    fireEvent.click(screen.getByRole("button", { name: /Cadastrar Chave Pix/i }));
     await waitFor(() => {
-      expect(screen.getByText(/Você já tem conta no Mercado Pago\?/i)).toBeInTheDocument();
+      expect(screen.getByTestId("pix-key-quick-modal")).toBeInTheDocument();
     });
   });
 
-  it("5. AssociationMpStatusBanner exibe alerta quando não vinculada e badge verde quando conectada", async () => {
-    // Sem conta MP vinculada
+  it("5. AssociationMpStatusBanner (compatível com AssociationPixStatusBanner) exibe alerta sem Chave Pix e badge verde quando configurada", async () => {
+    // Sem Chave Pix cadastrada
     mockRpc.mockResolvedValueOnce({
-      data: { connected: false, source: null, mercado_pago_user_id: null, connected_at: null, ambiente: null },
+      data: {
+        association_id: "assoc-1",
+        has_pix_key: false,
+        chave_pix: null,
+        tipo_chave_pix: null,
+        contingent_amount: 45.0,
+        audit_pending_amount: 0,
+        pending_amount: 0,
+        paid_amount: 0,
+        next_payout_date: "2027-01-15",
+      },
       error: null,
     });
 
@@ -412,20 +431,24 @@ describe("Trilha de Ativação Progressiva — Fase 2 (Cofre KYC, Gates, Opção
     );
 
     await waitFor(() => {
-      expect(screen.getByTestId("association-mp-unlinked-alert")).toBeInTheDocument();
+      expect(screen.getByTestId("association-pix-missing-alert")).toBeInTheDocument();
     });
-    expect(screen.getByText(/Conta Mercado Pago da Associação não vinculada/i)).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /Vincular \/ Configurar Mercado Pago/i })).toBeInTheDocument();
+    expect(screen.getByText(/os repasses de 0,5% ficarão contingenciados/i)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Cadastrar Chave Pix/i })).toBeInTheDocument();
     unmount();
 
-    // Com conta MP conectada
+    // Com Chave Pix configurada
     mockRpc.mockResolvedValueOnce({
       data: {
-        connected: true,
-        source: "association",
-        mercado_pago_user_id: "398047015",
-        connected_at: "2026-11-28T10:00:00Z",
-        ambiente: "production",
+        association_id: "assoc-1",
+        has_pix_key: true,
+        chave_pix: "68.394.558/0001-32",
+        tipo_chave_pix: "cnpj",
+        contingent_amount: 0,
+        audit_pending_amount: 0,
+        pending_amount: 80.5,
+        paid_amount: 120,
+        next_payout_date: "2027-01-15",
       },
       error: null,
     });
@@ -437,9 +460,9 @@ describe("Trilha de Ativação Progressiva — Fase 2 (Cofre KYC, Gates, Opção
     );
 
     await waitFor(() => {
-      expect(screen.getByTestId("association-mp-connected-badge")).toBeInTheDocument();
+      expect(screen.getByTestId("association-pix-configured-badge")).toBeInTheDocument();
     });
-    expect(screen.getByText(/Mercado Pago Conectado/i)).toBeInTheDocument();
-    expect(screen.getByText(/ID 398047015/i)).toBeInTheDocument();
+    expect(screen.getByText(/Chave Pix Configurada · Repasse Dia 15/i)).toBeInTheDocument();
+    expect(screen.getByText(/68\.394\.558\/0001-32/i)).toBeInTheDocument();
   });
 });
