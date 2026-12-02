@@ -1,4 +1,5 @@
 import { useMemo, useState, useEffect } from "react";
+import { Link } from "react-router-dom";
 import {
   Download,
   TrendingUp,
@@ -526,11 +527,31 @@ export default function AdminFinanceiroPage() {
             Demonstrativos de receita, repasse coletivo e projeção de split.
           </p>
         </div>
-        <GhostButton onClick={exportCsv}>
-          <span style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
-            <Download size={16} /> Exportar Relatório CSV
-          </span>
-        </GhostButton>
+        <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+          <Link
+            to="/admin/financeiro/fechamento"
+            style={{
+              display: "inline-flex",
+              alignItems: "center",
+              gap: 8,
+              padding: "9px 16px",
+              borderRadius: 10,
+              background: "#00E676",
+              color: "#09090B",
+              fontFamily: "Syne",
+              fontSize: 13,
+              fontWeight: 800,
+              textDecoration: "none",
+            }}
+          >
+            <CheckCircle2 size={16} /> Fechamento &amp; Repasses
+          </Link>
+          <GhostButton onClick={exportCsv}>
+            <span style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
+              <Download size={16} /> Exportar Relatório CSV
+            </span>
+          </GhostButton>
+        </div>
       </div>
 
       {/* Primary Timeline Filters */}

@@ -36,7 +36,8 @@ import {
   Bike,
   Car,
   ShoppingBag,
-  Utensils
+  Utensils,
+  ClipboardCheck
 } from "lucide-react";
 import { AdminToastProvider } from "@/components/admin/AdminToast";
 import { supabase } from "@/lib/supabase";
@@ -99,6 +100,8 @@ export const NAV_ITEMS = [
   { icon: Clock, label: "KYCs Pendentes", path: "/admin/kyc-pendentes", roles: ["operator", "admin", "super_admin"] },
   { icon: Users, label: "Clientes", path: "/admin/clientes", roles: ["operator", "moderador", "admin", "super_admin"] },
   { icon: BarChart2, label: "Financeiro", path: "/admin/financeiro", roles: ["financeiro", "admin", "super_admin"] },
+  { icon: ClipboardCheck, label: "Fechamento & Repasses", path: "/admin/financeiro/fechamento", roles: ["financeiro", "admin", "super_admin"] },
+  { icon: ShieldCheck, label: "Logs Financeiros", path: "/admin/compliance/logs-financeiros", roles: ["financeiro", "compliance", "auditor", "admin", "super_admin"] },
   { icon: CreditCard, label: "Transações", path: "/admin/payments", roles: ["financeiro", "admin", "super_admin"] },
   { icon: Landmark, label: "Saques / Payouts", path: "/admin/payouts", roles: ["financeiro", "admin", "super_admin"] },
   { icon: ShieldAlert, label: "Mediações", path: "/admin/disputes", roles: ["moderador", "admin", "super_admin"] },
@@ -262,8 +265,8 @@ const Sidebar = ({ onItemClick }: { onItemClick?: () => void }) => {
   // Categorize filtered items
   const painelItems = filteredItems.filter(item => ["/admin", "/admin/operacoes", "/admin/health"].includes(item.path));
   const operacoesItems = filteredItems.filter(item => ["/admin/clientes", "/admin/kyc-pendentes", "/admin/mensageria", "/admin/waitlist", "/admin/entidades", "/admin/conteudo"].includes(item.path));
-  const financeiroItems = filteredItems.filter(item => ["/admin/payments", "/admin/payouts", "/admin/refunds", "/admin/split", "/admin/financeiro/contas-ubt", "/admin/financeiro", "/admin/sorteio/1-5", "/admin/sorteio/1-11"].includes(item.path));
-  const complianceItems = filteredItems.filter(item => ["/app/admin/documentos", "/admin/disputes", "/admin/arbitragem", "/admin/cancellations", "/admin/antifraude", "/admin/analytics"].includes(item.path));
+  const financeiroItems = filteredItems.filter(item => ["/admin/payments", "/admin/payouts", "/admin/refunds", "/admin/split", "/admin/financeiro/fechamento", "/admin/financeiro/contas-ubt", "/admin/financeiro", "/admin/sorteio/1-5", "/admin/sorteio/1-11"].includes(item.path));
+  const complianceItems = filteredItems.filter(item => ["/admin/compliance/logs-financeiros", "/app/admin/documentos", "/admin/disputes", "/admin/arbitragem", "/admin/cancellations", "/admin/antifraude", "/admin/analytics"].includes(item.path));
   const sistemaItems = filteredItems.filter(item => ["/admin/configuracoes", "/admin/security", "/admin/lgpd", "/admin/auditoria", "/app/admin/wiki", "/admin/quality", "/admin/permissoes"].includes(item.path));
 
   const diaristasItems =
