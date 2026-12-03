@@ -251,6 +251,11 @@ describe("Modo Pré-Lançamento (v1.17.0) — Home Pública, /sou-fundador em 3 
       expect(screen.getByTestId("section-lancamento-ubt")).toBeInTheDocument();
     });
 
+    // Saudação exibe apenas o primeiro nome ("Olá, Ana!", sem o sobrenome "Caiçara")
+    const greetingHeading = screen.getByTestId("founder-greeting-heading");
+    expect(greetingHeading).toHaveTextContent("Olá, Ana!");
+    expect(greetingHeading).not.toHaveTextContent("Caiçara");
+
     // Switcher Admin visível para PF com acesso admin
     expect(screen.getByTestId("area-switcher-dropdown")).toBeInTheDocument();
     expect(screen.getByTestId("founder-go-admin-mobile-btn")).toBeInTheDocument();
@@ -280,6 +285,8 @@ describe("Modo Pré-Lançamento (v1.17.0) — Home Pública, /sou-fundador em 3 
 
     const infoNote = screen.getByTestId("mp-vs-pix-info-note");
     expect(infoNote).toHaveTextContent(/Mercado Pago é gratuito e obrigatório apenas para quem desejar atuar como Prestador/i);
+    expect(infoNote).toHaveTextContent(/para receber os 90% em cada serviço/i);
+    expect(infoNote).not.toHaveTextContent(/na hora/i);
     expect(infoNote).toHaveTextContent(/Padrinhos e Madrinhas/i);
     expect(infoNote).toHaveTextContent(/Chave Pix/i);
     unmount();

@@ -312,7 +312,8 @@ export default function SouFundadorPage() {
     }
   };
 
-  const firstName = (profile?.nome || accessCtx?.nome || "Fundador").split(" ")[0];
+  const rawName = (profile?.nome || accessCtx?.nome || "").trim();
+  const firstName = rawName ? rawName.split(/\s+/)[0] : "Fundador";
   const isComplementaryDone = Boolean(
     activationStatus?.step2_complementary_done ?? profile?.cadastro_completo ?? false,
   );
@@ -375,7 +376,7 @@ export default function SouFundadorPage() {
       </header>
 
       {/* Conteúdo Principal */}
-      <main className="relative z-10 flex-1 max-w-2xl mx-auto w-full px-4 sm:px-6 py-7 sm:py-10 flex flex-col gap-6">
+      <main className="relative z-10 flex-1 max-w-2xl mx-auto w-full px-4 sm:px-6 pt-7 sm:pt-10 pb-32 sm:pb-16 flex flex-col gap-6">
         {authState === "loading" ? (
           <div className="flex flex-col items-center justify-center py-24 gap-3 my-auto">
             <Loader2 className="w-9 h-9 text-[#00E676] animate-spin" />
@@ -390,8 +391,11 @@ export default function SouFundadorPage() {
               <p className="text-[11px] font-mono uppercase tracking-widest text-[#00E676] font-bold m-0">
                 Espaço do Fundador • Pré-Lançamento
               </p>
-              <h1 className="font-display font-extrabold text-2xl sm:text-3xl text-white m-0 tracking-tight">
-                Olá, {profile?.nome || firstName}!
+              <h1
+                data-testid="founder-greeting-heading"
+                className="font-display font-extrabold text-2xl sm:text-3xl text-white m-0 tracking-tight"
+              >
+                Olá, {firstName}!
               </h1>
               {profile?.email && (
                 <p className="text-xs font-mono text-zinc-400 m-0">{profile.email}</p>
@@ -594,9 +598,9 @@ export default function SouFundadorPage() {
                           slug: activeSlug,
                         })
                       }
-                      className="w-full h-12 rounded-xl bg-[#00E676] hover:bg-emerald-400 text-zinc-950 font-display font-extrabold text-xs sm:text-sm uppercase tracking-wider inline-flex items-center justify-center gap-2 transition-colors shadow-lg shadow-[#00E676]/15"
+                      className="w-full min-h-[48px] px-5 py-3.5 rounded-xl bg-[#00E676] hover:bg-emerald-400 text-zinc-950 font-display font-extrabold text-xs sm:text-sm leading-snug uppercase tracking-wide flex items-center justify-center text-center gap-2.5 transition-colors shadow-lg shadow-[#00E676]/15"
                     >
-                      <WhatsAppIcon className="w-5 h-5" />
+                      <WhatsAppIcon className="w-4 h-4 sm:w-5 sm:h-5 shrink-0" />
                       <span>Compartilhar no WhatsApp</span>
                     </a>
                   </div>
@@ -753,7 +757,7 @@ export default function SouFundadorPage() {
                   <p className="text-xs text-zinc-300 leading-relaxed m-0">
                     <strong className="text-white">Importante:</strong> o vínculo com o{" "}
                     <strong className="text-white">Mercado Pago é gratuito e obrigatório apenas para quem desejar atuar como Prestador</strong>{" "}
-                    (para receber os 90% na hora em cada serviço). Para{" "}
+                    (para receber os 90% em cada serviço). Para{" "}
                     <strong className="text-[#00E676]">Padrinhos e Madrinhas</strong> (e
                     Associações), basta cadastrar a <strong className="text-white">Chave Pix</strong>.
                   </p>
