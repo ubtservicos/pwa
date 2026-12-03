@@ -105,7 +105,8 @@ describe("Nova Arquitetura de Acessos, Login Único (/login) e Matriz N:N (v1.16
       is_cnpj: false,
       global_role: "super_admin",
     });
-    expect(resolvePostLoginDestination(superAdminPf)).toBe("/app/home");
+    expect(resolvePostLoginDestination(superAdminPf)).toBe("/sou-fundador");
+    expect(resolvePostLoginDestination(superAdminPf, { preLaunchMode: false })).toBe("/app/home");
 
     const gestorPf = makeCtx({
       user_id: "pf-gestor",
@@ -121,7 +122,8 @@ describe("Nova Arquitetura de Acessos, Login Único (/login) e Matriz N:N (v1.16
         },
       ],
     });
-    expect(resolvePostLoginDestination(gestorPf)).toBe("/app/home");
+    expect(resolvePostLoginDestination(gestorPf)).toBe("/sou-fundador");
+    expect(resolvePostLoginDestination(gestorPf, { preLaunchMode: false })).toBe("/app/home");
     expect(resolveAdminDestination(gestorPf)).toBe("/admin/mototaxistas/dashboard");
 
     const assocPj = makeCtx({
@@ -141,7 +143,7 @@ describe("Nova Arquitetura de Acessos, Login Único (/login) e Matriz N:N (v1.16
     expect(resolvePostLoginDestination(assocPj)).toBe("/admin/coco");
     expect(assocPj.has_app_access).toBe(false);
 
-    // Teste integrado no componente Login.tsx com CPF super_admin -> /app/home
+    // Teste integrado no componente Login.tsx com CPF super_admin -> /sou-fundador (PRE_LAUNCH_MODE = true)
     mocks.signInWithPassword.mockResolvedValue({
       data: { user: { id: "pf-super", email: "super@ubt.com" } },
       error: null,
@@ -157,6 +159,7 @@ describe("Nova Arquitetura de Acessos, Login Único (/login) e Matriz N:N (v1.16
       <MemoryRouter initialEntries={["/login"]}>
         <Routes>
           <Route path="/login" element={<Login />} />
+          <Route path="/sou-fundador" element={<div>Sou Fundador PF</div>} />
           <Route path="/app/home" element={<div>App Home PF</div>} />
           <Route path="/admin" element={<div>Admin UBT</div>} />
         </Routes>
@@ -172,7 +175,7 @@ describe("Nova Arquitetura de Acessos, Login Único (/login) e Matriz N:N (v1.16
     fireEvent.click(screen.getByRole("button", { name: /^Entrar$/i }));
 
     await waitFor(() => {
-      expect(screen.getByText("App Home PF")).toBeInTheDocument();
+      expect(screen.getByText("Sou Fundador PF")).toBeInTheDocument();
     });
     unmount();
 

@@ -1,3 +1,5 @@
+import { PRE_LAUNCH_MODE } from "@/config/verticalFlags";
+
 export const GLOBAL_ROLES = [
   "usuario",
   "super_admin",
@@ -207,14 +209,19 @@ export function resolveAdminDestination(ctx: AccessContextData): string {
 
 /**
  * Regra fechada pós-login:
- * - PJ (CNPJ): SEMPRE vai direto para sua área Admin (nunca /app/home)
- * - PF (CPF): SEMPRE cai primeiro em /app/home (acessa Admin via aba mobile ou droplist desktop)
+ * - PJ (CNPJ): SEMPRE vai direto para sua área Admin (nunca /sou-fundador nem /app/home)
+ * - PF (CPF) com PRE_LAUNCH_MODE = true: cai em /sou-fundador (hub pré-lançamento; admins alternam via AreaSwitcherDropdown)
+ * - PF (CPF) com PRE_LAUNCH_MODE = false: cai em /app/home (acessa Admin via aba mobile ou droplist desktop)
  */
-export function resolvePostLoginDestination(ctx: AccessContextData): string {
+export function resolvePostLoginDestination(
+  ctx: AccessContextData,
+  options?: { preLaunchMode?: boolean },
+): string {
   if (ctx.is_cnpj) {
     return resolveAdminDestination(ctx);
   }
-  return "/app/home";
+  const preLaunch = options?.preLaunchMode ?? PRE_LAUNCH_MODE;
+  return preLaunch ? "/sou-fundador" : "/app/home";
 }
 
 export function getActiveMembershipForCategory(

@@ -17,7 +17,11 @@ import IosInstallModal from "@/components/IosInstallModal";
 import { CadastroForm } from "@/components/CadastroForm";
 import UbtVectorLogo from "@/components/landing/UbtVectorLogo";
 import PublicFooter from "@/components/landing/PublicFooter";
-import { SHOW_PUBLIC_LOGIN_BUTTON } from "@/config/verticalFlags";
+import { PRE_LAUNCH_MODE, SHOW_PUBLIC_LOGIN_BUTTON } from "@/config/verticalFlags";
+import { isStandalonePwa } from "@/lib/pwaStandalone";
+import { supabase } from "@/lib/supabase";
+import { clearAccessContextCache, fetchAccessContext } from "@/hooks/useAccessContext";
+import { resolvePostLoginDestination } from "@/lib/accessControl";
 
 export default function Index() {
   const { showInstallBtn, isStandalone, isIOS, install } = usePwaInstall();
@@ -25,8 +29,52 @@ export default function Index() {
   const [showGenericGuide, setShowGenericGuide] = useState(false);
   const [isBannerDismissed, setIsBannerDismissed] = useState(false);
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
+  const [checkingPwaSession, setCheckingPwaSession] = useState(() => isStandalonePwa());
 
   const navigate = useNavigate();
+
+  // Entrada inteligente para App instalado (PWA / ícone de atalho na tela inicial):
+  // - Sem sessão ativa -> redireciona para /login
+  // - Com sessão persistida no Supabase -> vai direto para /sou-fundador (PF) ou Admin (CNPJ)
+  useEffect(() => {
+    if (!isStandalonePwa()) {
+      setCheckingPwaSession(false);
+      return;
+    }
+
+    let cancelled = false;
+    const redirectStandalone = async () => {
+      try {
+        if (supabase?.auth && typeof supabase.auth.getSession === "function") {
+          const { data } = await supabase.auth.getSession();
+          const sessionUser = data?.session?.user;
+          if (sessionUser) {
+            clearAccessContextCache();
+            const ctx = await fetchAccessContext(true);
+            if (!cancelled) {
+              const dest = ctx
+                ? resolvePostLoginDestination(ctx)
+                : PRE_LAUNCH_MODE
+                  ? "/sou-fundador"
+                  : "/app/home";
+              navigate(dest, { replace: true });
+            }
+            return;
+          }
+        }
+      } catch {
+        // Fallback seguro para /login
+      }
+      if (!cancelled) {
+        navigate("/login", { replace: true });
+      }
+    };
+
+    void redirectStandalone();
+    return () => {
+      cancelled = true;
+    };
+  }, [navigate]);
 
   // Captura e persistência do parâmetro de indicação (?ref=...) na sessão
   useEffect(() => {
@@ -75,6 +123,20 @@ export default function Index() {
     trackEvent("landing_cta_click", "marketing");
   };
 
+  if (checkingPwaSession) {
+    return (
+      <div
+        data-testid="pwa-standalone-redirect-loader"
+        className="min-h-[100svh] bg-[#09090B] text-white flex flex-col items-center justify-center gap-4 px-6"
+      >
+        <UbtVectorLogo className="h-10 w-auto antialiased" />
+        <p className="text-xs font-mono text-zinc-400 tracking-wider">
+          Abrindo sua conta UBT...
+        </p>
+      </div>
+    );
+  }
+
   return (
     <div className="min-h-screen bg-[#09090B] text-white font-sans overflow-x-hidden selection:bg-green selection:text-navy">
       {/* GLASSMORPHIC NAVBAR */}
@@ -108,6 +170,15 @@ export default function Index() {
               Fazer Login
             </button>
           )}
+
+          <button
+            type="button"
+            onClick={() => navigate("/login")}
+            data-testid="nav-already-registered-btn"
+            className="hidden md:inline-flex items-center gap-1.5 px-5 py-2.5 rounded-full bg-white/5 hover:bg-white/10 border border-white/15 hover:border-[#00E676]/50 text-white/95 hover:text-[#00E676] font-display font-semibold text-xs uppercase tracking-wider transition-all cursor-pointer"
+          >
+            Já sou cadastrado
+          </button>
 
           <button
             type="button"
@@ -204,6 +275,17 @@ export default function Index() {
             type="button"
             onClick={() => {
               setIsMobileMenuOpen(false);
+              navigate("/login");
+            }}
+            className="px-8 py-3 rounded-full bg-white/5 border border-[#00E676]/40 text-white font-display font-bold text-xs uppercase tracking-wider cursor-pointer"
+          >
+            Já sou cadastrado
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setIsMobileMenuOpen(false);
               navigate("/saiba-mais");
             }}
             className="px-8 py-3 rounded-full bg-transparent border border-zinc-700 text-zinc-200 font-display font-bold text-xs uppercase tracking-wider cursor-pointer"
@@ -266,6 +348,16 @@ export default function Index() {
                 <span>FAZER LOGIN</span>
               </button>
             )}
+
+            <button
+              type="button"
+              onClick={() => navigate("/login")}
+              data-testid="home-already-registered-btn"
+              className="w-full py-3.5 rounded-2xl bg-white/5 hover:bg-white/10 text-white/95 hover:text-[#00E676] border border-white/20 hover:border-[#00E676]/50 font-['Poppins'] font-bold text-xs sm:text-sm tracking-wider uppercase transition-all flex items-center justify-center gap-2.5 active:scale-95 shadow-sm cursor-pointer"
+            >
+              <LogIn className="w-4 h-4 text-[#00E676]" />
+              <span>Já sou cadastrado</span>
+            </button>
 
             <button
               type="button"

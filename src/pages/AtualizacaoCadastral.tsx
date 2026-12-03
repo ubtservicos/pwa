@@ -773,7 +773,11 @@ export default function AtualizacaoCadastral() {
         hashStr.includes("type=recovery") ||
         hashStr.includes("type=magiclink"),
     );
-    const isFromSouFundador = Boolean((location.state as any)?.fromSouFundador === true);
+    const isFromSouFundador = Boolean(
+      (location.state as any)?.fromSouFundador === true ||
+        safeReturnTo === "/sou-fundador" ||
+        (Boolean(safeReturnTo) && !targetUserId),
+    );
 
     const verifyAndLoadCallbackSession = async (sessionUser: {
       id: string;

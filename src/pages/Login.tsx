@@ -1,5 +1,5 @@
 import { AlertCircle, Eye, EyeOff, Fingerprint, Lock, LogIn, Mail, MessageSquare } from "lucide-react";
-import { FormEvent, useState } from "react";
+import { FormEvent, useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import AuthTopBar from "@/components/auth/AuthTopBar";
 import FormField from "@/components/auth/FormField";
@@ -14,6 +14,7 @@ import { trackEvent } from "@/services/AnalyticsService";
 import { logSystem } from "@/services/LoggingService";
 import { clearAccessContextCache, fetchAccessContext } from "@/hooks/useAccessContext";
 import { resolvePostLoginDestination } from "@/lib/accessControl";
+import { PRE_LAUNCH_MODE } from "@/config/verticalFlags";
 
 const Login = () => {
   const navigate = useNavigate();
@@ -24,6 +25,37 @@ const Login = () => {
   const [errors, setErrors] = useState<{ email?: string; senha?: string }>({});
   const [loginError, setLoginError] = useState(false);
   const [loading, setLoading] = useState(false);
+
+  // Se o usuário já possui sessão autenticada persistida no Supabase (ex.: PWA instalado),
+  // redireciona automaticamente sem exigir novo login.
+  useEffect(() => {
+    let cancelled = false;
+    const checkPersistedSession = async () => {
+      try {
+        if (!supabase?.auth || typeof supabase.auth.getSession !== "function") return;
+        const { data } = await supabase.auth.getSession();
+        if (!data?.session?.user || cancelled) return;
+
+        clearAccessContextCache();
+        const accessCtx = await fetchAccessContext(true);
+        if (cancelled) return;
+
+        const dest = accessCtx
+          ? resolvePostLoginDestination(accessCtx)
+          : PRE_LAUNCH_MODE
+            ? "/sou-fundador"
+            : "/app/home";
+        navigate(dest, { replace: true });
+      } catch {
+        // Permanece na tela de login
+      }
+    };
+
+    void checkPersistedSession();
+    return () => {
+      cancelled = true;
+    };
+  }, [navigate]);
 
   const validate = () => {
     const next: { email?: string; senha?: string } = {};
@@ -96,7 +128,7 @@ const Login = () => {
           });
           navigate(dest, { replace: true });
         } else {
-          navigate("/app/home", { replace: true });
+          navigate(PRE_LAUNCH_MODE ? "/sou-fundador" : "/app/home", { replace: true });
         }
       }
     } catch (error: any) {

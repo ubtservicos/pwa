@@ -888,3 +888,21 @@ Na **Fase 3**, o motor financeiro e o webhook de liquidação consultarão `publ
     - `AdminPrecoPage` e `AdminCarrosPrecoPage`: bloqueados no menu (`accessControl.ts`) e com guard `<Navigate />` para `gerencia`, `colaborador` e `operator`.
     - Coleta Seletiva (`AdminCocoPage`, `AdminCocoSettings`, `AdminCocoCaptacao`): `gestao` com visão 100% idêntica à do `super_admin`; `gerencia`, `colaborador` e `operator` bloqueados em `/admin/coco/config` e `/admin/coco/captacao` e sem cards de atalho financeiros/slug no Dashboard.
   - **Validação & Release (`v1.16.1-assoc-collaborators-and-granular-guards`):** nova suíte `src/test/assocCollaboratorsAndGranularGuards.test.tsx` (`6/6` PASS; total `50/50` arquivos, `397/397` testes PASS); `npx tsc --noEmit`, `npm test -- --run`, `npm run build` e varredura de segredos verdes; promovido via fast-forward `main` → `prod`.
+
+
+
+- **2026-12-03 (`v1.17.0-prelaunch-founder-hub-and-pwa-entry` — Modo Pré-Lançamento `PRE_LAUNCH_MODE = true`, Botão "Já sou cadastrado", Nova Tela `/sou-fundador` em 3 Seções e Entrada Inteligente PWA):**
+  - **Configuração & Roteamento de Pré-Lançamento:**
+    - Adicionada constante `export const PRE_LAUNCH_MODE = true;` em `src/config/verticalFlags.ts` (preservando `SHOW_PUBLIC_LOGIN_BUTTON = false` e todas as flags de verticais; ao virar para `false`, o destino PF retorna automaticamente a `/app/home`).
+    - Atualizado `resolvePostLoginDestination(ctx, { preLaunchMode })` em `src/lib/accessControl.ts`: contas **CNPJ (PJ)** continuam indo sempre direto para sua Área Administrativa; contas **CPF (PF)** em `PRE_LAUNCH_MODE = true` caem em `/sou-fundador` (com `<AreaSwitcherDropdown />` + botão mobile `Admin` no topo quando `ctx.has_admin_access === true`).
+  - **Entrada Inteligente para App Instalado (PWA) & Home Pública (`/`):**
+    - Criado `src/lib/pwaStandalone.ts` (`isStandalonePwa()` cobrindo `display-mode: standalone`, iOS `navigator.standalone`, `android-app://` e `?source=pwa` do `start_url` do manifesto).
+    - `src/pages/Index.tsx`: mantém `SHOW_PUBLIC_LOGIN_BUTTON = false` e exibe o botão acessível **"Já sou cadastrado"** levando para `/login` (navbar, menu mobile e CTA principal); quando aberta em modo PWA standalone, redireciona deslogados para `/login` e usuários com sessão persistida diretamente para `/sou-fundador` (PF) ou Admin (CNPJ).
+    - `src/pages/Login.tsx`: detecta sessão persistida do Supabase no mount e redireciona automaticamente via `resolvePostLoginDestination(ctx)` sem exigir novo login.
+  - **Nova Tela `/sou-fundador` (`src/pages/SouFundadorPage.tsx`) & Fluxo Direto em `AtualizacaoCadastral.tsx`:**
+    - Removido o formulário de login embutido; visitantes sem sessão são redirecionados automaticamente para `/login`, e contas CNPJ para sua área Admin.
+    - Estruturada nas 3 seções Dark Gamer/Bets (`#09090B` / `#121215` / `#00E676`):
+      1. **Lançamento UBT:** expectativa do lançamento oficial em Ubatuba com as 3 frentes ativadas (**Coleta Seletiva**, **Mototaxistas** e **Carros por app**).
+      2. **Apadrinhamento:** personalização de vanity slug (`/:slug` via `update_my_referral_slug`), link oficial copiável, botão principal de **compartilhamento via WhatsApp** e alerta transparente de **Chave Pix** (`<PixKeyQuickModal />`) para Padrinhos/Madrinhas (dia 15).
+      3. **Atualização Cadastral:** consulta `useActivationStatus()` (`get_my_activation_status()`), exibindo card positivo de parabéns + resumo de Chave Pix quando completo, ou CTA **"Completar meu cadastro"** (`/atualizacao-cadastral?returnTo=/sou-fundador`, entrando direto no wizard autenticado sem re-solicitar login e retornando a `/sou-fundador` após salvar), além da nota explícita de que **Mercado Pago (gratuito)** é obrigatório apenas para **Prestadores** e **Chave Pix** basta para **Padrinhos/Madrinhas**.
+  - **Validação & Release (`v1.17.0-prelaunch-founder-hub-and-pwa-entry`):** nova suíte `src/test/preLaunchFounderHubAndPwa.test.tsx` (`5/5` PASS; total `51/51` arquivos, `402/402` testes PASS); `npx tsc --noEmit`, `npm test -- --run`, `npm run build` e varredura de segredos verdes; zero migration SQL necessária; promovido via fast-forward `main` → `prod`.

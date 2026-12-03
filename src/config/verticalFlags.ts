@@ -21,6 +21,15 @@ export type VerticalKey = "mototaxi" | "carros" | "diaristas" | "ambulantes" | "
 export const SHOW_PUBLIC_LOGIN_BUTTON =
   import.meta.env.VITE_ENABLE_PUBLIC_LOGIN_BUTTON === "true";
 
+/**
+ * Modo Pré-Lançamento da Plataforma UBT Serviços.
+ * - `true`: usuários PF autenticados caem diretamente no hub `/sou-fundador`
+ *   (Lançamento UBT, Apadrinhamento e Atualização Cadastral). Contas PJ (CNPJ)
+ *   continuam indo sempre direto para sua Área Administrativa.
+ * - `false`: restaura automaticamente o destino padrão `/app/home` para PF.
+ */
+export const PRE_LAUNCH_MODE = true;
+
 export const PROD_SUPABASE_PROJECT_REF = "bfqidoduceusbqlnrsol";
 export const HOMOLOG_SUPABASE_PROJECT_REF = "xqujubbqcfqxkfczbidq";
 
