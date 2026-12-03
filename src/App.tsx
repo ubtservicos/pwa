@@ -137,6 +137,7 @@ import CocoOnlinePage from "./pages/CocoOnlinePage.tsx";
 import LgpdGuard from "./components/app/LgpdGuard.tsx";
 import LgpdConsentPage from "./pages/LgpdConsentPage.tsx";
 import { ProviderActivationGate } from "./components/ProviderActivationGate.tsx";
+import { AssociationCollaboratorsPanel } from "./components/admin/AssociationCollaboratorsPanel.tsx";
 import NotFound from "./pages/NotFound.tsx";
 import * as Sentry from "@sentry/react";
 import { LegacyAssociacaoRedirect } from "./components/associacao/AssociacaoRoute.tsx";
@@ -316,21 +317,25 @@ const App = () => (
               <Route path="/admin/diaristas" element={<Navigate to="/admin/diaristas/dashboard" replace />} />
               <Route path="/admin/diaristas/dashboard" element={adminGuard(<AdminDiaristasDashboardPage />, ["operator", "admin", "super_admin", "superadmin", "associacao", "associacao_lider"], undefined, "diarista")} />
               <Route path="/admin/diaristas/materiais" element={adminGuard(<AdminDiaristasMateriaisPage />, ["operator", "admin", "super_admin", "superadmin"])} />
-              <Route path="/admin/diaristas/associacao" element={adminGuard(<AdminDiaristasAssociacaoPage />, ["admin", "super_admin", "superadmin", "associacao", "associacao_lider"], undefined, "diarista")} />
+              <Route path="/admin/diaristas/associacao" element={adminGuard(<AdminDiaristasAssociacaoPage />, ["operator", "admin", "super_admin", "superadmin", "associacao", "associacao_lider"], undefined, "diarista")} />
+              <Route path="/admin/diaristas/colaboradores" element={adminGuard(<AssociationCollaboratorsPanel categoria="diaristas" title="Colaboradores — Associação de Diaristas" />, ["operator", "admin", "super_admin", "superadmin", "associacao", "associacao_lider"], undefined, "diarista")} />
               <Route path="/admin/mototaxistas" element={<Navigate to="/admin/mototaxistas/dashboard" replace />} />
               <Route path="/admin/mototaxistas/dashboard" element={adminGuard(<AdminMototaxistasDashboardPage />, ["operator", "admin", "super_admin", "superadmin", "associacao", "associacao_lider"], undefined, "mototaxi")} />
-              <Route path="/admin/mototaxistas/preco-dinamico" element={adminGuard(<AdminPrecoPage />, ["operator", "admin", "super_admin", "superadmin"])} />
-              <Route path="/admin/mototaxistas/associacao" element={adminGuard(<AdminMototaxiAssociacaoPage />, ["admin", "super_admin", "superadmin", "associacao", "associacao_lider"], undefined, "mototaxi")} />
+              <Route path="/admin/mototaxistas/preco-dinamico" element={adminGuard(<AdminPrecoPage />, ["admin", "super_admin", "superadmin"])} />
+              <Route path="/admin/mototaxistas/associacao" element={adminGuard(<AdminMototaxiAssociacaoPage />, ["operator", "admin", "super_admin", "superadmin", "associacao", "associacao_lider"], undefined, "mototaxi")} />
+              <Route path="/admin/mototaxistas/colaboradores" element={adminGuard(<AssociationCollaboratorsPanel categoria="mototaxi" title="Colaboradores — Associação de Mototaxistas" />, ["operator", "admin", "super_admin", "superadmin", "associacao", "associacao_lider"], undefined, "mototaxi")} />
               <Route path="/admin/carros" element={<VerticalRouteGuard vertical="carros" redirectTo="/admin">{adminGuard(<AdminCarrosDashboardPage />, ["operator", "admin", "super_admin", "superadmin", "associacao", "associacao_lider"], undefined, "carro")}</VerticalRouteGuard>} />
               <Route path="/admin/carros/dashboard" element={<Navigate to="/admin/carros" replace />} />
-              <Route path="/admin/carros/preco-dinamico" element={<VerticalRouteGuard vertical="carros" redirectTo="/admin">{adminGuard(<AdminCarrosPrecoPage />, ["operator", "admin", "super_admin", "superadmin"])}</VerticalRouteGuard>} />
-              <Route path="/admin/carros/associacao" element={<VerticalRouteGuard vertical="carros" redirectTo="/admin">{adminGuard(<AdminCarrosAssociacaoPage />, ["admin", "super_admin", "superadmin", "associacao", "associacao_lider"], undefined, "carro")}</VerticalRouteGuard>} />
+              <Route path="/admin/carros/preco-dinamico" element={<VerticalRouteGuard vertical="carros" redirectTo="/admin">{adminGuard(<AdminCarrosPrecoPage />, ["admin", "super_admin", "superadmin"])}</VerticalRouteGuard>} />
+              <Route path="/admin/carros/associacao" element={<VerticalRouteGuard vertical="carros" redirectTo="/admin">{adminGuard(<AdminCarrosAssociacaoPage />, ["operator", "admin", "super_admin", "superadmin", "associacao", "associacao_lider"], undefined, "carro")}</VerticalRouteGuard>} />
+              <Route path="/admin/carros/colaboradores" element={<VerticalRouteGuard vertical="carros" redirectTo="/admin">{adminGuard(<AssociationCollaboratorsPanel categoria="carros" title="Colaboradores — Associação de Carros" />, ["operator", "admin", "super_admin", "superadmin", "associacao", "associacao_lider"], undefined, "carro")}</VerticalRouteGuard>} />
               <Route path="/admin/ambulantes" element={<Navigate to="/admin/ambulantes/dashboard" replace />} />
               <Route path="/admin/ambulantes/dashboard" element={adminGuard(<AdminAmbulantesDashboardPage />, ["operator", "admin", "super_admin", "superadmin", "associacao", "associacao_lider"], undefined, "ambulante")} />
               <Route path="/admin/ambulantes/produtos" element={adminGuard(<AdminAmbulantesProdutosPage />, ["operator", "admin", "super_admin", "superadmin"])} />
               <Route path="/admin/ambulantes/produtos/:categoriaSlug" element={adminGuard(<AdminAmbulantesProdutosPage />, ["operator", "admin", "super_admin", "superadmin"])} />
               <Route path="/admin/ambulantes/cardapios" element={adminGuard(<AdminAmbulantesProdutosPage />, ["operator", "admin", "super_admin", "superadmin"])} />
-              <Route path="/admin/ambulantes/associacao" element={adminGuard(<AdminAmbulantesAssociacaoPage />, ["admin", "super_admin", "superadmin", "associacao", "associacao_lider"], undefined, "ambulante")} />
+              <Route path="/admin/ambulantes/associacao" element={adminGuard(<AdminAmbulantesAssociacaoPage />, ["operator", "admin", "super_admin", "superadmin", "associacao", "associacao_lider"], undefined, "ambulante")} />
+              <Route path="/admin/ambulantes/colaboradores" element={adminGuard(<AssociationCollaboratorsPanel categoria="ambulantes" title="Colaboradores — Associação de Ambulantes" />, ["operator", "admin", "super_admin", "superadmin", "associacao", "associacao_lider"], undefined, "ambulante")} />
               <Route path="/admin/associacao/dashboard" element={<LegacyAssociacaoRedirect />} />
               <Route path="/admin/mensageria" element={adminGuard(<AdminMensageriaPage />, ["admin", "super_admin", "superadmin"])} />
               <Route path="/app/admin/aprovacoes" element={adminGuard(<AdminAprovacoesPage />, ["admin", "super_admin"])} />

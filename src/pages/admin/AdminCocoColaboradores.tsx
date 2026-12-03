@@ -25,6 +25,7 @@ import { useAdminToast } from "@/components/admin/AdminToast";
 import { supabase } from "@/lib/supabase";
 import { useNavigate } from "react-router-dom";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
+import { AssociationCollaboratorsPanel } from "@/components/admin/AssociationCollaboratorsPanel";
 
 export type ColaboradorPerfil = "prestador" | "colaborador_administrativo" | "alta_gestao";
 export type ColaboradorStatusAprovacao = "pendente" | "aprovado" | "rejeitado";
@@ -569,6 +570,16 @@ export default function AdminCocoColaboradores() {
 
   return (
     <div style={{ maxWidth: 1260, margin: "0 auto", padding: "24px 20px" }}>
+      {/* Matriz N:N de Papéis Administrativos & Fila de Desvinculação (Coleta Seletiva) */}
+      <div style={{ marginBottom: 28 }}>
+        <AssociationCollaboratorsPanel
+          categoria="coleta_seletiva"
+          title="Equipe Administrativa & Papéis — Coleta Seletiva"
+          subtitle="Gestão, Gerência, Colaboradores e pedidos de desvinculação da associação Côco & Cia."
+          embedded
+        />
+      </div>
+
       {/* Header */}
       <div
         style={{

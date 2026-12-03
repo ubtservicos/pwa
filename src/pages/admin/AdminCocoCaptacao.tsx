@@ -16,9 +16,22 @@ import { QRCodeCanvas } from "qrcode.react";
 import { getAppOrigin } from "@/lib/appUrl";
 import { buildReferralLink, normalizeReferralSlug } from "@/lib/referralLink";
 import { supabase } from "@/lib/supabase";
+import { useNavigate } from "react-router-dom";
+import { useAssociationPermissions } from "@/hooks/useAssociationPermissions";
 
 export default function AdminCocoCaptacao() {
   const toast = useAdminToast();
+  const navigate = useNavigate();
+  const perms = useAssociationPermissions("coleta_seletiva");
+
+  useEffect(() => {
+    if (!perms.loading && perms.effectiveRole !== null && !perms.canEditSlugOrAffiliate) {
+      navigate(
+        perms.effectiveRole === "colaborador" ? "/admin/coco/mapa-operacional" : "/admin/coco",
+        { replace: true },
+      );
+    }
+  }, [perms.loading, perms.effectiveRole, perms.canEditSlugOrAffiliate, navigate]);
   const [slug, setSlug] = useState("cocoecia");
   const [savedSlug, setSavedSlug] = useState("cocoecia");
   const [slugStatus, setSlugStatus] = useState<"idle" | "saving" | "saved">("idle");

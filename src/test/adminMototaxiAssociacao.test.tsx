@@ -124,7 +124,7 @@ describe("Admin de Associações de Mototaxistas (v1.8.12)", () => {
     const assocMenuLabels = MOTOTAXI_NAV_ITEMS.filter((item) =>
       canSeeAdminItem(colabCtx, item.path),
     ).map((item) => item.label);
-    expect(assocMenuLabels).toEqual(["Dashboard", "Associação"]);
+    expect(assocMenuLabels).toEqual(["Dashboard", "Associação", "Colaboradores"]);
     expect(assocMenuLabels).not.toContain("Tarifas & Preço Dinâmico");
 
     render(

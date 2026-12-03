@@ -71,24 +71,28 @@ export const DIARISTAS_NAV_ITEMS = [
   { icon: LayoutDashboard, label: "Dashboard", path: "/admin/diaristas/dashboard" },
   { icon: Sparkles, label: "Materiais & Kit", path: "/admin/diaristas/materiais" },
   { icon: Building2, label: "Associação", path: "/admin/diaristas/associacao" },
+  { icon: Users, label: "Colaboradores", path: "/admin/diaristas/colaboradores" },
 ];
 
 export const MOTOTAXI_NAV_ITEMS = [
   { icon: LayoutDashboard, label: "Dashboard", path: "/admin/mototaxistas/dashboard" },
   { icon: Zap, label: "Tarifas & Preço Dinâmico", path: "/admin/mototaxistas/preco-dinamico" },
   { icon: Building2, label: "Associação", path: "/admin/mototaxistas/associacao" },
+  { icon: Users, label: "Colaboradores", path: "/admin/mototaxistas/colaboradores" },
 ];
 
 export const CARROS_NAV_ITEMS = [
   { icon: LayoutDashboard, label: "Dashboard", path: "/admin/carros" },
   { icon: Zap, label: "Tarifas & Preço Dinâmico", path: "/admin/carros/preco-dinamico" },
   { icon: Building2, label: "Associação", path: "/admin/carros/associacao" },
+  { icon: Users, label: "Colaboradores", path: "/admin/carros/colaboradores" },
 ];
 
 export const AMBULANTES_NAV_ITEMS = [
   { icon: LayoutDashboard, label: "Dashboard", path: "/admin/ambulantes/dashboard" },
   { icon: Utensils, label: "Produtos & Catálogo", path: "/admin/ambulantes/produtos" },
   { icon: Building2, label: "Associação", path: "/admin/ambulantes/associacao" },
+  { icon: Users, label: "Colaboradores", path: "/admin/ambulantes/colaboradores" },
 ];
 
 export const NAV_ITEMS = [

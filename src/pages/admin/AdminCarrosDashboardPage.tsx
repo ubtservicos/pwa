@@ -17,6 +17,7 @@ import {
 } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import { useAdminToast } from "@/components/admin/AdminToast";
+import { useAssociationPermissions } from "@/hooks/useAssociationPermissions";
 
 type PeriodFilter = "7d" | "30d" | "all";
 
@@ -95,6 +96,8 @@ const extractAddress = (geo: any): string => {
 };
 
 export default function AdminCarrosDashboardPage() {
+  const perms = useAssociationPermissions("carros");
+  const canViewFinancial = perms.effectiveRole !== null ? perms.canViewFinancial : true;
   const toast = useAdminToast();
   const toastRef = useRef(toast);
   toastRef.current = toast;
@@ -505,31 +508,35 @@ export default function AdminCarrosDashboardPage() {
           </div>
         </div>
 
-        <div className="rounded-2xl bg-[#121215] border border-zinc-800 p-5">
-          <div className="flex items-center justify-between text-xs font-semibold uppercase tracking-wider text-zinc-400">
-            <span>GMV Carros</span>
-            <DollarSign className="w-4 h-4 text-[#00E676]" />
-          </div>
-          <div className="font-display text-2xl sm:text-3xl font-extrabold text-[#00E676] mt-2">
-            {formatBRL(kpis.gmv)}
-          </div>
-          <div className="text-xs text-zinc-400 mt-1.5">
-            Ticket médio: <strong className="text-zinc-200">{formatBRL(kpis.ticketMedio)}</strong>
-          </div>
-        </div>
+        {canViewFinancial && (
+          <>
+            <div className="rounded-2xl bg-[#121215] border border-zinc-800 p-5">
+              <div className="flex items-center justify-between text-xs font-semibold uppercase tracking-wider text-zinc-400">
+                <span>GMV Carros</span>
+                <DollarSign className="w-4 h-4 text-[#00E676]" />
+              </div>
+              <div className="font-display text-2xl sm:text-3xl font-extrabold text-[#00E676] mt-2">
+                {formatBRL(kpis.gmv)}
+              </div>
+              <div className="text-xs text-zinc-400 mt-1.5">
+                Ticket médio: <strong className="text-zinc-200">{formatBRL(kpis.ticketMedio)}</strong>
+              </div>
+            </div>
 
-        <div className="rounded-2xl bg-[#121215] border border-zinc-800 p-5">
-          <div className="flex items-center justify-between text-xs font-semibold uppercase tracking-wider text-zinc-400">
-            <span>Repasse Motoristas</span>
-            <TrendingUp className="w-4 h-4 text-amber-400" />
-          </div>
-          <div className="font-display text-2xl sm:text-3xl font-extrabold text-amber-400 mt-2">
-            {formatBRL(kpis.providerPayout)}
-          </div>
-          <div className="text-xs text-zinc-400 mt-1.5">
-            90% líquido · Receita UBT: {formatBRL(kpis.ubtRevenue)}
-          </div>
-        </div>
+            <div className="rounded-2xl bg-[#121215] border border-zinc-800 p-5">
+              <div className="flex items-center justify-between text-xs font-semibold uppercase tracking-wider text-zinc-400">
+                <span>Repasse Motoristas</span>
+                <TrendingUp className="w-4 h-4 text-amber-400" />
+              </div>
+              <div className="font-display text-2xl sm:text-3xl font-extrabold text-amber-400 mt-2">
+                {formatBRL(kpis.providerPayout)}
+              </div>
+              <div className="text-xs text-zinc-400 mt-1.5">
+                90% líquido · Receita UBT: {formatBRL(kpis.ubtRevenue)}
+              </div>
+            </div>
+          </>
+        )}
 
         <div className="rounded-2xl bg-[#121215] border border-zinc-800 p-5">
           <div className="flex items-center justify-between text-xs font-semibold uppercase tracking-wider text-zinc-400">

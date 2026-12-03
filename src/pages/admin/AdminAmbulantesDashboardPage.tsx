@@ -17,6 +17,7 @@ import {
   XCircle,
 } from "lucide-react";
 import { supabase } from "@/lib/supabase";
+import { useAssociationPermissions } from "@/hooks/useAssociationPermissions";
 
 type PeriodKey = "hoje" | "7d" | "30d" | "tudo";
 
@@ -60,6 +61,8 @@ function formatBRL(value: number): string {
 }
 
 export default function AdminAmbulantesDashboardPage() {
+  const perms = useAssociationPermissions("ambulantes");
+  const canViewFinancial = perms.effectiveRole !== null ? perms.canViewFinancial : true;
   const [period, setPeriod] = useState<PeriodKey>("30d");
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -419,18 +422,20 @@ export default function AdminAmbulantesDashboardPage() {
 
       {/* Primary KPI Grid */}
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
-        <div className="rounded-2xl bg-[#121215] border border-zinc-800 p-5">
-          <div className="flex items-center justify-between text-xs text-zinc-400">
-            <span className="font-mono uppercase">GMV Ambulantes</span>
-            <DollarSign className="w-4 h-4 text-[#00E676]" />
+        {canViewFinancial && (
+          <div className="rounded-2xl bg-[#121215] border border-zinc-800 p-5">
+            <div className="flex items-center justify-between text-xs text-zinc-400">
+              <span className="font-mono uppercase">GMV Ambulantes</span>
+              <DollarSign className="w-4 h-4 text-[#00E676]" />
+            </div>
+            <div className="font-display text-2xl font-extrabold text-zinc-50 mt-2">
+              {loading ? "—" : formatBRL(gmvTotal)}
+            </div>
+            <p className="text-xs text-[#00E676] mt-1 mb-0">
+              Repasse líquido (90%): {loading ? "—" : formatBRL(repasseLiquido)}
+            </p>
           </div>
-          <div className="font-display text-2xl font-extrabold text-zinc-50 mt-2">
-            {loading ? "—" : formatBRL(gmvTotal)}
-          </div>
-          <p className="text-xs text-[#00E676] mt-1 mb-0">
-            Repasse líquido (90%): {loading ? "—" : formatBRL(repasseLiquido)}
-          </p>
-        </div>
+        )}
 
         <div className="rounded-2xl bg-[#121215] border border-zinc-800 p-5">
           <div className="flex items-center justify-between text-xs text-zinc-400">

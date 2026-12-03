@@ -22,6 +22,7 @@ import {
 import { supabase } from "@/lib/supabase";
 import { useAdminToast } from "@/components/admin/AdminToast";
 import { AssociationPixStatusBanner } from "@/components/admin/AssociationPixStatusBanner";
+import { useAssociationPermissions } from "@/hooks/useAssociationPermissions";
 
 export interface CarroAssociacaoDados {
   id: string;
@@ -105,8 +106,12 @@ export default function AdminCarrosAssociacaoPage() {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
 
+  const perms = useAssociationPermissions("carros");
+  const [callerEffectiveRole, setCallerEffectiveRole] = useState<string | null>(null);
   const [callerRole, setCallerRole] = useState<"super_admin" | "associacao">("super_admin");
-  const [selectedAssocId, setSelectedAssocId] = useState<string>("all");
+  const [selectedAssocId, setSelectedAssocId] = useState<string>(
+    perms.scopedAssociationId || "all",
+  );
   const [associacoes, setAssociacoes] = useState<CarroAssociacaoDados[]>([]);
   const [motoristas, setMotoristas] = useState<CarroMotoristaFiliado[]>([]);
   const [mensagensRecentes, setMensagensRecentes] = useState<CarroMensagemRecente[]>([]);
@@ -150,6 +155,9 @@ export default function AdminCarrosAssociacaoPage() {
         const payload = data as OverviewPayload;
         const role = payload?.caller_role === "associacao" ? "associacao" : "super_admin";
         setCallerRole(role);
+        if (typeof payload.caller_effective_role === "string") {
+          setCallerEffectiveRole(payload.caller_effective_role);
+        }
         setAssociacoes(Array.isArray(payload?.associacoes) ? payload.associacoes : []);
         setMotoristas(Array.isArray(payload?.motoristas) ? payload.motoristas : []);
         setMensagensRecentes(
@@ -175,7 +183,21 @@ export default function AdminCarrosAssociacaoPage() {
     void fetchOverview(selectedAssocId);
   }, [fetchOverview, selectedAssocId]);
 
-  const isSuperAdmin = callerRole === "super_admin";
+  const effectiveRole = perms.effectiveRole || callerEffectiveRole;
+  const canViewFinancial =
+    perms.effectiveRole !== null
+      ? perms.canViewFinancial
+      : effectiveRole
+        ? ["super_admin", "admin", "gestao"].includes(effectiveRole)
+        : true;
+  const canEditSensitiveOrLegal =
+    perms.effectiveRole !== null
+      ? perms.canEditSensitiveOrLegal
+      : effectiveRole
+        ? ["super_admin", "admin", "gestao", "gerencia"].includes(effectiveRole)
+        : true;
+
+  const isSuperAdmin = callerRole === "super_admin" && !perms.scopedAssociationId;
   const isConsolidatedView = isSuperAdmin && selectedAssocId === "all";
 
   const currentAssoc = useMemo(() => {
@@ -459,20 +481,24 @@ export default function AdminCarrosAssociacaoPage() {
               </div>
             </div>
 
-            <button
-              type="button"
-              onClick={openEditModal}
-              className="h-9 px-4 rounded-xl bg-[#09090B] border border-emerald-500/40 hover:border-[#00E676] text-[#00E676] text-xs font-bold inline-flex items-center gap-2 cursor-pointer"
-            >
-              <Edit3 className="w-3.5 h-3.5" />
-              Editar Dados da Associação
-            </button>
+            {canEditSensitiveOrLegal && (
+              <button
+                type="button"
+                onClick={openEditModal}
+                className="h-9 px-4 rounded-xl bg-[#09090B] border border-emerald-500/40 hover:border-[#00E676] text-[#00E676] text-xs font-bold inline-flex items-center gap-2 cursor-pointer"
+              >
+                <Edit3 className="w-3.5 h-3.5" />
+                Editar Dados da Associação
+              </button>
+            )}
           </div>
 
-          <AssociationPixStatusBanner
-            associationId={currentAssoc.id}
-            associationName={currentAssoc.nome}
-          />
+          {canViewFinancial && (
+            <AssociationPixStatusBanner
+              associationId={currentAssoc.id}
+              associationName={currentAssoc.nome}
+            />
+          )}
 
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 text-sm">
             <div className="p-3.5 rounded-xl bg-[#09090B] border border-zinc-800/80">

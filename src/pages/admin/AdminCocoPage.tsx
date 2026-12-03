@@ -15,9 +15,13 @@ import {
 } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import { getMaterial } from "@/mocks/cocoMateriais";
+import { useAssociationPermissions } from "@/hooks/useAssociationPermissions";
 
 export default function AdminCocoPage() {
   const navigate = useNavigate();
+  const perms = useAssociationPermissions("coleta_seletiva");
+  const canAccessManagementShortcuts =
+    perms.effectiveRole !== null ? perms.canEditFinancialOrPix : true;
 
   const [pontos, setPontos] = useState<any[]>([]);
   const [caminhoes, setCaminhoes] = useState<any[]>([]);
@@ -297,38 +301,40 @@ export default function AdminCocoPage() {
         </div>
       </div>
 
-      {/* Atalhos Alta Gestão */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-        <button
-          type="button"
-          onClick={() => navigate("/admin/coco/captacao")}
-          className="rounded-2xl bg-[#121215] border border-zinc-800 hover:border-[#00E676]/50 p-4 text-left flex items-center justify-between cursor-pointer transition-colors"
-        >
-          <div className="flex items-center gap-3">
-            <QrCode className="w-5 h-5 text-[#00E676]" />
-            <div>
-              <div className="text-sm font-bold text-zinc-100">Captação &amp; Apadrinhamento</div>
-              <div className="text-xs text-zinc-400">QR Code oficial e link /{vanitySlug}</div>
+      {/* Atalhos Alta Gestão (somente super_admin, admin e gestao) */}
+      {canAccessManagementShortcuts && (
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <button
+            type="button"
+            onClick={() => navigate("/admin/coco/captacao")}
+            className="rounded-2xl bg-[#121215] border border-zinc-800 hover:border-[#00E676]/50 p-4 text-left flex items-center justify-between cursor-pointer transition-colors"
+          >
+            <div className="flex items-center gap-3">
+              <QrCode className="w-5 h-5 text-[#00E676]" />
+              <div>
+                <div className="text-sm font-bold text-zinc-100">Captação &amp; Apadrinhamento</div>
+                <div className="text-xs text-zinc-400">QR Code oficial e link /{vanitySlug}</div>
+              </div>
             </div>
-          </div>
-          <span className="text-xs font-semibold text-[#00E676]">Abrir →</span>
-        </button>
+            <span className="text-xs font-semibold text-[#00E676]">Abrir →</span>
+          </button>
 
-        <button
-          type="button"
-          onClick={() => navigate("/admin/coco/config")}
-          className="rounded-2xl bg-[#121215] border border-zinc-800 hover:border-[#00E676]/50 p-4 text-left flex items-center justify-between cursor-pointer transition-colors"
-        >
-          <div className="flex items-center gap-3">
-            <Settings className="w-5 h-5 text-[#00E676]" />
-            <div>
-              <div className="text-sm font-bold text-zinc-100">Configurações &amp; Chave PIX</div>
-              <div className="text-xs text-zinc-400">Chave PIX oficial, missão, descrição e logo</div>
+          <button
+            type="button"
+            onClick={() => navigate("/admin/coco/config")}
+            className="rounded-2xl bg-[#121215] border border-zinc-800 hover:border-[#00E676]/50 p-4 text-left flex items-center justify-between cursor-pointer transition-colors"
+          >
+            <div className="flex items-center gap-3">
+              <Settings className="w-5 h-5 text-[#00E676]" />
+              <div>
+                <div className="text-sm font-bold text-zinc-100">Configurações &amp; Chave PIX</div>
+                <div className="text-xs text-zinc-400">Chave PIX oficial, missão, descrição e logo</div>
+              </div>
             </div>
-          </div>
-          <span className="text-xs font-semibold text-[#00E676]">Abrir →</span>
-        </button>
-      </div>
+            <span className="text-xs font-semibold text-[#00E676]">Abrir →</span>
+          </button>
+        </div>
+      )}
     </div>
   );
 }

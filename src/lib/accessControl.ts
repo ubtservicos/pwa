@@ -389,6 +389,8 @@ export function canSeeAdminItem(
 
     // Demais 4 categorias: mototaxi, carros, ambulantes, diaristas
     if (r === "operator") {
+      // Operador tem travas de colaborador nas associações: sem tarifas/preço dinâmico financeiro
+      if (path.endsWith("/preco-dinamico")) return false;
       return true;
     }
 
@@ -398,9 +400,13 @@ export function canSeeAdminItem(
     // Gestão vê tudo no grupo (idêntico ao super_admin)
     if (mem.role === "gestao") return true;
 
-    // Gerência e Colaborador veem Dashboard e Associação (restrições financeiras/Pix são aplicadas na tela)
+    // Tarifas / Preço Dinâmico (financeiro): bloqueado para gerencia e colaborador
+    if (path.endsWith("/preco-dinamico")) {
+      return false;
+    }
+
+    // Catálogo / Materiais operacionais: visíveis para gerencia, ocultos para colaborador
     if (
-      path.endsWith("/preco-dinamico") ||
       path.endsWith("/materiais") ||
       path.endsWith("/produtos") ||
       path.endsWith("/cardapios")
@@ -408,6 +414,7 @@ export function canSeeAdminItem(
       return mem.role === "gerencia";
     }
 
+    // Dashboard, Associação e Colaboradores: acessíveis para gestao, gerencia e colaborador (somente leitura para colaborador)
     return true;
   }
 

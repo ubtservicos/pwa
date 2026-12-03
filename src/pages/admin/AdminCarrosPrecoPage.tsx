@@ -1,4 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
+import { Navigate } from "react-router-dom";
+import { useAssociationPermissions } from "@/hooks/useAssociationPermissions";
 import {
   Calculator,
   Car,
@@ -58,6 +60,7 @@ const CLIMA_PRESETS = [
 
 export default function AdminCarrosPrecoPage() {
   const toast = useAdminToast();
+  const perms = useAssociationPermissions("carros");
   const [config, setConfig] = useState<CarroPricingConfig>({
     ...DEFAULT_CARRO_PRICING_CONFIG,
   });
@@ -175,6 +178,10 @@ export default function AdminCarrosPrecoPage() {
     const entries = Object.entries(config.subtypeMultipliers || { padrao: 1.0 });
     return entries.length > 0 ? entries : ([["padrao", 1.0]] as [string, number][]);
   }, [config.subtypeMultipliers]);
+
+  if (!perms.loading && perms.effectiveRole !== null && !perms.canEditFinancialOrPix) {
+    return <Navigate to="/admin/carros" replace />;
+  }
 
   if (loading) {
     return (

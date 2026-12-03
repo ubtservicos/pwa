@@ -143,6 +143,7 @@ describe("Módulo Admin da Vertical Carros (v1.9.2)", () => {
       "Dashboard",
       "Tarifas & Preço Dinâmico",
       "Associação",
+      "Colaboradores",
     ]);
 
     render(

@@ -21,12 +21,14 @@ import { Card, PrimaryButton, GhostButton } from "@/components/admin/ui";
 import { useAdminToast } from "@/components/admin/AdminToast";
 import { supabase } from "@/lib/supabase";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
+import { useAssociationPermissions } from "@/hooks/useAssociationPermissions";
 import { useNavigate } from "react-router-dom";
 
 export default function AdminCocoSettings() {
   const toast = useAdminToast();
   const user = useCurrentUser();
   const navigate = useNavigate();
+  const perms = useAssociationPermissions("coleta_seletiva");
 
   // Auth Credentials States
   const [currentEmail, setCurrentEmail] = useState("");
@@ -46,13 +48,31 @@ export default function AdminCocoSettings() {
   const [loadingOps, setLoadingOps] = useState(false);
   const [loadingInitial, setLoadingInitial] = useState(true);
 
-  // RBAC Permission Logic
-  // Superadmin ('super_admin', 'superadmin', 'admin') e Alta Gestão ('cocoecia', 'cocoecia-dirigentes') têm acesso à Chave PIX.
-  const isColaborador = user.role === "cocoecia-colaborador";
-  const canManagePix = !isColaborador && (
-    ["super_admin", "superadmin", "admin", "cocoecia", "cocoecia-dirigentes"].includes(user.role) ||
-    user.email === "ubt.servicos@gmail.com"
-  );
+  // RBAC Permission Logic (SSOT: super_admin, admin e gestao da Coleta Seletiva)
+  const isBlockedRole =
+    !perms.loading && perms.effectiveRole !== null && !perms.canEditFinancialOrPix;
+
+  useEffect(() => {
+    if (isBlockedRole) {
+      navigate(
+        perms.effectiveRole === "colaborador" ? "/admin/coco/mapa-operacional" : "/admin/coco",
+        { replace: true },
+      );
+    }
+  }, [isBlockedRole, perms.effectiveRole, navigate]);
+
+  const isColaborador =
+    user.role === "cocoecia-colaborador" ||
+    perms.effectiveRole === "colaborador" ||
+    perms.effectiveRole === "operator" ||
+    perms.effectiveRole === "gerencia";
+  const canManagePix =
+    !isColaborador &&
+    (perms.canEditFinancialOrPix ||
+      ["super_admin", "superadmin", "admin", "cocoecia", "cocoecia-dirigentes"].includes(
+        user.role,
+      ) ||
+      user.email === "ubt.servicos@gmail.com");
 
   // Fetch initial profile & entity settings
   useEffect(() => {

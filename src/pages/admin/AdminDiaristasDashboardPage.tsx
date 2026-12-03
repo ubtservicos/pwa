@@ -16,6 +16,7 @@ import {
 } from "lucide-react";
 import { Card, Pill } from "@/components/admin/ui";
 import { supabase } from "@/lib/supabase";
+import { useAssociationPermissions } from "@/hooks/useAssociationPermissions";
 
 type Period = "Hoje" | "Semana" | "Mês" | "Ano" | "Todos";
 
@@ -99,6 +100,8 @@ function extractBairroFromAgendamento(
 }
 
 export default function AdminDiaristasDashboardPage() {
+  const perms = useAssociationPermissions("diaristas");
+  const canViewFinancial = perms.effectiveRole !== null ? perms.canViewFinancial : true;
   const [selectedPeriod, setSelectedPeriod] = useState<Period>("Mês");
   const [loading, setLoading] = useState(true);
 
@@ -425,22 +428,24 @@ export default function AdminDiaristasDashboardPage() {
           </div>
         </Card>
 
-        <Card className="p-5 bg-[#121215] border border-zinc-800 rounded-2xl">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold text-zinc-400 uppercase tracking-wider">
-              GMV Diaristas (Liquidado)
-            </span>
-            <span className="p-2 rounded-lg bg-amber-500/10 text-amber-400">
-              <DollarSign size={16} />
-            </span>
-          </div>
-          <div className="text-2xl font-bold text-white mt-2">
-            {loading ? "..." : formatBR(faturamentoTotal)}
-          </div>
-          <div className="text-xs text-zinc-400 mt-2">
-            Repasse Diaristas (90%): <strong className="text-[#00E676]">{formatBR(repassePrestadores)}</strong>
-          </div>
-        </Card>
+        {canViewFinancial && (
+          <Card className="p-5 bg-[#121215] border border-zinc-800 rounded-2xl">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-semibold text-zinc-400 uppercase tracking-wider">
+                GMV Diaristas (Liquidado)
+              </span>
+              <span className="p-2 rounded-lg bg-amber-500/10 text-amber-400">
+                <DollarSign size={16} />
+              </span>
+            </div>
+            <div className="text-2xl font-bold text-white mt-2">
+              {loading ? "..." : formatBR(faturamentoTotal)}
+            </div>
+            <div className="text-xs text-zinc-400 mt-2">
+              Repasse Diaristas (90%): <strong className="text-[#00E676]">{formatBR(repassePrestadores)}</strong>
+            </div>
+          </Card>
+        )}
 
         <Card className="p-5 bg-[#121215] border border-zinc-800 rounded-2xl">
           <div className="flex items-center justify-between">

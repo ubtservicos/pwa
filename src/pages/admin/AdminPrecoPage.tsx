@@ -1,4 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
+import { Navigate } from "react-router-dom";
+import { useAssociationPermissions } from "@/hooks/useAssociationPermissions";
 import {
   ArrowLeftRight,
   Bike,
@@ -70,6 +72,7 @@ function parseBRLInput(raw: string): number {
 
 export default function AdminPrecoPage() {
   const toast = useAdminToast();
+  const perms = useAssociationPermissions("mototaxi");
 
   // Estado de carregamento & persistência
   const [loading, setLoading] = useState(true);
@@ -155,6 +158,10 @@ export default function AdminPrecoPage() {
       setSaving(false);
     }
   };
+
+  if (!perms.loading && perms.effectiveRole !== null && !perms.canEditFinancialOrPix) {
+    return <Navigate to="/admin/mototaxistas/dashboard" replace />;
+  }
 
   return (
     <div className="min-h-screen bg-[#09090B] text-zinc-50 px-4 sm:px-8 py-7">

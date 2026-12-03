@@ -16,10 +16,13 @@ import {
 } from "lucide-react";
 import { Card, Pill } from "@/components/admin/ui";
 import { supabase } from "@/lib/supabase";
+import { useAssociationPermissions } from "@/hooks/useAssociationPermissions";
 
 type Period = "Hoje" | "Semana" | "Mês" | "Ano" | "Customizar";
 
 export default function AdminMototaxistasDashboardPage() {
+  const perms = useAssociationPermissions("mototaxi");
+  const canViewFinancial = perms.effectiveRole !== null ? perms.canViewFinancial : true;
   const [selectedPeriod, setSelectedPeriod] = useState<Period>("Mês");
   const [loading, setLoading] = useState(true);
 
@@ -312,23 +315,25 @@ export default function AdminMototaxistasDashboardPage() {
           </div>
         </Card>
 
-        {/* Card 3: Faturamento Bruto */}
-        <Card className="p-5 bg-zinc-900/90 border border-zinc-800 rounded-2xl shadow-lg">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold text-zinc-400 uppercase tracking-wider">
-              Faturamento Bruto
-            </span>
-            <span className="p-2 rounded-lg bg-amber-500/10 text-amber-400">
-              <DollarSign size={16} />
-            </span>
-          </div>
-          <div className="text-2xl font-bold text-white mt-2">
-            {loading ? "..." : formatBR(faturamentoTotal)}
-          </div>
-          <div className="text-xs text-zinc-400 mt-2">
-            Repasse Mototaxistas (90%): <strong className="text-emerald-400">{formatBR(repasseMototaxistas)}</strong>
-          </div>
-        </Card>
+        {/* Card 3: Faturamento Bruto (somente super_admin, admin e gestao) */}
+        {canViewFinancial && (
+          <Card className="p-5 bg-zinc-900/90 border border-zinc-800 rounded-2xl shadow-lg">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-semibold text-zinc-400 uppercase tracking-wider">
+                Faturamento Bruto
+              </span>
+              <span className="p-2 rounded-lg bg-amber-500/10 text-amber-400">
+                <DollarSign size={16} />
+              </span>
+            </div>
+            <div className="text-2xl font-bold text-white mt-2">
+              {loading ? "..." : formatBR(faturamentoTotal)}
+            </div>
+            <div className="text-xs text-zinc-400 mt-2">
+              Repasse Mototaxistas (90%): <strong className="text-emerald-400">{formatBR(repasseMototaxistas)}</strong>
+            </div>
+          </Card>
+        )}
 
         {/* Card 4: Eficiência & Tempo */}
         <Card className="p-5 bg-zinc-900/90 border border-zinc-800 rounded-2xl shadow-lg">

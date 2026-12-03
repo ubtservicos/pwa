@@ -21,6 +21,7 @@ import {
 import { supabase } from "@/lib/supabase";
 import { useAdminToast } from "@/components/admin/AdminToast";
 import { AssociationPixStatusBanner } from "@/components/admin/AssociationPixStatusBanner";
+import { useAssociationPermissions } from "@/hooks/useAssociationPermissions";
 
 export interface MototaxiAssociacaoItem {
   id: string;
@@ -107,7 +108,11 @@ export default function AdminMototaxiAssociacaoPage() {
   });
 
   // Superadmin filter: "all" or a specific associacao.id
-  const [selectedAssociacaoId, setSelectedAssociacaoId] = useState<string>("all");
+  const perms = useAssociationPermissions("mototaxi");
+  const [callerEffectiveRole, setCallerEffectiveRole] = useState<string | null>(null);
+  const [selectedAssociacaoId, setSelectedAssociacaoId] = useState<string>(
+    perms.scopedAssociationId || "all",
+  );
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedDriverIds, setSelectedDriverIds] = useState<Set<string>>(new Set());
   const [copiedPhone, setCopiedPhone] = useState(false);
@@ -132,8 +137,25 @@ export default function AdminMototaxiAssociacaoPage() {
   const [massTitle, setMassTitle] = useState("");
   const [massContent, setMassContent] = useState("");
 
-  const isSuperAdmin = overview.caller_role === "super_admin" || overview.caller_role === "admin";
-  const isAssociacaoProfile = overview.caller_role === "associacao";
+  const effectiveRole = perms.effectiveRole || callerEffectiveRole;
+  const canViewFinancial =
+    perms.effectiveRole !== null
+      ? perms.canViewFinancial
+      : effectiveRole
+        ? ["super_admin", "admin", "gestao"].includes(effectiveRole)
+        : true;
+  const canEditSensitiveOrLegal =
+    perms.effectiveRole !== null
+      ? perms.canEditSensitiveOrLegal
+      : effectiveRole
+        ? ["super_admin", "admin", "gestao", "gerencia"].includes(effectiveRole)
+        : true;
+
+  const isSuperAdmin =
+    !perms.scopedAssociationId &&
+    (overview.caller_role === "super_admin" || overview.caller_role === "admin" || overview.caller_role === "operator");
+  const isAssociacaoProfile =
+    Boolean(perms.scopedAssociationId) || overview.caller_role === "associacao";
 
   const loadOverview = async (assocFilterId?: string | null) => {
     setLoading(true);
@@ -145,7 +167,10 @@ export default function AdminMototaxiAssociacaoPage() {
         { p_associacao_id: targetParam },
       );
       if (error) throw error;
-      const parsed = (data || {}) as OverviewResponse;
+      const parsed = (data || {}) as OverviewResponse & { caller_effective_role?: string };
+      if (typeof parsed.caller_effective_role === "string") {
+        setCallerEffectiveRole(parsed.caller_effective_role);
+      }
       setOverview({
         caller_role: parsed.caller_role || "super_admin",
         caller_associacao_id: parsed.caller_associacao_id || null,
@@ -451,20 +476,24 @@ export default function AdminMototaxiAssociacaoPage() {
                   </p>
                 </div>
               </div>
-              <button
-                type="button"
-                onClick={() => openEditModal(activeAssociacao)}
-                className="h-9 px-3.5 rounded-xl bg-zinc-900 border border-zinc-700 hover:border-[#00E676] text-zinc-100 text-xs font-semibold inline-flex items-center gap-2 transition-colors cursor-pointer"
-              >
-                <Edit3 className="w-3.5 h-3.5 text-[#00E676]" />
-                Editar Dados
-              </button>
+              {canEditSensitiveOrLegal && (
+                <button
+                  type="button"
+                  onClick={() => openEditModal(activeAssociacao)}
+                  className="h-9 px-3.5 rounded-xl bg-zinc-900 border border-zinc-700 hover:border-[#00E676] text-zinc-100 text-xs font-semibold inline-flex items-center gap-2 transition-colors cursor-pointer"
+                >
+                  <Edit3 className="w-3.5 h-3.5 text-[#00E676]" />
+                  Editar Dados
+                </button>
+              )}
             </div>
 
-            <AssociationPixStatusBanner
-              associationId={activeAssociacao.id}
-              associationName={activeAssociacao.nome}
-            />
+            {canViewFinancial && (
+              <AssociationPixStatusBanner
+                associationId={activeAssociacao.id}
+                associationName={activeAssociacao.nome}
+              />
+            )}
 
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
               <div className="p-3.5 rounded-xl bg-zinc-950 border border-zinc-800/90">
