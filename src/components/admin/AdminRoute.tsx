@@ -1,147 +1,106 @@
-import { Navigate } from "react-router-dom";
+import { Navigate, useLocation } from "react-router-dom";
 import { useEffect, useState } from "react";
-import { supabase } from "@/lib/supabase";
+import { fetchAccessContext } from "@/hooks/useAccessContext";
+import {
+  canSeeAdminItem,
+  normalizeAssociationCategory,
+  resolveAdminDestination,
+} from "@/lib/accessControl";
 
-export const ADMIN_ROLES = ["operator", "operations_manager", "financeiro", "moderador", "admin", "super_admin", "superadmin", "kyc", "auditoria", "analytics"];
+export const ADMIN_ROLES = [
+  "super_admin",
+  "admin",
+  "financeiro",
+  "operator",
+  "moderador",
+  "marketing",
+];
 
 interface AdminRouteProps {
   children: React.ReactNode;
   allowedRoles?: string[];
   permission?: string;
-  associationCategory?: "mototaxi" | "carro" | "ambulante" | "diarista";
+  associationCategory?: "mototaxi" | "carro" | "carros" | "ambulante" | "ambulantes" | "diarista" | "diaristas" | "coleta_seletiva";
 }
 
 export const AdminRoute = ({
   children,
-  allowedRoles,
-  permission,
   associationCategory,
 }: AdminRouteProps) => {
+  const location = useLocation();
   const [loading, setLoading] = useState(true);
   const [isAuthorized, setIsAuthorized] = useState(false);
-  const [redirectPath, setRedirectPath] = useState<string>("/admin/login");
+  const [redirectPath, setRedirectPath] = useState<string>("/login");
 
   useEffect(() => {
+    let active = true;
+
     const checkAdmin = async () => {
+      setLoading(true);
       try {
-        const { data: { user } } = await supabase.auth.getUser();
-        if (user) {
-          let role = user.email === "ubt.servicos@gmail.com" ? "super_admin" : null;
+        const ctx = await fetchAccessContext(false);
+        if (!active) return;
 
-          if (!role) {
-            const { data: profile } = await supabase
-              .from("profiles")
-              .select("role")
-              .eq("id", user.id)
-              .maybeSingle();
-            role = profile?.role;
-          }
+        if (!ctx || !ctx.user_id) {
+          setIsAuthorized(false);
+          setRedirectPath("/login");
+          return;
+        }
 
-          if (!role) {
-            const { data: dbUser } = await supabase
-              .from("usuarios")
-              .select("role")
-              .eq("id", user.id)
-              .maybeSingle();
-            role = dbUser?.role;
-          }
+        if (ctx.global_role === "super_admin") {
+          setIsAuthorized(true);
+          return;
+        }
 
-          if (!role || role === "tomador" || role === "prestador" || role === "user") {
-            const { data: cocoColab } = await supabase
-              .from("coco_colaboradores")
-              .select("perfil, status_aprovacao, is_ativo")
-              .eq("user_id", user.id)
-              .eq("status_aprovacao", "aprovado")
-              .eq("is_ativo", true)
-              .maybeSingle();
-            if (cocoColab && (cocoColab.perfil === "alta_gestao" || cocoColab.perfil === "colaborador_administrativo")) {
-              role = cocoColab.perfil === "alta_gestao" ? "cocoecia-dirigentes" : "cocoecia-colaborador";
-            }
-          }
+        const itemAllowed = canSeeAdminItem(ctx, location.pathname);
+        let categoryAllowed = true;
+        if (associationCategory && ctx.global_role === "usuario") {
+          const normalizedCat = normalizeAssociationCategory(associationCategory);
+          categoryAllowed = ctx.memberships.some((m) => m.categoria === normalizedCat);
+        }
 
-          if (!role) {
-            role = (user.app_metadata?.role as string) || "tomador";
-          }
-
-          const isAssocRole = role === "associacao" || role === "associacao_lider";
-          const isCocoColabRole = role === "cocoecia-colaborador";
-          const isCocoAltaGestaoRole = role === "cocoecia" || role === "cocoecia-dirigentes";
-
-          if (role === "super_admin" || role === "superadmin") {
-            setIsAuthorized(true);
-          } else if (isAssocRole) {
-            let assocCat = "mototaxi";
-            if (typeof (supabase as any).rpc === "function") {
-              try {
-                const { data: scope } = await (supabase as any).rpc("get_my_association_scope");
-                if (scope && typeof scope === "object" && (scope as any).associacao_categoria) {
-                  assocCat = String((scope as any).associacao_categoria).toLowerCase().trim() || "mototaxi";
-                }
-              } catch {
-                // fallback to mototaxi
-              }
-            }
-            const assocHome =
-              assocCat === "carro"
-                ? "/admin/carros"
-                : assocCat === "ambulante"
-                  ? "/admin/ambulantes/dashboard"
-                  : assocCat === "diarista"
-                    ? "/admin/diaristas/dashboard"
-                    : "/admin/mototaxistas/dashboard";
-            const roleAllowed = Boolean(allowedRoles && allowedRoles.includes(role));
-            const categoryAllowed = !associationCategory || associationCategory === assocCat;
-
-            if (roleAllowed && categoryAllowed) {
-              setIsAuthorized(true);
-            } else {
-              setIsAuthorized(false);
-              setRedirectPath(assocHome);
-            }
-          } else if (permission) {
-            const { data: hasPerm } = await supabase.rpc("has_permission", {
-              p_user_id: user.id,
-              p_permission_code: permission,
-            });
-            if (hasPerm) {
-              setIsAuthorized(true);
-            } else if (allowedRoles && allowedRoles.includes(role)) {
-              setIsAuthorized(true);
-            } else if (isCocoColabRole) {
-              setRedirectPath("/admin/coco/mapa-operacional");
-            } else if (isCocoAltaGestaoRole) {
-              setRedirectPath("/admin/coco");
-            }
-          } else if (allowedRoles && allowedRoles.length > 0) {
-            if (allowedRoles.includes(role)) {
-              setIsAuthorized(true);
-            } else if (isCocoColabRole) {
-              setRedirectPath("/admin/coco/mapa-operacional");
-            } else if (isCocoAltaGestaoRole) {
-              setRedirectPath("/admin/coco");
-            }
+        if (itemAllowed && categoryAllowed) {
+          setIsAuthorized(true);
+        } else {
+          setIsAuthorized(false);
+          if (ctx.has_admin_access) {
+            setRedirectPath(resolveAdminDestination(ctx));
+          } else if (!ctx.is_cnpj) {
+            setRedirectPath("/app/home");
           } else {
-            if (ADMIN_ROLES.includes(role)) {
-              setIsAuthorized(true);
-            } else if (isCocoColabRole) {
-              setRedirectPath("/admin/coco/mapa-operacional");
-            } else if (isCocoAltaGestaoRole) {
-              setRedirectPath("/admin/coco");
-            }
+            setRedirectPath("/login");
           }
         }
       } catch (err) {
         console.error("Erro ao validar credenciais admin RBAC:", err);
+        if (active) {
+          setIsAuthorized(false);
+          setRedirectPath("/login");
+        }
       } finally {
-        setLoading(false);
+        if (active) setLoading(false);
       }
     };
-    checkAdmin();
-  }, [allowedRoles, permission, associationCategory]);
+
+    void checkAdmin();
+    return () => {
+      active = false;
+    };
+  }, [location.pathname, associationCategory]);
 
   if (loading) {
     return (
-      <div style={{ display: "flex", alignItems: "center", justifyContent: "center", minHeight: "100vh", background: "#0F172A", color: "#fff", fontFamily: "DM Sans" }}>
+      <div
+        style={{
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+          minHeight: "100vh",
+          background: "#09090B",
+          color: "#fff",
+          fontFamily: "DM Sans",
+        }}
+      >
         Validando credenciais administrativas (RBAC)...
       </div>
     );

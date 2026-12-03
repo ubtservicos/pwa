@@ -21,6 +21,9 @@ import { supabase } from "@/lib/supabase";
 import { getStatusRules, STATUS_THEMES } from "@/lib/statusRules";
 import InAppNotificationBell from "@/components/notifications/InAppNotificationBell";
 import { ActivationNextStepCard } from "@/components/ActivationNextStepCard";
+import { AreaSwitcherDropdown } from "@/components/AreaSwitcherDropdown";
+import { useAccessContext } from "@/hooks/useAccessContext";
+import { resolveAdminDestination } from "@/lib/accessControl";
 import { isVerticalEnabled, type VerticalKey } from "@/config/verticalFlags";
 
 interface ServiceItem {
@@ -65,16 +68,17 @@ interface ActiveOrder {
 const AppHome = () => {
   const navigate = useNavigate();
   const user = useCurrentUser();
+  const { context: accessCtx } = useAccessContext();
   const services = getVisibleServices();
   const [showOnboarding, setShowOnboarding] = useState(false);
   const [activeOrders, setActiveOrders] = useState<ActiveOrder[]>([]);
   const [loadingOrders, setLoadingOrders] = useState(true);
 
   useEffect(() => {
-    if (user.role === "associacao") {
-      navigate("/app/associacao/dashboard", { replace: true });
+    if (accessCtx?.is_cnpj) {
+      navigate(resolveAdminDestination(accessCtx), { replace: true });
     }
-  }, [user.role, navigate]);
+  }, [accessCtx, navigate]);
 
   useEffect(() => {
     const isTourCompleted =
@@ -356,6 +360,7 @@ const AppHome = () => {
         </div>
 
         <div className="flex items-center gap-3">
+          <AreaSwitcherDropdown desktopOnly />
           <InAppNotificationBell />
 
           <div

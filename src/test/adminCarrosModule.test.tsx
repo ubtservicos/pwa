@@ -210,11 +210,14 @@ describe("Módulo Admin da Vertical Carros (v1.9.2)", () => {
 
     expect(screen.queryByText("Mototaxistas")).not.toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Dashboard" })).toHaveAttribute("href", "/admin/carros");
+    expect(screen.getByRole("link", { name: "Tarifas & Preço Dinâmico" })).toHaveAttribute(
+      "href",
+      "/admin/carros/preco-dinamico",
+    );
     expect(screen.getByRole("link", { name: "Associação" })).toHaveAttribute(
       "href",
       "/admin/carros/associacao",
     );
-    expect(screen.queryByRole("link", { name: "Tarifas & Preço Dinâmico" })).not.toBeInTheDocument();
   });
 
   it("AdminLayout & AdminRoute RBAC: Perfil associação de categoria 'mototaxi' não vê Carros e é redirecionado ao tentar acessar /admin/carros", async () => {

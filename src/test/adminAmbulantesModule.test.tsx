@@ -115,11 +115,11 @@ describe("Módulo Admin da Vertical Ambulantes (Fase 3 — v1.10.2)", () => {
     await waitFor(() => {
       expect(screen.getByText("Ambulantes")).toBeInTheDocument();
       expect(screen.getByText("Dashboard")).toBeInTheDocument();
+      expect(screen.getByText("Produtos & Catálogo")).toBeInTheDocument();
       expect(screen.getByText("Associação")).toBeInTheDocument();
     });
 
-    // Must NOT see Produtos & Catálogo, Mototaxistas, or Carros
-    expect(screen.queryByText("Produtos & Catálogo")).not.toBeInTheDocument();
+    // Must NOT see Mototaxistas or Carros (isolamento estrito de categoria)
     expect(screen.queryByText("Mototaxistas")).not.toBeInTheDocument();
     expect(screen.queryByText("Carros")).not.toBeInTheDocument();
 

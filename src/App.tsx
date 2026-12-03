@@ -74,7 +74,6 @@ import DiaristaGerenciarPage from "./pages/DiaristaGerenciarPage.tsx";
 import TransacaoDetailPage from "./pages/TransacaoDetailPage.tsx";
 import { AdminRoute } from "./components/admin/AdminRoute.tsx";
 import { AdminLayout } from "./layouts/AdminLayout.tsx";
-import AdminLoginPage from "./pages/admin/AdminLoginPage.tsx";
 import AdminDashboardPage from "./pages/admin/AdminDashboardPage.tsx";
 import AdminClientesPage from "./pages/admin/AdminClientesPage.tsx";
 import AdminClienteDetailPage from "./pages/admin/AdminClienteDetailPage.tsx";
@@ -140,11 +139,7 @@ import LgpdConsentPage from "./pages/LgpdConsentPage.tsx";
 import { ProviderActivationGate } from "./components/ProviderActivationGate.tsx";
 import NotFound from "./pages/NotFound.tsx";
 import * as Sentry from "@sentry/react";
-import { AssociacaoRoute } from "./components/associacao/AssociacaoRoute.tsx";
-import AssociacaoDashboard from "./pages/associacao/AssociacaoDashboard.tsx";
-import AssociacaoMembros from "./pages/associacao/AssociacaoMembros.tsx";
-import AssociacaoMensageria from "./pages/associacao/AssociacaoMensageria.tsx";
-import AssociacaoConfig from "./pages/associacao/AssociacaoConfig.tsx";
+import { LegacyAssociacaoRedirect } from "./components/associacao/AssociacaoRoute.tsx";
 import PendingApprovalPage from "./pages/PendingApprovalPage.tsx";
 
 
@@ -161,10 +156,6 @@ const adminGuard = (
   >
     <AdminLayout>{el}</AdminLayout>
   </AdminRoute>
-);
-
-const associacaoGuard = (el: React.ReactNode) => (
-  <AssociacaoRoute>{el}</AssociacaoRoute>
 );
 
 const queryClient = new QueryClient();
@@ -277,12 +268,9 @@ const App = () => (
                 <Route path="/app/prestador/coco/online" element={<VerticalRouteGuard vertical="coco_cia" redirectTo="/app/home"><CocoOnlinePage /></VerticalRouteGuard>} />
                 <Route path="/app/gerenciar" element={<GerenciarPage />} />
                 <Route path="/app/gerenciar/transacao/:id" element={<TransacaoDetailPage />} />
-                <Route path="/app/associacao/dashboard" element={associacaoGuard(<AssociacaoDashboard />)} />
-                <Route path="/app/associacao/membros" element={associacaoGuard(<AssociacaoMembros />)} />
-                <Route path="/app/associacao/mensageria" element={associacaoGuard(<AssociacaoMensageria />)} />
-                <Route path="/app/associacao/config" element={associacaoGuard(<AssociacaoConfig />)} />
+                <Route path="/app/associacao/*" element={<LegacyAssociacaoRedirect />} />
               </Route>
-              <Route path="/admin/login" element={<AdminLoginPage />} />
+              <Route path="/admin/login" element={<Navigate to="/login" replace />} />
               <Route path="/admin" element={adminGuard(<AdminDashboardPage />)} />
               <Route path="/admin/clientes" element={adminGuard(<AdminClientesPage />, ["operator", "moderador", "admin", "super_admin"])} />
               <Route path="/admin/clientes/:id" element={adminGuard(<AdminClienteDetailPage />, ["operator", "moderador", "admin", "super_admin"])} />
@@ -343,7 +331,7 @@ const App = () => (
               <Route path="/admin/ambulantes/produtos/:categoriaSlug" element={adminGuard(<AdminAmbulantesProdutosPage />, ["operator", "admin", "super_admin", "superadmin"])} />
               <Route path="/admin/ambulantes/cardapios" element={adminGuard(<AdminAmbulantesProdutosPage />, ["operator", "admin", "super_admin", "superadmin"])} />
               <Route path="/admin/ambulantes/associacao" element={adminGuard(<AdminAmbulantesAssociacaoPage />, ["admin", "super_admin", "superadmin", "associacao", "associacao_lider"], undefined, "ambulante")} />
-              <Route path="/admin/associacao/dashboard" element={adminGuard(<AssociacaoDashboard />, ["operator", "admin", "super_admin", "associacao", "associacao_lider"])} />
+              <Route path="/admin/associacao/dashboard" element={<LegacyAssociacaoRedirect />} />
               <Route path="/admin/mensageria" element={adminGuard(<AdminMensageriaPage />, ["admin", "super_admin", "superadmin"])} />
               <Route path="/app/admin/aprovacoes" element={adminGuard(<AdminAprovacoesPage />, ["admin", "super_admin"])} />
               <Route path="/app/admin/wiki" element={adminGuard(<AdminWikiPage />, ["operator", "operations_manager", "financeiro", "moderador", "admin", "super_admin", "kyc", "auditoria", "analytics"])} />

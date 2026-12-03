@@ -29,9 +29,22 @@ import {
 } from "@/components/admin/AdminClienteActionsModals";
 import { supabase } from "@/lib/supabase";
 import { maskCNPJ, maskPhone, generateReferralSlug } from "@/utils/masks";
+import { useAccessContext } from "@/hooks/useAccessContext";
+import {
+  ASSOCIATION_ROLE_LABELS,
+  normalizeGlobalRole,
+  type AssociationMembership,
+  type GlobalRole,
+} from "@/lib/accessControl";
+import { UserRoleSelect } from "@/components/admin/UserRoleSelect";
+import {
+  UserAssociationMembershipModal,
+  type AssociationOption,
+} from "@/components/admin/UserAssociationMembershipModal";
 
 export interface EntidadeItem {
   id: string;
+  rawRole: GlobalRole;
   name: string;
   razaoSocial: string;
   nomeFantasia: string;
@@ -82,8 +95,14 @@ const formatDateDDMMYYYY = (iso?: string | null) => {
 export default function AdminEntidadesPage() {
   const navigate = useNavigate();
   const toast = useAdminToast();
+  const { context: accessCtx } = useAccessContext();
+  const isSuperAdmin = accessCtx?.global_role === "super_admin";
+  const currentUserId = accessCtx?.user_id ?? null;
 
   const [entidades, setEntidades] = useState<EntidadeItem[]>([]);
+  const [associationsList, setAssociationsList] = useState<AssociationOption[]>([]);
+  const [membershipsByUser, setMembershipsByUser] = useState<Map<string, AssociationMembership[]>>(new Map());
+  const [assocModalTarget, setAssocModalTarget] = useState<{ id: string; name: string } | null>(null);
   const [loading, setLoading] = useState(true);
   const [q, setQ] = useState("");
   const [filterStatus, setFilterStatus] = useState<"all" | "completo" | "incompleto">("all");
@@ -98,13 +117,36 @@ export default function AdminEntidadesPage() {
   const [whatsAppTarget, setWhatsAppTarget] = useState<AdminActionClientTarget | null>(null);
   const [historyTarget, setHistoryTarget] = useState<AdminActionClientTarget | null>(null);
 
+  const loadAssocMatrix = async () => {
+    try {
+      if (typeof (supabase as any).rpc !== "function") return;
+      const { data, error } = await (supabase as any).rpc("admin_list_associations_and_memberships");
+      if (error || !data || typeof data !== "object") return;
+      if (Array.isArray(data.associations)) {
+        setAssociationsList(data.associations);
+      }
+      if (Array.isArray(data.memberships)) {
+        const map = new Map<string, AssociationMembership[]>();
+        for (const m of data.memberships) {
+          const list = map.get(m.user_id) || [];
+          list.push(m);
+          map.set(m.user_id, list);
+        }
+        setMembershipsByUser(map);
+      }
+    } catch {
+      // non-blocking
+    }
+  };
+
   const fetchEntidades = async () => {
     setLoading(true);
     try {
+      void loadAssocMatrix();
       const { data: rawUsers, error: errUsers } = await supabase
         .from("usuarios")
         .select("*")
-        .or("role.eq.associacao,tipo_pessoa.eq.PJ,metadata->>tipo_cadastro.eq.pj,metadata->>tipo_cadastro.eq.PJ")
+        .or("tipo_pessoa.eq.PJ,cnpj.not.is.null,metadata->>tipo_cadastro.eq.pj,metadata->>tipo_cadastro.eq.PJ")
         .order("created_at", { ascending: false });
 
       if (errUsers) throw errUsers;
@@ -182,6 +224,7 @@ export default function AdminEntidadesPage() {
 
         return {
           id: u.id,
+          rawRole: normalizeGlobalRole(u.role),
           name: nomeFantasia,
           razaoSocial,
           nomeFantasia,
@@ -568,6 +611,22 @@ export default function AdminEntidadesPage() {
                 <th
                   className="bg-zinc-950 border-b border-zinc-800"
                   style={{
+                    textAlign: "left",
+                    padding: "12px 14px",
+                    fontFamily: "DM Sans",
+                    fontSize: 11,
+                    fontWeight: 700,
+                    color: "#A1A1AA",
+                    textTransform: "uppercase",
+                    letterSpacing: 1,
+                    whiteSpace: "nowrap",
+                  }}
+                >
+                  Role &amp; Associações
+                </th>
+                <th
+                  className="bg-zinc-950 border-b border-zinc-800"
+                  style={{
                     textAlign: "right",
                     padding: "12px 14px",
                     fontFamily: "DM Sans",
@@ -585,7 +644,7 @@ export default function AdminEntidadesPage() {
             <tbody>
               {loading && (
                 <tr>
-                  <td colSpan={9} className="py-10 text-center text-zinc-400 text-sm">
+                  <td colSpan={10} className="py-10 text-center text-zinc-400 text-sm">
                     Carregando entidades...
                   </td>
                 </tr>
@@ -734,7 +793,51 @@ export default function AdminEntidadesPage() {
                         )}
                       </td>
 
-                      {/* 9ª COLUNA: 5 AÇÕES */}
+                      {/* 9ª COLUNA: ROLE GLOBAL & ASSOCIAÇÕES */}
+                      <td
+                        style={{ padding: "11px 14px" }}
+                        className="border-b border-zinc-800/80"
+                        onClick={(e) => e.stopPropagation()}
+                      >
+                        <div className="flex flex-col gap-1.5">
+                          <UserRoleSelect
+                            userId={ent.id}
+                            currentRole={ent.rawRole}
+                            canEdit={isSuperAdmin}
+                            isSelf={ent.id === currentUserId}
+                            onUpdated={(nextRole) => {
+                              setEntidades((prev) =>
+                                prev.map((row) =>
+                                  row.id === ent.id ? { ...row, rawRole: nextRole } : row,
+                                ),
+                              );
+                            }}
+                          />
+                          <div className="flex items-center gap-1 flex-wrap">
+                            {(membershipsByUser.get(ent.id) || []).map((m) => (
+                              <span
+                                key={m.membership_id}
+                                className="px-2 py-0.5 rounded-md text-[10px] font-mono bg-[#00E676]/10 text-[#00E676] border border-[#00E676]/25"
+                              >
+                                {m.associacao_nome} · {ASSOCIATION_ROLE_LABELS[m.role]}
+                              </span>
+                            ))}
+                            {isSuperAdmin && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setAssocModalTarget({ id: ent.id, name: ent.razaoSocial })
+                                }
+                                className="px-2 py-0.5 rounded-md text-[10px] font-semibold bg-zinc-950 hover:bg-zinc-800 border border-zinc-700 text-zinc-300 cursor-pointer"
+                              >
+                                + Gerenciar Associações
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      </td>
+
+                      {/* 10ª COLUNA: 5 AÇÕES */}
                       <td
                         style={{ padding: "11px 14px", textAlign: "right" }}
                         className="border-b border-zinc-800/80"
@@ -802,7 +905,7 @@ export default function AdminEntidadesPage() {
 
               {!loading && filteredAndSorted.length === 0 && (
                 <tr>
-                  <td colSpan={9} className="py-10 text-center text-zinc-400 text-sm">
+                  <td colSpan={10} className="py-10 text-center text-zinc-400 text-sm">
                     Nenhuma entidade encontrada com os filtros selecionados.
                   </td>
                 </tr>
@@ -833,6 +936,17 @@ export default function AdminEntidadesPage() {
       <ClientHistoryModal
         client={historyTarget}
         onClose={() => setHistoryTarget(null)}
+      />
+
+      <UserAssociationMembershipModal
+        isOpen={Boolean(assocModalTarget)}
+        onClose={() => setAssocModalTarget(null)}
+        userId={assocModalTarget?.id || ""}
+        userName={assocModalTarget?.name || ""}
+        associations={associationsList}
+        memberships={assocModalTarget ? membershipsByUser.get(assocModalTarget.id) || [] : []}
+        canManage={isSuperAdmin}
+        onChanged={() => void loadAssocMatrix()}
       />
     </div>
   );

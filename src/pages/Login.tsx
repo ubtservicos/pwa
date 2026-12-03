@@ -12,6 +12,8 @@ import { isValidEmail } from "@/utils/masks";
 import { supabase } from "@/lib/supabase";
 import { trackEvent } from "@/services/AnalyticsService";
 import { logSystem } from "@/services/LoggingService";
+import { clearAccessContextCache, fetchAccessContext } from "@/hooks/useAccessContext";
+import { resolvePostLoginDestination } from "@/lib/accessControl";
 
 const Login = () => {
   const navigate = useNavigate();
@@ -81,95 +83,20 @@ const Login = () => {
         trackEvent("login", "ux", { user_id: data.user.id });
         logSystem("INFO", "AUTH", "login_submit", "success", duration, undefined, undefined, { email });
 
-        // 1. Resolução assíncrona da Role do usuário
-        let userRole: string | null = email === "ubt.servicos@gmail.com" ? "super_admin" : null;
+        // Resolução unificada via get_my_access_context() (Fonte Única de Verdade)
+        clearAccessContextCache();
+        const accessCtx = await fetchAccessContext(true);
 
-        if (!userRole) {
-          try {
-            const { data: profile } = await supabase
-              .from("profiles")
-              .select("role")
-              .eq("id", data.user.id)
-              .maybeSingle();
-            if (profile?.role) userRole = profile.role;
-          } catch (pErr) {
-            console.warn("[Login] Erro ao consultar profiles:", pErr);
-          }
-        }
-
-        if (!userRole) {
-          try {
-            const { data: dbUser } = await supabase
-              .from("usuarios")
-              .select("role")
-              .eq("id", data.user.id)
-              .maybeSingle();
-            if (dbUser?.role) userRole = dbUser.role;
-          } catch (uErr) {
-            console.warn("[Login] Erro ao consultar usuarios:", uErr);
-          }
-        }
-
-        if (!userRole || userRole === "tomador" || userRole === "prestador" || userRole === "user") {
-          try {
-            const { data: cocoColab } = await supabase
-              .from("coco_colaboradores")
-              .select("perfil, status_aprovacao, is_ativo")
-              .eq("user_id", data.user.id)
-              .eq("status_aprovacao", "aprovado")
-              .eq("is_ativo", true)
-              .maybeSingle();
-            if (cocoColab && (cocoColab.perfil === "alta_gestao" || cocoColab.perfil === "colaborador_administrativo")) {
-              userRole = cocoColab.perfil === "alta_gestao" ? "cocoecia-dirigentes" : "cocoecia-colaborador";
-            }
-          } catch (cErr) {
-            console.warn("[Login] Erro ao consultar coco_colaboradores:", cErr);
-          }
-        }
-
-        if (!userRole) {
-          userRole = (data.user.app_metadata?.role as string) || "tomador";
-        }
-
-        console.log("[Login] Autenticado com sucesso. Role:", userRole);
-
-        // 2. Roteamento Condicional Estrito Baseado em Role
-        if (userRole === "cocoecia-colaborador") {
-          navigate("/admin/coco/mapa-operacional");
-        } else if (userRole === "cocoecia" || userRole === "cocoecia-dirigentes") {
-          navigate("/admin/coco");
-        } else if (userRole === "associacao" || userRole === "associacao_lider") {
-          let assocCat = "mototaxi";
-          try {
-            const { data: scope } = await (supabase as any).rpc("get_my_association_scope");
-            if (scope && typeof scope === "object" && (scope as any).associacao_categoria) {
-              assocCat = String((scope as any).associacao_categoria).toLowerCase().trim() || "mototaxi";
-            }
-          } catch {
-            // fallback mototaxi
-          }
-          if (assocCat === "carro") {
-            navigate("/admin/carros");
-          } else if (assocCat === "ambulante") {
-            navigate("/admin/ambulantes/dashboard");
-          } else if (assocCat === "diarista") {
-            navigate("/admin/diaristas/dashboard");
-          } else {
-            navigate("/admin/mototaxistas/dashboard");
-          }
-        } else if (
-          userRole === "super_admin" || 
-          userRole === "superadmin" || 
-          userRole === "admin" || 
-          userRole === "operator" ||
-          userRole === "financeiro" ||
-          userRole === "moderador" ||
-          userRole === "operations_manager"
-        ) {
-          navigate("/admin");
+        if (accessCtx) {
+          const dest = resolvePostLoginDestination(accessCtx);
+          console.log("[Login] Autenticado com sucesso.", {
+            role: accessCtx.global_role,
+            is_cnpj: accessCtx.is_cnpj,
+            dest,
+          });
+          navigate(dest, { replace: true });
         } else {
-          // Usuário comum (turista, morador, tomador, diarista, mototaxi, ambulante)
-          navigate("/app/home");
+          navigate("/app/home", { replace: true });
         }
       }
     } catch (error: any) {

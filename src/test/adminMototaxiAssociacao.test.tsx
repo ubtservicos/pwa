@@ -22,6 +22,7 @@ import AdminMototaxiAssociacaoPage, {
   buildWhatsAppLink,
 } from "@/pages/admin/AdminMototaxiAssociacaoPage";
 import { MOTOTAXI_NAV_ITEMS } from "@/layouts/AdminLayout";
+import { canSeeAdminItem, type AccessContextData } from "@/lib/accessControl";
 
 const ASSOC_A = {
   id: "assoc-1",
@@ -99,9 +100,29 @@ describe("Admin de Associações de Mototaxistas (v1.8.12)", () => {
       error: null,
     });
 
-    // Verifica RBAC do menu Mototaxistas para perfil 'associacao'
+    // Verifica RBAC do menu Mototaxistas: colaborador oculta Tarifas & Preço Dinâmico; gestao vê todos
+    const colabCtx: AccessContextData = {
+      user_id: "colab-moto",
+      email: "colab@mototaxi.org.br",
+      nome: "Colaborador Mototáxi",
+      tipo_pessoa: "PF",
+      is_cnpj: false,
+      global_role: "usuario",
+      has_admin_access: true,
+      has_app_access: true,
+      memberships: [
+        {
+          membership_id: "m-1",
+          associacao_id: "assoc-1",
+          associacao_nome: ASSOC_A.nome,
+          categoria: "mototaxi",
+          role: "colaborador",
+        },
+      ],
+      pending_unlink_requests: [],
+    };
     const assocMenuLabels = MOTOTAXI_NAV_ITEMS.filter((item) =>
-      item.roles.includes("associacao"),
+      canSeeAdminItem(colabCtx, item.path),
     ).map((item) => item.label);
     expect(assocMenuLabels).toEqual(["Dashboard", "Associação"]);
     expect(assocMenuLabels).not.toContain("Tarifas & Preço Dinâmico");

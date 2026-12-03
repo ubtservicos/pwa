@@ -9,6 +9,7 @@ import GuidedOnboarding from "@/components/app/GuidedOnboarding";
 import MototaxiIncomingRideListener from "@/components/prestador/MototaxiIncomingRideListener";
 import CarroIncomingRideListener from "@/components/prestador/CarroIncomingRideListener";
 import { ActivationNextStepCard } from "@/components/ActivationNextStepCard";
+import { AreaSwitcherDropdown } from "@/components/AreaSwitcherDropdown";
 
 import { useTheme } from "@/hooks/useTheme";
 
@@ -481,13 +482,16 @@ const PrestadorHome = () => {
             Pronto para ganhar dinheiro hoje?
           </p>
         </div>
-        <div
-          className="w-11 h-11 rounded-full flex items-center justify-center"
-          style={{ background: "rgba(13,184,126,0.15)", border: "2px solid #0DB87E" }}
-        >
-          <span className="font-display text-[14px] font-bold" style={{ color: "#0DB87E" }}>
-            {initials}
-          </span>
+        <div className="flex items-center gap-3">
+          <AreaSwitcherDropdown desktopOnly />
+          <div
+            className="w-11 h-11 rounded-full flex items-center justify-center"
+            style={{ background: "rgba(13,184,126,0.15)", border: "2px solid #0DB87E" }}
+          >
+            <span className="font-display text-[14px] font-bold" style={{ color: "#0DB87E" }}>
+              {initials}
+            </span>
+          </div>
         </div>
       </header>
 

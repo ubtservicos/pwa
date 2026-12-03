@@ -30,6 +30,18 @@ import {
 } from "@/components/admin/AdminClienteActionsModals";
 import { supabase } from "@/lib/supabase";
 import { getStatusRules, STATUS_THEMES, StatusRule } from "@/lib/statusRules";
+import { useAccessContext } from "@/hooks/useAccessContext";
+import {
+  ASSOCIATION_ROLE_LABELS,
+  normalizeGlobalRole,
+  type AssociationMembership,
+  type GlobalRole,
+} from "@/lib/accessControl";
+import { UserRoleSelect } from "@/components/admin/UserRoleSelect";
+import {
+  UserAssociationMembershipModal,
+  type AssociationOption,
+} from "@/components/admin/UserAssociationMembershipModal";
 
 type Tab = "todos" | "tomadores" | "prestadores";
 type PixFilter = "all" | "com_pix" | "sem_pix";
@@ -68,8 +80,14 @@ const MONTHS = [
 export default function AdminClientesPage() {
   const navigate = useNavigate();
   const toast = useAdminToast();
+  const { context: accessCtx } = useAccessContext();
+  const isSuperAdmin = accessCtx?.global_role === "super_admin";
+  const currentUserId = accessCtx?.user_id ?? null;
 
   const [dbUsers, setDbUsers] = useState<any[]>([]);
+  const [associationsList, setAssociationsList] = useState<AssociationOption[]>([]);
+  const [membershipsByUser, setMembershipsByUser] = useState<Map<string, AssociationMembership[]>>(new Map());
+  const [assocModalTarget, setAssocModalTarget] = useState<{ id: string; name: string } | null>(null);
   const [dbProfiles, setDbProfiles] = useState<any[]>([]);
   const [dbWaitlist, setDbWaitlist] = useState<any[]>([]);
   const [mototaxisMap, setMototaxisMap] = useState<Map<string, any>>(new Map());
@@ -110,10 +128,33 @@ export default function AdminClientesPage() {
     return count;
   }, [q, filterMonth, filterCategory, filterPeriod, filterPix]);
 
+  const loadAssocMatrix = async () => {
+    try {
+      if (typeof (supabase as any).rpc !== "function") return;
+      const { data, error } = await (supabase as any).rpc("admin_list_associations_and_memberships");
+      if (error || !data || typeof data !== "object") return;
+      if (Array.isArray(data.associations)) {
+        setAssociationsList(data.associations);
+      }
+      if (Array.isArray(data.memberships)) {
+        const map = new Map<string, AssociationMembership[]>();
+        for (const m of data.memberships) {
+          const list = map.get(m.user_id) || [];
+          list.push(m);
+          map.set(m.user_id, list);
+        }
+        setMembershipsByUser(map);
+      }
+    } catch {
+      // non-blocking
+    }
+  };
+
   useEffect(() => {
     const fetchUsers = async () => {
       setLoading(true);
       try {
+        void loadAssocMatrix();
         const { data: rawUsers, error: errUsers } = await supabase
           .from("usuarios")
           .select("*");
@@ -319,6 +360,7 @@ export default function AdminClientesPage() {
         return {
           id: u.id,
           name,
+          rawRole: normalizeGlobalRole(u.role) as GlobalRole,
           role:
             (u.role && (u.role.startsWith("cocoecia") || u.role === "prestador")) ||
             services.length > 0
@@ -830,17 +872,52 @@ export default function AdminClientesPage() {
                           )}
                         </td>
 
-                        {/* PAPEL */}
-                        <td style={{ padding: "11px 14px" }} className="border-b border-zinc-800/80">
-                          <div className="flex gap-1 flex-wrap">
-                            <span className="px-2 py-0.5 rounded text-[11px] font-semibold bg-zinc-950 text-zinc-300 border border-zinc-700">
-                              tomador
-                            </span>
-                            {(u.role === "prestador" || (u.services ?? []).length > 0) && (
-                              <span className="px-2 py-0.5 rounded text-[11px] font-semibold bg-emerald-500/10 text-emerald-400 border border-emerald-500/30">
-                                prestador
-                              </span>
-                            )}
+                        {/* PAPEL / ROLE GLOBAL & ASSOCIAÇÕES */}
+                        <td
+                          style={{ padding: "11px 14px" }}
+                          onClick={(e) => e.stopPropagation()}
+                          className="border-b border-zinc-800/80"
+                        >
+                          <div className="flex flex-col gap-1.5">
+                            <div className="flex items-center gap-1.5 flex-wrap">
+                              <UserRoleSelect
+                                userId={u.id}
+                                currentRole={u.rawRole}
+                                canEdit={isSuperAdmin}
+                                isSelf={u.id === currentUserId}
+                                onUpdated={(nextRole) => {
+                                  setDbUsers((prev) =>
+                                    prev.map((row) =>
+                                      row.id === u.id ? { ...row, role: nextRole } : row,
+                                    ),
+                                  );
+                                }}
+                              />
+                              {(u.role === "prestador" || (u.services ?? []).length > 0) && (
+                                <span className="px-2 py-0.5 rounded text-[10px] font-semibold bg-emerald-500/10 text-emerald-400 border border-emerald-500/30">
+                                  prestador
+                                </span>
+                              )}
+                            </div>
+                            <div className="flex items-center gap-1 flex-wrap">
+                              {(membershipsByUser.get(u.id) || []).map((m) => (
+                                <span
+                                  key={m.membership_id}
+                                  className="px-2 py-0.5 rounded-md text-[10px] font-mono bg-[#00E676]/10 text-[#00E676] border border-[#00E676]/25"
+                                >
+                                  {m.associacao_nome} · {ASSOCIATION_ROLE_LABELS[m.role]}
+                                </span>
+                              ))}
+                              {isSuperAdmin && (
+                                <button
+                                  type="button"
+                                  onClick={() => setAssocModalTarget({ id: u.id, name: u.name })}
+                                  className="px-2 py-0.5 rounded-md text-[10px] font-semibold bg-zinc-950 hover:bg-zinc-800 border border-zinc-700 text-zinc-300 cursor-pointer"
+                                >
+                                  + Gerenciar Associações
+                                </button>
+                              )}
+                            </div>
                           </div>
                         </td>
 
@@ -1303,6 +1380,17 @@ export default function AdminClientesPage() {
       <ClientHistoryModal
         client={historyTarget}
         onClose={() => setHistoryTarget(null)}
+      />
+
+      <UserAssociationMembershipModal
+        isOpen={Boolean(assocModalTarget)}
+        onClose={() => setAssocModalTarget(null)}
+        userId={assocModalTarget?.id || ""}
+        userName={assocModalTarget?.name || ""}
+        associations={associationsList}
+        memberships={assocModalTarget ? membershipsByUser.get(assocModalTarget.id) || [] : []}
+        canManage={isSuperAdmin}
+        onChanged={() => void loadAssocMatrix()}
       />
     </div>
   );

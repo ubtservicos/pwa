@@ -26,7 +26,8 @@ vi.mock("@/lib/supabase", () => ({
 
 import { AdminLayout } from "@/layouts/AdminLayout";
 import { AdminRoute } from "@/components/admin/AdminRoute";
-import AdminLoginPage from "@/pages/admin/AdminLoginPage";
+import Login from "@/pages/Login";
+import { clearAccessContextCache } from "@/hooks/useAccessContext";
 
 function buildChain(result: { data?: any; error?: any }) {
   const promise = Promise.resolve({
@@ -49,6 +50,7 @@ function buildChain(result: { data?: any; error?: any }) {
 describe("Blindagem de Segurança, RLS e RBAC — Vertical Côco & Cia (Fase 1 — v1.12.0)", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    clearAccessContextCache();
     mocks.signOut.mockResolvedValue({});
   });
 
@@ -180,7 +182,7 @@ describe("Blindagem de Segurança, RLS e RBAC — Vertical Côco & Cia (Fase 1 �
     );
 
     await waitFor(() => {
-      expect(screen.getByText("Côco & Cia")).toBeInTheDocument();
+      expect(screen.getByText("Coleta Seletiva")).toBeInTheDocument();
       expect(screen.getByText("Mapa Operacional")).toBeInTheDocument();
       expect(screen.getByText("Escala de Bairros")).toBeInTheDocument();
       expect(screen.getByText("Dicas & Manuais")).toBeInTheDocument();
@@ -194,7 +196,7 @@ describe("Blindagem de Segurança, RLS e RBAC — Vertical Côco & Cia (Fase 1 �
     expect(screen.queryByText("Configurações")).not.toBeInTheDocument();
     unmount();
 
-    // 3B: AdminRoute blocks /admin/coco and redirects cleanly to /admin/coco/mapa-operacional (not /admin/login!)
+    // 3B: AdminRoute blocks /admin/coco and redirects cleanly to /admin/coco/mapa-operacional (not /login!)
     render(
       <MemoryRouter initialEntries={["/admin/coco"]}>
         <Routes>
@@ -207,7 +209,7 @@ describe("Blindagem de Segurança, RLS e RBAC — Vertical Côco & Cia (Fase 1 �
             }
           />
           <Route path="/admin/coco/mapa-operacional" element={<div>Destino Mapa Operacional</div>} />
-          <Route path="/admin/login" element={<div>Tela de Login</div>} />
+          <Route path="/login" element={<div>Tela de Login</div>} />
         </Routes>
       </MemoryRouter>,
     );
@@ -257,44 +259,58 @@ describe("Blindagem de Segurança, RLS e RBAC — Vertical Côco & Cia (Fase 1 �
     }
   });
 
-  it("5. AdminLoginPage: login de cocoecia-colaborador (inclusive via vínculo coco_colaboradores) redireciona direto para /admin/coco/mapa-operacional sem lockout", async () => {
+  it("5. Login Único (/login): colaborador PJ da Coleta Seletiva redireciona direto para /admin/coco/mapa-operacional sem lockout", async () => {
     mocks.signInWithPassword.mockResolvedValue({
       data: { user: { id: "colab-via-vinculo", email: "operacional@cocoecia.ubt" } },
       error: null,
     });
-    mocks.from.mockImplementation((table: string) => {
-      if (table === "profiles") {
-        return buildChain({ data: { role: "tomador" } });
-      }
-      if (table === "coco_colaboradores") {
-        return buildChain({
+    mocks.from.mockImplementation(() => buildChain({ data: null }));
+    mocks.rpc.mockImplementation((fn: string) => {
+      if (fn === "get_my_access_context") {
+        return Promise.resolve({
           data: {
-            perfil: "colaborador_administrativo",
-            status_aprovacao: "aprovado",
-            is_ativo: true,
+            user_id: "colab-via-vinculo",
+            email: "operacional@cocoecia.ubt",
+            nome: "Operacional Côco PJ",
+            tipo_pessoa: "PJ",
+            is_cnpj: true,
+            global_role: "usuario",
+            has_admin_access: true,
+            has_app_access: false,
+            memberships: [
+              {
+                membership_id: "mem-1",
+                associacao_id: "assoc-coco",
+                associacao_nome: "Côco & Cia",
+                categoria: "coleta_seletiva",
+                role: "colaborador",
+              },
+            ],
+            pending_unlink_requests: [],
           },
+          error: null,
         });
       }
-      return buildChain({ data: null });
+      return Promise.resolve({ data: null, error: null });
     });
 
     render(
-      <MemoryRouter initialEntries={["/admin/login"]}>
+      <MemoryRouter initialEntries={["/login"]}>
         <Routes>
-          <Route path="/admin/login" element={<AdminLoginPage />} />
+          <Route path="/login" element={<Login />} />
           <Route path="/admin/coco/mapa-operacional" element={<div>Mapa Operacional Carregado</div>} />
           <Route path="/admin/coco" element={<div>Dashboard Alta Gestão</div>} />
         </Routes>
       </MemoryRouter>,
     );
 
-    fireEvent.change(screen.getByPlaceholderText("seu.email@exemplo.com"), {
+    fireEvent.change(screen.getByPlaceholderText("seu@email.com"), {
       target: { value: "operacional@cocoecia.ubt" },
     });
-    fireEvent.change(screen.getByPlaceholderText("Sua senha"), {
+    fireEvent.change(screen.getByPlaceholderText("••••••••"), {
       target: { value: "senha123" },
     });
-    fireEvent.click(screen.getByRole("button", { name: /Acessar Painel/i }));
+    fireEvent.click(screen.getByRole("button", { name: /^Entrar$/i }));
 
     await waitFor(() => {
       expect(screen.getByText("Mapa Operacional Carregado")).toBeInTheDocument();

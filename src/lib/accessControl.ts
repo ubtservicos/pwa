@@ -1,0 +1,420 @@
+export const GLOBAL_ROLES = [
+  "usuario",
+  "super_admin",
+  "admin",
+  "financeiro",
+  "operator",
+  "moderador",
+  "marketing",
+] as const;
+
+export type GlobalRole = (typeof GLOBAL_ROLES)[number];
+
+export const ASSOCIATION_ROLES = [
+  "gestao",
+  "gerencia",
+  "colaborador",
+] as const;
+
+export type AssociationRole = (typeof ASSOCIATION_ROLES)[number];
+
+export const ASSOCIATION_CATEGORIES = [
+  "mototaxi",
+  "carros",
+  "ambulantes",
+  "diaristas",
+  "coleta_seletiva",
+] as const;
+
+export type AssociationCategory = (typeof ASSOCIATION_CATEGORIES)[number];
+
+export type AdminGroupId =
+  | "painel"
+  | "operacoes"
+  | "marketing"
+  | "financeiro"
+  | "compliance"
+  | "wiki"
+  | "sistema"
+  | "diaristas"
+  | "mototaxi"
+  | "carros"
+  | "ambulantes"
+  | "coleta_seletiva";
+
+export interface AssociationMembership {
+  membership_id: string;
+  associacao_id: string;
+  associacao_nome: string;
+  categoria: AssociationCategory;
+  role: AssociationRole;
+}
+
+export interface PendingUnlinkRequest {
+  id: string;
+  current_membership_id: string;
+  current_associacao_id: string;
+  current_associacao_nome?: string | null;
+  target_associacao_id?: string | null;
+  target_associacao_nome?: string | null;
+  categoria: AssociationCategory;
+  reason?: string | null;
+  status: string;
+  created_at: string;
+}
+
+export interface AccessContextData {
+  user_id: string | null;
+  email: string | null;
+  nome: string | null;
+  tipo_pessoa: "PF" | "PJ";
+  is_cnpj: boolean;
+  global_role: GlobalRole;
+  has_admin_access: boolean;
+  has_app_access: boolean;
+  memberships: AssociationMembership[];
+  pending_unlink_requests: PendingUnlinkRequest[];
+}
+
+export interface SwitchableArea {
+  id: string;
+  label: string;
+  sublabel: string;
+  path: string;
+  kind: "app" | "admin_ubt" | "association";
+  membership?: AssociationMembership;
+}
+
+export const GLOBAL_ROLE_LABELS: Record<GlobalRole, string> = {
+  usuario: "Usuário",
+  super_admin: "Super Admin",
+  admin: "Admin",
+  financeiro: "Financeiro",
+  operator: "Operador",
+  moderador: "Jurídico / Moderador",
+  marketing: "Comunicação & Marketing",
+};
+
+export const ASSOCIATION_ROLE_LABELS: Record<AssociationRole, string> = {
+  gestao: "Gestão",
+  gerencia: "Gerência",
+  colaborador: "Colaborador",
+};
+
+export const ASSOCIATION_CATEGORY_LABELS: Record<AssociationCategory, string> = {
+  mototaxi: "Mototaxistas",
+  carros: "Carros",
+  ambulantes: "Ambulantes",
+  diaristas: "Diaristas",
+  coleta_seletiva: "Coleta Seletiva",
+};
+
+export function normalizeGlobalRole(raw?: string | null): GlobalRole {
+  const clean = String(raw || "").trim().toLowerCase();
+  if (clean === "super_admin" || clean === "superadmin") return "super_admin";
+  if (
+    clean === "admin" ||
+    clean === "financeiro" ||
+    clean === "operator" ||
+    clean === "moderador" ||
+    clean === "marketing" ||
+    clean === "usuario"
+  ) {
+    return clean;
+  }
+  return "usuario";
+}
+
+export function normalizeAssociationCategory(raw?: string | null): AssociationCategory {
+  const clean = String(raw || "").trim().toLowerCase();
+  if (["coleta_seletiva", "coleta-seletiva", "coco", "cocoecia", "reciclagem"].includes(clean)) {
+    return "coleta_seletiva";
+  }
+  if (clean === "carro" || clean === "carros") return "carros";
+  if (clean === "ambulante" || clean === "ambulantes") return "ambulantes";
+  if (clean === "diarista" || clean === "diaristas") return "diaristas";
+  return "mototaxi";
+}
+
+export function normalizeAssociationRole(raw?: string | null): AssociationRole {
+  const clean = String(raw || "").trim().toLowerCase();
+  if (clean === "gestao" || clean === "gerencia" || clean === "colaborador") {
+    return clean;
+  }
+  return "colaborador";
+}
+
+export function getAssociationCategoryRoute(categoria: string): string {
+  const cat = normalizeAssociationCategory(categoria);
+  switch (cat) {
+    case "coleta_seletiva":
+      return "/admin/coco";
+    case "carros":
+      return "/admin/carros";
+    case "ambulantes":
+      return "/admin/ambulantes/dashboard";
+    case "diaristas":
+      return "/admin/diaristas/dashboard";
+    case "mototaxi":
+    default:
+      return "/admin/mototaxistas/dashboard";
+  }
+}
+
+export function getMembershipHomeRoute(membership: AssociationMembership): string {
+  if (membership.categoria === "coleta_seletiva" && membership.role === "colaborador") {
+    return "/admin/coco/mapa-operacional";
+  }
+  return getAssociationCategoryRoute(membership.categoria);
+}
+
+export function getCategoryFromAdminPath(pathname: string): AssociationCategory | null {
+  if (pathname.startsWith("/admin/coco")) return "coleta_seletiva";
+  if (pathname.startsWith("/admin/mototaxistas")) return "mototaxi";
+  if (pathname.startsWith("/admin/carros")) return "carros";
+  if (pathname.startsWith("/admin/ambulantes")) return "ambulantes";
+  if (pathname.startsWith("/admin/diaristas")) return "diaristas";
+  return null;
+}
+
+export function resolveGlobalAdminHomeRoute(role: GlobalRole): string {
+  switch (role) {
+    case "super_admin":
+    case "admin":
+      return "/admin";
+    case "financeiro":
+      return "/admin/financeiro/fechamento";
+    case "operator":
+      return "/admin/clientes";
+    case "moderador":
+      return "/admin/disputes";
+    case "marketing":
+      return "/admin/conteudo";
+    default:
+      return "/admin";
+  }
+}
+
+export function resolveAdminDestination(ctx: AccessContextData): string {
+  if (ctx.global_role !== "usuario") {
+    return resolveGlobalAdminHomeRoute(ctx.global_role);
+  }
+  if (ctx.memberships.length > 0) {
+    return getMembershipHomeRoute(ctx.memberships[0]);
+  }
+  return "/admin";
+}
+
+/**
+ * Regra fechada pós-login:
+ * - PJ (CNPJ): SEMPRE vai direto para sua área Admin (nunca /app/home)
+ * - PF (CPF): SEMPRE cai primeiro em /app/home (acessa Admin via aba mobile ou droplist desktop)
+ */
+export function resolvePostLoginDestination(ctx: AccessContextData): string {
+  if (ctx.is_cnpj) {
+    return resolveAdminDestination(ctx);
+  }
+  return "/app/home";
+}
+
+export function getActiveMembershipForCategory(
+  ctx: AccessContextData | null | undefined,
+  categoria: AssociationCategory | null,
+): AssociationMembership | null {
+  if (!ctx || !categoria) return null;
+  return ctx.memberships.find((m) => m.categoria === categoria) ?? null;
+}
+
+export function getAvailableAreas(ctx: AccessContextData | null | undefined): SwitchableArea[] {
+  if (!ctx || !ctx.user_id) return [];
+  const areas: SwitchableArea[] = [];
+
+  if (!ctx.is_cnpj && ctx.has_app_access) {
+    areas.push({
+      id: "app-user",
+      label: "App (Visão Usuário)",
+      sublabel: "Tomador / Prestador",
+      path: "/app/home",
+      kind: "app",
+    });
+  }
+
+  if (ctx.global_role !== "usuario") {
+    areas.push({
+      id: `admin-${ctx.global_role}`,
+      label: "Admin UBT",
+      sublabel: GLOBAL_ROLE_LABELS[ctx.global_role],
+      path: resolveGlobalAdminHomeRoute(ctx.global_role),
+      kind: "admin_ubt",
+    });
+  }
+
+  for (const m of ctx.memberships) {
+    areas.push({
+      id: m.membership_id || `${m.associacao_id}-${m.categoria}`,
+      label: `Área Administrativa · ${m.associacao_nome}`,
+      sublabel: `${ASSOCIATION_CATEGORY_LABELS[m.categoria]} · ${ASSOCIATION_ROLE_LABELS[m.role]}`,
+      path: getMembershipHomeRoute(m),
+      kind: "association",
+      membership: m,
+    });
+  }
+
+  return areas;
+}
+
+// ----------------------------------------------------------------------------
+// Matriz fechada de visibilidade no AdminLayout e validação no AdminRoute
+// ----------------------------------------------------------------------------
+const PAINEL_PATHS = new Set(["/admin", "/admin/operacoes", "/admin/health"]);
+const OPERACOES_PATHS = new Set([
+  "/admin/clientes",
+  "/admin/kyc-pendentes",
+  "/admin/waitlist",
+  "/admin/entidades",
+]);
+const MARKETING_PATHS = new Set(["/admin/conteudo", "/admin/mensageria"]);
+const FINANCEIRO_PATHS = new Set([
+  "/admin/financeiro",
+  "/admin/financeiro/fechamento",
+  "/admin/compliance/logs-financeiros",
+  "/admin/payments",
+  "/admin/payouts",
+  "/admin/refunds",
+  "/admin/split",
+  "/admin/financeiro/contas-ubt",
+  "/admin/sorteio/1-5",
+  "/admin/sorteio/1-11",
+]);
+const COMPLIANCE_PATHS = new Set([
+  "/app/admin/documentos",
+  "/admin/disputes",
+  "/admin/arbitragem",
+  "/admin/cancellations",
+  "/admin/antifraude",
+  "/admin/analytics",
+]);
+const WIKI_PATHS = new Set(["/app/admin/wiki"]);
+const SISTEMA_PATHS = new Set([
+  "/admin/configuracoes",
+  "/admin/security",
+  "/admin/lgpd",
+  "/admin/auditoria",
+  "/admin/quality",
+  "/admin/permissoes",
+]);
+
+const COCO_RESTRICTED_PATHS = new Set(["/admin/coco/captacao", "/admin/coco/config"]);
+
+export function canSeeAdminGroup(
+  ctx: AccessContextData | null | undefined,
+  groupId: AdminGroupId,
+): boolean {
+  if (!ctx || !ctx.user_id) return false;
+  const r = ctx.global_role;
+
+  switch (groupId) {
+    case "sistema":
+      return r === "super_admin";
+    case "painel":
+      return r === "super_admin" || r === "admin";
+    case "financeiro":
+      return r === "super_admin" || r === "admin" || r === "financeiro";
+    case "operacoes":
+      return r === "super_admin" || r === "admin" || r === "operator";
+    case "marketing":
+      return r === "super_admin" || r === "admin" || r === "marketing";
+    case "compliance":
+      return r === "super_admin" || r === "admin" || r === "moderador";
+    case "wiki":
+      return r === "super_admin" || r === "admin" || r === "marketing" || r === "moderador";
+    case "diaristas":
+    case "mototaxi":
+    case "carros":
+    case "ambulantes":
+    case "coleta_seletiva": {
+      if (r === "super_admin" || r === "admin" || r === "operator") return true;
+      return ctx.memberships.some((m) => m.categoria === groupId);
+    }
+    default:
+      return false;
+  }
+}
+
+export function canSeeAdminItem(
+  ctx: AccessContextData | null | undefined,
+  path: string,
+): boolean {
+  if (!ctx || !ctx.user_id) return false;
+  const r = ctx.global_role;
+
+  if (r === "super_admin") return true;
+
+  // Rotas com detalhe dinâmico
+  if (path.startsWith("/admin/clientes/") || path.startsWith("/admin/entidades/") || path.startsWith("/admin/kyc/")) {
+    return canSeeAdminGroup(ctx, "operacoes");
+  }
+  if (path.startsWith("/admin/payments/")) {
+    return canSeeAdminGroup(ctx, "financeiro");
+  }
+  if (path.startsWith("/admin/ambulantes/produtos")) {
+    return r === "admin" || r === "operator" || ctx.memberships.some((m) => m.categoria === "ambulantes");
+  }
+
+  if (SISTEMA_PATHS.has(path)) return canSeeAdminGroup(ctx, "sistema");
+  if (PAINEL_PATHS.has(path)) return canSeeAdminGroup(ctx, "painel");
+  if (OPERACOES_PATHS.has(path)) return canSeeAdminGroup(ctx, "operacoes");
+  if (MARKETING_PATHS.has(path)) return canSeeAdminGroup(ctx, "marketing");
+  if (FINANCEIRO_PATHS.has(path)) return canSeeAdminGroup(ctx, "financeiro");
+  if (COMPLIANCE_PATHS.has(path)) return canSeeAdminGroup(ctx, "compliance");
+  if (WIKI_PATHS.has(path)) return canSeeAdminGroup(ctx, "wiki");
+
+  const cat = getCategoryFromAdminPath(path);
+  if (cat) {
+    if (r === "admin") return true;
+
+    if (cat === "coleta_seletiva") {
+      if (r === "operator") {
+        return !COCO_RESTRICTED_PATHS.has(path);
+      }
+      const mem = getActiveMembershipForCategory(ctx, "coleta_seletiva");
+      if (!mem) return false;
+      if (mem.role === "gestao") return true;
+      if (mem.role === "gerencia") {
+        return !COCO_RESTRICTED_PATHS.has(path);
+      }
+      // colaborador: apenas os 5 itens operacionais (sem dashboard de gestão, captação ou config)
+      return !COCO_RESTRICTED_PATHS.has(path) && path !== "/admin/coco";
+    }
+
+    // Demais 4 categorias: mototaxi, carros, ambulantes, diaristas
+    if (r === "operator") {
+      return true;
+    }
+
+    const mem = getActiveMembershipForCategory(ctx, cat);
+    if (!mem) return false;
+
+    // Gestão vê tudo no grupo (idêntico ao super_admin)
+    if (mem.role === "gestao") return true;
+
+    // Gerência e Colaborador veem Dashboard e Associação (restrições financeiras/Pix são aplicadas na tela)
+    if (
+      path.endsWith("/preco-dinamico") ||
+      path.endsWith("/materiais") ||
+      path.endsWith("/produtos") ||
+      path.endsWith("/cardapios")
+    ) {
+      return mem.role === "gerencia";
+    }
+
+    return true;
+  }
+
+  // Fallback para rotas administrativas auxiliares (ex.: /app/admin/aprovacoes)
+  if (path === "/app/admin/aprovacoes") {
+    return r === "admin";
+  }
+
+  return false;
+}

@@ -1,6 +1,8 @@
 import { useEffect, useState } from "react";
 import { useNavigate, useLocation, Outlet } from "react-router-dom";
 import { supabase } from "@/lib/supabase";
+import { fetchAccessContext } from "@/hooks/useAccessContext";
+import { resolveAdminDestination } from "@/lib/accessControl";
 
 interface LgpdGuardProps {
   children?: React.ReactNode;
@@ -65,28 +67,23 @@ export default function LgpdGuard({ children }: LgpdGuardProps) {
           return;
         }
 
-        const userRole = authUser.email === "ubt.servicos@gmail.com" ? "admin" : (dbUser?.role || "tomador");
         const userStatus = dbUser?.status || "active";
+
+        // Regra estrita CPF vs. CNPJ: contas CNPJ (PJ) nunca acessam /app/* -> redireciona direto para área Admin
+        const accessCtx = await fetchAccessContext(false);
+        if (accessCtx?.is_cnpj) {
+          if (active) {
+            setChecking(false);
+            navigate(resolveAdminDestination(accessCtx), { replace: true });
+          }
+          return;
+        }
 
         if (userStatus === "pending") {
           if (location.pathname !== "/app/pendente") {
             if (active) {
               setChecking(false);
               navigate("/app/pendente", { replace: true });
-            }
-          } else {
-            if (active) {
-              setChecking(false);
-            }
-          }
-          return;
-        }
-
-        if (userRole === "associacao") {
-          if (!location.pathname.startsWith("/app/associacao/")) {
-            if (active) {
-              setChecking(false);
-              navigate("/app/associacao/dashboard", { replace: true });
             }
           } else {
             if (active) {

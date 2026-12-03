@@ -237,7 +237,7 @@ export const useCurrentUser = (): RealUser => {
         if (event === "SIGNED_OUT" || event === "TOKEN_REFRESHED") {
           // Only redirect if we're on a protected page (not already on login/landing)
           const path = window.location.pathname;
-          if (path !== "/login" && path !== "/" && !path.startsWith("/admin/login")) {
+          if (path !== "/login" && path !== "/") {
             window.location.href = "/login";
           }
         }

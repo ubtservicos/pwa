@@ -209,7 +209,7 @@ describe("Feature Flags de Verticais por Ambiente (v1.8.13 / v1.8.14)", () => {
       expect(screen.getByText("Diaristas")).toBeInTheDocument();
       expect(screen.getByText("Ambulantes")).toBeInTheDocument();
     });
-    expect(screen.getByText("Côco & Cia")).toBeInTheDocument();
+    expect(screen.getByText("Coleta Seletiva")).toBeInTheDocument();
 
     unmount();
     prodSpy.mockRestore();

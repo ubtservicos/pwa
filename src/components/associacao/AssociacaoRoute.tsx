@@ -1,11 +1,37 @@
-import React from "react";
+import React, { useEffect, useState } from "react";
 import { Navigate } from "react-router-dom";
-import { useCurrentUser } from "../../hooks/useCurrentUser";
+import { fetchAccessContext } from "@/hooks/useAccessContext";
+import { resolveAdminDestination } from "@/lib/accessControl";
 
-export const AssociacaoRoute = ({ children }: { children: React.ReactNode }) => {
-  const user = useCurrentUser();
+/**
+ * Redireciona todas as rotas legadas `/app/associacao/*` e `/admin/associacao/dashboard`
+ * para o painel administrativo oficial no AdminLayout da categoria da associação.
+ */
+export const LegacyAssociacaoRedirect = () => {
+  const [target, setTarget] = useState<string | null>(null);
 
-  if (user.isLoading) {
+  useEffect(() => {
+    let active = true;
+    const resolveTarget = async () => {
+      const ctx = await fetchAccessContext(false);
+      if (!active) return;
+      if (!ctx || !ctx.user_id) {
+        setTarget("/login");
+        return;
+      }
+      if (ctx.has_admin_access || ctx.is_cnpj) {
+        setTarget(resolveAdminDestination(ctx));
+        return;
+      }
+      setTarget("/app/home");
+    };
+    void resolveTarget();
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  if (!target) {
     return (
       <div
         style={{
@@ -18,18 +44,14 @@ export const AssociacaoRoute = ({ children }: { children: React.ReactNode }) => 
           color: "rgba(255,255,255,0.70)",
         }}
       >
-        <span>Verificando credenciais...</span>
+        <span>Redirecionando para a Área Administrativa da Associação...</span>
       </div>
     );
   }
 
-  if (!user.isLoading && !user.uid) {
-    return <Navigate to="/login" replace />;
-  }
+  return <Navigate to={target} replace />;
+};
 
-  if (user.role !== "associacao" && user.role !== "admin") {
-    return <Navigate to="/app/home" replace />;
-  }
-
-  return <>{children}</>;
+export const AssociacaoRoute = ({ children: _children }: { children?: React.ReactNode }) => {
+  return <LegacyAssociacaoRedirect />;
 };

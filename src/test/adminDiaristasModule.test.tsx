@@ -115,11 +115,11 @@ describe("Módulo Admin da Vertical Diaristas (Fase 3 — v1.11.2)", () => {
     await waitFor(() => {
       expect(screen.getByText("Diaristas")).toBeInTheDocument();
       expect(screen.getByText("Dashboard")).toBeInTheDocument();
+      expect(screen.getByText("Materiais & Kit")).toBeInTheDocument();
       expect(screen.getByText("Associação")).toBeInTheDocument();
     });
 
-    // Must NOT see Materiais & Kit, Mototaxistas, Carros, or Ambulantes
-    expect(screen.queryByText("Materiais & Kit")).not.toBeInTheDocument();
+    // Must NOT see Mototaxistas, Carros, or Ambulantes (isolamento estrito de categoria)
     expect(screen.queryByText("Mototaxistas")).not.toBeInTheDocument();
     expect(screen.queryByText("Carros")).not.toBeInTheDocument();
     expect(screen.queryByText("Ambulantes")).not.toBeInTheDocument();
