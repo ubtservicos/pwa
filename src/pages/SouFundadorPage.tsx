@@ -598,7 +598,7 @@ export default function SouFundadorPage() {
                           slug: activeSlug,
                         })
                       }
-                      className="w-full min-h-[48px] px-5 py-3.5 rounded-xl bg-[#00E676] hover:bg-emerald-400 text-zinc-950 font-display font-extrabold text-xs sm:text-sm leading-snug uppercase tracking-wide flex items-center justify-center text-center gap-2.5 transition-colors shadow-lg shadow-[#00E676]/15"
+                      className="w-full rounded-2xl bg-[#00E676] hover:bg-[#00d36b] text-[#09090B] font-display font-extrabold uppercase min-h-[48px] px-5 py-3.5 flex items-center justify-center text-center gap-2.5 text-xs sm:text-sm leading-snug tracking-wide transition-colors shadow-lg shadow-[#00E676]/15"
                     >
                       <WhatsAppIcon className="w-4 h-4 sm:w-5 sm:h-5 shrink-0" />
                       <span>Compartilhar no WhatsApp</span>
@@ -609,7 +609,7 @@ export default function SouFundadorPage() {
                   {!hasPixKey && (
                     <div
                       data-testid="referral-option-a-notice"
-                      className="rounded-2xl bg-amber-500/10 border border-amber-500/35 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                      className="rounded-2xl bg-amber-500/10 border border-amber-500/35 p-4 flex flex-col gap-3.5"
                     >
                       <div className="space-y-1">
                         <div className="text-xs font-bold text-amber-200 flex items-center gap-1.5">
@@ -627,9 +627,10 @@ export default function SouFundadorPage() {
                         type="button"
                         data-testid="open-pix-modal-from-referral-btn"
                         onClick={() => setPixModalOpen(true)}
-                        className="h-10 px-4 rounded-xl bg-amber-400 hover:bg-amber-300 text-zinc-950 font-display font-extrabold text-xs uppercase tracking-wider shrink-0 cursor-pointer border-0"
+                        className="w-full rounded-2xl bg-[#00E676] hover:bg-[#00d36b] text-[#09090B] font-display font-extrabold uppercase min-h-[48px] px-5 py-3.5 flex items-center justify-center text-center gap-2.5 text-xs sm:text-sm leading-snug tracking-wide transition-colors shadow-lg shadow-[#00E676]/15 cursor-pointer border-0"
                       >
-                        Cadastrar Chave Pix agora
+                        <KeyRound className="w-4 h-4 sm:w-5 sm:h-5 shrink-0" />
+                        <span>Cadastrar Chave Pix agora</span>
                       </button>
                     </div>
                   )}
@@ -739,9 +740,9 @@ export default function SouFundadorPage() {
                     to="/atualizacao-cadastral?returnTo=/sou-fundador"
                     state={{ fromSouFundador: true }}
                     data-testid="complete-cadastral-btn"
-                    className="w-full h-12 rounded-xl bg-[#00E676] hover:bg-emerald-400 text-zinc-950 font-display font-extrabold text-xs sm:text-sm uppercase tracking-wider inline-flex items-center justify-center gap-2 transition-colors shadow-lg shadow-[#00E676]/15"
+                    className="w-full rounded-2xl bg-[#00E676] hover:bg-[#00d36b] text-[#09090B] font-display font-extrabold uppercase min-h-[48px] px-5 py-3.5 flex items-center justify-center text-center gap-2.5 text-xs sm:text-sm leading-snug tracking-wide transition-colors shadow-lg shadow-[#00E676]/15"
                   >
-                    <ClipboardCheck className="w-4 h-4" />
+                    <ClipboardCheck className="w-4 h-4 sm:w-5 sm:h-5 shrink-0" />
                     <span>Completar meu cadastro</span>
                   </Link>
                 </div>
@@ -756,8 +757,8 @@ export default function SouFundadorPage() {
                   <Wallet className="w-4 h-4 text-[#00E676] shrink-0 mt-0.5" />
                   <p className="text-xs text-zinc-300 leading-relaxed m-0">
                     <strong className="text-white">Importante:</strong> o vínculo com o{" "}
-                    <strong className="text-white">Mercado Pago é gratuito e obrigatório apenas para quem desejar atuar como Prestador</strong>{" "}
-                    (para receber os 90% em cada serviço). Para{" "}
+                    <strong className="text-white">Mercado Pago é gratuito e obrigatório apenas para quem desejar atuar como Prestador</strong>.
+                    {" "}Para{" "}
                     <strong className="text-[#00E676]">Padrinhos e Madrinhas</strong> (e
                     Associações), basta cadastrar a <strong className="text-white">Chave Pix</strong>.
                   </p>

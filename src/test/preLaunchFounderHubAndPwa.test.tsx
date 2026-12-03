@@ -282,10 +282,17 @@ describe("Modo Pré-Lançamento (v1.17.0) — Home Pública, /sou-fundador em 3 
     const completeBtn = screen.getByTestId("complete-cadastral-btn");
     expect(completeBtn).toHaveTextContent("Completar meu cadastro");
     expect(completeBtn).toHaveAttribute("href", "/atualizacao-cadastral?returnTo=/sou-fundador");
+    expect(completeBtn.className).toContain("bg-[#00E676]");
+    expect(completeBtn.className).toContain("text-[#09090B]");
+
+    const pixCtaBtn = screen.getByTestId("open-pix-modal-from-referral-btn");
+    expect(pixCtaBtn).toHaveTextContent("Cadastrar Chave Pix agora");
+    expect(pixCtaBtn.className).toContain("bg-[#00E676]");
+    expect(pixCtaBtn.className).toContain("text-[#09090B]");
 
     const infoNote = screen.getByTestId("mp-vs-pix-info-note");
     expect(infoNote).toHaveTextContent(/Mercado Pago é gratuito e obrigatório apenas para quem desejar atuar como Prestador/i);
-    expect(infoNote).toHaveTextContent(/para receber os 90% em cada serviço/i);
+    expect(infoNote).not.toHaveTextContent(/para receber os 90% em cada serviço/i);
     expect(infoNote).not.toHaveTextContent(/na hora/i);
     expect(infoNote).toHaveTextContent(/Padrinhos e Madrinhas/i);
     expect(infoNote).toHaveTextContent(/Chave Pix/i);
