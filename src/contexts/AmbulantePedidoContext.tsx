@@ -1,5 +1,4 @@
 import { createContext, useContext, useState, type ReactNode } from "react";
-import { findProduto } from "@/mocks/ambulantesProdutos";
 
 export interface CartItem {
   prodId: string;
@@ -160,9 +159,8 @@ export const AmbulantePedidoProvider = ({ children }: { children: ReactNode }) =
   };
 
   const addItem: Ctx["addItem"] = (prodId, precoUnit, nome, emoji, maxStock) => {
-    const prod = findProduto(prodId);
-    const finalNome = nome || prod?.nome || "Produto";
-    const finalEmoji = emoji || prod?.emoji || "🛒";
+    const finalNome = nome?.trim() || "Produto";
+    const finalEmoji = emoji?.trim() || "🛒";
 
     setRaw((p) => {
       const existing = p.itens.find((i) => i.prodId === prodId);

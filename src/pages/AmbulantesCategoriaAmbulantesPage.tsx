@@ -1,9 +1,11 @@
 import { useEffect, useState, useMemo } from "react";
 import { useNavigate, useParams } from "react-router-dom";
-import { ArrowLeft, MapPin, ShoppingBag, Star } from "lucide-react";
+import { ArrowLeft, List, Map as MapIcon, MapPin, ShoppingBag, Star } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import { reverseGeocode } from "@/lib/geoService";
 import { UBATUBA_CENTER } from "@/lib/googleMapsConfig";
+import { matchesMacroCategory, normalizeAmbulanteSlug } from "@/lib/ambulantesCatalog";
+import AmbulantesLiveMapView from "@/components/ambulantes/AmbulantesLiveMapView";
 import AmbulanteTrustBadges, {
   formatDistanceLabel,
   haversineDistanceKm,
@@ -31,24 +33,6 @@ interface AmbulanteCardData {
   previewItens: Array<{ nome: string; preco: number }>;
 }
 
-const normalizeSlug = (text: string): string =>
-  text
-    .toLowerCase()
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "");
-
-const matchesCategoryName = (productCategoria: string | null | undefined, macroName: string, macroSlug: string): boolean => {
-  if (!productCategoria) return false;
-  const prodNorm = normalizeSlug(productCategoria);
-  const macroNorm = normalizeSlug(macroName);
-  if (prodNorm === macroNorm || prodNorm === macroSlug) return true;
-  if (macroNorm === "sorvete" && /(picole|paleta|cone|casquinha|sorvete)/i.test(prodNorm)) return true;
-  if (macroNorm === "acai" && /acai/i.test(prodNorm)) return true;
-  return false;
-};
-
 const AmbulantesCategoriaAmbulantesPage = () => {
   const navigate = useNavigate();
   const { slug } = useParams<{ slug: string }>();
@@ -58,6 +42,8 @@ const AmbulantesCategoriaAmbulantesPage = () => {
   const [locationLabel, setLocationLabel] = useState("Ubatuba, SP");
   const [userCoords, setUserCoords] = useState<{ lat: number; lng: number }>(UBATUBA_CENTER);
   const [modalFilter, setModalFilter] = useState<"todos" | "entrega" | "retirada">("todos");
+  const [selectedPraia, setSelectedPraia] = useState<string>("todas");
+  const [viewMode, setViewMode] = useState<"lista" | "mapa">("lista");
 
   useEffect(() => {
     let active = true;
@@ -96,12 +82,12 @@ const AmbulantesCategoriaAmbulantesPage = () => {
           .from("ambulante_cardapios_padrao")
           .select("id, name, emoji, status");
 
-        const slugNorm = normalizeSlug(slug);
+        const slugNorm = normalizeAmbulanteSlug(slug);
         const rawCat = (allCats || []).find(
           (c: any) =>
             c.id === slug ||
-            normalizeSlug(String(c.name || "")) === slugNorm ||
-            normalizeSlug(String(c.id || "")) === slugNorm,
+            normalizeAmbulanteSlug(String(c.name || "")) === slugNorm ||
+            normalizeAmbulanteSlug(String(c.id || "")) === slugNorm,
         );
 
         if (!rawCat) {
@@ -113,7 +99,7 @@ const AmbulantesCategoriaAmbulantesPage = () => {
           id: String(rawCat.id),
           nome: String(rawCat.name || slug),
           emoji: rawCat.emoji || "🛍️",
-          slug: normalizeSlug(String(rawCat.name || slug)) || String(rawCat.id),
+          slug: normalizeAmbulanteSlug(String(rawCat.name || slug)) || String(rawCat.id),
         };
         setCat(catData);
 
@@ -178,7 +164,7 @@ const AmbulantesCategoriaAmbulantesPage = () => {
         (stockRows || []).forEach((row: any) => {
           const pid = row.id_ambulante;
           if (!pid) return;
-          const matchesCat = matchesCategoryName(
+          const matchesCat = matchesMacroCategory(
             row?.produtos_padrao?.categoria,
             catData.nome,
             catData.slug,
@@ -263,14 +249,29 @@ const AmbulantesCategoriaAmbulantesPage = () => {
     fetchAmbulantes();
   }, [slug, userCoords.lat, userCoords.lng]);
 
+  const availablePraias = useMemo(() => {
+    const set = new Set<string>();
+    ambulantes.forEach((a) => {
+      if (a.praiaReferencia && a.praiaReferencia.trim()) {
+        set.add(a.praiaReferencia.trim());
+      }
+    });
+    return Array.from(set).sort((a, b) => a.localeCompare(b, "pt-BR"));
+  }, [ambulantes]);
+
   const filteredAmbulantes = useMemo(() => {
-    if (modalFilter === "todos") return ambulantes;
-    return ambulantes.filter((amb) =>
-      modalFilter === "entrega"
+    return ambulantes.filter((amb) => {
+      if (selectedPraia !== "todas") {
+        if ((amb.praiaReferencia || "").trim().toLowerCase() !== selectedPraia.toLowerCase()) {
+          return false;
+        }
+      }
+      if (modalFilter === "todos") return true;
+      return modalFilter === "entrega"
         ? amb.modalidades.some((m) => isDeliveryModalidade(m))
-        : amb.modalidades.some((m) => !isDeliveryModalidade(m)),
-    );
-  }, [ambulantes, modalFilter]);
+        : amb.modalidades.some((m) => !isDeliveryModalidade(m));
+    });
+  }, [ambulantes, modalFilter, selectedPraia]);
 
   return (
     <div
@@ -326,11 +327,73 @@ const AmbulantesCategoriaAmbulantesPage = () => {
         ))}
       </div>
 
-      {/* Vendor list */}
+      {/* Beach filter + Lista / Mapa toggle */}
+      <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
+        <div
+          className="inline-flex rounded-xl p-1 border border-white/10"
+          style={{ background: "rgba(255,255,255,0.05)" }}
+        >
+          <button
+            type="button"
+            data-testid="ambulantes-cat-view-list"
+            onClick={() => setViewMode("lista")}
+            className={`px-3 py-1.5 rounded-lg font-sans text-xs font-bold inline-flex items-center gap-1.5 border-0 cursor-pointer transition-colors ${
+              viewMode === "lista"
+                ? "bg-[#00E676] text-[#09090B]"
+                : "bg-transparent text-white/70 hover:text-white"
+            }`}
+          >
+            <List size={13} />
+            <span>Lista</span>
+          </button>
+          <button
+            type="button"
+            data-testid="ambulantes-cat-view-map"
+            onClick={() => setViewMode("mapa")}
+            className={`px-3 py-1.5 rounded-lg font-sans text-xs font-bold inline-flex items-center gap-1.5 border-0 cursor-pointer transition-colors ${
+              viewMode === "mapa"
+                ? "bg-[#00E676] text-[#09090B]"
+                : "bg-transparent text-white/70 hover:text-white"
+            }`}
+          >
+            <MapIcon size={13} />
+            <span>Mapa</span>
+          </button>
+        </div>
+
+        <select
+          aria-label="Filtrar por praia"
+          data-testid="ambulantes-cat-beach-filter"
+          value={selectedPraia}
+          onChange={(e) => setSelectedPraia(e.target.value)}
+          className="h-9 rounded-xl px-3 font-sans text-xs font-semibold text-white outline-none cursor-pointer"
+          style={{
+            background: "rgba(255,255,255,0.08)",
+            border: "1px solid rgba(255,255,255,0.14)",
+          }}
+        >
+          <option value="todas" className="bg-[#0B1B3E] text-white">
+            Todas as praias
+          </option>
+          {availablePraias.map((praia) => (
+            <option key={praia} value={praia} className="bg-[#0B1B3E] text-white">
+              {praia}
+            </option>
+          ))}
+        </select>
+      </div>
+
+      {/* Vendor list OR Map */}
       {loading ? (
         <div className="mt-16 text-center text-white/50 font-sans text-[14px]">
           Procurando ambulantes online verificados...
         </div>
+      ) : viewMode === "mapa" ? (
+        <AmbulantesLiveMapView
+          center={userCoords}
+          vendors={filteredAmbulantes}
+          onOpenVendor={(sid) => navigate(`/app/ambulantes/${sid}`)}
+        />
       ) : filteredAmbulantes.length === 0 ? (
         <div className="mt-16 flex flex-col items-center text-center px-4">
           <ShoppingBag size={44} color="rgba(255,255,255,0.25)" />

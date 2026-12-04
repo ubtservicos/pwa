@@ -31,6 +31,8 @@ import {
 import { useAdminToast } from "@/components/admin/AdminToast";
 import { supabase } from "@/lib/supabase";
 import { useAssociationPermissions } from "@/hooks/useAssociationPermissions";
+import { CATEGORIAS_MACRO, slugify } from "@/lib/ambulantesCatalog";
+export { CATEGORIAS_MACRO, slugify };
 
 interface Fornecedor {
   id: string;
@@ -56,31 +58,6 @@ interface ProdutoPadrao {
   } | null;
 }
 
-// Lista oficial em ordem alfabética estrita das Categorias Macro
-export const CATEGORIAS_MACRO = [
-  { nome: "Açaí", emoji: "🍧", desc: "Tigelas, copos montados, açaí no quilo e barcas de praia." },
-  { nome: "Bebidas", emoji: "🥤", desc: "Água de coco na fruta, refrigerantes, cervejas, sucos e energéticos." },
-  { nome: "Churrasco", emoji: "🍢", desc: "Espetinhos grelhados (carne, frango, queijo coalho e molhos)." },
-  { nome: "Itens de Praia (Cadeiras, Mesas, Guarda-sóis)", emoji: "⛱️", desc: "Aluguel diário e venda de cadeiras, guarda-sóis, mesas e esteiras." },
-  { nome: "Milho", emoji: "🌽", desc: "Milho verde cozido no prato/palha, pamonha fresca, curau e bolos." },
-  { nome: "Porções", emoji: "🍤", desc: "Frutos do mar, camarão frito, iscas de peixe, lula à doré e batata." },
-  { nome: "Sobremesas", emoji: "🍰", desc: "Churros recheados, salada de frutas, tortas caseiras e doces artesanais." },
-  { nome: "Sorvete", emoji: "🍦", desc: "Picolés artesanais, paletas mexicanas, sorvetes de massa e potes." },
-  { nome: "Vestuário", emoji: "🩳", desc: "Moda praia, cangas estampadas de Ubatuba, biquínis, chapéus e óculos." },
-] as const;
-
-export function slugify(text: string): string {
-  return text
-    .toString()
-    .toLowerCase()
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .trim()
-    .replace(/\s+/g, "-")
-    .replace(/[^\w-]+/g, "")
-    .replace(/--+/g, "-");
-}
-
 function resolveImageUrl(url?: string | null): string {
   if (!url) return "";
   if (url.startsWith("http://") || url.startsWith("https://") || url.startsWith("data:")) {
@@ -101,6 +78,13 @@ export default function AdminAmbulantesProdutosPage() {
   const [fornecedores, setFornecedores] = useState<Fornecedor[]>([]);
   const [produtos, setProdutos] = useState<ProdutoPadrao[]>([]);
   const [loading, setLoading] = useState(true);
+  const [confirmDialog, setConfirmDialog] = useState<{
+    kind: "product" | "supplier";
+    id: string;
+    title: string;
+    description: string;
+  } | null>(null);
+  const [confirmingDelete, setConfirmingDelete] = useState(false);
 
   // Categoria Macro Ativa (null = Nível 1 Dashboard de Categorias)
   const selectedCategoria = useMemo(() => {
@@ -309,19 +293,14 @@ export default function AdminAmbulantesProdutosPage() {
     }
   };
 
-  // Excluir Produto
-  const handleDeleteProduct = async (id: string, nome: string) => {
-    if (!confirm(`Deseja realmente excluir o produto "${nome}"?`)) return;
-
-    try {
-      const { error } = await supabase.from("produtos_padrao").delete().eq("id", id);
-      if (error) throw error;
-      toast.show("Produto excluído com sucesso.");
-      await loadAllData();
-    } catch (err: any) {
-      console.error("Erro ao excluir produto:", err);
-      toast.show("Erro ao excluir: " + err.message);
-    }
+  // Excluir Produto (abre modal Dark Gamer/Bets em vez de window.confirm)
+  const handleDeleteProduct = (id: string, nome: string) => {
+    setConfirmDialog({
+      kind: "product",
+      id,
+      title: "Excluir produto do catálogo?",
+      description: `Deseja realmente excluir o produto "${nome}"? Esta ação não pode ser desfeita.`,
+    });
   };
 
   // Salvar Marca / Fornecedor
@@ -367,16 +346,33 @@ export default function AdminAmbulantesProdutosPage() {
     }
   };
 
-  // Excluir Marca
-  const handleDeleteSupplier = async (id: string, nome: string) => {
-    if (!confirm(`Deseja excluir a marca "${nome}"? Os produtos vinculados perderão a associação.`)) return;
+  // Excluir Marca (abre modal Dark Gamer/Bets em vez de window.confirm)
+  const handleDeleteSupplier = (id: string, nome: string) => {
+    setConfirmDialog({
+      kind: "supplier",
+      id,
+      title: "Excluir marca parceira?",
+      description: `Deseja excluir a marca "${nome}"? Os produtos vinculados perderão a associação.`,
+    });
+  };
+
+  const executeConfirmedDelete = async () => {
+    if (!confirmDialog) return;
+    setConfirmingDelete(true);
     try {
-      const { error } = await supabase.from("fornecedores_padrao").delete().eq("id", id);
+      const table = confirmDialog.kind === "product" ? "produtos_padrao" : "fornecedores_padrao";
+      const { error } = await supabase.from(table).delete().eq("id", confirmDialog.id);
       if (error) throw error;
-      toast.show("Marca excluída.");
+      toast.show(
+        confirmDialog.kind === "product" ? "Produto excluído com sucesso." : "Marca excluída.",
+      );
+      setConfirmDialog(null);
       await loadAllData();
     } catch (err: any) {
+      console.error("Erro ao excluir registro:", err);
       toast.show("Erro ao excluir: " + err.message);
+    } finally {
+      setConfirmingDelete(false);
     }
   };
 
@@ -1588,6 +1584,60 @@ export default function AdminAmbulantesProdutosPage() {
                     </div>
                   ))}
                 </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+      {/* Modal Dark Gamer/Bets de Confirmação de Exclusão */}
+      {confirmDialog && (
+        <div
+          data-testid="admin-produtos-confirm-modal"
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-[10150] flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm"
+        >
+          <div className="w-full max-w-md rounded-2xl bg-[#121215] border border-red-500/40 shadow-2xl overflow-hidden text-zinc-100">
+            <div className="px-5 py-4 border-b border-zinc-800 bg-[#09090B]/90 flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2.5">
+                <div className="w-8 h-8 rounded-xl bg-red-500/15 border border-red-500/35 flex items-center justify-center text-red-400">
+                  <Trash2 size={16} />
+                </div>
+                <h3 className="font-display text-sm font-extrabold text-white m-0">
+                  {confirmDialog.title}
+                </h3>
+              </div>
+              <button
+                type="button"
+                aria-label="Fechar confirmação"
+                onClick={() => !confirmingDelete && setConfirmDialog(null)}
+                className="w-7 h-7 rounded-lg bg-zinc-900 border border-zinc-800 text-zinc-400 hover:text-white flex items-center justify-center cursor-pointer"
+              >
+                <X size={14} />
+              </button>
+            </div>
+            <div className="p-5 space-y-4">
+              <p className="text-xs text-zinc-300 leading-relaxed m-0">
+                {confirmDialog.description}
+              </p>
+              <div className="flex items-center justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  disabled={confirmingDelete}
+                  onClick={() => setConfirmDialog(null)}
+                  className="px-4 py-2 rounded-xl bg-[#09090B] border border-zinc-700 text-zinc-300 hover:text-white text-xs font-bold cursor-pointer disabled:opacity-50"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="button"
+                  data-testid="admin-produtos-confirm-delete-btn"
+                  disabled={confirmingDelete}
+                  onClick={executeConfirmedDelete}
+                  className="px-4 py-2 rounded-xl bg-red-600 hover:bg-red-500 text-white text-xs font-extrabold uppercase tracking-wider cursor-pointer border-0 disabled:opacity-50"
+                >
+                  {confirmingDelete ? "Excluindo..." : "Confirmar exclusão"}
+                </button>
               </div>
             </div>
           </div>

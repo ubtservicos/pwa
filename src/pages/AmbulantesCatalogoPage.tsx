@@ -18,6 +18,8 @@ import {
 import { supabase } from "@/lib/supabase";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { Switch } from "@/components/ui/switch";
+import { CATEGORIAS_MACRO, slugify } from "@/lib/ambulantesCatalog";
+export { CATEGORIAS_MACRO, slugify };
 
 export interface Fornecedor {
   id: string;
@@ -51,31 +53,6 @@ export interface ItemEstoque {
   disponivel: boolean;
 }
 
-// 9 Macro Categorias em ordem alfabética estrita
-export const CATEGORIAS_MACRO = [
-  { nome: "Açaí", emoji: "🍧", desc: "Tigelas, copos montados, açaí no quilo e barcas de praia." },
-  { nome: "Bebidas", emoji: "🥤", desc: "Água de coco na fruta, refrigerantes, cervejas, sucos e energéticos." },
-  { nome: "Churrasco", emoji: "🍢", desc: "Espetinhos grelhados (carne, frango, queijo coalho e molhos)." },
-  { nome: "Itens de Praia (Cadeiras, Mesas, Guarda-sóis)", emoji: "⛱️", desc: "Aluguel diário e venda de cadeiras, guarda-sóis, mesas e esteiras." },
-  { nome: "Milho", emoji: "🌽", desc: "Milho verde cozido no prato/palha, pamonha fresca, curau e bolos." },
-  { nome: "Porções", emoji: "🍤", desc: "Frutos do mar, camarão frito, iscas de peixe, lula à doré e batata." },
-  { nome: "Sobremesas", emoji: "🍰", desc: "Churros recheados, salada de frutas, tortas caseiras e doces artesanais." },
-  { nome: "Sorvete", emoji: "🍦", desc: "Picolés artesanais, paletas mexicanas, sorvetes de massa e potes." },
-  { nome: "Vestuário", emoji: "🩳", desc: "Moda praia, cangas estampadas de Ubatuba, biquínis, chapéus e óculos." },
-] as const;
-
-export function slugify(text: string): string {
-  return text
-    .toString()
-    .toLowerCase()
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .trim()
-    .replace(/\s+/g, "-")
-    .replace(/[^\w-]+/g, "")
-    .replace(/--+/g, "-");
-}
-
 function resolveImageUrl(url?: string | null): string {
   if (!url) return "";
   if (url.startsWith("http://") || url.startsWith("https://") || url.startsWith("data:")) {
@@ -95,6 +72,7 @@ export default function AmbulantesCatalogoPage() {
   const [selectedCategoria, setSelectedCategoria] = useState<string | null>(null);
   const [products, setProducts] = useState<ProdutoPadrao[]>([]);
   const [estoque, setEstoque] = useState<Record<string, ItemEstoque>>({});
+  const [priceDrafts, setPriceDrafts] = useState<Record<string, string>>({});
   const [loading, setLoading] = useState(true);
   const [savingId, setSavingId] = useState<string | null>(null);
   const [feedbackMsg, setFeedbackMsg] = useState<{ text: string; type: "success" | "error" } | null>(null);
@@ -175,16 +153,22 @@ export default function AmbulantesCatalogoPage() {
 
         if (!eError && estoqueData) {
           const map: Record<string, ItemEstoque> = {};
+          const drafts: Record<string, string> = {};
           estoqueData.forEach((item) => {
+            const pv = Number(item.preco_venda || 0);
             map[item.id_produto_padrao] = {
               id: item.id,
               id_produto_padrao: item.id_produto_padrao,
-              preco_venda: Number(item.preco_venda || 0),
+              preco_venda: pv,
               quantidade: Number(item.quantidade || 0),
               disponivel: item.disponivel !== false,
             };
+            if (pv > 0) {
+              drafts[item.id_produto_padrao] = pv.toFixed(2).replace(".", ",");
+            }
           });
           setEstoque(map);
+          setPriceDrafts(drafts);
         }
       }
     } catch (err: any) {
@@ -195,11 +179,21 @@ export default function AmbulantesCatalogoPage() {
     }
   }
 
-  // Atualiza quantidade ou disponibilidade do produto com persistência no Supabase
+  const parsePriceDraft = (raw?: string): number | null => {
+    if (!raw) return null;
+    const cleaned = raw.replace(/[^\d.,]/g, "").replace(",", ".").trim();
+    if (!cleaned) return null;
+    const val = Number(cleaned);
+    if (!Number.isFinite(val) || val <= 0) return null;
+    return Number(val.toFixed(2));
+  };
+
+  // Atualiza quantidade, disponibilidade ou preço próprio do produto com persistência no Supabase
   const updateItemEstoque = async (
     produto: ProdutoPadrao,
     novaQtd: number,
-    disponivel: boolean
+    disponivel: boolean,
+    customPriceOverride?: number,
   ) => {
     if (!user.uid) {
       showToast("Faça login para salvar o estoque.", "error");
@@ -207,9 +201,25 @@ export default function AmbulantesCatalogoPage() {
     }
 
     const clampedQtd = Math.max(0, novaQtd);
-    const precoVenda = produto.preco_sugerido || 0;
+    const existingPrice = estoque[produto.id]?.preco_venda;
+    const draftPrice = parsePriceDraft(priceDrafts[produto.id]);
+    const resolvedPrice =
+      customPriceOverride !== undefined
+        ? customPriceOverride
+        : draftPrice !== null
+          ? draftPrice
+          : existingPrice && existingPrice > 0
+            ? existingPrice
+            : Number(produto.preco_sugerido || 0);
 
-    // Atualização otimista imediata
+    if (!Number.isFinite(resolvedPrice) || resolvedPrice <= 0) {
+      showToast("Informe um preço de venda maior que R$ 0,00.", "error");
+      return;
+    }
+
+    const precoVenda = Number(resolvedPrice.toFixed(2));
+
+    // Atualização otimista imediata preservando preço próprio do ambulante
     setEstoque((prev) => ({
       ...prev,
       [produto.id]: {
@@ -218,6 +228,10 @@ export default function AmbulantesCatalogoPage() {
         preco_venda: precoVenda,
         disponivel: disponivel,
       },
+    }));
+    setPriceDrafts((prev) => ({
+      ...prev,
+      [produto.id]: precoVenda.toFixed(2).replace(".", ","),
     }));
 
     setSavingId(produto.id);
@@ -242,6 +256,19 @@ export default function AmbulantesCatalogoPage() {
     } finally {
       setTimeout(() => setSavingId(null), 400);
     }
+  };
+
+  const handleSaveCustomPrice = async (prod: ProdutoPadrao) => {
+    const parsed = parsePriceDraft(priceDrafts[prod.id]);
+    if (parsed === null) {
+      showToast("Preço inválido. Informe um valor maior que R$ 0,00.", "error");
+      return;
+    }
+    const item = estoque[prod.id];
+    const qtdAtual = item ? item.quantidade : 0;
+    const isDisponivel = item ? item.disponivel : true;
+    await updateItemEstoque(prod, qtdAtual, isDisponivel, parsed);
+    showToast(`Preço atualizado para R$ ${parsed.toFixed(2).replace(".", ",")}`);
   };
 
   // Métricas gerais de estoque do ambulante
@@ -660,12 +687,43 @@ export default function AmbulantesCatalogoPage() {
                           </p>
                         )}
 
-                        <div className="flex items-center gap-2">
-                          <span className="text-xs font-black text-[#00FF66]">
-                            R$ {(prod.preco_sugerido || 0).toFixed(2)}
-                          </span>
+                        <div className="flex flex-wrap items-center gap-2 mt-1">
+                          <div className="inline-flex items-center gap-1 rounded-lg bg-zinc-950 border border-zinc-700 focus-within:border-[#00FF66] px-2 h-8">
+                            <span className="text-[11px] font-bold text-[#00FF66]">R$</span>
+                            <input
+                              type="text"
+                              inputMode="decimal"
+                              aria-label={`Seu preço de venda para ${prod.nome_produto}`}
+                              data-testid={`ambulante-price-input-${prod.id}`}
+                              value={
+                                priceDrafts[prod.id] ??
+                                (item?.preco_venda && item.preco_venda > 0
+                                  ? item.preco_venda.toFixed(2).replace(".", ",")
+                                  : (prod.preco_sugerido || 0).toFixed(2).replace(".", ","))
+                              }
+                              onChange={(e) =>
+                                setPriceDrafts((prev) => ({ ...prev, [prod.id]: e.target.value }))
+                              }
+                              onBlur={() => {
+                                const parsed = parsePriceDraft(priceDrafts[prod.id]);
+                                const currentSaved = item?.preco_venda || 0;
+                                if (parsed !== null && parsed !== currentSaved) {
+                                  void handleSaveCustomPrice(prod);
+                                }
+                              }}
+                              className="w-16 bg-transparent border-0 outline-none text-xs font-black text-[#00FF66]"
+                            />
+                          </div>
+                          <button
+                            type="button"
+                            data-testid={`ambulante-price-save-${prod.id}`}
+                            onClick={() => handleSaveCustomPrice(prod)}
+                            className="h-8 px-2.5 rounded-lg bg-[#00FF66]/15 hover:bg-[#00FF66]/25 border border-[#00FF66]/40 text-[#00FF66] text-[11px] font-bold cursor-pointer"
+                          >
+                            Salvar preço
+                          </button>
                           <span className="text-[11px] text-zinc-500">
-                            (preço sugerido)
+                            Sugerido: R$ {(prod.preco_sugerido || 0).toFixed(2).replace(".", ",")}
                           </span>
                         </div>
                       </div>

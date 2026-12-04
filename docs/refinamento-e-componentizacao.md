@@ -1055,3 +1055,20 @@ Na **Fase 3**, o motor financeiro e o webhook de liquidação consultarão `publ
     - Guard de `/admin/ambulantes/produtos` em `App.tsx` alinhado a `accessControl.ts` (liberando `associacao`/`associacao_lider`); `AdminAmbulantesProdutosPage.tsx` conectado a `useAssociationPermissions("ambulantes")` em Modo Somente Leitura para `colaborador`/`operator`; botão **Mensagem em Massa** oculto para read-only em `AdminAmbulantesAssociacaoPage.tsx`.
     - Feature flag pública de Ambulantes preservada inalterada (`false` em Produção até Fase B); Service Worker atualizado para `ubt-v9-prod-20261204`.
   - **Validação & Release (`v1.21.0-ambulantes-phase-a-critical-fixes-db-pix-rbac`):** nova suíte `src/test/ambulantesPhaseAFixes.test.tsx` (`4/4` PASS) + `ambulantesAppFlow.test.tsx` e `adminAmbulantesModule.test.tsx` alinhadas; `npx tsc --noEmit`, `npx vitest run --maxWorkers=4`, `npm run build` e varredura de segredos verdes; promovido via fast-forward `main` → `prod`.
+
+
+- **2026-12-04 (`v1.21.1-ambulantes-phase-b-remove-mocks-map-pricing-ux` — Vertical Ambulantes Fase B: Remoção Definitiva de Mocks/Código Morto, Google Maps `UBTMap` + Filtro por Praia, Preço Próprio do Ambulante, `GpsAddressNumberModal` no Carrinho e Modal Dark Gamer/Bets no Admin):**
+  - **1. Remoção de Mocks, Código Morto & Desacoplamento:**
+    - Deletados 7 arquivos: `src/mocks/ambulantesSessions.ts`, `src/mocks/ambulantesProdutos.ts`, `src/pages/admin/AdminAmbulantesCardapiosPage.tsx`, `src/components/ambulantes/AmbulantesMap.tsx`, `src/pages/AmbulantesOnboardingPage.tsx.bak`, `refactor_ambulantes.cjs` e `refactor_ambulantes.py`.
+    - Removido fallback `findProduto` em `AmbulantePedidoContext.tsx`.
+    - Extraído `src/lib/associationFormatters.ts` (`formatPhoneBR`, `buildWhatsAppLink`, `formatDataFiliacao`) desacoplando `AdminAmbulantesAssociacaoPage.tsx` e `AdminDiaristasAssociacaoPage.tsx` de `AdminCarrosAssociacaoPage.tsx`.
+    - Centralizado `src/lib/ambulantesCatalog.ts` (`CATEGORIAS_MACRO`, `slugify`, `normalizeAmbulanteSlug`, `matchesMacroCategory`), eliminando duplicação entre App e Admin.
+  - **2. Refinamentos UX & Funcionalidades Reais no App:**
+    - **Google Maps (`UBTMap`) + Filtro por Praia:** criado `src/components/ambulantes/AmbulantesLiveMapView.tsx` (zero Leaflet, zero mocks) e integrado em `AmbulantesDiscoveryPage.tsx` e `AmbulantesCategoriaAmbulantesPage.tsx` com alternância **Lista / Mapa**, filtro por praia (`Todas as praias` + praias reais online), pins clicáveis com card de prévia e empty state honesto.
+    - **Preço Próprio do Ambulante (`AmbulantesCatalogoPage.tsx`):** edição individual de `preco_venda` com validação `> 0`, referência do `preco_sugerido` e persistência em `estoque_ambulante.preco_venda` sem sobrescrever de volta pelo preço sugerido.
+    - **`GpsAddressNumberModal` no Carrinho (`AmbulanteCarrinhoPage.tsx`):** botão de alvo GPS conectado ao modal compartilhado (`z-[10100]`) para confirmar/editar rua, número (ou `S/N`) e complemento/referência.
+    - **Chat Rápido (`useAmbulanteQuickMessages.ts`):** removida menção a `"troco/maquininha"`, alinhando copy ao pagamento 100% in-app (PIX/Cartão).
+  - **3. Refinamento do Admin & SW v10:**
+    - `AdminAmbulantesProdutosPage.tsx`: todos os `confirm()` nativos substituídos por modal de confirmação Dark Gamer/Bets (`#09090B` / `#121215` / ação destrutiva vermelha), preservando `useAssociationPermissions("ambulantes")`.
+    - Service Worker atualizado para `ubt-v10-prod-20261204` (`/sw.js?v=20261204_v10`); `verticalFlags.ts` mantido inalterado (`false` em Produção).
+  - **Validação & Release (`v1.21.1-ambulantes-phase-b-remove-mocks-map-pricing-ux`):** nova suíte `src/test/ambulantesPhaseBRefinement.test.tsx` (`4/4` PASS); `npx tsc --noEmit`, `npx vitest run --maxWorkers=4`, `npm run build` e varredura de segredos verdes; promovido via fast-forward `main` → `prod`.

@@ -3,6 +3,7 @@ import { useNavigate } from "react-router-dom";
 import {
   ArrowLeft,
   Bike,
+  Crosshair,
   MapPin,
   Store,
   Plus,
@@ -19,6 +20,9 @@ import {
   formatDeliveryFeeLabel,
   isDeliveryModalidade,
 } from "@/components/ambulantes/AmbulanteTrustBadges";
+import GpsAddressNumberModal, {
+  type GpsConfirmedAddress,
+} from "@/components/shared/GpsAddressNumberModal";
 import Toast from "@/components/auth/Toast";
 import { useSimpleToast } from "@/hooks/useToast2";
 
@@ -42,6 +46,43 @@ const AmbulanteCarrinhoPage = () => {
   const [coords, setCoords] = useState<{ lat: number; lng: number }>(UBATUBA_CENTER);
   const [referencia, setReferencia] = useState("");
   const [submitting, setSubmitting] = useState(false);
+  const [locatingGps, setLocatingGps] = useState(false);
+  const [gpsModalOpen, setGpsModalOpen] = useState(false);
+  const [gpsInitialAddress, setGpsInitialAddress] = useState("");
+
+  const handleRequestGpsAddress = async () => {
+    setLocatingGps(true);
+    try {
+      const targetCoords = await new Promise<{ lat: number; lng: number }>((resolve) => {
+        if (typeof navigator !== "undefined" && navigator.geolocation) {
+          navigator.geolocation.getCurrentPosition(
+            (pos) => resolve({ lat: pos.coords.latitude, lng: pos.coords.longitude }),
+            () => resolve(coords || UBATUBA_CENTER),
+            { enableHighAccuracy: true, timeout: 6000, maximumAge: 15000 },
+          );
+        } else {
+          resolve(coords || UBATUBA_CENTER);
+        }
+      });
+      setCoords(targetCoords);
+      const resolved = (await reverseGeocode(targetCoords.lat, targetCoords.lng)) || address || "Ubatuba, SP";
+      setGpsInitialAddress(resolved);
+      setGpsModalOpen(true);
+    } catch {
+      setGpsInitialAddress(address || "Ubatuba, SP");
+      setGpsModalOpen(true);
+    } finally {
+      setLocatingGps(false);
+    }
+  };
+
+  const handleConfirmGpsAddress = (confirmed: GpsConfirmedAddress) => {
+    setAddress(confirmed.fullAddress);
+    if (confirmed.complemento && !referencia.trim()) {
+      setReferencia(confirmed.complemento);
+    }
+    setGpsModalOpen(false);
+  };
 
   const prestadorId = state.prestadorId || state.sessionId;
 
@@ -315,17 +356,31 @@ const AmbulanteCarrinhoPage = () => {
               <MapPin size={14} color="#0DB87E" />
               Onde você está?
             </label>
-            <input
-              type="text"
-              value={address}
-              onChange={(e) => setAddress(e.target.value)}
-              placeholder="Ex: Praia Grande, próximo ao Posto 2"
-              className="w-full rounded-xl px-3.5 py-2.5 font-sans text-[14px] text-white placeholder:text-white/40 outline-none"
-              style={{
-                background: "rgba(255,255,255,0.07)",
-                border: "1px solid rgba(255,255,255,0.12)",
-              }}
-            />
+            <div className="flex items-center gap-2">
+              <input
+                type="text"
+                data-testid="ambulante-carrinho-address-input"
+                value={address}
+                onChange={(e) => setAddress(e.target.value)}
+                placeholder="Ex: Praia Grande, próximo ao Posto 2"
+                className="flex-1 min-w-0 rounded-xl px-3.5 py-2.5 font-sans text-[14px] text-white placeholder:text-white/40 outline-none"
+                style={{
+                  background: "rgba(255,255,255,0.07)",
+                  border: "1px solid rgba(255,255,255,0.12)",
+                }}
+              />
+              <button
+                type="button"
+                data-testid="ambulante-carrinho-gps-btn"
+                disabled={locatingGps}
+                onClick={handleRequestGpsAddress}
+                aria-label="Usar GPS para confirmar rua e número"
+                title="Identificar rua pelo GPS e confirmar número"
+                className="w-11 h-11 rounded-xl bg-[#00E676]/15 border border-[#00E676]/50 hover:bg-[#00E676]/25 text-[#00E676] flex items-center justify-center shrink-0 cursor-pointer disabled:opacity-60"
+              >
+                <Crosshair size={18} className={locatingGps ? "animate-spin" : ""} />
+              </button>
+            </div>
           </div>
           <div>
             <label className="font-sans text-[12px] text-white/60 block mb-1">
@@ -477,6 +532,13 @@ const AmbulanteCarrinhoPage = () => {
             : `Enviar Pedido · R$ ${total.toFixed(2).replace(".", ",")}`}
         </button>
       </div>
+      <GpsAddressNumberModal
+        isOpen={gpsModalOpen}
+        initialAddress={gpsInitialAddress}
+        title="Confirmar endereço de entrega"
+        onClose={() => setGpsModalOpen(false)}
+        onConfirm={handleConfirmGpsAddress}
+      />
     </div>
   );
 };

@@ -31,7 +31,7 @@ import {
   buildWhatsAppLink,
   formatDataFiliacao,
   formatPhoneBR,
-} from "@/pages/admin/AdminCarrosAssociacaoPage";
+} from "@/lib/associationFormatters";
 
 export interface AmbulanteAssociacaoDados {
   id: string;

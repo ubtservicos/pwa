@@ -1,43 +1,37 @@
 import { useState, useEffect, useMemo } from "react";
 import { useNavigate } from "react-router-dom";
-import { ArrowLeft, MapPin, Search, X, ShoppingBag } from "lucide-react";
+import { ArrowLeft, List, Map as MapIcon, MapPin, Search, X, ShoppingBag } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import { reverseGeocode } from "@/lib/geoService";
 import { UBATUBA_CENTER } from "@/lib/googleMapsConfig";
+import { matchesMacroCategory, normalizeAmbulanteSlug } from "@/lib/ambulantesCatalog";
+import AmbulantesLiveMapView, {
+  type AmbulanteMapPin,
+} from "@/components/ambulantes/AmbulantesLiveMapView";
+import { haversineDistanceKm } from "@/components/ambulantes/AmbulanteTrustBadges";
 
-const normalizeCatSlug = (text: string): string =>
-  text
-    .toLowerCase()
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "");
-
-const matchesMacroCategory = (productCategoria: string | null | undefined, macroName: string, macroSlug: string): boolean => {
-  if (!productCategoria) return false;
-  const prodNorm = normalizeCatSlug(productCategoria);
-  const macroNorm = normalizeCatSlug(macroName);
-  if (prodNorm === macroNorm || prodNorm === macroSlug) return true;
-  // Subcategorias de picolé/paleta/cone pertencem à macro "Sorvete"
-  if (macroNorm === "sorvete" && /(picole|paleta|cone|casquinha|sorvete)/i.test(prodNorm)) {
-    return true;
-  }
-  if (macroNorm === "acai" && /acai/i.test(prodNorm)) return true;
-  return false;
-};
+interface DiscoveryVendor extends AmbulanteMapPin {
+  prestadorId: string;
+  categorias: string[];
+}
 
 const AmbulantesDiscoveryPage = () => {
   const navigate = useNavigate();
   const [query, setQuery] = useState("");
   const [locationLabel, setLocationLabel] = useState("Localizando em Ubatuba...");
-  const [categorias, setCategorias] = useState<
-    Array<{ id: string; nome: string; slug: string; emoji: string; count: number }>
+  const [userCoords, setUserCoords] = useState<{ lat: number; lng: number }>(UBATUBA_CENTER);
+  const [viewMode, setViewMode] = useState<"lista" | "mapa">("lista");
+  const [selectedPraia, setSelectedPraia] = useState<string>("todas");
+  const [rawCategorias, setRawCategorias] = useState<
+    Array<{ id: string; nome: string; slug: string; emoji: string }>
   >([]);
+  const [onlineVendors, setOnlineVendors] = useState<DiscoveryVendor[]>([]);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
     let active = true;
     const resolveUserLocation = async (lat: number, lng: number) => {
+      if (active) setUserCoords({ lat, lng });
       try {
         const label = await reverseGeocode(lat, lng);
         if (active) {
@@ -74,24 +68,29 @@ const AmbulantesDiscoveryPage = () => {
         const [{ data: cats, error }, { data: onlineSessions }, { data: approvedProfiles }] =
           await Promise.all([
             supabase.from("ambulante_cardapios_padrao").select("id, name, emoji, status").order("name"),
-            supabase.from("ambulante_sessions").select("id, prestador_id, modalidade").eq("is_online", true),
-            supabase.from("prestador_ambulante").select("user_id").eq("kyc_status", "approved"),
+            supabase
+              .from("ambulante_sessions")
+              .select("id, prestador_id, modalidade, lat, lng, delivery_fee, praia_referencia, ponto_referencia")
+              .eq("is_online", true),
+            supabase
+              .from("prestador_ambulante")
+              .select("user_id, nome_comercial, delivery_fee, praia_referencia, ponto_referencia")
+              .eq("kyc_status", "approved"),
           ]);
 
         if (error) throw error;
 
-        const approvedSet = new Set((approvedProfiles || []).map((p: any) => p.user_id));
+        const profileMap = new Map<string, any>();
+        (approvedProfiles || []).forEach((p: any) => profileMap.set(p.user_id, p));
+
+        const eligibleSessions = (onlineSessions || []).filter((s: any) =>
+          profileMap.has(s.prestador_id || s.id),
+        );
         const onlineApprovedIds = Array.from(
-          new Set(
-            (onlineSessions || [])
-              .map((s: any) => s.prestador_id || s.id)
-              .filter((uid: string) => approvedSet.has(uid)),
-          ),
+          new Set(eligibleSessions.map((s: any) => s.prestador_id || s.id)),
         );
 
-        // Count online + KYC-approved vendors that have active stock > 0 per category
-        const stockRowsByVendor: Array<{ vendorId: string; categoria: string }> = [];
-
+        const stockByVendor = new Map<string, { count: number; cats: Set<string> }>();
         if (onlineApprovedIds.length > 0) {
           const { data: stockRows } = await supabase
             .from("estoque_ambulante")
@@ -102,36 +101,55 @@ const AmbulantesDiscoveryPage = () => {
 
           (stockRows || []).forEach((row: any) => {
             if (!row?.id_ambulante) return;
-            const prodCat = row?.produtos_padrao?.categoria;
-            if (prodCat) {
-              stockRowsByVendor.push({ vendorId: row.id_ambulante, categoria: String(prodCat) });
+            const cur = stockByVendor.get(row.id_ambulante) || { count: 0, cats: new Set<string>() };
+            cur.count += 1;
+            if (row?.produtos_padrao?.categoria) {
+              cur.cats.add(String(row.produtos_padrao.categoria));
             }
+            stockByVendor.set(row.id_ambulante, cur);
           });
         }
 
-        if (cats) {
-          setCategorias(
-            cats
-              .filter((c: any) => !c.status || String(c.status).toLowerCase() === "ativo")
-              .map((c: any) => {
-                const nome = String(c.name || "Categoria");
-                const slug = normalizeCatSlug(nome) || String(c.id);
-                const matchingVendors = new Set<string>();
-                stockRowsByVendor.forEach((entry) => {
-                  if (matchesMacroCategory(entry.categoria, nome, slug)) {
-                    matchingVendors.add(entry.vendorId);
-                  }
-                });
-                return {
-                  id: String(c.id),
-                  nome,
-                  slug,
-                  emoji: c.emoji || "🛍️",
-                  count: matchingVendors.size,
-                };
-              }),
-          );
+        const catList = (cats || [])
+          .filter((c: any) => !c.status || String(c.status).toLowerCase() === "ativo")
+          .map((c: any) => {
+            const nome = String(c.name || "Categoria");
+            const slug = normalizeAmbulanteSlug(nome) || String(c.id);
+            return {
+              id: String(c.id),
+              nome,
+              slug,
+              emoji: c.emoji || "🛍️",
+            };
+          });
+        setRawCategorias(catList);
+
+        const vendors: DiscoveryVendor[] = [];
+        for (const sess of eligibleSessions as any[]) {
+          const uid = sess.prestador_id || sess.id;
+          const stockInfo = stockByVendor.get(uid);
+          if (!stockInfo || stockInfo.count === 0) continue;
+          const prof = profileMap.get(uid);
+          const lat = sess.lat !== null && sess.lat !== undefined ? Number(sess.lat) : null;
+          const lng = sess.lng !== null && sess.lng !== undefined ? Number(sess.lng) : null;
+          const firstCatName = Array.from(stockInfo.cats)[0] || "";
+          const matchedMacro = catList.find((c) => matchesMacroCategory(firstCatName, c.nome, c.slug));
+          vendors.push({
+            sessionId: sess.id,
+            prestadorId: uid,
+            nome: prof?.nome_comercial || "Ambulante UBT",
+            emoji: matchedMacro?.emoji || "🛍️",
+            lat,
+            lng,
+            praiaReferencia: sess.praia_referencia || prof?.praia_referencia || null,
+            pontoReferencia: sess.ponto_referencia || prof?.ponto_referencia || null,
+            deliveryFee: Math.max(0, Number(sess.delivery_fee ?? prof?.delivery_fee ?? 0) || 0),
+            distanceKm: haversineDistanceKm(userCoords.lat, userCoords.lng, lat, lng),
+            itensDisponiveis: stockInfo.count,
+            categorias: Array.from(stockInfo.cats),
+          });
         }
+        setOnlineVendors(vendors);
       } catch (err) {
         console.error("Erro ao carregar categorias de ambulantes:", err);
       } finally {
@@ -140,7 +158,42 @@ const AmbulantesDiscoveryPage = () => {
     };
 
     fetchCategorias();
-  }, []);
+  }, [userCoords.lat, userCoords.lng]);
+
+  const availablePraias = useMemo(() => {
+    const set = new Set<string>();
+    onlineVendors.forEach((v) => {
+      if (v.praiaReferencia && v.praiaReferencia.trim()) {
+        set.add(v.praiaReferencia.trim());
+      }
+    });
+    return Array.from(set).sort((a, b) => a.localeCompare(b, "pt-BR"));
+  }, [onlineVendors]);
+
+  const filteredVendors = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return onlineVendors.filter((v) => {
+      const matchesPraia =
+        selectedPraia === "todas" ||
+        (v.praiaReferencia || "").trim().toLowerCase() === selectedPraia.toLowerCase();
+      if (!matchesPraia) return false;
+      if (!q) return true;
+      return (
+        v.nome.toLowerCase().includes(q) ||
+        (v.praiaReferencia || "").toLowerCase().includes(q) ||
+        v.categorias.some((c) => c.toLowerCase().includes(q))
+      );
+    });
+  }, [onlineVendors, selectedPraia, query]);
+
+  const categorias = useMemo(() => {
+    return rawCategorias.map((cat) => {
+      const count = filteredVendors.filter((v) =>
+        v.categorias.some((pc) => matchesMacroCategory(pc, cat.nome, cat.slug)),
+      ).length;
+      return { ...cat, count };
+    });
+  }, [rawCategorias, filteredVendors]);
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -217,11 +270,73 @@ const AmbulantesDiscoveryPage = () => {
         )}
       </div>
 
-      {/* Category grid */}
+      {/* Controls: Lista / Mapa toggle + Filtro por Praia */}
+      <div className="mt-4 flex flex-wrap items-center justify-between gap-2.5">
+        <div
+          className="inline-flex rounded-xl p-1 border border-white/10"
+          style={{ background: "rgba(255,255,255,0.05)" }}
+        >
+          <button
+            type="button"
+            data-testid="ambulantes-view-list"
+            onClick={() => setViewMode("lista")}
+            className={`px-3 py-1.5 rounded-lg font-sans text-xs font-bold inline-flex items-center gap-1.5 border-0 cursor-pointer transition-colors ${
+              viewMode === "lista"
+                ? "bg-[#00E676] text-[#09090B]"
+                : "bg-transparent text-white/70 hover:text-white"
+            }`}
+          >
+            <List size={14} />
+            <span>Lista</span>
+          </button>
+          <button
+            type="button"
+            data-testid="ambulantes-view-map"
+            onClick={() => setViewMode("mapa")}
+            className={`px-3 py-1.5 rounded-lg font-sans text-xs font-bold inline-flex items-center gap-1.5 border-0 cursor-pointer transition-colors ${
+              viewMode === "mapa"
+                ? "bg-[#00E676] text-[#09090B]"
+                : "bg-transparent text-white/70 hover:text-white"
+            }`}
+          >
+            <MapIcon size={14} />
+            <span>Mapa</span>
+          </button>
+        </div>
+
+        <select
+          aria-label="Filtrar por praia"
+          data-testid="ambulantes-beach-filter"
+          value={selectedPraia}
+          onChange={(e) => setSelectedPraia(e.target.value)}
+          className="h-9 rounded-xl px-3 font-sans text-xs font-semibold text-white outline-none cursor-pointer"
+          style={{
+            background: "rgba(255,255,255,0.08)",
+            border: "1px solid rgba(255,255,255,0.14)",
+          }}
+        >
+          <option value="todas" className="bg-[#0B1B3E] text-white">
+            Todas as praias
+          </option>
+          {availablePraias.map((praia) => (
+            <option key={praia} value={praia} className="bg-[#0B1B3E] text-white">
+              {praia}
+            </option>
+          ))}
+        </select>
+      </div>
+
+      {/* Category grid OR Live Google Maps View */}
       {loading ? (
         <div className="mt-16 text-center text-white/50 font-sans text-[14px]">
           Buscando categorias na região...
         </div>
+      ) : viewMode === "mapa" ? (
+        <AmbulantesLiveMapView
+          center={userCoords}
+          vendors={filteredVendors}
+          onOpenVendor={(sid) => navigate(`/app/ambulantes/${sid}`)}
+        />
       ) : filtered.length === 0 ? (
         <div className="mt-16 flex flex-col items-center text-center">
           <ShoppingBag size={40} color="rgba(255,255,255,0.28)" />
