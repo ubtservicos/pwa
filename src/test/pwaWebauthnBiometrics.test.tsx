@@ -102,9 +102,10 @@ describe("v1.20.0 — PWA WebAuthn / Passkeys Biometrics (Login, Config & Migrat
     mockDeleteCred.mockResolvedValue({ error: null });
   });
 
-  it("1. Login.tsx remove definitivamente o aviso falso 'Biometria disponível no app instalado' e aciona WebAuthn + verifyOtp com redirecionamento", async () => {
+  it("1. Login.tsx remove definitivamente o aviso falso 'Biometria disponível no app instalado' e 'Receber link por SMS', e aciona WebAuthn + verifyOtp com redirecionamento", async () => {
     const loginSrc = fs.readFileSync(path.resolve(process.cwd(), "src/pages/Login.tsx"), "utf8");
     expect(loginSrc).not.toContain("Biometria disponível no app instalado");
+    expect(loginSrc).not.toContain("Receber link por SMS");
 
     mockPlatformBiometrics(true);
 
@@ -154,6 +155,9 @@ describe("v1.20.0 — PWA WebAuthn / Passkeys Biometrics (Login, Config & Migrat
       </MemoryRouter>,
     );
 
+    expect(screen.queryByText(/Receber link por SMS/i)).toBeNull();
+    expect(screen.getByTestId("login-biometrics-btn")).toBeTruthy();
+
     fireEvent.click(screen.getByTestId("login-biometrics-btn"));
 
     await waitFor(() => {
@@ -196,6 +200,9 @@ describe("v1.20.0 — PWA WebAuthn / Passkeys Biometrics (Login, Config & Migrat
         <Login />
       </MemoryRouter>,
     );
+
+    expect(screen.queryByText(/Receber link por SMS/i)).toBeNull();
+    expect(screen.getByTestId("login-biometrics-btn")).toBeTruthy();
 
     fireEvent.click(screen.getByTestId("login-biometrics-btn"));
 

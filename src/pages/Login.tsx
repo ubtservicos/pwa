@@ -1,4 +1,4 @@
-import { AlertCircle, Eye, EyeOff, Fingerprint, Lock, LogIn, Mail, MessageSquare } from "lucide-react";
+import { AlertCircle, Eye, EyeOff, Fingerprint, Lock, LogIn, Mail } from "lucide-react";
 import { FormEvent, useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import AuthTopBar from "@/components/auth/AuthTopBar";
@@ -284,12 +284,6 @@ const Login = () => {
           >
             <Fingerprint size={20} className="text-green" />
             {biometricLoading ? "Validando biometria..." : "Acessar com biometria"}
-          </GhostButton>
-          <GhostButton
-            onClick={() => showToast("Link enviado para o número cadastrado")}
-          >
-            <MessageSquare size={20} className="text-white/45" />
-            Receber link por SMS
           </GhostButton>
         </div>
 

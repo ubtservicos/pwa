@@ -1027,3 +1027,9 @@ Na **Fase 3**, o motor financeiro e o webhook de liquidação consultarão `publ
     - **Frontend (`src/lib/webauthnBiometrics.ts`, `Login.tsx`, `ConfigIndexPage.tsx`, `BiometricsSettingsCard.tsx`, `SouFundadorPage.tsx`):** removido definitivamente o aviso `"Biometria disponível no app instalado"`; login biométrico aciona Digital/Face ID nativos e conclui sessão via `supabase.auth.verifyOtp({ token_hash, type: 'magiclink' })`; gerenciamento de aparelhos vinculados (ativar/remover) em Configurações + banner discreto pós-login em `/sou-fundador`.
     - **Service Worker PWA:** `CACHE_VERSION` atualizado para `ubt-v7-prod-20261204` (`/sw.js?v=20261204_v7`) com auto-update seguro.
   - **Validação & Release (`v1.20.0-restore-navbottom-and-pwa-webauthn-biometrics`):** nova suíte `src/test/pwaWebauthnBiometrics.test.tsx` (`4/4` PASS) + `src/test/cocoWizardMultiselectAndGpsModal.test.tsx` (`5/5` PASS); `npx tsc --noEmit`, `npx vitest run --maxWorkers=4`, `npm run build` e varredura de segredos verdes; promovido via fast-forward `main` → `prod`.
+
+
+- **2026-12-04 (`v1.20.1-remove-login-sms-link` — Remoção do Botão/Fluxo "Receber link por SMS" na Tela de Login + Bump do Service Worker para `v8`):**
+  - **Login limpo (`src/pages/Login.tsx`):** removido o botão **"Receber link por SMS"** e o import órfão `MessageSquare`, mantendo apenas E-mail, Senha, "Esqueci minha senha", "Entrar", divisor "ou", **"Acessar com biometria"** e rodapé "Não tem conta? Cadastre-se".
+  - **PWA Service Worker:** `CACHE_VERSION` atualizado para `ubt-v8-prod-20261204` (`public/sw.js`) e registro `/sw.js?v=20261204_v8` (`index.html`).
+  - **Validação & Release (`v1.20.1-remove-login-sms-link`):** asserção explícita adicionada em `src/test/pwaWebauthnBiometrics.test.tsx`; `npx tsc --noEmit`, `npx vitest run --maxWorkers=4`, `npm run build` e varredura de segredos verdes; promovido via fast-forward `main` → `prod`.
