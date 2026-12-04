@@ -296,4 +296,92 @@ describe("v1.19.1 — Coco 5-step clickable modal, multiselect, standardized tab
     fireEvent.click(submitBtn);
     expect(onSubmit).toHaveBeenCalledTimes(1);
   });
+
+  it("5. (v1.19.3) Hierarquia estrita de z-index: BottomNav (50) < CocoCollectionWizardModal (10050) < GpsAddressNumberModal (10100) < Manual de Descarte (10200), + auto-update PWA SW", () => {
+    const bottomNavSrc = fs.readFileSync(
+      path.resolve(process.cwd(), "src/components/app/BottomNav.tsx"),
+      "utf8",
+    );
+    const bottomNavLightSrc = fs.readFileSync(
+      path.resolve(process.cwd(), "src/components/prestador/BottomNavLight.tsx"),
+      "utf8",
+    );
+    const cocoPageSrc = fs.readFileSync(
+      path.resolve(process.cwd(), "src/pages/CocoPage.tsx"),
+      "utf8",
+    );
+
+    const extractZ = (src: string, pattern: RegExp) => {
+      const m = src.match(pattern);
+      return m ? Number(m[1]) : NaN;
+    };
+
+    const bottomNavZ = extractZ(bottomNavSrc, /zIndex:\s*(\d+)/);
+    const bottomNavLightZ = extractZ(bottomNavLightSrc, /zIndex:\s*(\d+)/);
+    const manualDicaZ = extractZ(cocoPageSrc, /data-testid="coco-material-dica-modal"[\s\S]{0,200}?zIndex:\s*(\d+)/);
+
+    render(
+      <>
+        <CocoCollectionWizardModal
+          isOpen
+          onClose={vi.fn()}
+          materiaisSel={["plastico"]}
+          onToggleMaterial={vi.fn()}
+          dicasMateriais={{}}
+          onOpenMaterialDica={vi.fn()}
+          quantidadesSel={[]}
+          onToggleQuantidade={vi.fn()}
+          quantidadeExtra=""
+          onChangeQuantidadeExtra={vi.fn()}
+          localColeta=""
+          onChangeLocalColeta={vi.fn()}
+          localObservacao=""
+          onChangeLocalObservacao={vi.fn()}
+          embalagensSel={[]}
+          onToggleEmbalagem={vi.fn()}
+          fotoFile={null}
+          fotoPreviewUrl={null}
+          uploadingPhoto={false}
+          onSelectPhotoFile={vi.fn()}
+          endereco="Rua A, 10"
+          onChangeEndereco={vi.fn()}
+          locatingGps={false}
+          onRequestGps={vi.fn()}
+          matchedBairroAgenda={null}
+          isBairroHoje={false}
+          submitting={false}
+          onSubmit={vi.fn()}
+        />
+        <GpsAddressNumberModal
+          isOpen
+          initialAddress="Rua A, Itaguá, Ubatuba - SP"
+          onClose={vi.fn()}
+          onConfirm={vi.fn()}
+        />
+      </>,
+    );
+
+    const wizardZ = Number(screen.getByTestId("coco-wizard-modal").style.zIndex);
+    const gpsZ = Number(screen.getByTestId("gps-address-number-modal").style.zIndex);
+
+    expect(bottomNavZ).toBe(50);
+    expect(bottomNavLightZ).toBe(50);
+    expect(wizardZ).toBe(10050);
+    expect(gpsZ).toBe(10100);
+    expect(manualDicaZ).toBe(10200);
+
+    expect(wizardZ).toBeGreaterThan(bottomNavZ);
+    expect(wizardZ).toBeGreaterThan(bottomNavLightZ);
+    expect(gpsZ).toBeGreaterThan(wizardZ);
+    expect(manualDicaZ).toBeGreaterThan(gpsZ);
+
+    // Verifica auto-update PWA no sw.js e index.html
+    const swSrc = fs.readFileSync(path.resolve(process.cwd(), "public/sw.js"), "utf8");
+    const indexHtmlSrc = fs.readFileSync(path.resolve(process.cwd(), "index.html"), "utf8");
+    expect(swSrc).toContain("skipWaiting");
+    expect(swSrc).toContain("clients.claim");
+    expect(swSrc).toContain("caches.delete");
+    expect(indexHtmlSrc).toContain("controllerchange");
+    expect(indexHtmlSrc).toContain("updateViaCache: 'none'");
+  });
 });

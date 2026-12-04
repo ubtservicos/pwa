@@ -1567,12 +1567,13 @@ const CocoPage = () => {
       {/* Educational Material Guide Modal */}
       {activeMaterialDica && (
         <div
+          data-testid="coco-material-dica-modal"
           role="dialog"
           aria-modal="true"
           style={{
             position: "fixed",
             inset: 0,
-            zIndex: 9999,
+            zIndex: 10200,
             background: "rgba(0,0,0,0.75)",
             backdropFilter: "blur(8px)",
             display: "flex",

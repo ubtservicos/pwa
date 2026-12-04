@@ -148,7 +148,8 @@ export function GpsAddressNumberModal({
   const modalContent = (
     <div
       data-testid="gps-address-number-modal"
-      className="fixed inset-0 z-[2200] flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm"
+      className="fixed inset-0 z-[10100] flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm"
+      style={{ zIndex: 10100 }}
       role="dialog"
       aria-modal="true"
       aria-labelledby="gps-modal-title"

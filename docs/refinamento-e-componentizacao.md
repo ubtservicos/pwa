@@ -1001,3 +1001,16 @@ Na **Fase 3**, o motor financeiro e o webhook de liquidação consultarão `publ
     - Rótulos curtos sem truncamento nas 5 pílulas superiores (`Material`, `Qtd.`, `Local`, `Embalagem`, `Endereço` em `text-[9px] sm:text-[10px] whitespace-nowrap`).
     - Resumo da Etapa 5 (e botão da câmera na Etapa 4) exibindo **`Foto anexada`** em vez do nome bruto longo do arquivo da câmera.
   - **Validação & Release (`v1.19.2-coco-wizard-footer-nav-and-concluir-cta`):** suíte `src/test/cocoWizardMultiselectAndGpsModal.test.tsx` expandida para `4/4` PASS (`55/55` arquivos, `421/421` testes PASS); `npx tsc --noEmit`, `npx vitest run --maxWorkers=4`, `npm run build` e varredura de segredos verdes; promovido via fast-forward `main` → `prod`.
+
+
+- **2026-12-04 (`v1.19.3-fix-coco-wizard-zindex-above-navbottom` — Correção Definitiva de Camada `z-index` Acima da `BottomNav` + Auto-Update Seguro do Cache PWA):**
+  - **Causa Raiz Corrigida (`BottomNav.tsx` e `BottomNavLight.tsx`):** ambas as barras inferiores possuíam `style={{ zIndex: 9999 }}` inline, sobrepondo os ~64px do footer fixo do `CocoCollectionWizardModal` (`z-[1500]`).
+  - **Hierarquia Inquebrável de `z-index`:**
+    - `BottomNav.tsx` e `BottomNavLight.tsx`: reduzidos para `zIndex: 50` (`z-50`).
+    - `CocoCollectionWizardModal.tsx` (via `createPortal` em `document.body`): elevado para `z-[10050]` (`style={{ zIndex: 10050 }}`), com footer `pb-[calc(1rem+env(safe-area-inset-bottom))]` e botões **`← Voltar`**, **`Próximo →`** e **`Concluir`** em `min-h-[48px]`.
+    - `GpsAddressNumberModal.tsx` (via `createPortal` em `document.body`): elevado para `z-[10100]` (`style={{ zIndex: 10100 }}`).
+    - Manual de Descarte `(i)` em `CocoPage.tsx`: elevado para `zIndex: 10200`.
+  - **Auto-Update do Cache PWA (`public/sw.js` e `index.html`):**
+    - `CACHE_VERSION` atualizado para `'ubt-v6-prod-20261204'` (purga automática de caches antigos em `activate`, com `skipWaiting()` e `clients.claim()` ativos).
+    - `index.html` atualizado para `/sw.js?v=20261204_v6` (`updateViaCache: 'none'`) + listener seguro de `controllerchange` (com guarda `hadController && !swRefreshing` para evitar loop) e `reg.update()` automático no `visibilitychange` ao reabrir o PWA instalado.
+  - **Validação & Release (`v1.19.3-fix-coco-wizard-zindex-above-navbottom`):** suíte `src/test/cocoWizardMultiselectAndGpsModal.test.tsx` expandida para `5/5` PASS (`55/55` arquivos, `422/422` testes PASS); `npx tsc --noEmit`, `npx vitest run --maxWorkers=4`, `npm run build` e varredura de segredos verdes; promovido via fast-forward `main` → `prod`.

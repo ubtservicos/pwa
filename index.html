@@ -23,10 +23,25 @@
     <meta http-equiv="Expires" content="0" />
     <script>
       if ('serviceWorker' in navigator) {
+        let swRefreshing = false;
+        const hadController = Boolean(navigator.serviceWorker.controller);
+
+        navigator.serviceWorker.addEventListener('controllerchange', () => {
+          if (hadController && !swRefreshing) {
+            swRefreshing = true;
+            window.location.reload();
+          }
+        });
+
         window.addEventListener('load', () => {
-          navigator.serviceWorker.register('/sw.js?v=20261028_v5', { updateViaCache: 'none' })
+          navigator.serviceWorker.register('/sw.js?v=20261204_v6', { updateViaCache: 'none' })
             .then(reg => {
               try { reg.update(); } catch (e) {}
+              document.addEventListener('visibilitychange', () => {
+                if (document.visibilityState === 'visible') {
+                  try { reg.update(); } catch (e) {}
+                }
+              });
             })
             .catch(err => {
               console.error('ServiceWorker registration failed: ', err);

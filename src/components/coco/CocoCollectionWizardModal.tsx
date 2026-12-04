@@ -152,7 +152,8 @@ export function CocoCollectionWizardModal({
   const modalContent = (
     <div
       data-testid="coco-wizard-modal"
-      className="fixed inset-0 z-[1500] flex items-end sm:items-center justify-center bg-black/80 backdrop-blur-sm sm:p-4"
+      className="fixed inset-0 z-[10050] flex items-end sm:items-center justify-center bg-black/80 backdrop-blur-sm sm:p-4"
+      style={{ zIndex: 10050 }}
       role="dialog"
       aria-modal="true"
       aria-label="Agendar coleta seletiva em 5 etapas"
@@ -645,14 +646,14 @@ export function CocoCollectionWizardModal({
         {/* Fixed Footer Navigation (always visible above nav-bottom) */}
         <div
           data-testid="coco-wizard-footer"
-          className="shrink-0 border-t border-zinc-800 bg-[#09090B]/95 px-4 pt-3 pb-[calc(0.875rem+env(safe-area-inset-bottom))] flex items-center justify-between gap-3"
+          className="shrink-0 border-t border-zinc-800 bg-[#09090B]/95 px-4 pt-3 pb-[calc(1rem+env(safe-area-inset-bottom))] flex items-center justify-between gap-3"
         >
           <button
             type="button"
             data-testid="coco-wizard-prev-btn"
             disabled={step === 1}
             onClick={() => setStep((s) => Math.max(1, s - 1))}
-            className="h-11 px-4 rounded-xl bg-zinc-900 border border-zinc-700 hover:border-zinc-500 text-zinc-200 text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed"
+            className="min-h-[48px] px-4 rounded-xl bg-zinc-900 border border-zinc-700 hover:border-zinc-500 text-zinc-200 text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed"
           >
             <ArrowLeft className="w-4 h-4 shrink-0" />
             <span>Voltar</span>
@@ -663,7 +664,7 @@ export function CocoCollectionWizardModal({
               type="button"
               data-testid="coco-wizard-next-btn"
               onClick={() => setStep((s) => Math.min(5, s + 1))}
-              className="flex-1 h-11 px-5 rounded-xl bg-[#00E676] hover:bg-[#00d36b] text-[#09090B] font-display text-xs font-extrabold uppercase tracking-wider inline-flex items-center justify-center gap-1.5 cursor-pointer border-0"
+              className="flex-1 min-h-[48px] px-5 rounded-xl bg-[#00E676] hover:bg-[#00d36b] text-[#09090B] font-display text-xs font-extrabold uppercase tracking-wider inline-flex items-center justify-center gap-1.5 cursor-pointer border-0"
             >
               <span>Próximo</span>
               <ArrowRight className="w-4 h-4 shrink-0" />
@@ -674,7 +675,7 @@ export function CocoCollectionWizardModal({
               data-testid="coco-wizard-submit-btn"
               disabled={!endereco.trim() || submitting || uploadingPhoto}
               onClick={onSubmit}
-              className="flex-1 h-11 px-5 rounded-xl bg-[#00E676] hover:bg-[#00d36b] text-[#09090B] font-display text-xs font-extrabold uppercase tracking-wider inline-flex items-center justify-center gap-2 cursor-pointer border-0 disabled:opacity-45 disabled:cursor-not-allowed"
+              className="flex-1 min-h-[48px] px-5 rounded-xl bg-[#00E676] hover:bg-[#00d36b] text-[#09090B] font-display text-xs font-extrabold uppercase tracking-wider inline-flex items-center justify-center gap-2 cursor-pointer border-0 disabled:opacity-45 disabled:cursor-not-allowed"
             >
               {submitting || uploadingPhoto ? (
                 <Loader2 className="w-4 h-4 animate-spin shrink-0" />
