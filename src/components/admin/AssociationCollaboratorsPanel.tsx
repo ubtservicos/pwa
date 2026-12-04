@@ -36,6 +36,9 @@ export interface CollaboratorRow {
   cpf: string | null;
   telefone: string;
   role: AssociationRole;
+  associacao_id?: string | null;
+  associacao_nome?: string | null;
+  kyc_status?: string | null;
   created_at: string;
 }
 
@@ -111,6 +114,33 @@ function roleBadgeStyle(role: AssociationRole): string {
   return "bg-zinc-800 text-zinc-200 border-zinc-700";
 }
 
+function kycStatusMeta(raw?: string | null): { label: string; className: string } | null {
+  const norm = String(raw || "").trim().toLowerCase();
+  if (!norm) return null;
+  if (norm === "approved" || norm === "aprovado") {
+    return {
+      label: "KYC Aprovado",
+      className: "bg-[#00E676]/12 text-[#00E676] border-[#00E676]/30",
+    };
+  }
+  if (norm === "pending" || norm === "pendente" || norm === "em_analise") {
+    return {
+      label: "KYC Pendente",
+      className: "bg-amber-500/12 text-amber-300 border-amber-500/30",
+    };
+  }
+  if (norm === "rejected" || norm === "rejeitado") {
+    return {
+      label: "KYC Rejeitado",
+      className: "bg-rose-500/12 text-rose-300 border-rose-500/30",
+    };
+  }
+  return {
+    label: `KYC: ${raw}`,
+    className: "bg-zinc-800 text-zinc-300 border-zinc-700",
+  };
+}
+
 export function AssociationCollaboratorsPanel({
   categoria,
   title,
@@ -159,16 +189,20 @@ export function AssociationCollaboratorsPanel({
   }, [perms.assignableRoles, newRole]);
 
   const fetchCollaborators = useCallback(
-    async (assocOverride?: string) => {
+    async (assocOverride?: string | null) => {
       setLoading(true);
       setErrorMsg(null);
       try {
-        const targetId = perms.scopedAssociationId || assocOverride || selectedAssocId || null;
+        const rawTarget =
+          perms.scopedAssociationId ||
+          (assocOverride !== undefined ? assocOverride : selectedAssocId) ||
+          null;
+        const targetId = rawTarget && String(rawTarget).trim() !== "" ? rawTarget : null;
         const { data, error } = await (supabase as any).rpc(
           "admin_list_association_collaborators",
           {
             p_categoria: categoria,
-            p_associacao_id: targetId || null,
+            p_associacao_id: targetId,
           },
         );
         if (error) throw error;
@@ -189,7 +223,7 @@ export function AssociationCollaboratorsPanel({
         setCollaborators(collabs);
         setUnlinkRequests(unlinks);
 
-        if (assoc?.id && !selectedAssocId) {
+        if (assoc?.id && !selectedAssocId && assocOverride === undefined) {
           setSelectedAssocId(assoc.id);
         }
       } catch (err: any) {
@@ -207,9 +241,11 @@ export function AssociationCollaboratorsPanel({
     }
   }, [perms.loading, fetchCollaborators]);
 
+  const targetAssocForAdd = activeAssoc || (options.length > 0 ? options[0] : null);
+
   const handleSearchUsers = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
-    if (!activeAssoc?.id) return;
+    if (!targetAssocForAdd?.id) return;
     if (searchQuery.trim().length < 2) {
       toast.error("Digite pelo menos 2 caracteres (nome, e-mail ou CPF) para buscar.");
       return;
@@ -221,7 +257,7 @@ export function AssociationCollaboratorsPanel({
         "admin_search_users_for_association",
         {
           p_query: searchQuery.trim(),
-          p_associacao_id: activeAssoc.id,
+          p_associacao_id: targetAssocForAdd.id,
         },
       );
       if (error) throw error;
@@ -234,7 +270,7 @@ export function AssociationCollaboratorsPanel({
   };
 
   const handleAddCollaborator = async () => {
-    if (!activeAssoc?.id || !selectedCandidate) return;
+    if (!targetAssocForAdd?.id || !selectedCandidate) return;
     setSavingAdd(true);
     setConflict(null);
     try {
@@ -242,7 +278,7 @@ export function AssociationCollaboratorsPanel({
         "admin_upsert_association_membership",
         {
           p_user_id: selectedCandidate.id,
-          p_associacao_id: activeAssoc.id,
+          p_associacao_id: targetAssocForAdd.id,
           p_role: newRole,
         },
       );
@@ -253,8 +289,8 @@ export function AssociationCollaboratorsPanel({
           current_membership_id: String(data.current_membership_id),
           current_associacao_id: String(data.current_associacao_id),
           current_associacao_nome: String(data.current_associacao_nome || "outra associação"),
-          target_associacao_id: String(data.target_associacao_id || activeAssoc.id),
-          target_associacao_nome: String(data.target_associacao_nome || activeAssoc.nome),
+          target_associacao_id: String(data.target_associacao_id || targetAssocForAdd.id),
+          target_associacao_nome: String(data.target_associacao_nome || targetAssocForAdd.nome),
           categoria: String(data.categoria || categoria),
           message: String(data.message),
         });
@@ -268,7 +304,7 @@ export function AssociationCollaboratorsPanel({
       setSearchQuery("");
       setSearchResults([]);
       setShowAddBox(false);
-      await fetchCollaborators(activeAssoc.id);
+      await fetchCollaborators(selectedAssocId || null);
     } catch (err: any) {
       toast.error(err?.message || "Não foi possível vincular o colaborador.");
     } finally {
@@ -293,7 +329,7 @@ export function AssociationCollaboratorsPanel({
           : `Pedido de desvinculação de ${conflict.current_associacao_nome} enviado com sucesso!`,
       );
       setConflict(null);
-      await fetchCollaborators(activeAssoc?.id);
+      await fetchCollaborators(selectedAssocId || null);
     } catch (err: any) {
       toast.error(err?.message || "Erro ao solicitar desvinculação.");
     } finally {
@@ -302,17 +338,18 @@ export function AssociationCollaboratorsPanel({
   };
 
   const handleRoleChange = async (row: CollaboratorRow, nextRole: AssociationRole) => {
-    if (!activeAssoc?.id || nextRole === row.role) return;
+    const rowAssocId = row.associacao_id ?? activeAssoc?.id ?? null;
+    if (!rowAssocId || nextRole === row.role) return;
     setBusyId(row.membership_id);
     try {
       const { error } = await (supabase as any).rpc("admin_upsert_association_membership", {
         p_user_id: row.user_id,
-        p_associacao_id: activeAssoc.id,
+        p_associacao_id: rowAssocId,
         p_role: nextRole,
       });
       if (error) throw error;
       toast.success(`Papel de ${row.nome} atualizado para ${ASSOCIATION_ROLE_LABELS[nextRole]}.`);
-      await fetchCollaborators(activeAssoc.id);
+      await fetchCollaborators(selectedAssocId || null);
     } catch (err: any) {
       toast.error(err?.message || "Erro ao atualizar papel do colaborador.");
     } finally {
@@ -328,7 +365,7 @@ export function AssociationCollaboratorsPanel({
       });
       if (error) throw error;
       toast.success(`Vínculo de ${row.nome} removido.`);
-      await fetchCollaborators(activeAssoc?.id);
+      await fetchCollaborators(selectedAssocId || null);
     } catch (err: any) {
       toast.error(err?.message || "Erro ao remover colaborador.");
     } finally {
@@ -349,7 +386,7 @@ export function AssociationCollaboratorsPanel({
           ? `Desvinculação de ${req.user_nome} aprovada com sucesso!`
           : `Pedido de desvinculação de ${req.user_nome} rejeitado.`,
       );
-      await fetchCollaborators(activeAssoc?.id);
+      await fetchCollaborators(selectedAssocId || null);
     } catch (err: any) {
       toast.error(err?.message || "Erro ao resolver pedido de desvinculação.");
     } finally {
@@ -362,7 +399,7 @@ export function AssociationCollaboratorsPanel({
     [unlinkRequests],
   );
 
-  const canSwitchAssociations = !perms.scopedAssociationId && options.length > 1;
+  const canSwitchAssociations = !perms.scopedAssociationId && options.length > 0;
   const currentUserId = perms.context?.user_id || "";
 
   return (
@@ -407,10 +444,11 @@ export function AssociationCollaboratorsPanel({
               onChange={(e) => {
                 const nextId = e.target.value;
                 setSelectedAssocId(nextId);
-                void fetchCollaborators(nextId);
+                void fetchCollaborators(nextId || null);
               }}
               className="h-10 px-3 rounded-xl bg-[#09090B] border border-zinc-700 focus:border-[#00E676] text-xs font-semibold text-zinc-100 outline-none"
             >
+              <option value="">Todas (incl. sem associação)</option>
               {options.map((opt) => (
                 <option key={opt.id} value={opt.id}>
                   {opt.nome}
@@ -431,7 +469,7 @@ export function AssociationCollaboratorsPanel({
 
           <button
             type="button"
-            onClick={() => void fetchCollaborators(activeAssoc?.id)}
+            onClick={() => void fetchCollaborators(selectedAssocId || null)}
             disabled={loading}
             aria-label="Atualizar lista"
             className="h-10 px-3 rounded-xl bg-[#09090B] hover:bg-zinc-900 border border-zinc-800 text-zinc-300 inline-flex items-center gap-1.5 text-xs font-semibold cursor-pointer"
@@ -440,7 +478,7 @@ export function AssociationCollaboratorsPanel({
             <span>Atualizar</span>
           </button>
 
-          {perms.canManageCollaborators && activeAssoc && (
+          {perms.canManageCollaborators && targetAssocForAdd && (
             <button
               type="button"
               data-testid="add-collaborator-toggle-btn"
@@ -458,7 +496,7 @@ export function AssociationCollaboratorsPanel({
       </div>
 
       {/* Formulário de adição de colaborador */}
-      {showAddBox && perms.canManageCollaborators && activeAssoc && (
+      {showAddBox && perms.canManageCollaborators && targetAssocForAdd && (
         <div
           data-testid="add-collaborator-box"
           className="rounded-3xl bg-[#121215] border border-[#00E676]/35 p-5 space-y-4"
@@ -467,7 +505,7 @@ export function AssociationCollaboratorsPanel({
             <div className="flex items-center gap-2">
               <UserPlus className="w-4 h-4 text-[#00E676]" />
               <h2 className="font-display text-sm font-extrabold text-white m-0">
-                Vincular Usuário à Associação {activeAssoc.nome}
+                Vincular Usuário à Associação {targetAssocForAdd.nome}
               </h2>
             </div>
             <button
@@ -687,6 +725,7 @@ export function AssociationCollaboratorsPanel({
                   <th className="py-3 px-4">Nome</th>
                   <th className="py-3 px-4">Contato</th>
                   <th className="py-3 px-4">CPF</th>
+                  <th className="py-3 px-4">Vínculo / KYC</th>
                   <th className="py-3 px-4">Papel</th>
                   <th className="py-3 px-4">Desde</th>
                   {perms.canManageCollaborators && <th className="py-3 px-4 text-right">Ações</th>}
@@ -697,8 +736,13 @@ export function AssociationCollaboratorsPanel({
                   .filter((c) => roleFilter === "todos" || c.role === roleFilter)
                   .map((row) => {
                   const isSelf = row.user_id === currentUserId;
+                  const isUnlinked = row.associacao_id === null;
+                  const rowAssocId = row.associacao_id ?? activeAssoc?.id ?? null;
+                  const rowAssocName = row.associacao_nome || (!isUnlinked ? activeAssoc?.nome : null);
+                  const kycMeta = kycStatusMeta(row.kyc_status);
                   const canEditRow =
                     perms.canManageCollaborators && perms.canManageRole(row.role) && !isSelf;
+                  const canChangeRoleOnRow = canEditRow && Boolean(rowAssocId) && perms.assignableRoles.length > 1;
                   const isRowBusy = busyId === row.membership_id;
 
                   return (
@@ -727,7 +771,34 @@ export function AssociationCollaboratorsPanel({
                         {row.cpf || "—"}
                       </td>
                       <td className="py-3 px-4">
-                        {canEditRow && perms.assignableRoles.length > 1 ? (
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          {isUnlinked ? (
+                            <span
+                              data-testid={`collab-unlinked-badge-${row.user_id}`}
+                              className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-lg bg-[#09090B] border border-zinc-700 text-[11px] font-mono text-zinc-300"
+                            >
+                              Sem associação vinculada
+                            </span>
+                          ) : rowAssocName ? (
+                            <span className="inline-flex items-center gap-1.5 text-xs text-zinc-200 font-medium">
+                              <Building2 className="w-3.5 h-3.5 text-[#00E676] shrink-0" />
+                              <span className="truncate max-w-[180px]">{rowAssocName}</span>
+                            </span>
+                          ) : (
+                            <span className="text-xs text-zinc-500">—</span>
+                          )}
+                          {kycMeta && (
+                            <span
+                              data-testid={`collab-kyc-badge-${row.user_id}`}
+                              className={`inline-flex items-center px-2 py-0.5 rounded-md border text-[10px] font-mono font-semibold ${kycMeta.className}`}
+                            >
+                              {kycMeta.label}
+                            </span>
+                          )}
+                        </div>
+                      </td>
+                      <td className="py-3 px-4">
+                        {canChangeRoleOnRow ? (
                           <select
                             aria-label={`Alterar papel de ${row.nome}`}
                             data-testid={`collab-role-select-${row.user_id}`}

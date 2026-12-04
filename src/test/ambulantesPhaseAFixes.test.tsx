@@ -262,9 +262,10 @@ describe("v1.21.0 — Ambulantes Fase A: Schema Real, PIX, Rollback pedido_itens
     expect(catalogSrc).toContain("z-[1600]");
     expect(carrinhoSrc).toContain("z-[1600]");
     expect(catalogoVendorSrc).toContain("z-[1600]");
-    expect(discoverySrc).toContain("pb-28");
-    expect(catListSrc).toContain("pb-28");
-    expect(onlineSrc).toContain("pb-28");
+    expect(discoverySrc).toContain("safe-area-inset-bottom");
+    expect(catListSrc).toContain("safe-area-inset-bottom");
+    expect(onlineSrc).toContain("pb-32");
+    expect(onlineSrc).toContain("safe-area-inset-bottom");
     expect(appSrc).toContain('path="/admin/ambulantes/produtos"');
     expect(appSrc).toMatch(/path="\/admin\/ambulantes\/produtos"[^\n]+"associacao"/);
 

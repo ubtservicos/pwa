@@ -49,11 +49,11 @@ interface ActivePedido {
 const ACTIVE_STATUSES = ["pending", "confirmed", "preparing", "ready", "completed"] as const;
 
 const STATUS_BADGE: Record<string, { label: string; color: string; bg: string }> = {
-  pending: { label: "Novo Pedido", color: "#F5A623", bg: "rgba(245,166,35,0.16)" },
-  confirmed: { label: "Confirmado", color: "#0DB87E", bg: "rgba(13,184,126,0.16)" },
-  preparing: { label: "Em Preparo", color: "#38BDF8", bg: "rgba(56,189,248,0.16)" },
-  ready: { label: "Pronto", color: "#A78BFA", bg: "rgba(167,139,250,0.16)" },
-  completed: { label: "Aguardando Pgto", color: "#00FF66", bg: "rgba(0,255,102,0.16)" },
+  pending: { label: "Novo Pedido", color: "#FBBF24", bg: "rgba(251,191,36,0.14)" },
+  confirmed: { label: "Confirmado", color: "#00E676", bg: "rgba(0,230,118,0.14)" },
+  preparing: { label: "Em Preparo", color: "#38BDF8", bg: "rgba(56,189,248,0.14)" },
+  ready: { label: "Pronto", color: "#A78BFA", bg: "rgba(167,139,250,0.14)" },
+  completed: { label: "Aguardando Pgto", color: "#00E676", bg: "rgba(0,230,118,0.18)" },
 };
 
 export default function AmbulantesOnlinePage() {
@@ -333,7 +333,7 @@ export default function AmbulantesOnlinePage() {
 
   if (loading) {
     return (
-      <div className="min-h-[100svh] bg-[#0B1B3E] text-white/60 flex items-center justify-center font-sans text-sm">
+      <div className="min-h-dvh bg-[#09090B] text-zinc-400 flex items-center justify-center font-sans text-sm">
         Carregando painel do Ambulante...
       </div>
     );
@@ -343,8 +343,8 @@ export default function AmbulantesOnlinePage() {
 
   return (
     <div
-      className="min-h-[100svh] overflow-y-auto text-white p-5 pb-28"
-      style={{ background: "#0B1B3E" }}
+      data-testid="ambulantes-online-root"
+      className="min-h-dvh overflow-y-auto bg-[#09090B] text-white p-5 pb-32 pb-[calc(8rem+env(safe-area-inset-bottom))]"
     >
       <Toast message={toast} />
 
@@ -354,16 +354,16 @@ export default function AmbulantesOnlinePage() {
           type="button"
           onClick={() => navigate("/app/prestador/home")}
           aria-label="Voltar"
-          className="w-10 h-10 rounded-full bg-white/10 border-none text-white flex items-center justify-center cursor-pointer"
+          className="w-10 h-10 rounded-full bg-[#121215] border border-zinc-800 hover:border-zinc-700 text-white flex items-center justify-center cursor-pointer transition-colors"
         >
           <ArrowLeft size={20} />
         </button>
         <div className="flex-1 min-w-0">
-          <h1 className="font-display text-[18px] font-bold truncate">
+          <h1 className="font-display text-[18px] font-extrabold text-white truncate">
             {profile?.nome_comercial || "Painel Ambulante"}
           </h1>
-          <p className="font-sans text-[12px] text-white/60 flex items-center gap-1 truncate">
-            <MapPin size={12} color="#0DB87E" />
+          <p className="font-sans text-[12px] text-zinc-400 flex items-center gap-1 truncate">
+            <MapPin size={12} className="text-[#00E676] shrink-0" />
             {[profile?.praia_referencia, profile?.ponto_referencia].filter(Boolean).join(" • ") ||
               "Ubatuba, SP"}
           </p>
@@ -371,7 +371,7 @@ export default function AmbulantesOnlinePage() {
         <button
           type="button"
           onClick={() => navigate("/app/prestador/ambulantes/cardapio")}
-          className="px-3 py-2 rounded-xl bg-white/10 border border-white/15 font-sans text-[12px] font-semibold text-white cursor-pointer"
+          className="px-3.5 py-2 rounded-xl bg-[#121215] hover:bg-[#18181B] border border-zinc-800 hover:border-[#00E676]/50 font-sans text-[12px] font-bold text-white cursor-pointer transition-colors"
         >
           Cardápio
         </button>
@@ -379,23 +379,17 @@ export default function AmbulantesOnlinePage() {
 
       {/* KYC Gate Banner if not approved */}
       {!isKycApproved && (
-        <section
-          className="mt-5 rounded-2xl p-4 flex items-start gap-3"
-          style={{
-            background: "rgba(245,166,35,0.12)",
-            border: "1px solid rgba(245,166,35,0.35)",
-          }}
-        >
-          <ShieldAlert size={22} color="#F5A623" className="shrink-0 mt-0.5" />
+        <section className="mt-5 rounded-2xl p-4 flex items-start gap-3 bg-amber-500/10 border border-amber-500/35">
+          <ShieldAlert size={22} className="text-amber-400 shrink-0 mt-0.5" />
           <div className="flex-1">
-            <h2 className="font-display text-[15px] font-bold text-[#F5A623]">
+            <h2 className="font-display text-[15px] font-bold text-amber-300">
               {profile?.kyc_status === "pending"
                 ? "Cadastro KYC em análise"
                 : profile?.kyc_status === "rejected"
                   ? "Cadastro KYC precisa de revisão"
                   : "Complete seu cadastro KYC"}
             </h2>
-            <p className="font-sans text-[12px] text-white/80 mt-1">
+            <p className="font-sans text-[12px] text-zinc-300 mt-1">
               Para ficar online e receber pedidos na praia, seu KYC de identidade precisa estar aprovado.
             </p>
             <button
@@ -407,7 +401,7 @@ export default function AmbulantesOnlinePage() {
                     : "/app/prestador/ambulantes/onboarding",
                 )
               }
-              className="mt-3 px-4 py-2 rounded-xl bg-[#F5A623] text-black font-display font-bold text-[12px] border-none cursor-pointer"
+              className="mt-3 px-4 py-2 rounded-xl bg-amber-400 text-[#09090B] font-display font-extrabold text-[12px] border-none cursor-pointer"
             >
               {profile?.kyc_status === "pending" ? "Ver status do KYC" : "Completar KYC agora"}
             </button>
@@ -417,24 +411,26 @@ export default function AmbulantesOnlinePage() {
 
       {/* Online Toggle Card */}
       <section
-        className="mt-5 rounded-2xl p-5 flex items-center justify-between gap-4"
-        style={{
-          background: isOnline ? "rgba(13,184,126,0.16)" : "rgba(255,255,255,0.06)",
-          border: `1.5px solid ${isOnline ? "#0DB87E" : "rgba(255,255,255,0.10)"}`,
-        }}
+        className={`mt-5 rounded-2xl p-5 flex items-center justify-between gap-4 border transition-colors ${
+          isOnline
+            ? "bg-[#00E676]/12 border-[#00E676] shadow-[0_0_24px_rgba(0,230,118,0.12)]"
+            : "bg-[#121215] border-zinc-800"
+        }`}
       >
         <div>
           <span
-            className="inline-flex items-center gap-1.5 font-sans text-[11px] font-bold uppercase tracking-wider"
-            style={{ color: isOnline ? "#0DB87E" : "rgba(255,255,255,0.55)" }}
+            className={`inline-flex items-center gap-1.5 font-sans text-[11px] font-bold uppercase tracking-wider ${
+              isOnline ? "text-[#00E676]" : "text-zinc-400"
+            }`}
           >
             <span
-              className="w-2 h-2 rounded-full"
-              style={{ background: isOnline ? "#0DB87E" : "rgba(255,255,255,0.35)" }}
+              className={`w-2 h-2 rounded-full ${
+                isOnline ? "bg-[#00E676] shadow-[0_0_8px_#00E676]" : "bg-zinc-600"
+              }`}
             />
             {isOnline ? "Online · Visível aos clientes" : "Offline · Oculto na busca"}
           </span>
-          <p className="font-display text-[17px] font-bold mt-1">
+          <p className="font-display text-[17px] font-extrabold text-white mt-1">
             {isOnline ? "Recebendo pedidos na praia" : "Toque para iniciar vendas"}
           </p>
         </div>
@@ -443,13 +439,11 @@ export default function AmbulantesOnlinePage() {
           type="button"
           disabled={toggling || !isKycApproved}
           onClick={handleToggleOnline}
-          className="w-14 h-14 rounded-2xl border-none flex items-center justify-center shrink-0 transition-transform active:scale-95"
-          style={{
-            background: isOnline ? "#0DB87E" : "rgba(255,255,255,0.12)",
-            color: "#fff",
-            opacity: !isKycApproved ? 0.4 : 1,
-            cursor: !isKycApproved ? "not-allowed" : "pointer",
-          }}
+          className={`w-14 h-14 rounded-2xl border flex items-center justify-center shrink-0 transition-transform active:scale-95 ${
+            isOnline
+              ? "bg-[#00E676] border-[#00E676] text-[#09090B] shadow-[0_0_20px_rgba(0,230,118,0.35)]"
+              : "bg-[#18181B] border-zinc-700 text-white"
+          } ${!isKycApproved ? "opacity-40 cursor-not-allowed" : "cursor-pointer"}`}
           aria-label={isOnline ? "Ficar offline" : "Ficar online"}
         >
           <Power size={24} />
@@ -458,32 +452,26 @@ export default function AmbulantesOnlinePage() {
 
       {/* Real Today Metrics + Delivery Fee Quick Edit */}
       <section className="mt-4 grid grid-cols-2 gap-3">
-        <div
-          className="rounded-2xl p-4"
-          style={{ background: "rgba(255,255,255,0.06)", border: "1px solid rgba(255,255,255,0.09)" }}
-        >
-          <p className="font-sans text-[11px] text-white/55 uppercase tracking-wider">Hoje</p>
-          <p className="font-display text-[20px] font-extrabold text-[#0DB87E] mt-1">
+        <div className="rounded-2xl p-4 bg-[#121215] border border-zinc-800">
+          <p className="font-sans text-[11px] text-zinc-400 uppercase tracking-wider font-semibold">Hoje</p>
+          <p className="font-display text-[20px] font-black text-[#00E676] mt-1">
             R$ {todayStats.total.toFixed(2).replace(".", ",")}
           </p>
-          <p className="font-sans text-[12px] text-white/65 mt-0.5">
+          <p className="font-sans text-[12px] text-zinc-400 mt-0.5">
             {todayStats.count} {todayStats.count === 1 ? "pedido concluído" : "pedidos concluídos"}
           </p>
         </div>
 
-        <div
-          className="rounded-2xl p-4 flex flex-col justify-between"
-          style={{ background: "rgba(255,255,255,0.06)", border: "1px solid rgba(255,255,255,0.09)" }}
-        >
+        <div className="rounded-2xl p-4 flex flex-col justify-between bg-[#121215] border border-zinc-800">
           <div className="flex items-center justify-between">
-            <span className="font-sans text-[11px] text-white/55 uppercase tracking-wider flex items-center gap-1">
-              <Truck size={12} color="#0DB87E" /> Taxa Entrega
+            <span className="font-sans text-[11px] text-zinc-400 uppercase tracking-wider font-semibold flex items-center gap-1">
+              <Truck size={12} className="text-[#00E676]" /> Taxa Entrega
             </span>
             {isKycApproved && !editingFee && (
               <button
                 type="button"
                 onClick={() => setEditingFee(true)}
-                className="text-[11px] font-semibold text-[#0DB87E] bg-transparent border-none cursor-pointer"
+                className="text-[11px] font-bold text-[#00E676] bg-transparent border-none cursor-pointer"
               >
                 Editar
               </button>
@@ -497,23 +485,23 @@ export default function AmbulantesOnlinePage() {
                 inputMode="decimal"
                 value={feeDraft}
                 onChange={(e) => setFeeDraft(e.target.value)}
-                className="w-full rounded-lg px-2 py-1 bg-white/10 border border-white/15 text-white text-[13px] outline-none"
+                className="w-full rounded-lg px-2 py-1 bg-[#09090B] border border-zinc-700 focus:border-[#00E676] text-white text-[13px] outline-none"
               />
               <button
                 type="button"
                 disabled={savingFee}
                 onClick={handleSaveDeliveryFee}
-                className="px-2.5 rounded-lg bg-[#0DB87E] text-white text-[12px] font-bold border-none cursor-pointer"
+                className="px-2.5 rounded-lg bg-[#00E676] text-[#09090B] text-[12px] font-extrabold border-none cursor-pointer"
               >
                 OK
               </button>
             </div>
           ) : (
             <>
-              <p className="font-display text-[18px] font-bold text-white mt-1">
+              <p className="font-display text-[18px] font-extrabold text-white mt-1">
                 {formatDeliveryFeeLabel(profile?.delivery_fee ?? 0)}
               </p>
-              <p className="font-sans text-[11px] text-white/50">Retirada: R$ 0,00</p>
+              <p className="font-sans text-[11px] text-zinc-400">Retirada: R$ 0,00</p>
             </>
           )}
         </div>
@@ -522,29 +510,26 @@ export default function AmbulantesOnlinePage() {
       {/* Active Orders Queue */}
       <section className="mt-6">
         <div className="flex items-center justify-between mb-3">
-          <h2 className="font-display text-[16px] font-bold text-white flex items-center gap-2">
-            <ClipboardList size={18} color="#0DB87E" />
+          <h2 className="font-display text-[16px] font-extrabold text-white flex items-center gap-2">
+            <ClipboardList size={18} className="text-[#00E676]" />
             Pedidos Ativos ({activeOrders.length})
           </h2>
           <button
             type="button"
             onClick={() => navigate("/app/prestador/ambulantes/onboarding")}
-            className="text-[12px] font-sans text-white/60 bg-transparent border-none cursor-pointer"
+            className="text-[12px] font-sans font-semibold text-zinc-400 hover:text-white bg-transparent border-none cursor-pointer"
           >
             Meus dados
           </button>
         </div>
 
         {activeOrders.length === 0 ? (
-          <div
-            className="rounded-2xl p-8 text-center"
-            style={{ background: "rgba(255,255,255,0.05)", border: "1px solid rgba(255,255,255,0.08)" }}
-          >
-            <Package size={36} className="mx-auto text-white/30 mb-2" />
+          <div className="rounded-2xl p-8 text-center bg-[#121215] border border-zinc-800">
+            <Package size={36} className="mx-auto text-zinc-600 mb-2" />
             <p className="font-display text-[15px] font-bold text-white">
               Nenhum pedido ativo no momento
             </p>
-            <p className="font-sans text-[12px] text-white/55 mt-1">
+            <p className="font-sans text-[12px] text-zinc-400 mt-1">
               {isOnline
                 ? "Os novos pedidos dos banhistas aparecerão aqui instantaneamente."
                 : "Fique online para começar a receber pedidos."}
@@ -560,11 +545,9 @@ export default function AmbulantesOnlinePage() {
               return (
                 <div
                   key={order.id}
-                  className="rounded-2xl p-4 space-y-3"
-                  style={{
-                    background: "rgba(255,255,255,0.06)",
-                    border: `1px solid ${order.status === "pending" ? "rgba(245,166,35,0.45)" : "rgba(255,255,255,0.10)"}`,
-                  }}
+                  className={`rounded-2xl p-4 space-y-3 bg-[#121215] border ${
+                    order.status === "pending" ? "border-amber-400/50" : "border-zinc-800"
+                  }`}
                 >
                   <div className="flex items-start justify-between gap-2">
                     <div>
@@ -577,16 +560,16 @@ export default function AmbulantesOnlinePage() {
                       <p className="font-display text-[15px] font-bold text-white mt-1.5">
                         Pedido #{order.id.slice(0, 8).toUpperCase()}
                       </p>
-                      <p className="font-sans text-[12px] text-white/60 flex items-center gap-1">
+                      <p className="font-sans text-[12px] text-zinc-400 flex items-center gap-1">
                         <Clock size={11} />
                         {isDelivery ? "Entrega na areia" : "Retirada no ponto"}
                       </p>
                     </div>
                     <div className="text-right">
-                      <p className="font-display text-[17px] font-extrabold text-[#0DB87E]">
+                      <p className="font-display text-[17px] font-black text-[#00E676]">
                         R$ {Number(order.total).toFixed(2).replace(".", ",")}
                       </p>
-                      <p className="font-sans text-[11px] text-white/50">
+                      <p className="font-sans text-[11px] text-zinc-400">
                         {order.pedido_itens?.reduce((s, i) => s + i.qty, 0) || 0} itens
                       </p>
                     </div>
@@ -594,9 +577,9 @@ export default function AmbulantesOnlinePage() {
 
                   {/* Items preview */}
                   {order.pedido_itens && order.pedido_itens.length > 0 && (
-                    <div className="rounded-xl p-2.5 bg-white/5 space-y-1">
+                    <div className="rounded-xl p-2.5 bg-[#18181B] border border-zinc-800 space-y-1">
                       {order.pedido_itens.map((item) => (
-                        <p key={item.id} className="font-sans text-[12px] text-white/85">
+                        <p key={item.id} className="font-sans text-[12px] text-zinc-200">
                           {item.emoji || "🛍️"} {item.qty}x {item.nome}
                         </p>
                       ))}
@@ -604,8 +587,8 @@ export default function AmbulantesOnlinePage() {
                   )}
 
                   {isDelivery && order.delivery_address && (
-                    <p className="font-sans text-[12px] text-white/70 flex items-center gap-1.5">
-                      <MapPin size={13} color="#0DB87E" className="shrink-0" />
+                    <p className="font-sans text-[12px] text-zinc-300 flex items-center gap-1.5">
+                      <MapPin size={13} className="text-[#00E676] shrink-0" />
                       <span className="truncate">
                         {order.delivery_address}
                         {order.delivery_referencia ? ` · ${order.delivery_referencia}` : ""}
@@ -619,12 +602,7 @@ export default function AmbulantesOnlinePage() {
                         type="button"
                         disabled={isBusy}
                         onClick={() => handleRejectOrder(order.id)}
-                        className="rounded-xl py-2.5 px-3 font-sans text-[13px] font-bold flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
-                        style={{
-                          background: "rgba(232,64,64,0.14)",
-                          border: "1px solid rgba(232,64,64,0.35)",
-                          color: "#F87171",
-                        }}
+                        className="rounded-xl py-2.5 px-3 font-sans text-[13px] font-bold bg-rose-500/10 border border-rose-500/35 text-rose-400 flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
                       >
                         <XCircle size={15} /> Recusar
                       </button>
@@ -632,7 +610,7 @@ export default function AmbulantesOnlinePage() {
                         type="button"
                         disabled={isBusy}
                         onClick={() => handleAcceptOrder(order.id)}
-                        className="rounded-xl py-2.5 px-3 font-display text-[13px] font-bold bg-[#0DB87E] text-white border-none flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
+                        className="rounded-xl py-2.5 px-3 font-display text-[13px] font-extrabold bg-[#00E676] text-[#09090B] border-none flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
                       >
                         <CheckCircle2 size={15} /> {isBusy ? "Confirmando..." : "Aceitar"}
                       </button>
@@ -641,7 +619,7 @@ export default function AmbulantesOnlinePage() {
                     <button
                       type="button"
                       onClick={() => navigate(`/app/prestador/ambulantes/pedido/${order.id}`)}
-                      className="w-full rounded-xl py-2.5 px-3 bg-white/10 border border-white/10 text-white font-display text-[13px] font-bold flex items-center justify-center gap-1.5 cursor-pointer"
+                      className="w-full rounded-xl py-2.5 px-3 bg-[#18181B] hover:bg-zinc-800 border border-zinc-700 text-white font-display text-[13px] font-bold flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
                     >
                       Gerenciar Pedido <ChevronRight size={15} />
                     </button>

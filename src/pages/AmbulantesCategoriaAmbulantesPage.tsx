@@ -88,7 +88,6 @@ const AmbulantesCategoriaAmbulantesPage = () => {
       }
       setLoading(true);
       try {
-        // 1. Category details from canonical public.ambulante_cardapios_padrao
         const { data: allCats } = await supabase
           .from("ambulante_cardapios_padrao")
           .select("id, name, emoji, status");
@@ -114,7 +113,6 @@ const AmbulantesCategoriaAmbulantesPage = () => {
         };
         setCat(catData);
 
-        // 2. Strict filter: ONLY online sessions AND KYC-approved prestador_ambulante
         const [{ data: sessions }, { data: approvedProfiles }] = await Promise.all([
           supabase
             .from("ambulante_sessions")
@@ -145,7 +143,6 @@ const AmbulantesCategoriaAmbulantesPage = () => {
           new Set(eligibleSessions.map((s: any) => s.prestador_id || s.id)),
         );
 
-        // 3. Stock > 0 and disponivel = true for eligible vendors (real schema columns)
         const [{ data: stockRows }, { data: ratingRows }] = await Promise.all([
           supabase
             .from("estoque_ambulante")
@@ -161,7 +158,6 @@ const AmbulantesCategoriaAmbulantesPage = () => {
             .in("reviewed_id", eligibleIds),
         ]);
 
-        // Aggregate ratings
         const ratingMap = new Map<string, { sum: number; count: number }>();
         (ratingRows || []).forEach((r: any) => {
           const cur = ratingMap.get(r.reviewed_id) || { sum: 0, count: 0 };
@@ -170,7 +166,6 @@ const AmbulantesCategoriaAmbulantesPage = () => {
           ratingMap.set(r.reviewed_id, cur);
         });
 
-        // Group active stock per vendor (matching category)
         const stockByVendor = new Map<string, Array<{ nome: string; preco: number; matchesCat: boolean }>>();
         (stockRows || []).forEach((row: any) => {
           const pid = row.id_ambulante;
@@ -197,7 +192,6 @@ const AmbulantesCategoriaAmbulantesPage = () => {
           const catStock = allVendorStock.filter((i) => i.matchesCat);
           const effectiveStock = catStock.length > 0 ? catStock : [];
 
-          // Must have at least 1 active product in stock matching category
           if (effectiveStock.length === 0) continue;
 
           const lat = sess.lat !== null && sess.lat !== undefined ? Number(sess.lat) : null;
@@ -242,7 +236,6 @@ const AmbulantesCategoriaAmbulantesPage = () => {
           });
         }
 
-        // Sort by real distance when available
         list.sort((a, b) => {
           if (a.distanceKm === null && b.distanceKm === null) return 0;
           if (a.distanceKm === null) return 1;
@@ -287,8 +280,8 @@ const AmbulantesCategoriaAmbulantesPage = () => {
 
   return (
     <div
-      className="min-h-[100svh] overflow-y-auto p-6 pb-28"
-      style={{ background: "#0B1B3E" }}
+      data-testid="ambulantes-categoria-root"
+      className="min-h-dvh overflow-y-auto bg-[#09090B] text-white p-5 pb-[calc(7rem+env(safe-area-inset-bottom))]"
     >
       {/* Header */}
       <header className="flex items-center gap-3">
@@ -296,25 +289,24 @@ const AmbulantesCategoriaAmbulantesPage = () => {
           type="button"
           onClick={() => navigate("/app/ambulantes")}
           aria-label="Voltar"
-          className="flex items-center justify-center rounded-full border-none cursor-pointer shrink-0"
-          style={{ width: 40, height: 40, background: "rgba(255,255,255,0.08)", color: "#fff" }}
+          className="w-10 h-10 flex items-center justify-center rounded-full bg-[#121215] border border-zinc-800 text-white hover:border-zinc-700 cursor-pointer shrink-0 transition-colors"
         >
           <ArrowLeft size={20} />
         </button>
 
         <div className="flex-1 min-w-0">
-          <h1 className="font-display text-[18px] font-bold text-white truncate">
+          <h1 className="font-display text-[18px] font-extrabold text-white truncate">
             {cat ? `${cat.emoji} ${cat.nome}` : "Ambulantes"}
           </h1>
-          <p className="font-sans text-[12px] text-white/60 flex items-center gap-1 truncate">
-            <MapPin size={11} color="#0DB87E" className="shrink-0" />
+          <p className="font-sans text-[12px] text-zinc-400 flex items-center gap-1 truncate">
+            <MapPin size={11} className="text-[#00E676] shrink-0" />
             <span className="truncate">{locationLabel}</span>
           </p>
         </div>
       </header>
 
       {/* Filter pills */}
-      <div className="mt-4 flex gap-2">
+      <div className="mt-4 flex flex-wrap gap-2">
         {(
           [
             { key: "todos", label: "Todos" },
@@ -326,13 +318,11 @@ const AmbulantesCategoriaAmbulantesPage = () => {
             key={f.key}
             type="button"
             onClick={() => setModalFilter(f.key)}
-            className="font-sans text-[12px] font-semibold rounded-full cursor-pointer transition-colors"
-            style={{
-              padding: "6px 14px",
-              background: modalFilter === f.key ? "#0DB87E" : "rgba(255,255,255,0.06)",
-              color: modalFilter === f.key ? "#fff" : "rgba(255,255,255,0.65)",
-              border: `1px solid ${modalFilter === f.key ? "#0DB87E" : "rgba(255,255,255,0.10)"}`,
-            }}
+            className={`font-sans text-[12px] font-bold rounded-full px-3.5 py-1.5 border cursor-pointer transition-colors ${
+              modalFilter === f.key
+                ? "bg-[#00E676] text-[#09090B] border-[#00E676]"
+                : "bg-[#121215] text-zinc-400 border-zinc-800 hover:text-white"
+            }`}
           >
             {f.label}
           </button>
@@ -341,10 +331,7 @@ const AmbulantesCategoriaAmbulantesPage = () => {
 
       {/* Beach filter + Lista / Mapa toggle */}
       <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
-        <div
-          className="inline-flex rounded-xl p-1 border border-white/10"
-          style={{ background: "rgba(255,255,255,0.05)" }}
-        >
+        <div className="inline-flex rounded-xl p-1 bg-[#121215] border border-zinc-800">
           <button
             type="button"
             data-testid="ambulantes-cat-view-list"
@@ -352,7 +339,7 @@ const AmbulantesCategoriaAmbulantesPage = () => {
             className={`px-3 py-1.5 rounded-lg font-sans text-xs font-bold inline-flex items-center gap-1.5 border-0 cursor-pointer transition-colors ${
               viewMode === "lista"
                 ? "bg-[#00E676] text-[#09090B]"
-                : "bg-transparent text-white/70 hover:text-white"
+                : "bg-transparent text-zinc-400 hover:text-white"
             }`}
           >
             <List size={13} />
@@ -365,7 +352,7 @@ const AmbulantesCategoriaAmbulantesPage = () => {
             className={`px-3 py-1.5 rounded-lg font-sans text-xs font-bold inline-flex items-center gap-1.5 border-0 cursor-pointer transition-colors ${
               viewMode === "mapa"
                 ? "bg-[#00E676] text-[#09090B]"
-                : "bg-transparent text-white/70 hover:text-white"
+                : "bg-transparent text-zinc-400 hover:text-white"
             }`}
           >
             <MapIcon size={13} />
@@ -378,17 +365,13 @@ const AmbulantesCategoriaAmbulantesPage = () => {
           data-testid="ambulantes-cat-beach-filter"
           value={selectedPraia}
           onChange={(e) => setSelectedPraia(e.target.value)}
-          className="h-9 rounded-xl px-3 font-sans text-xs font-semibold text-white outline-none cursor-pointer"
-          style={{
-            background: "rgba(255,255,255,0.08)",
-            border: "1px solid rgba(255,255,255,0.14)",
-          }}
+          className="h-9 rounded-xl px-3 font-sans text-xs font-semibold text-white bg-[#121215] border border-zinc-800 focus:border-[#00E676] outline-none cursor-pointer"
         >
-          <option value="todas" className="bg-[#0B1B3E] text-white">
+          <option value="todas" className="bg-[#09090B] text-white">
             Todas as praias
           </option>
           {availablePraias.map((praia) => (
-            <option key={praia} value={praia} className="bg-[#0B1B3E] text-white">
+            <option key={praia} value={praia} className="bg-[#09090B] text-white">
               {praia}
             </option>
           ))}
@@ -397,7 +380,7 @@ const AmbulantesCategoriaAmbulantesPage = () => {
 
       {/* Vendor list OR Map */}
       {loading ? (
-        <div className="mt-16 text-center text-white/50 font-sans text-[14px]">
+        <div className="mt-16 text-center text-zinc-400 font-sans text-[14px]">
           Procurando ambulantes online verificados...
         </div>
       ) : viewMode === "mapa" ? (
@@ -407,12 +390,12 @@ const AmbulantesCategoriaAmbulantesPage = () => {
           onOpenVendor={(sid) => navigate(`/app/ambulantes/${sid}`)}
         />
       ) : filteredAmbulantes.length === 0 ? (
-        <div className="mt-16 flex flex-col items-center text-center px-4">
-          <ShoppingBag size={44} color="rgba(255,255,255,0.25)" />
+        <div className="mt-10 rounded-2xl bg-[#121215] border border-zinc-800 p-8 flex flex-col items-center text-center">
+          <ShoppingBag size={44} className="text-zinc-600" />
           <p className="font-display text-[17px] font-bold text-white mt-3">
             Nenhum ambulante online agora
           </p>
-          <p className="font-sans text-[13px] mt-1.5" style={{ color: "rgba(255,255,255,0.55)" }}>
+          <p className="font-sans text-[13px] text-zinc-400 mt-1.5">
             Apenas ambulantes aprovados, online e com estoque disponível aparecem nesta lista.
           </p>
         </div>
@@ -425,26 +408,17 @@ const AmbulantesCategoriaAmbulantesPage = () => {
                 key={amb.sessionId}
                 type="button"
                 onClick={() => navigate(`/app/ambulantes/${amb.sessionId}`)}
-                className="w-full text-left cursor-pointer transition-transform active:scale-[0.99]"
-                style={{
-                  background: "rgba(255,255,255,0.06)",
-                  border: "1px solid rgba(255,255,255,0.10)",
-                  borderRadius: 18,
-                  padding: 16,
-                }}
+                className="w-full text-left rounded-2xl p-4 bg-[#121215] border border-zinc-800 hover:border-[#00E676]/50 cursor-pointer transition-all active:scale-[0.99]"
               >
                 <div className="flex items-start gap-3">
                   {amb.estruturaPhotoUrl ? (
                     <img
                       src={amb.estruturaPhotoUrl}
                       alt={amb.nome}
-                      className="w-12 h-12 rounded-2xl object-cover shrink-0 border border-white/15"
+                      className="w-12 h-12 rounded-2xl object-cover shrink-0 border border-zinc-700"
                     />
                   ) : (
-                    <div
-                      className="w-12 h-12 rounded-2xl flex items-center justify-center text-[24px] shrink-0"
-                      style={{ background: "rgba(13,184,126,0.15)" }}
-                    >
+                    <div className="w-12 h-12 rounded-2xl flex items-center justify-center text-[24px] shrink-0 bg-[#00E676]/15 border border-[#00E676]/30">
                       {amb.emoji}
                     </div>
                   )}
@@ -454,18 +428,15 @@ const AmbulantesCategoriaAmbulantesPage = () => {
                       <h2 className="font-display text-[16px] font-bold text-white truncate">
                         {amb.nome}
                       </h2>
-                      <span
-                        className="inline-flex items-center gap-1 font-sans text-[12px] font-bold shrink-0"
-                        style={{ color: "#F5A623" }}
-                      >
-                        <Star size={12} fill="#F5A623" color="#F5A623" />
+                      <span className="inline-flex items-center gap-1 font-sans text-[12px] font-bold shrink-0 text-amber-400">
+                        <Star size={12} fill="#FBBF24" color="#FBBF24" />
                         {amb.rating.toFixed(1)}
                       </span>
                     </div>
 
-                    <div className="mt-1 flex items-center gap-2 text-[12px] font-sans text-white/60">
-                      <span className="inline-flex items-center gap-1 text-[#0DB87E] font-semibold">
-                        <span className="w-1.5 h-1.5 rounded-full bg-[#0DB87E]" />
+                    <div className="mt-1 flex items-center gap-2 text-[12px] font-sans text-zinc-400">
+                      <span className="inline-flex items-center gap-1 text-[#00E676] font-semibold">
+                        <span className="w-1.5 h-1.5 rounded-full bg-[#00E676]" />
                         Online
                       </span>
                       {distText && <span>• {distText}</span>}
@@ -494,17 +465,13 @@ const AmbulantesCategoriaAmbulantesPage = () => {
 
                 {/* Preview of available items */}
                 {amb.previewItens.length > 0 && (
-                  <div className="mt-3 pt-2.5 border-t border-white/10 flex flex-wrap gap-1.5">
+                  <div className="mt-3 pt-2.5 border-t border-zinc-800 flex flex-wrap gap-1.5">
                     {amb.previewItens.map((item, idx) => (
                       <span
                         key={idx}
-                        className="font-sans text-[11px] rounded-lg px-2 py-1"
-                        style={{
-                          background: "rgba(255,255,255,0.05)",
-                          color: "rgba(255,255,255,0.78)",
-                        }}
+                        className="font-sans text-[11px] rounded-lg px-2 py-1 bg-[#18181B] border border-zinc-800 text-zinc-200"
                       >
-                        {item.nome} · R$ {item.preco.toFixed(2).replace(".", ",")}
+                        {item.nome} · <span className="text-[#00E676] font-bold">R$ {item.preco.toFixed(2).replace(".", ",")}</span>
                       </span>
                     ))}
                   </div>

@@ -360,14 +360,17 @@ export default function AmbulantesCatalogoPage() {
   }, [selectedCategoria]);
 
   return (
-    <div className="min-h-screen pb-28 text-white font-sans bg-black">
+    <div
+      data-testid="ambulantes-catalogo-root"
+      className="min-h-dvh overflow-y-auto pb-40 pb-[calc(10rem+env(safe-area-inset-bottom))] text-white font-sans bg-[#09090B]"
+    >
       {/* Toast Feedback */}
       {feedbackMsg && (
         <div className="fixed top-5 left-1/2 -translate-x-1/2 z-50 animate-in fade-in slide-in-from-top-4 duration-200">
           <div
             className={`flex items-center gap-2 px-4 py-2.5 rounded-full text-xs font-semibold shadow-2xl backdrop-blur-md border ${
               feedbackMsg.type === "success"
-                ? "bg-zinc-900 text-[#00FF66] border-[#00FF66]/40 shadow-[#00FF66]/10"
+                ? "bg-zinc-900 text-[#00E676] border-[#00E676]/40 shadow-[#00E676]/10"
                 : "bg-zinc-900 text-red-400 border-red-500/40"
             }`}
           >
@@ -393,8 +396,8 @@ export default function AmbulantesCatalogoPage() {
               Voltar ao Radar
             </button>
             <div className="flex items-center gap-2">
-              <span className="w-2.5 h-2.5 rounded-full bg-[#00FF66] shadow-[0_0_8px_#00FF66] animate-pulse" />
-              <span className="text-xs font-black text-[#00FF66] uppercase tracking-wider">
+              <span className="w-2.5 h-2.5 rounded-full bg-[#00E676] shadow-[0_0_8px_#00E676] animate-pulse" />
+              <span className="text-xs font-black text-[#00E676] uppercase tracking-wider">
                 Gestão Diária
               </span>
             </div>
@@ -402,7 +405,7 @@ export default function AmbulantesCatalogoPage() {
 
           <div className="mb-6">
             <h1 className="text-2xl font-black tracking-tight text-white mb-1.5 flex items-center gap-2">
-              <ShoppingBag className="text-[#00FF66]" size={24} />
+              <ShoppingBag className="text-[#00E676]" size={24} />
               Meu Cardápio de Praia
             </h1>
             <p className="text-sm text-zinc-400">
@@ -412,7 +415,7 @@ export default function AmbulantesCatalogoPage() {
 
           {/* Card Resumo do Carrinho - Gamer / Bets Style */}
           <div
-            className="p-5 rounded-2xl mb-6 relative overflow-hidden bg-zinc-900 border border-[#00FF66]/30 shadow-[0_4px_24px_rgba(0,255,102,0.08)]"
+            className="p-5 rounded-2xl mb-6 relative overflow-hidden bg-zinc-900 border border-[#00E676]/30 shadow-[0_4px_24px_rgba(0,255,102,0.08)]"
           >
             <div className="flex items-center justify-between">
               <div>
@@ -427,7 +430,7 @@ export default function AmbulantesCatalogoPage() {
                     {totalItensCarrinho === 1 ? "item carregado" : "itens carregados"}
                   </span>
                 </div>
-                <p className="text-xs text-[#00FF66] mt-1 font-bold">
+                <p className="text-xs text-[#00E676] mt-1 font-bold">
                   {categoriasComEstoque.size} de {VISIBLE_APP_CATEGORIAS.length} categorias ativas
                 </p>
               </div>
@@ -435,7 +438,7 @@ export default function AmbulantesCatalogoPage() {
               <button
                 type="button"
                 onClick={() => navigate("/app/prestador/ambulantes/online")}
-                className="px-4 py-2.5 rounded-xl font-black text-xs bg-[#00FF66] text-black hover:bg-[#00FF66]/90 transition shadow-lg shadow-[#00FF66]/25 cursor-pointer uppercase tracking-wider"
+                className="px-4 py-2.5 rounded-xl font-black text-xs bg-[#00E676] text-black hover:bg-[#00E676]/90 transition shadow-lg shadow-[#00E676]/25 cursor-pointer uppercase tracking-wider"
               >
                 Ver no Radar
               </button>
@@ -463,7 +466,7 @@ export default function AmbulantesCatalogoPage() {
                   }}
                   className={`group relative p-4 rounded-2xl border transition-all duration-200 cursor-pointer flex items-center gap-4 ${
                     hasEstoque
-                      ? "bg-zinc-900 border-[#00FF66]/50 shadow-[0_0_15px_rgba(0,255,102,0.08)]"
+                      ? "bg-zinc-900 border-[#00E676]/50 shadow-[0_0_15px_rgba(0,255,102,0.08)]"
                       : "bg-zinc-900/70 border-zinc-800 hover:border-zinc-700 hover:bg-zinc-900"
                   }`}
                 >
@@ -471,7 +474,7 @@ export default function AmbulantesCatalogoPage() {
                   <div
                     className={`w-14 h-14 rounded-2xl flex items-center justify-center text-2xl flex-shrink-0 transition-transform group-hover:scale-105 ${
                       hasEstoque
-                        ? "bg-[#00FF66]/15 border border-[#00FF66]/40 text-[#00FF66]"
+                        ? "bg-[#00E676]/15 border border-[#00E676]/40 text-[#00E676]"
                         : "bg-zinc-950 border border-zinc-800"
                     }`}
                   >
@@ -484,7 +487,7 @@ export default function AmbulantesCatalogoPage() {
                       <span className="text-xs font-mono text-zinc-500 font-bold">
                         {String(idx + 1).padStart(2, "0")}.
                       </span>
-                      <h2 className="text-base font-black text-white truncate group-hover:text-[#00FF66] transition-colors">
+                      <h2 className="text-base font-black text-white truncate group-hover:text-[#00E676] transition-colors">
                         {cat.nome}
                       </h2>
                     </div>
@@ -495,7 +498,7 @@ export default function AmbulantesCatalogoPage() {
                     {/* Badge de Quantidade no Carrinho Hoje */}
                     <div>
                       {hasEstoque ? (
-                        <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-extrabold bg-[#00FF66]/15 text-[#00FF66] border border-[#00FF66]/30">
+                        <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-extrabold bg-[#00E676]/15 text-[#00E676] border border-[#00E676]/30">
                           <Check size={12} strokeWidth={3} />
                           {qtdHoje} {qtdHoje === 1 ? "unidade hoje" : "unidades hoje"}
                         </span>
@@ -508,7 +511,7 @@ export default function AmbulantesCatalogoPage() {
                   </div>
 
                   {/* Seta de Drill-down */}
-                  <div className="w-8 h-8 rounded-full bg-zinc-950 border border-zinc-800 flex items-center justify-center text-zinc-400 group-hover:text-black group-hover:bg-[#00FF66] group-hover:border-[#00FF66] transition-all flex-shrink-0">
+                  <div className="w-8 h-8 rounded-full bg-zinc-950 border border-zinc-800 flex items-center justify-center text-zinc-400 group-hover:text-black group-hover:bg-[#00E676] group-hover:border-[#00E676] transition-all flex-shrink-0">
                     <ChevronRight size={18} />
                   </div>
                 </div>
@@ -562,7 +565,7 @@ export default function AmbulantesCatalogoPage() {
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder={`Buscar produto ou sabor em ${selectedCategoria}...`}
-              className="w-full pl-10 pr-4 py-2.5 rounded-xl bg-zinc-900 border border-zinc-800 text-sm text-white placeholder-zinc-500 focus:outline-none focus:border-[#00FF66] transition"
+              className="w-full pl-10 pr-4 py-2.5 rounded-xl bg-zinc-900 border border-zinc-800 text-sm text-white placeholder-zinc-500 focus:outline-none focus:border-[#00E676] transition"
             />
             {searchQuery && (
               <button
@@ -587,7 +590,7 @@ export default function AmbulantesCatalogoPage() {
                     onClick={() => setSelectedSubcategoria(sub)}
                     className={`px-3 py-1 rounded-full text-xs font-bold whitespace-nowrap transition cursor-pointer ${
                       isSelected
-                        ? "bg-[#00FF66] text-black shadow-md shadow-[#00FF66]/20"
+                        ? "bg-[#00E676] text-black shadow-md shadow-[#00E676]/20"
                         : "bg-zinc-900 text-zinc-300 border border-zinc-800 hover:border-zinc-700"
                     }`}
                   >
@@ -647,7 +650,7 @@ export default function AmbulantesCatalogoPage() {
                     key={prod.id}
                     className={`p-4 rounded-2xl border transition-all ${
                       hasEstoque
-                        ? "bg-zinc-900 border-[#00FF66]/50 shadow-[0_0_12px_rgba(0,255,102,0.06)]"
+                        ? "bg-zinc-900 border-[#00E676]/50 shadow-[0_0_12px_rgba(0,255,102,0.06)]"
                         : "bg-zinc-900/60 border-zinc-800"
                     }`}
                   >
@@ -666,7 +669,7 @@ export default function AmbulantesCatalogoPage() {
                         )}
                         {isSaving && (
                           <div className="absolute inset-0 bg-black/80 backdrop-blur-xs flex items-center justify-center">
-                            <span className="w-4 h-4 border-2 border-[#00FF66] border-t-transparent rounded-full animate-spin" />
+                            <span className="w-4 h-4 border-2 border-[#00E676] border-t-transparent rounded-full animate-spin" />
                           </div>
                         )}
                       </div>
@@ -676,7 +679,7 @@ export default function AmbulantesCatalogoPage() {
                         <div className="flex flex-wrap items-center gap-1.5 mb-1">
                           {/* Marca Parceira */}
                           {prod.fornecedores_padrao?.nome_marca && (
-                            <span className="px-2 py-0.5 rounded-md text-[10px] font-black bg-[#00FF66]/15 text-[#00FF66] border border-[#00FF66]/30 uppercase tracking-wider">
+                            <span className="px-2 py-0.5 rounded-md text-[10px] font-black bg-[#00E676]/15 text-[#00E676] border border-[#00E676]/30 uppercase tracking-wider">
                               {prod.fornecedores_padrao.nome_marca}
                             </span>
                           )}
@@ -700,8 +703,8 @@ export default function AmbulantesCatalogoPage() {
                         )}
 
                         <div className="flex flex-wrap items-center gap-2 mt-1">
-                          <div className="inline-flex items-center gap-1 rounded-lg bg-zinc-950 border border-zinc-700 focus-within:border-[#00FF66] px-2 h-8">
-                            <span className="text-[11px] font-bold text-[#00FF66]">R$</span>
+                          <div className="inline-flex items-center gap-1 rounded-lg bg-zinc-950 border border-zinc-700 focus-within:border-[#00E676] px-2 h-8">
+                            <span className="text-[11px] font-bold text-[#00E676]">R$</span>
                             <input
                               type="text"
                               inputMode="decimal"
@@ -723,14 +726,14 @@ export default function AmbulantesCatalogoPage() {
                                   void handleSaveCustomPrice(prod);
                                 }
                               }}
-                              className="w-16 bg-transparent border-0 outline-none text-xs font-black text-[#00FF66]"
+                              className="w-16 bg-transparent border-0 outline-none text-xs font-black text-[#00E676]"
                             />
                           </div>
                           <button
                             type="button"
                             data-testid={`ambulante-price-save-${prod.id}`}
                             onClick={() => handleSaveCustomPrice(prod)}
-                            className="h-8 px-2.5 rounded-lg bg-[#00FF66]/15 hover:bg-[#00FF66]/25 border border-[#00FF66]/40 text-[#00FF66] text-[11px] font-bold cursor-pointer"
+                            className="h-8 px-2.5 rounded-lg bg-[#00E676]/15 hover:bg-[#00E676]/25 border border-[#00E676]/40 text-[#00E676] text-[11px] font-bold cursor-pointer"
                           >
                             Salvar preço
                           </button>
@@ -774,7 +777,7 @@ export default function AmbulantesCatalogoPage() {
                         <div
                           className={`min-w-10 h-8 px-2 rounded-lg flex items-center justify-center font-mono font-black text-sm border ${
                             hasEstoque
-                              ? "bg-[#00FF66]/15 text-[#00FF66] border-[#00FF66]/40"
+                              ? "bg-[#00E676]/15 text-[#00E676] border-[#00E676]/40"
                               : "bg-zinc-950 text-zinc-500 border-zinc-800"
                           }`}
                         >
@@ -787,7 +790,7 @@ export default function AmbulantesCatalogoPage() {
                           onClick={() => {
                             updateItemEstoque(prod, qtdAtual + 1, isDisponivel);
                           }}
-                          className="w-8 h-8 rounded-lg bg-[#00FF66] text-black hover:bg-[#00FF66]/90 flex items-center justify-center font-black transition cursor-pointer shadow-sm shadow-[#00FF66]/30"
+                          className="w-8 h-8 rounded-lg bg-[#00E676] text-black hover:bg-[#00E676]/90 flex items-center justify-center font-black transition cursor-pointer shadow-sm shadow-[#00E676]/30"
                         >
                           <Plus size={14} strokeWidth={3} />
                         </button>
@@ -857,7 +860,7 @@ export default function AmbulantesCatalogoPage() {
           <button
             type="button"
             onClick={() => navigate("/app/prestador/ambulantes/online")}
-            className="flex items-center gap-2 px-5 py-2.5 rounded-xl font-black text-xs bg-[#00FF66] text-black hover:bg-[#00FF66]/90 transition shadow-lg shadow-[#00FF66]/25 cursor-pointer uppercase tracking-wider"
+            className="flex items-center gap-2 px-5 py-2.5 rounded-xl font-black text-xs bg-[#00E676] text-black hover:bg-[#00E676]/90 transition shadow-lg shadow-[#00E676]/25 cursor-pointer uppercase tracking-wider"
           >
             <Check size={16} strokeWidth={3} />
             Concluir e Voltar ao Radar

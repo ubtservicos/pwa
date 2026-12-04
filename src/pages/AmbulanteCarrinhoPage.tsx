@@ -163,18 +163,15 @@ const AmbulanteCarrinhoPage = () => {
 
   if (state.itens.length === 0) {
     return (
-      <div
-        className="min-h-[100svh] flex flex-col items-center justify-center p-6 text-center"
-        style={{ background: "#0B1B3E" }}
-      >
-        <p className="font-display text-[18px] font-bold text-white">Seu carrinho está vazio</p>
-        <p className="font-sans text-[13px] text-white/55 mt-1">
+      <div className="min-h-dvh bg-[#09090B] flex flex-col items-center justify-center p-6 text-center">
+        <p className="font-display text-[18px] font-extrabold text-white">Seu carrinho está vazio</p>
+        <p className="font-sans text-[13px] text-zinc-400 mt-1">
           Escolha um ambulante online para montar seu pedido.
         </p>
         <button
           type="button"
           onClick={() => navigate("/app/ambulantes")}
-          className="mt-5 px-5 py-3 rounded-xl border-none bg-[#0DB87E] text-white font-display font-bold text-[14px] cursor-pointer"
+          className="mt-5 px-5 py-3 rounded-xl border-none bg-[#00E676] text-[#09090B] font-display font-extrabold text-[14px] cursor-pointer"
         >
           Ver ambulantes
         </button>
@@ -291,8 +288,8 @@ const AmbulanteCarrinhoPage = () => {
 
   return (
     <div
-      className="min-h-[100svh] overflow-y-auto p-6"
-      style={{ background: "#0B1B3E", paddingBottom: 180 }}
+      data-testid="ambulante-carrinho-root"
+      className="min-h-dvh overflow-y-auto bg-[#09090B] text-white p-5 pb-[calc(11.5rem+env(safe-area-inset-bottom))]"
     >
       <Toast message={toast} />
 
@@ -301,15 +298,14 @@ const AmbulanteCarrinhoPage = () => {
           type="button"
           onClick={() => navigate(-1)}
           aria-label="Voltar"
-          className="flex items-center justify-center rounded-full border-none cursor-pointer shrink-0"
-          style={{ width: 40, height: 40, background: "rgba(255,255,255,0.08)", color: "#fff" }}
+          className="w-10 h-10 flex items-center justify-center rounded-full bg-[#121215] border border-zinc-800 text-white hover:border-zinc-700 cursor-pointer shrink-0 transition-colors"
         >
           <ArrowLeft size={20} />
         </button>
         <div className="flex-1 min-w-0">
-          <h1 className="font-display text-[20px] font-bold text-white">Seu Pedido</h1>
+          <h1 className="font-display text-[20px] font-extrabold text-white">Seu Pedido</h1>
           {state.prestadorInfo && (
-            <p className="font-sans text-[12px] text-white/60 truncate">
+            <p className="font-sans text-[12px] text-zinc-400 truncate">
               {state.prestadorInfo.emoji} {state.prestadorInfo.nome}
             </p>
           )}
@@ -318,7 +314,7 @@ const AmbulanteCarrinhoPage = () => {
 
       {/* Modalidade selector */}
       <section className="mt-5">
-        <p className="font-sans text-[12px] font-semibold text-white/60 uppercase tracking-wider mb-2">
+        <p className="font-sans text-[12px] font-bold text-zinc-400 uppercase tracking-wider mb-2">
           Como deseja receber?
         </p>
         <div className="grid grid-cols-2 gap-3">
@@ -326,17 +322,15 @@ const AmbulanteCarrinhoPage = () => {
             type="button"
             disabled={!supportsDelivery}
             onClick={() => setModalidade("entrega")}
-            className="rounded-2xl p-3.5 text-left transition-all"
-            style={{
-              background: modalidade === "entrega" ? "rgba(13,184,126,0.16)" : "rgba(255,255,255,0.05)",
-              border: `1.5px solid ${modalidade === "entrega" ? "#0DB87E" : "rgba(255,255,255,0.10)"}`,
-              opacity: supportsDelivery ? 1 : 0.4,
-              cursor: supportsDelivery ? "pointer" : "not-allowed",
-            }}
+            className={`rounded-2xl p-3.5 text-left transition-all border ${
+              modalidade === "entrega"
+                ? "bg-[#00E676]/15 border-[#00E676]"
+                : "bg-[#121215] border-zinc-800"
+            } ${supportsDelivery ? "cursor-pointer" : "opacity-40 cursor-not-allowed"}`}
           >
-            <Bike size={20} color={modalidade === "entrega" ? "#0DB87E" : "rgba(255,255,255,0.6)"} />
+            <Bike size={20} className={modalidade === "entrega" ? "text-[#00E676]" : "text-zinc-400"} />
             <p className="font-display text-[14px] font-bold text-white mt-2">Entrega</p>
-            <p className="font-sans text-[11px] text-white/60 mt-0.5">
+            <p className="font-sans text-[11px] text-zinc-400 mt-0.5">
               {formatDeliveryFeeLabel(vendorDeliveryFee)}
             </p>
           </button>
@@ -345,17 +339,15 @@ const AmbulanteCarrinhoPage = () => {
             type="button"
             disabled={!supportsRetirada}
             onClick={() => setModalidade("retirada")}
-            className="rounded-2xl p-3.5 text-left transition-all"
-            style={{
-              background: modalidade === "retirada" ? "rgba(13,184,126,0.16)" : "rgba(255,255,255,0.05)",
-              border: `1.5px solid ${modalidade === "retirada" ? "#0DB87E" : "rgba(255,255,255,0.10)"}`,
-              opacity: supportsRetirada ? 1 : 0.4,
-              cursor: supportsRetirada ? "pointer" : "not-allowed",
-            }}
+            className={`rounded-2xl p-3.5 text-left transition-all border ${
+              modalidade === "retirada"
+                ? "bg-[#00E676]/15 border-[#00E676]"
+                : "bg-[#121215] border-zinc-800"
+            } ${supportsRetirada ? "cursor-pointer" : "opacity-40 cursor-not-allowed"}`}
           >
-            <Store size={20} color={modalidade === "retirada" ? "#0DB87E" : "rgba(255,255,255,0.6)"} />
+            <Store size={20} className={modalidade === "retirada" ? "text-[#00E676]" : "text-zinc-400"} />
             <p className="font-display text-[14px] font-bold text-white mt-2">Retirar no Ponto</p>
-            <p className="font-sans text-[11px] text-[#0DB87E] mt-0.5">Taxa R$ 0,00</p>
+            <p className="font-sans text-[11px] text-[#00E676] font-semibold mt-0.5">Taxa R$ 0,00</p>
           </button>
         </div>
       </section>
@@ -363,19 +355,15 @@ const AmbulanteCarrinhoPage = () => {
       {/* Seletor obrigatório: Posição do Tomador na Faixa de Areia */}
       <section
         data-testid="sand-zone-selector"
-        className="mt-4 rounded-2xl p-4 space-y-3"
-        style={{
-          background: "rgba(255,255,255,0.06)",
-          border: sandZone
-            ? "1.5px solid rgba(0,230,118,0.45)"
-            : "1.5px solid rgba(245,166,35,0.45)",
-        }}
+        className={`mt-4 rounded-2xl p-4 space-y-3 bg-[#121215] border ${
+          sandZone ? "border-[#00E676]/60" : "border-amber-400/60"
+        }`}
       >
         <div>
           <p className="font-sans text-[12px] font-bold text-white uppercase tracking-wider m-0">
             Onde você está na faixa de areia? <span className="text-[#00E676]">*</span>
           </p>
-          <p className="font-sans text-[11px] text-white/65 mt-1 leading-snug m-0">
+          <p className="font-sans text-[11px] text-zinc-400 mt-1 leading-snug m-0">
             Em praias lotadas, o encontro acontece no corredor da beira-mar ou na entrada da praia, conforme o trajeto do ambulante.
           </p>
         </div>
@@ -391,17 +379,17 @@ const AmbulanteCarrinhoPage = () => {
                 data-testid={`sand-zone-${opt.value}`}
                 aria-pressed={active}
                 onClick={() => setSandZone(opt.value)}
-                className="rounded-2xl p-3 text-left transition-all cursor-pointer"
-                style={{
-                  background: active ? "rgba(0,230,118,0.16)" : "rgba(255,255,255,0.04)",
-                  border: `1.5px solid ${active ? "#00E676" : "rgba(255,255,255,0.12)"}`,
-                }}
+                className={`rounded-2xl p-3 text-left transition-all cursor-pointer border ${
+                  active
+                    ? "bg-[#00E676]/15 border-[#00E676]"
+                    : "bg-[#18181B] border-zinc-800 hover:border-zinc-700"
+                }`}
               >
-                <Icon size={18} color={active ? "#00E676" : "rgba(255,255,255,0.65)"} />
+                <Icon size={18} className={active ? "text-[#00E676]" : "text-zinc-400"} />
                 <p className="font-display text-[13px] font-extrabold text-white mt-2 m-0 leading-snug">
                   {opt.label}
                 </p>
-                <p className="font-sans text-[11px] text-white/60 mt-0.5 m-0 leading-snug">
+                <p className="font-sans text-[11px] text-zinc-400 mt-0.5 m-0 leading-snug">
                   {opt.shortDesc}
                 </p>
               </button>
@@ -410,7 +398,7 @@ const AmbulanteCarrinhoPage = () => {
         </div>
 
         <div>
-          <label className="font-sans text-[12px] text-white/70 block mb-1">
+          <label className="font-sans text-[12px] text-zinc-300 block mb-1">
             Ponto de referência visual (opcional)
           </label>
           <input
@@ -419,24 +407,17 @@ const AmbulanteCarrinhoPage = () => {
             value={referencia}
             onChange={(e) => setReferencia(e.target.value)}
             placeholder="Ex.: Guarda-sol azul, próximo ao quiosque 4"
-            className="w-full rounded-xl px-3.5 py-2.5 font-sans text-[13px] text-white placeholder:text-white/40 outline-none"
-            style={{
-              background: "rgba(255,255,255,0.07)",
-              border: "1px solid rgba(255,255,255,0.12)",
-            }}
+            className="w-full rounded-xl px-3.5 py-2.5 font-sans text-[13px] text-white placeholder:text-zinc-500 bg-[#09090B] border border-zinc-800 focus:border-[#00E676] outline-none"
           />
         </div>
       </section>
 
       {/* Delivery Address or Pickup Point */}
       {modalidade === "entrega" ? (
-        <section
-          className="mt-4 rounded-2xl p-4 space-y-3"
-          style={{ background: "rgba(255,255,255,0.06)", border: "1px solid rgba(255,255,255,0.09)" }}
-        >
+        <section className="mt-4 rounded-2xl p-4 space-y-3 bg-[#121215] border border-zinc-800">
           <div>
-            <label className="font-sans text-[12px] font-semibold text-white/75 flex items-center gap-1.5 mb-1.5">
-              <MapPin size={14} color="#0DB87E" />
+            <label className="font-sans text-[12px] font-semibold text-zinc-300 flex items-center gap-1.5 mb-1.5">
+              <MapPin size={14} className="text-[#00E676]" />
               Praia / Endereço de entrega
             </label>
             <div className="flex items-center gap-2">
@@ -446,11 +427,7 @@ const AmbulanteCarrinhoPage = () => {
                 value={address}
                 onChange={(e) => setAddress(e.target.value)}
                 placeholder="Ex: Praia Grande, próximo ao Posto 2"
-                className="flex-1 min-w-0 rounded-xl px-3.5 py-2.5 font-sans text-[14px] text-white placeholder:text-white/40 outline-none"
-                style={{
-                  background: "rgba(255,255,255,0.07)",
-                  border: "1px solid rgba(255,255,255,0.12)",
-                }}
+                className="flex-1 min-w-0 rounded-xl px-3.5 py-2.5 font-sans text-[14px] text-white placeholder:text-zinc-500 bg-[#09090B] border border-zinc-800 focus:border-[#00E676] outline-none"
               />
               <button
                 type="button"
@@ -467,12 +444,9 @@ const AmbulanteCarrinhoPage = () => {
           </div>
         </section>
       ) : (
-        <section
-          className="mt-4 rounded-2xl p-4"
-          style={{ background: "rgba(13,184,126,0.10)", border: "1px solid rgba(13,184,126,0.28)" }}
-        >
-          <p className="font-display text-[14px] font-bold text-[#0DB87E]">Retirada no ponto</p>
-          <p className="font-sans text-[13px] text-white/80 mt-1">
+        <section className="mt-4 rounded-2xl p-4 bg-[#00E676]/10 border border-[#00E676]/35">
+          <p className="font-display text-[14px] font-bold text-[#00E676]">Retirada no ponto</p>
+          <p className="font-sans text-[13px] text-zinc-200 mt-1">
             {[state.prestadorInfo?.praiaReferencia, state.prestadorInfo?.pontoReferencia]
               .filter(Boolean)
               .join(" • ") || "Combine o ponto exato com o ambulante pelo chat do pedido."}
@@ -482,7 +456,7 @@ const AmbulanteCarrinhoPage = () => {
 
       {/* Cart items */}
       <section className="mt-5">
-        <p className="font-sans text-[12px] font-semibold text-white/60 uppercase tracking-wider mb-2">
+        <p className="font-sans text-[12px] font-bold text-zinc-400 uppercase tracking-wider mb-2">
           Itens do pedido
         </p>
         <div className="flex flex-col gap-2.5">
@@ -491,21 +465,17 @@ const AmbulanteCarrinhoPage = () => {
             return (
               <div
                 key={item.prodId}
-                className="flex items-center gap-3 rounded-2xl p-3.5"
-                style={{
-                  background: "rgba(255,255,255,0.06)",
-                  border: "1px solid rgba(255,255,255,0.09)",
-                }}
+                className="flex items-center gap-3 rounded-2xl p-3.5 bg-[#121215] border border-zinc-800"
               >
                 <span className="text-[22px]">{item.emoji}</span>
                 <div className="flex-1 min-w-0">
                   <p className="font-display text-[14px] font-bold text-white truncate">
                     {item.nome}
                   </p>
-                  <p className="font-sans text-[12px] text-[#0DB87E]">
+                  <p className="font-sans text-[12px] text-[#00E676] font-semibold">
                     R$ {item.subtotal.toFixed(2).replace(".", ",")}
                     {item.maxStock !== undefined && (
-                      <span className="text-white/45 ml-2">(máx. {item.maxStock})</span>
+                      <span className="text-zinc-500 ml-2 font-normal">(máx. {item.maxStock})</span>
                     )}
                   </p>
                 </div>
@@ -514,8 +484,7 @@ const AmbulanteCarrinhoPage = () => {
                     type="button"
                     aria-label={`Diminuir ${item.nome}`}
                     onClick={() => setQty(item.prodId, item.qty - 1)}
-                    className="w-7 h-7 rounded-full flex items-center justify-center border-none cursor-pointer"
-                    style={{ background: "rgba(255,255,255,0.12)", color: "#fff" }}
+                    className="w-7 h-7 rounded-full flex items-center justify-center bg-[#18181B] border border-zinc-700 text-white cursor-pointer"
                   >
                     {item.qty === 1 ? <Trash2 size={13} /> : <Minus size={13} />}
                   </button>
@@ -527,15 +496,13 @@ const AmbulanteCarrinhoPage = () => {
                     disabled={atCap}
                     aria-label={`Aumentar ${item.nome}`}
                     onClick={() => setQty(item.prodId, item.qty + 1)}
-                    className="w-7 h-7 rounded-full flex items-center justify-center border-none"
-                    style={{
-                      background: atCap ? "rgba(255,255,255,0.12)" : "#0DB87E",
-                      color: "#fff",
-                      opacity: atCap ? 0.45 : 1,
-                      cursor: atCap ? "not-allowed" : "pointer",
-                    }}
+                    className={`w-7 h-7 rounded-full flex items-center justify-center border-none ${
+                      atCap
+                        ? "bg-zinc-800 text-zinc-500 opacity-45 cursor-not-allowed"
+                        : "bg-[#00E676] text-[#09090B] cursor-pointer"
+                    }`}
                   >
-                    <Plus size={13} />
+                    <Plus size={13} strokeWidth={2.5} />
                   </button>
                 </div>
               </div>
@@ -545,23 +512,20 @@ const AmbulanteCarrinhoPage = () => {
       </section>
 
       {/* Summary */}
-      <section
-        className="mt-5 rounded-2xl p-4 space-y-2"
-        style={{ background: "rgba(255,255,255,0.06)", border: "1px solid rgba(255,255,255,0.10)" }}
-      >
-        <div className="flex justify-between font-sans text-[13px] text-white/75">
+      <section className="mt-5 rounded-2xl p-4 space-y-2 bg-[#121215] border border-zinc-800">
+        <div className="flex justify-between font-sans text-[13px] text-zinc-300">
           <span>Subtotal</span>
           <span>R$ {subtotal.toFixed(2).replace(".", ",")}</span>
         </div>
-        <div className="flex justify-between font-sans text-[13px] text-white/75">
+        <div className="flex justify-between font-sans text-[13px] text-zinc-300">
           <span>{modalidade === "entrega" ? "Taxa de entrega" : "Retirada no ponto"}</span>
-          <span className={deliveryFee === 0 ? "text-[#0DB87E] font-semibold" : ""}>
+          <span className={deliveryFee === 0 ? "text-[#00E676] font-semibold" : ""}>
             {deliveryFee === 0 ? "Grátis (R$ 0,00)" : `R$ ${deliveryFee.toFixed(2).replace(".", ",")}`}
           </span>
         </div>
-        <div className="pt-2 border-t border-white/10 flex justify-between font-display text-[17px] font-extrabold text-white">
+        <div className="pt-2 border-t border-zinc-800 flex justify-between font-display text-[17px] font-extrabold text-white">
           <span>Valor base do pedido</span>
-          <span className="text-[#0DB87E]">R$ {total.toFixed(2).replace(".", ",")}</span>
+          <span className="text-[#00E676]">R$ {total.toFixed(2).replace(".", ",")}</span>
         </div>
 
         {/* Transparência total de taxas PIX vs. Cartão de Crédito antes de confirmar */}
@@ -574,13 +538,10 @@ const AmbulanteCarrinhoPage = () => {
       </section>
 
       {/* Pay at end notice */}
-      <div
-        className="mt-4 rounded-xl p-3 flex items-start gap-2.5"
-        style={{ background: "rgba(13,184,126,0.10)", border: "1px solid rgba(13,184,126,0.25)" }}
-      >
-        <ShieldCheck size={18} color="#0DB87E" className="shrink-0 mt-0.5" />
-        <p className="font-sans text-[12px] text-white/80 leading-relaxed">
-          <strong>Pagamento transparente no app:</strong> no PIX (QR Code / Copia e Cola) não há acréscimo; no Cartão de Crédito, a taxa da operadora é exibida antes do pagamento.
+      <div className="mt-4 rounded-xl p-3 flex items-start gap-2.5 bg-[#00E676]/10 border border-[#00E676]/30">
+        <ShieldCheck size={18} className="text-[#00E676] shrink-0 mt-0.5" />
+        <p className="font-sans text-[12px] text-zinc-200 leading-relaxed">
+          <strong className="text-white">Pagamento transparente no app:</strong> no PIX (QR Code / Copia e Cola) não há acréscimo; no Cartão de Crédito, a taxa da operadora é exibida antes do pagamento.
         </p>
       </div>
 
@@ -594,12 +555,7 @@ const AmbulanteCarrinhoPage = () => {
           type="button"
           disabled={submitting}
           onClick={handleConfirm}
-          className="w-full rounded-2xl border-none font-display text-[15px] font-extrabold text-white cursor-pointer disabled:opacity-50"
-          style={{
-            background: "#0DB87E",
-            padding: "16px 20px",
-            boxShadow: "0 10px 30px rgba(13,184,126,0.35)",
-          }}
+          className="w-full rounded-2xl border-none bg-[#00E676] hover:bg-[#00d36b] text-[#09090B] font-display text-[15px] font-black py-4 px-5 cursor-pointer disabled:opacity-50 shadow-[0_10px_30px_rgba(0,230,118,0.35)] transition-colors"
         >
           {submitting
             ? "Enviando pedido..."

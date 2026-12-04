@@ -357,10 +357,7 @@ const AmbulantePedidoPage = () => {
 
   if (loading) {
     return (
-      <div
-        className="min-h-[100svh] flex items-center justify-center text-white/60 font-sans text-[14px]"
-        style={{ background: "#0B1B3E" }}
-      >
+      <div className="min-h-dvh bg-[#09090B] flex items-center justify-center text-zinc-400 font-sans text-[14px]">
         Carregando status do pedido...
       </div>
     );
@@ -368,15 +365,12 @@ const AmbulantePedidoPage = () => {
 
   if (!pedido) {
     return (
-      <div
-        className="min-h-[100svh] flex flex-col items-center justify-center p-6 text-center text-white"
-        style={{ background: "#0B1B3E" }}
-      >
+      <div className="min-h-dvh bg-[#09090B] flex flex-col items-center justify-center p-6 text-center text-white">
         <p className="font-display text-[18px] font-bold">Pedido não encontrado</p>
         <button
           type="button"
           onClick={() => navigate("/app/home")}
-          className="mt-4 px-5 py-2.5 rounded-xl bg-[#0DB87E] text-white font-display font-bold text-[14px] border-none cursor-pointer"
+          className="mt-4 px-5 py-2.5 rounded-xl bg-[#00E676] text-[#09090B] font-display font-extrabold text-[14px] border-none cursor-pointer"
         >
           Voltar ao início
         </button>
@@ -399,8 +393,8 @@ const AmbulantePedidoPage = () => {
 
   return (
     <div
-      className="min-h-[100svh] overflow-y-auto"
-      style={{ background: "#0B1B3E", padding: 24, paddingBottom: 60 }}
+      data-testid="ambulante-pedido-root"
+      className="min-h-dvh overflow-y-auto bg-[#09090B] text-white p-5 pb-[calc(7rem+env(safe-area-inset-bottom))]"
     >
       <Toast message={toast} />
 
@@ -410,28 +404,26 @@ const AmbulantePedidoPage = () => {
           type="button"
           onClick={() => navigate("/app/home")}
           aria-label="Voltar ao início"
-          className="flex items-center justify-center rounded-full border-none cursor-pointer shrink-0"
-          style={{ width: 40, height: 40, background: "rgba(255,255,255,0.08)", color: "#fff" }}
+          className="w-10 h-10 flex items-center justify-center rounded-full bg-[#121215] border border-zinc-800 text-white hover:border-zinc-700 cursor-pointer shrink-0 transition-colors"
         >
           <ArrowLeft size={20} />
         </button>
         <div className="flex-1 min-w-0 text-center">
-          <h1 className="font-display text-[18px] font-bold text-white truncate">
+          <h1 className="font-display text-[18px] font-extrabold text-white truncate">
             Pedido #{pedido.id.slice(0, 8).toUpperCase()}
           </h1>
-          <p className="font-sans text-[12px] text-white/60 truncate">{vendorName}</p>
+          <p className="font-sans text-[12px] text-zinc-400 truncate">{vendorName}</p>
         </div>
         {!isCancelled ? (
           <button
             type="button"
             onClick={() => setChatOpen((v) => !v)}
             aria-label="Abrir chat"
-            className="flex items-center justify-center rounded-full border-none cursor-pointer shrink-0 relative"
-            style={{ width: 40, height: 40, background: "rgba(13,184,126,0.18)", color: "#0DB87E" }}
+            className="w-10 h-10 flex items-center justify-center rounded-full bg-[#00E676]/15 border border-[#00E676]/40 text-[#00E676] cursor-pointer shrink-0 relative"
           >
             <MessageCircle size={19} />
             {messages.length > 0 && (
-              <span className="absolute -top-1 -right-1 w-4 h-4 rounded-full bg-[#0DB87E] text-white text-[10px] font-bold flex items-center justify-center">
+              <span className="absolute -top-1 -right-1 w-4 h-4 rounded-full bg-[#00E676] text-[#09090B] text-[10px] font-extrabold flex items-center justify-center">
                 {messages.length}
               </span>
             )}
@@ -442,23 +434,20 @@ const AmbulantePedidoPage = () => {
       </header>
 
       {/* Status card */}
-      <section
-        className="mt-5 rounded-2xl p-5"
-        style={{ background: "rgba(255,255,255,0.06)", border: "1px solid rgba(255,255,255,0.10)" }}
-      >
+      <section className="mt-5 rounded-2xl p-5 bg-[#121215] border border-zinc-800">
         {isCancelled ? (
           <div className="text-center py-2">
-            <XCircle size={44} color="#E84040" className="mx-auto mb-2" />
+            <XCircle size={44} className="text-rose-500 mx-auto mb-2" />
             <h2 className="font-display text-[19px] font-bold text-white">Pedido cancelado</h2>
-            <p className="font-sans text-[13px] text-white/60 mt-1">
+            <p className="font-sans text-[13px] text-zinc-400 mt-1">
               {pedido.cancel_reason || "Este pedido foi cancelado."}
             </p>
           </div>
         ) : isPaid ? (
           <div className="text-center py-2">
-            <CheckCircle size={48} color="#0DB87E" className="mx-auto mb-2" />
-            <h2 className="font-display text-[20px] font-bold text-white">Pagamento confirmado!</h2>
-            <p className="font-sans text-[13px] text-white/70 mt-1">
+            <CheckCircle size={48} className="text-[#00E676] mx-auto mb-2" />
+            <h2 className="font-display text-[20px] font-extrabold text-white">Pagamento confirmado!</h2>
+            <p className="font-sans text-[13px] text-zinc-300 mt-1">
               Pedido concluído e liquidado via{" "}
               {pedido.payment_method?.toLowerCase().includes("card") ? "Cartão" : "PIX"}.
             </p>
@@ -466,7 +455,7 @@ const AmbulantePedidoPage = () => {
               <button
                 type="button"
                 onClick={() => navigate(`/app/gerenciar/transacao/${pedido.id}`)}
-                className="w-full rounded-xl py-3 px-4 border-none bg-[#0DB87E] text-white font-display font-bold text-[14px] flex items-center justify-center gap-2 cursor-pointer"
+                className="w-full rounded-xl py-3 px-4 border-none bg-[#00E676] text-[#09090B] font-display font-extrabold text-[14px] flex items-center justify-center gap-2 cursor-pointer"
               >
                 <Receipt size={16} /> Ver comprovante / Extrato
               </button>
@@ -476,7 +465,7 @@ const AmbulantePedidoPage = () => {
                   resetPedido();
                   navigate("/app/home");
                 }}
-                className="w-full rounded-xl py-2.5 px-4 bg-white/10 border border-white/10 text-white font-sans text-[13px] font-semibold cursor-pointer"
+                className="w-full rounded-xl py-2.5 px-4 bg-[#18181B] border border-zinc-800 text-white font-sans text-[13px] font-semibold cursor-pointer"
               >
                 Voltar para o início
               </button>
@@ -485,10 +474,7 @@ const AmbulantePedidoPage = () => {
         ) : (
           <div>
             <div className="flex items-center gap-3">
-              <div
-                className="w-12 h-12 rounded-2xl flex items-center justify-center shrink-0"
-                style={{ background: "rgba(13,184,126,0.16)", color: "#0DB87E" }}
-              >
+              <div className="w-12 h-12 rounded-2xl flex items-center justify-center shrink-0 bg-[#00E676]/15 border border-[#00E676]/35 text-[#00E676]">
                 {pedido.status === "preparing" ? (
                   <ChefHat size={24} />
                 ) : (
@@ -506,7 +492,7 @@ const AmbulantePedidoPage = () => {
                       : "Pronto para retirada no ponto!")}
                   {pedido.status === "completed" && "Pedido entregue · Realize o pagamento"}
                 </h2>
-                <p className="font-sans text-[12px] text-white/60 mt-0.5">
+                <p className="font-sans text-[12px] text-zinc-400 mt-0.5">
                   {pedido.status === "pending"
                     ? "Assim que o ambulante confirmar o estoque, você verá a atualização aqui em tempo real."
                     : canPayNow
@@ -523,17 +509,14 @@ const AmbulantePedidoPage = () => {
                 return (
                   <div key={s.key} className="flex flex-col items-center">
                     <div
-                      className="w-full h-1.5 rounded-full"
-                      style={{
-                        background: reached ? "#0DB87E" : "rgba(255,255,255,0.12)",
-                      }}
+                      className={`w-full h-1.5 rounded-full ${
+                        reached ? "bg-[#00E676]" : "bg-zinc-800"
+                      }`}
                     />
                     <span
-                      className="mt-1.5 font-sans text-[10px] text-center"
-                      style={{
-                        color: reached ? "#0DB87E" : "rgba(255,255,255,0.4)",
-                        fontWeight: reached ? 700 : 400,
-                      }}
+                      className={`mt-1.5 font-sans text-[10px] text-center ${
+                        reached ? "text-[#00E676] font-bold" : "text-zinc-500 font-normal"
+                      }`}
                     >
                       {s.label}
                     </span>
@@ -552,11 +535,7 @@ const AmbulantePedidoPage = () => {
         return (
           <section
             data-testid="pedido-sand-zone-badge"
-            className="mt-4 rounded-2xl p-3.5 flex flex-col gap-1.5"
-            style={{
-              background: "rgba(0,230,118,0.12)",
-              border: "1.5px solid rgba(0,230,118,0.45)",
-            }}
+            className="mt-4 rounded-2xl p-3.5 flex flex-col gap-1.5 bg-[#00E676]/10 border border-[#00E676]/45"
           >
             {parsedZone.label && (
               <div className="flex items-center gap-2">
@@ -564,15 +543,15 @@ const AmbulantePedidoPage = () => {
                   {parsedZone.label}
                 </span>
                 {parsedZone.shortDesc && (
-                  <span className="font-sans text-[11px] text-white/75">
+                  <span className="font-sans text-[11px] text-zinc-300">
                     {parsedZone.shortDesc}
                   </span>
                 )}
               </div>
             )}
             {parsedZone.visualRef && (
-              <p className="font-sans text-[12px] text-white/90 m-0">
-                <strong>Referência visual:</strong> {parsedZone.visualRef}
+              <p className="font-sans text-[12px] text-zinc-200 m-0">
+                <strong className="text-white">Referência visual:</strong> {parsedZone.visualRef}
               </p>
             )}
           </section>
@@ -581,10 +560,7 @@ const AmbulantePedidoPage = () => {
 
       {/* Vendor trust badges */}
       {Object.keys(snap).length > 0 && (
-        <section
-          className="mt-4 rounded-2xl p-4"
-          style={{ background: "rgba(255,255,255,0.05)", border: "1px solid rgba(255,255,255,0.08)" }}
-        >
+        <section className="mt-4 rounded-2xl p-4 bg-[#121215] border border-zinc-800">
           <AmbulanteTrustBadges
             compact
             showDeliveryFee={false}
@@ -608,22 +584,18 @@ const AmbulantePedidoPage = () => {
         return (
         <section
           data-testid="ambulante-payment-section"
-          className="mt-5 rounded-2xl p-4"
-          style={{
-            background: "rgba(13,184,126,0.09)",
-            border: "1.5px solid rgba(13,184,126,0.38)",
-          }}
+          className="mt-5 rounded-2xl p-4 bg-[#121215] border border-[#00E676]/45"
         >
           <div className="flex items-center justify-between mb-3">
-            <h3 className="font-display text-[16px] font-bold text-white">
+            <h3 className="font-display text-[16px] font-extrabold text-white">
               Finalizar Pagamento
             </h3>
-            <span className="font-display text-[18px] font-extrabold text-[#0DB87E]">
+            <span className="font-display text-[18px] font-black text-[#00E676]">
               {formatBRL(activeBreakdown.chargedAmount)}
             </span>
           </div>
 
-          <div className="rounded-xl bg-white/[0.04] border border-white/10 p-3 mb-3 space-y-1 text-[12px] font-sans text-white/75">
+          <div className="rounded-xl bg-[#18181B] border border-zinc-800 p-3 mb-3 space-y-1 text-[12px] font-sans text-zinc-300">
             <div className="flex justify-between">
               <span>Subtotal dos produtos</span>
               <span>{formatBRL(Number(pedido.subtotal || pedido.total))}</span>
@@ -643,16 +615,16 @@ const AmbulantePedidoPage = () => {
               type="button"
               data-testid="ambulante-pay-tab-pix"
               onClick={() => setPayTab("pix")}
-              className="rounded-2xl p-3 flex flex-col items-start text-left cursor-pointer transition-all"
-              style={{
-                background: payTab === "pix" ? "rgba(13,184,126,0.20)" : "rgba(255,255,255,0.05)",
-                border: payTab === "pix" ? "2px solid #0DB87E" : "1px solid rgba(255,255,255,0.10)",
-              }}
+              className={`rounded-2xl p-3 flex flex-col items-start text-left cursor-pointer transition-all border ${
+                payTab === "pix"
+                  ? "bg-[#00E676]/15 border-[#00E676]"
+                  : "bg-[#18181B] border-zinc-800"
+              }`}
             >
               <span className="font-display text-[13px] font-bold text-white flex items-center gap-1.5">
-                <QrCode size={15} className="text-[#0DB87E]" /> PIX
+                <QrCode size={15} className="text-[#00E676]" /> PIX
               </span>
-              <span className="font-sans text-[11px] text-[#0DB87E] font-semibold mt-1">
+              <span className="font-sans text-[11px] text-[#00E676] font-semibold mt-1">
                 Sem acréscimo · {formatBRL(pixBreakdown.chargedAmount)}
               </span>
             </button>
@@ -660,14 +632,14 @@ const AmbulantePedidoPage = () => {
               type="button"
               data-testid="ambulante-pay-tab-card"
               onClick={() => setPayTab("card")}
-              className="rounded-2xl p-3 flex flex-col items-start text-left cursor-pointer transition-all"
-              style={{
-                background: payTab === "card" ? "rgba(13,184,126,0.20)" : "rgba(255,255,255,0.05)",
-                border: payTab === "card" ? "2px solid #0DB87E" : "1px solid rgba(255,255,255,0.10)",
-              }}
+              className={`rounded-2xl p-3 flex flex-col items-start text-left cursor-pointer transition-all border ${
+                payTab === "card"
+                  ? "bg-[#00E676]/15 border-[#00E676]"
+                  : "bg-[#18181B] border-zinc-800"
+              }`}
             >
               <span className="font-display text-[13px] font-bold text-white flex items-center gap-1.5">
-                <CreditCard size={15} className="text-[#0DB87E]" /> Cartão de Crédito
+                <CreditCard size={15} className="text-[#00E676]" /> Cartão de Crédito
               </span>
               <span className="font-sans text-[11px] text-amber-300 font-semibold mt-1">
                 +{formatFeePercentBR(cardBreakdown.cardFeePercent)} · {formatBRL(cardBreakdown.chargedAmount)}
@@ -685,7 +657,7 @@ const AmbulantePedidoPage = () => {
           {payTab === "pix" ? (
             <div className="space-y-3">
               {pixData?.qr_code || pixData?.qr_code_base64 ? (
-                <div className="rounded-xl p-4 bg-white/5 border border-white/10 text-center space-y-3">
+                <div className="rounded-xl p-4 bg-[#18181B] border border-zinc-800 text-center space-y-3">
                   {pixData.qr_code_base64 && (
                     <img
                       src={
@@ -697,14 +669,14 @@ const AmbulantePedidoPage = () => {
                       className="w-44 h-44 mx-auto rounded-xl bg-white p-2"
                     />
                   )}
-                  <p className="font-sans text-[12px] text-white/75">
+                  <p className="font-sans text-[12px] text-zinc-300">
                     Aguardando confirmação automática do PIX...
                   </p>
                   {pixData.qr_code && (
                     <button
                       type="button"
                       onClick={handleCopyPix}
-                      className="w-full rounded-xl py-2.5 px-4 bg-[#0DB87E] text-white font-display font-bold text-[13px] border-none flex items-center justify-center gap-2 cursor-pointer"
+                      className="w-full rounded-xl py-2.5 px-4 bg-[#00E676] text-[#09090B] font-display font-extrabold text-[13px] border-none flex items-center justify-center gap-2 cursor-pointer"
                     >
                       {copiedPix ? <Check size={15} /> : <Copy size={15} />}
                       {copiedPix ? "Código copiado!" : "Copiar PIX Copia e Cola"}
@@ -716,7 +688,7 @@ const AmbulantePedidoPage = () => {
                   type="button"
                   disabled={pixLoading}
                   onClick={handleGeneratePix}
-                  className="w-full rounded-xl py-3.5 px-4 bg-[#0DB87E] text-white font-display font-bold text-[14px] border-none flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
+                  className="w-full rounded-xl py-3.5 px-4 bg-[#00E676] text-[#09090B] font-display font-extrabold text-[14px] border-none flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
                 >
                   <QrCode size={17} />
                   {pixLoading ? "Gerando PIX..." : "Gerar QR Code PIX"}
@@ -746,16 +718,13 @@ const AmbulantePedidoPage = () => {
 
       {/* Quick Chat Panel */}
       {chatOpen && !isCancelled && (
-        <section
-          className="mt-5 rounded-2xl p-4 space-y-3"
-          style={{ background: "rgba(255,255,255,0.06)", border: "1px solid rgba(255,255,255,0.12)" }}
-        >
+        <section className="mt-5 rounded-2xl p-4 space-y-3 bg-[#121215] border border-zinc-800">
           <div className="flex items-center justify-between">
             <h3 className="font-display text-[15px] font-bold text-white">Chat com o Ambulante</h3>
             <button
               type="button"
               onClick={() => setChatOpen(false)}
-              className="text-[12px] text-white/50 bg-transparent border-none cursor-pointer"
+              className="text-[12px] text-zinc-400 hover:text-white bg-transparent border-none cursor-pointer"
             >
               Fechar
             </button>
@@ -763,7 +732,7 @@ const AmbulantePedidoPage = () => {
 
           <div className="max-h-48 overflow-y-auto space-y-2 pr-1">
             {messages.length === 0 ? (
-              <p className="font-sans text-[12px] text-white/45 text-center py-3">
+              <p className="font-sans text-[12px] text-zinc-500 text-center py-3">
                 Nenhuma mensagem ainda. Use uma mensagem rápida abaixo.
               </p>
             ) : (
@@ -775,11 +744,11 @@ const AmbulantePedidoPage = () => {
                     className={`flex ${isMine ? "justify-end" : "justify-start"}`}
                   >
                     <div
-                      className="rounded-xl px-3 py-2 max-w-[82%] font-sans text-[13px]"
-                      style={{
-                        background: isMine ? "#0DB87E" : "rgba(255,255,255,0.10)",
-                        color: "#fff",
-                      }}
+                      className={`rounded-xl px-3 py-2 max-w-[82%] font-sans text-[13px] ${
+                        isMine
+                          ? "bg-[#00E676] text-[#09090B] font-semibold"
+                          : "bg-[#18181B] border border-zinc-800 text-white"
+                      }`}
                     >
                       {m.message_text}
                     </div>
@@ -796,7 +765,7 @@ const AmbulantePedidoPage = () => {
                 type="button"
                 disabled={sendingMsg}
                 onClick={() => handleSendChat(preset)}
-                className="rounded-full px-3 py-1 font-sans text-[11px] text-white/85 bg-white/10 border border-white/15 cursor-pointer"
+                className="rounded-full px-3 py-1 font-sans text-[11px] text-zinc-200 bg-[#18181B] border border-zinc-700 hover:border-[#00E676]/60 cursor-pointer"
               >
                 {preset}
               </button>
@@ -812,14 +781,14 @@ const AmbulantePedidoPage = () => {
                 if (e.key === "Enter" && chatDraft.trim()) handleSendChat(chatDraft);
               }}
               placeholder="Escreva uma mensagem..."
-              className="flex-1 rounded-xl px-3 py-2 bg-white/10 border border-white/10 text-white text-[13px] outline-none"
+              className="flex-1 rounded-xl px-3 py-2 bg-[#09090B] border border-zinc-800 focus:border-[#00E676] text-white placeholder:text-zinc-500 text-[13px] outline-none"
             />
             <button
               type="button"
               disabled={sendingMsg || !chatDraft.trim()}
               onClick={() => handleSendChat(chatDraft)}
               aria-label="Enviar mensagem"
-              className="px-3.5 rounded-xl bg-[#0DB87E] text-white border-none cursor-pointer disabled:opacity-45"
+              className="px-3.5 rounded-xl bg-[#00E676] text-[#09090B] border-none cursor-pointer disabled:opacity-45"
             >
               <Send size={15} />
             </button>
@@ -828,14 +797,11 @@ const AmbulantePedidoPage = () => {
       )}
 
       {/* Order items & breakdown */}
-      <section
-        className="mt-5 rounded-2xl p-4 space-y-2.5"
-        style={{ background: "rgba(255,255,255,0.06)", border: "1px solid rgba(255,255,255,0.10)" }}
-      >
+      <section className="mt-5 rounded-2xl p-4 space-y-2.5 bg-[#121215] border border-zinc-800">
         <h3 className="font-display text-[15px] font-bold text-white">Resumo do Pedido</h3>
         <div className="space-y-1.5">
           {(pedido.pedido_itens || []).map((item) => (
-            <div key={item.id} className="flex justify-between font-sans text-[13px] text-white/80">
+            <div key={item.id} className="flex justify-between font-sans text-[13px] text-zinc-200">
               <span>
                 {item.emoji || "🛍️"} {item.qty}x {item.nome}
               </span>
@@ -843,7 +809,7 @@ const AmbulantePedidoPage = () => {
             </div>
           ))}
         </div>
-        <div className="pt-2 border-t border-white/10 space-y-1 font-sans text-[12px] text-white/65">
+        <div className="pt-2 border-t border-zinc-800 space-y-1 font-sans text-[12px] text-zinc-400">
           <div className="flex justify-between">
             <span>Subtotal</span>
             <span>R$ {Number(pedido.subtotal ?? pedido.total).toFixed(2).replace(".", ",")}</span>
@@ -854,13 +820,13 @@ const AmbulantePedidoPage = () => {
           </div>
           <div className="flex justify-between font-display text-[15px] font-bold text-white pt-1">
             <span>Total</span>
-            <span className="text-[#0DB87E]">
+            <span className="text-[#00E676]">
               R$ {Number(pedido.total).toFixed(2).replace(".", ",")}
             </span>
           </div>
         </div>
         {isDelivery && pedido.delivery_address && (
-          <p className="pt-2 border-t border-white/10 font-sans text-[12px] text-white/65">
+          <p className="pt-2 border-t border-zinc-800 font-sans text-[12px] text-zinc-400">
             Entrega em: <strong className="text-white">{pedido.delivery_address}</strong>
             {pedido.delivery_referencia ? ` (${pedido.delivery_referencia})` : ""}
           </p>
@@ -873,12 +839,7 @@ const AmbulantePedidoPage = () => {
           type="button"
           disabled={cancelling}
           onClick={handleCancelOrder}
-          className="mt-4 w-full rounded-xl py-3 px-4 font-sans text-[13px] font-semibold cursor-pointer disabled:opacity-50"
-          style={{
-            background: "rgba(232,64,64,0.12)",
-            border: "1px solid rgba(232,64,64,0.32)",
-            color: "#F87171",
-          }}
+          className="mt-4 w-full rounded-xl py-3 px-4 font-sans text-[13px] font-bold bg-rose-500/10 border border-rose-500/35 text-rose-400 cursor-pointer disabled:opacity-50"
         >
           {cancelling ? "Cancelando..." : "Cancelar Pedido"}
         </button>
@@ -886,10 +847,7 @@ const AmbulantePedidoPage = () => {
 
       {/* Rating Card (only after paid/completed and not yet rated) */}
       {(isPaid || pedido.status === "completed") && !alreadyRated && (
-        <section
-          className="mt-5 rounded-2xl p-5"
-          style={{ background: "rgba(255,255,255,0.06)", border: "1px solid rgba(255,255,255,0.10)" }}
-        >
+        <section className="mt-5 rounded-2xl p-5 bg-[#121215] border border-zinc-800">
           <h3 className="font-display text-[16px] font-bold text-white text-center">
             Como foi o atendimento de {vendorName}?
           </h3>
@@ -904,8 +862,8 @@ const AmbulantePedidoPage = () => {
               >
                 <Star
                   size={30}
-                  color={star <= rating ? "#F5A623" : "rgba(255,255,255,0.28)"}
-                  fill={star <= rating ? "#F5A623" : "none"}
+                  color={star <= rating ? "#FBBF24" : "#3F3F46"}
+                  fill={star <= rating ? "#FBBF24" : "none"}
                 />
               </button>
             ))}
@@ -914,18 +872,13 @@ const AmbulantePedidoPage = () => {
             value={comentario}
             onChange={(e) => setComentario(e.target.value)}
             placeholder="Comentário opcional"
-            className="mt-3 w-full rounded-xl p-3 font-sans text-[13px] text-white placeholder:text-white/40 outline-none resize-none"
-            style={{
-              background: "rgba(255,255,255,0.06)",
-              border: "1px solid rgba(255,255,255,0.10)",
-              minHeight: 72,
-            }}
+            className="mt-3 w-full rounded-xl p-3 font-sans text-[13px] text-white placeholder:text-zinc-500 bg-[#09090B] border border-zinc-800 focus:border-[#00E676] outline-none resize-none min-h-[72px]"
           />
           <button
             type="button"
             disabled={rating === 0 || submittingRating}
             onClick={handleSubmitRating}
-            className="mt-3 w-full rounded-xl py-3 px-4 border-none bg-[#0DB87E] text-white font-display font-bold text-[14px] cursor-pointer disabled:opacity-50"
+            className="mt-3 w-full rounded-xl py-3 px-4 border-none bg-[#00E676] text-[#09090B] font-display font-extrabold text-[14px] cursor-pointer disabled:opacity-50"
           >
             {submittingRating ? "Enviando..." : "Enviar Avaliação"}
           </button>

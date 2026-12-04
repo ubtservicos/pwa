@@ -104,9 +104,9 @@ export default function AmbulanteTrustBadges({
     badges.push({
       key: "alvara",
       label: "Alvará Verificado",
-      bg: "rgba(13,184,126,0.12)",
-      border: "rgba(13,184,126,0.32)",
-      color: "#0DB87E",
+      bg: "rgba(0,230,118,0.12)",
+      border: "rgba(0,230,118,0.35)",
+      color: "#00E676",
       icon: <ShieldCheck size={compact ? 11 : 12} />,
     });
   }
@@ -115,9 +115,9 @@ export default function AmbulanteTrustBadges({
     badges.push({
       key: "vigilancia",
       label: "Vigilância Sanitária",
-      bg: "rgba(43,110,232,0.12)",
-      border: "rgba(43,110,232,0.32)",
-      color: "#60A5FA",
+      bg: "rgba(56,189,248,0.12)",
+      border: "rgba(56,189,248,0.32)",
+      color: "#38BDF8",
       icon: <Sparkles size={compact ? 11 : 12} />,
     });
   }
@@ -126,9 +126,9 @@ export default function AmbulanteTrustBadges({
     badges.push({
       key: "estrutura",
       label: estruturaLabel,
-      bg: "rgba(255,255,255,0.06)",
-      border: "rgba(255,255,255,0.12)",
-      color: "rgba(255,255,255,0.85)",
+      bg: "#18181B",
+      border: "#27272A",
+      color: "#D4D4D8",
       icon: <Store size={compact ? 11 : 12} />,
     });
   }
@@ -138,9 +138,9 @@ export default function AmbulanteTrustBadges({
     badges.push({
       key: "delivery_fee",
       label: formatDeliveryFeeLabel(feeVal),
-      bg: feeVal <= 0 ? "rgba(13,184,126,0.12)" : "rgba(245,166,35,0.12)",
-      border: feeVal <= 0 ? "rgba(13,184,126,0.28)" : "rgba(245,166,35,0.28)",
-      color: feeVal <= 0 ? "#0DB87E" : "#F5A623",
+      bg: feeVal <= 0 ? "rgba(0,230,118,0.12)" : "rgba(251,191,36,0.12)",
+      border: feeVal <= 0 ? "rgba(0,230,118,0.35)" : "rgba(251,191,36,0.32)",
+      color: feeVal <= 0 ? "#00E676" : "#FBBF24",
       icon: <Truck size={compact ? 11 : 12} />,
     });
   }
@@ -157,8 +157,8 @@ export default function AmbulanteTrustBadges({
   return (
     <div className="flex flex-col gap-1.5">
       {showLocation && locationText && (
-        <div className="flex items-center gap-1 text-[11px] font-sans text-white/70">
-          <MapPin size={12} className="text-[#0DB87E] shrink-0" />
+        <div className="flex items-center gap-1 text-[11px] font-sans text-zinc-400">
+          <MapPin size={12} className="text-[#00E676] shrink-0" />
           <span className="truncate">{locationText}</span>
         </div>
       )}

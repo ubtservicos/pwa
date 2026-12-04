@@ -150,7 +150,7 @@ describe("v1.22.0 — Ambulantes em Produção, Ordenação Alfabética, 'O que 
     expect(visible.map((s) => s.label)).toEqual([...activeLabels, ...soonLabels]);
   });
 
-  it("2. Entrada de Ambulantes exibe subtítulo 'O que você deseja?', lista produtos disponíveis e oculta completamente Sorvetes no Tomador e no Prestador", async () => {
+  it("2. Entrada de Ambulantes exibe subtítulo 'O que você deseja?', lista categorias disponíveis (sem grade de produtos) e oculta completamente Sorvetes no Tomador e no Prestador", async () => {
     expect(isAmbulanteCategoryHidden("Sorvete")).toBe(true);
     expect(isAmbulanteCategoryHidden("sorvetes")).toBe(true);
     expect(isAmbulanteCategoryHidden("Picolés de Fruta")).toBe(true);
@@ -167,14 +167,6 @@ describe("v1.22.0 — Ambulantes em Produção, Ordenação Alfabética, 'O que 
           ],
         });
       }
-      if (table === "produtos_padrao") {
-        return buildChain({
-          data: [
-            { id: "p-coco", nome_produto: "Água de Coco Gelada", categoria: "Bebidas", preco_sugerido: 12, imagem_url: null, ativo: true },
-            { id: "p-magnum", nome_produto: "Magnum Branco", categoria: "Picolés Premium", preco_sugerido: 16, imagem_url: null, ativo: true },
-          ],
-        });
-      }
       return buildChain({ data: [] });
     });
 
@@ -187,8 +179,8 @@ describe("v1.22.0 — Ambulantes em Produção, Ordenação Alfabética, 'O que 
     expect(await screen.findByTestId("ambulantes-discovery-subtitle")).toHaveTextContent(
       "O que você deseja?",
     );
-    expect(await screen.findByText("Água de Coco Gelada")).toBeInTheDocument();
-    expect(screen.queryByText("Magnum Branco")).not.toBeInTheDocument();
+    expect(await screen.findByText("Bebidas")).toBeInTheDocument();
+    expect(screen.queryByTestId("ambulantes-products-section")).not.toBeInTheDocument();
     expect(screen.queryByText(/^Sorvete$/i)).not.toBeInTheDocument();
     unmount();
 

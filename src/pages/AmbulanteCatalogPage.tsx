@@ -209,10 +209,7 @@ const AmbulanteCatalogPage = () => {
 
   if (loading) {
     return (
-      <div
-        className="min-h-[100svh] flex items-center justify-center text-white/60 font-sans text-[14px]"
-        style={{ background: "#0B1B3E" }}
-      >
+      <div className="min-h-dvh bg-[#09090B] flex items-center justify-center text-zinc-400 font-sans text-[14px]">
         Carregando cardápio...
       </div>
     );
@@ -220,15 +217,12 @@ const AmbulanteCatalogPage = () => {
 
   if (!vendor) {
     return (
-      <div
-        className="min-h-[100svh] flex flex-col items-center justify-center p-6 text-center text-white"
-        style={{ background: "#0B1B3E" }}
-      >
+      <div className="min-h-dvh bg-[#09090B] flex flex-col items-center justify-center p-6 text-center text-white">
         <p className="font-display text-[18px] font-bold">Ambulante não encontrado</p>
         <button
           type="button"
           onClick={() => navigate("/app/ambulantes")}
-          className="mt-4 px-5 py-2.5 rounded-xl bg-[#0DB87E] text-white font-display font-bold text-[14px] border-none cursor-pointer"
+          className="mt-4 px-5 py-2.5 rounded-xl bg-[#00E676] text-[#09090B] font-display font-extrabold text-[14px] border-none cursor-pointer"
         >
           Voltar à busca
         </button>
@@ -238,8 +232,12 @@ const AmbulanteCatalogPage = () => {
 
   return (
     <div
-      className="min-h-[100svh] overflow-y-auto p-6"
-      style={{ background: "#0B1B3E", paddingBottom: totalQty > 0 ? 180 : 112 }}
+      data-testid="ambulante-catalog-root"
+      className={`min-h-dvh overflow-y-auto bg-[#09090B] text-white p-5 ${
+        totalQty > 0
+          ? "pb-[calc(11.5rem+env(safe-area-inset-bottom))]"
+          : "pb-[calc(7rem+env(safe-area-inset-bottom))]"
+      }`}
     >
       {/* Header */}
       <header className="flex items-center gap-3">
@@ -247,20 +245,19 @@ const AmbulanteCatalogPage = () => {
           type="button"
           onClick={() => navigate(-1)}
           aria-label="Voltar"
-          className="flex items-center justify-center rounded-full border-none cursor-pointer shrink-0"
-          style={{ width: 40, height: 40, background: "rgba(255,255,255,0.08)", color: "#fff" }}
+          className="w-10 h-10 flex items-center justify-center rounded-full bg-[#121215] border border-zinc-800 text-white hover:border-zinc-700 cursor-pointer shrink-0 transition-colors"
         >
           <ArrowLeft size={20} />
         </button>
         <div className="flex-1 min-w-0">
-          <h1 className="font-display text-[19px] font-bold text-white truncate">{vendor.nome}</h1>
-          <div className="flex items-center gap-2 text-[12px] font-sans text-white/65">
-            <span className="inline-flex items-center gap-1 font-bold text-[#F5A623]">
-              <Star size={12} fill="#F5A623" color="#F5A623" />
+          <h1 className="font-display text-[19px] font-extrabold text-white truncate">{vendor.nome}</h1>
+          <div className="flex items-center gap-2 text-[12px] font-sans text-zinc-400">
+            <span className="inline-flex items-center gap-1 font-bold text-amber-400">
+              <Star size={12} fill="#FBBF24" color="#FBBF24" />
               {vendor.rating.toFixed(1)}
             </span>
             {distLabel && <span>• {distLabel}</span>}
-            <span className={vendor.isOnline ? "text-[#0DB87E] font-semibold" : "text-white/45"}>
+            <span className={vendor.isOnline ? "text-[#00E676] font-semibold" : "text-zinc-500"}>
               • {vendor.isOnline ? "Online agora" : "Offline"}
             </span>
           </div>
@@ -268,13 +265,7 @@ const AmbulanteCatalogPage = () => {
       </header>
 
       {/* Vendor info card with optional structure photo & trust badges */}
-      <section
-        className="mt-4 rounded-2xl overflow-hidden"
-        style={{
-          background: "rgba(255,255,255,0.06)",
-          border: "1px solid rgba(255,255,255,0.10)",
-        }}
-      >
+      <section className="mt-4 rounded-2xl overflow-hidden bg-[#121215] border border-zinc-800">
         {vendor.estruturaPhotoUrl && (
           <img
             src={vendor.estruturaPhotoUrl}
@@ -298,29 +289,19 @@ const AmbulanteCatalogPage = () => {
       </section>
 
       {(!vendor.isOnline || !vendor.kycApproved) && (
-        <div
-          className="mt-4 rounded-xl p-3 font-sans text-[13px]"
-          style={{
-            background: "rgba(245,166,35,0.12)",
-            border: "1px solid rgba(245,166,35,0.35)",
-            color: "#F5A623",
-          }}
-        >
+        <div className="mt-4 rounded-xl p-3 font-sans text-[13px] bg-amber-500/10 border border-amber-500/35 text-amber-300">
           Este ambulante não está recebendo pedidos no momento.
         </div>
       )}
 
       {/* Products */}
       <section className="mt-6">
-        <h2 className="font-display text-[16px] font-bold text-white mb-3">Cardápio disponível</h2>
+        <h2 className="font-display text-[16px] font-extrabold text-white mb-3">Cardápio disponível</h2>
 
         {products.length === 0 ? (
-          <div
-            className="rounded-2xl p-6 text-center"
-            style={{ background: "rgba(255,255,255,0.05)", border: "1px solid rgba(255,255,255,0.08)" }}
-          >
-            <Package size={32} className="mx-auto text-white/30 mb-2" />
-            <p className="font-sans text-[13px] text-white/60">
+          <div className="rounded-2xl p-6 text-center bg-[#121215] border border-zinc-800">
+            <Package size={32} className="mx-auto text-zinc-600 mb-2" />
+            <p className="font-sans text-[13px] text-zinc-400">
               Nenhum produto com estoque disponível no momento.
             </p>
           </div>
@@ -335,23 +316,18 @@ const AmbulanteCatalogPage = () => {
               return (
                 <div
                   key={prod.prodId}
-                  className="flex items-center gap-3 rounded-2xl p-3.5"
-                  style={{
-                    background: "rgba(255,255,255,0.06)",
-                    border: "1px solid rgba(255,255,255,0.09)",
-                  }}
+                  className={`flex items-center gap-3 rounded-2xl p-3.5 bg-[#121215] border transition-colors ${
+                    qty > 0 ? "border-[#00E676]/50" : "border-zinc-800"
+                  }`}
                 >
                   {prod.foto_url ? (
                     <img
                       src={prod.foto_url}
                       alt={prod.nome}
-                      className="w-14 h-14 rounded-xl object-cover shrink-0 border border-white/10"
+                      className="w-14 h-14 rounded-xl object-cover shrink-0 border border-zinc-800"
                     />
                   ) : (
-                    <div
-                      className="w-14 h-14 rounded-xl flex items-center justify-center text-[26px] shrink-0"
-                      style={{ background: "rgba(255,255,255,0.08)" }}
-                    >
+                    <div className="w-14 h-14 rounded-xl flex items-center justify-center text-[26px] shrink-0 bg-[#18181B] border border-zinc-800">
                       {prod.emoji}
                     </div>
                   )}
@@ -360,10 +336,10 @@ const AmbulanteCatalogPage = () => {
                     <p className="font-display text-[15px] font-bold text-white truncate">
                       {prod.nome}
                     </p>
-                    <p className="font-sans text-[12px] text-white/55">
-                      Disponível: {prod.estoque} {prod.estoque === 1 ? "un." : "un."}
+                    <p className="font-sans text-[12px] text-zinc-400">
+                      Disponível: {prod.estoque} un.
                     </p>
-                    <p className="font-display text-[15px] font-bold text-[#0DB87E] mt-0.5">
+                    <p className="font-display text-[15px] font-extrabold text-[#00E676] mt-0.5">
                       R$ {prod.preco.toFixed(2).replace(".", ",")}
                     </p>
                   </div>
@@ -375,8 +351,7 @@ const AmbulanteCatalogPage = () => {
                           type="button"
                           onClick={() => removeItem(prod.prodId)}
                           aria-label={`Remover ${prod.nome}`}
-                          className="w-8 h-8 rounded-full flex items-center justify-center border-none cursor-pointer"
-                          style={{ background: "rgba(255,255,255,0.12)", color: "#fff" }}
+                          className="w-8 h-8 rounded-full flex items-center justify-center bg-[#18181B] border border-zinc-700 text-white cursor-pointer"
                         >
                           <Minus size={14} />
                         </button>
@@ -392,15 +367,13 @@ const AmbulanteCatalogPage = () => {
                         addItem(prod.prodId, prod.preco, prod.nome, prod.emoji, prod.estoque)
                       }
                       aria-label={`Adicionar ${prod.nome}`}
-                      className="w-8 h-8 rounded-full flex items-center justify-center border-none transition-opacity"
-                      style={{
-                        background: !canOrder || atMaxStock ? "rgba(255,255,255,0.15)" : "#0DB87E",
-                        color: "#fff",
-                        cursor: !canOrder || atMaxStock ? "not-allowed" : "pointer",
-                        opacity: !canOrder || atMaxStock ? 0.5 : 1,
-                      }}
+                      className={`w-8 h-8 rounded-full flex items-center justify-center border-none transition-opacity ${
+                        !canOrder || atMaxStock
+                          ? "bg-zinc-800 text-zinc-500 cursor-not-allowed opacity-50"
+                          : "bg-[#00E676] text-[#09090B] cursor-pointer"
+                      }`}
                     >
-                      <Plus size={15} />
+                      <Plus size={15} strokeWidth={2.5} />
                     </button>
                   </div>
                 </div>
@@ -420,21 +393,15 @@ const AmbulanteCatalogPage = () => {
           <button
             type="button"
             onClick={() => navigate("/app/ambulantes/carrinho")}
-            className="w-full flex items-center justify-between rounded-2xl border-none cursor-pointer shadow-xl"
-            style={{
-              background: "#0DB87E",
-              color: "#fff",
-              padding: "16px 20px",
-              boxShadow: "0 10px 30px rgba(13,184,126,0.35)",
-            }}
+            className="w-full flex items-center justify-between rounded-2xl border-none bg-[#00E676] hover:bg-[#00d36b] text-[#09090B] py-4 px-5 cursor-pointer shadow-[0_10px_30px_rgba(0,230,118,0.35)] transition-colors"
           >
             <div className="flex items-center gap-2.5">
               <ShoppingCart size={20} />
-              <span className="font-display text-[15px] font-bold">
+              <span className="font-display text-[15px] font-extrabold">
                 Ver carrinho ({totalQty})
               </span>
             </div>
-            <span className="font-display text-[16px] font-extrabold">
+            <span className="font-display text-[16px] font-black">
               R$ {state.total.toFixed(2).replace(".", ",")}
             </span>
           </button>

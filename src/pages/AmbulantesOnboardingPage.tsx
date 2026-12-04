@@ -330,7 +330,10 @@ export default function AmbulantesOnboardingPage() {
   }
 
   return (
-    <div className="min-h-[100svh] bg-[#09090B] text-zinc-100 pb-24">
+    <div
+      data-testid="ambulantes-onboarding-root"
+      className="min-h-dvh overflow-y-auto bg-[#09090B] text-zinc-100 pb-32 pb-[calc(8rem+env(safe-area-inset-bottom))]"
+    >
       <Toast message={toast} />
 
       <header className="sticky top-0 z-20 bg-[#09090B]/95 backdrop-blur-md border-b border-[#27272A] px-4 py-3.5 flex items-center gap-3">
@@ -357,7 +360,7 @@ export default function AmbulantesOnboardingPage() {
           {/* SEÇÃO 1: IDENTIFICAÇÃO & DADOS BANCÁRIOS (OBRIGATÓRIOS) */}
           <section className="bg-[#18181B] border border-[#27272A] rounded-2xl p-4 space-y-3.5">
             <div className="flex items-center gap-2 text-white font-semibold text-sm border-b border-[#27272A] pb-2">
-              <ShieldCheck size={18} className="text-[#00FF66]" />
+              <ShieldCheck size={18} className="text-[#00E676]" />
               1. Identidade & Recebimento (Obrigatório)
             </div>
 
@@ -370,7 +373,7 @@ export default function AmbulantesOnboardingPage() {
                 value={nomeComercial}
                 onChange={(e) => setNomeComercial(e.target.value)}
                 placeholder="Ex: Barraca do João - Pastel e Caldo"
-                className="w-full bg-[#09090B] border border-[#27272A] rounded-xl px-3.5 py-2.5 text-sm text-white placeholder-zinc-500 focus:outline-none focus:border-[#0DB87E]"
+                className="w-full bg-[#09090B] border border-[#27272A] rounded-xl px-3.5 py-2.5 text-sm text-white placeholder-zinc-500 focus:outline-none focus:border-[#00E676]"
               />
             </div>
 
@@ -384,7 +387,7 @@ export default function AmbulantesOnboardingPage() {
                   value={cpf}
                   onChange={(e) => setCpf(maskCPF(e.target.value))}
                   placeholder="000.000.000-00"
-                  className="w-full bg-[#09090B] border border-[#27272A] rounded-xl px-3.5 py-2.5 text-sm text-white placeholder-zinc-500 focus:outline-none focus:border-[#0DB87E]"
+                  className="w-full bg-[#09090B] border border-[#27272A] rounded-xl px-3.5 py-2.5 text-sm text-white placeholder-zinc-500 focus:outline-none focus:border-[#00E676]"
                 />
               </div>
 
@@ -397,7 +400,7 @@ export default function AmbulantesOnboardingPage() {
                   value={telefone}
                   onChange={(e) => setTelefone(maskPhone(e.target.value))}
                   placeholder="(12) 99999-9999"
-                  className="w-full bg-[#09090B] border border-[#27272A] rounded-xl px-3.5 py-2.5 text-sm text-white placeholder-zinc-500 focus:outline-none focus:border-[#0DB87E]"
+                  className="w-full bg-[#09090B] border border-[#27272A] rounded-xl px-3.5 py-2.5 text-sm text-white placeholder-zinc-500 focus:outline-none focus:border-[#00E676]"
                 />
               </div>
             </div>
@@ -411,7 +414,7 @@ export default function AmbulantesOnboardingPage() {
                 value={chavePix}
                 onChange={(e) => setChavePix(e.target.value)}
                 placeholder="CPF, celular, e-mail ou chave aleatória"
-                className="w-full bg-[#09090B] border border-[#27272A] rounded-xl px-3.5 py-2.5 text-sm text-white placeholder-zinc-500 focus:outline-none focus:border-[#0DB87E]"
+                className="w-full bg-[#09090B] border border-[#27272A] rounded-xl px-3.5 py-2.5 text-sm text-white placeholder-zinc-500 focus:outline-none focus:border-[#00E676]"
               />
             </div>
 
@@ -431,11 +434,11 @@ export default function AmbulantesOnboardingPage() {
                 <div key={doc.key}>
                   <label
                     className="flex items-center justify-between gap-3 border border-dashed rounded-xl px-3.5 py-3 bg-[#09090B] cursor-pointer transition-colors"
-                    style={{ borderColor: doc.value ? "#0DB87E" : "#27272A" }}
+                    style={{ borderColor: doc.value ? "#00E676" : "#27272A" }}
                   >
                     <div className="flex items-center gap-2.5 min-w-0">
                       {doc.value ? (
-                        <CheckCircle2 size={18} className="text-[#0DB87E] shrink-0" />
+                        <CheckCircle2 size={18} className="text-[#00E676] shrink-0" />
                       ) : (
                         <Camera size={18} className="text-zinc-400 shrink-0" />
                       )}
@@ -472,7 +475,7 @@ export default function AmbulantesOnboardingPage() {
           {/* SEÇÃO 2: ATUAÇÃO NA PRAIA, MODALIDADES & TAXA DE ENTREGA */}
           <section className="bg-[#18181B] border border-[#27272A] rounded-2xl p-4 space-y-4">
             <div className="flex items-center gap-2 text-white font-semibold text-sm border-b border-[#27272A] pb-2">
-              <MapPin size={18} className="text-[#00FF66]" />
+              <MapPin size={18} className="text-[#00E676]" />
               2. Praia, Modalidades & Taxa de Entrega
             </div>
 
@@ -499,11 +502,11 @@ export default function AmbulantesOnboardingPage() {
                     onClick={() => toggleModalidade(id)}
                     className={`p-3 rounded-xl border text-left transition-all cursor-pointer ${
                       active
-                        ? "border-[#0DB87E] bg-[#0DB87E]/10"
+                        ? "border-[#00E676] bg-[#00E676]/10"
                         : "border-[#27272A] bg-[#09090B]"
                     }`}
                   >
-                    <Icon size={18} className={active ? "text-[#00FF66]" : "text-zinc-400"} />
+                    <Icon size={18} className={active ? "text-[#00E676]" : "text-zinc-400"} />
                     <p className="text-xs font-bold text-white mt-2">{title}</p>
                     <p className="text-[11px] text-zinc-400 mt-0.5">{desc}</p>
                   </button>
@@ -513,7 +516,7 @@ export default function AmbulantesOnboardingPage() {
 
             <div>
               <label className="block text-xs font-medium text-zinc-300 mb-1 flex items-center gap-1.5">
-                <Truck size={14} className="text-[#0DB87E]" />
+                <Truck size={14} className="text-[#00E676]" />
                 Sua Taxa de Entrega Individual (R$) *
               </label>
               <input
@@ -522,7 +525,7 @@ export default function AmbulantesOnboardingPage() {
                 value={deliveryFee}
                 onChange={(e) => setDeliveryFee(e.target.value)}
                 placeholder="0,00"
-                className="w-full bg-[#09090B] border border-[#27272A] rounded-xl px-3.5 py-2.5 text-sm text-white placeholder-zinc-500 focus:outline-none focus:border-[#0DB87E]"
+                className="w-full bg-[#09090B] border border-[#27272A] rounded-xl px-3.5 py-2.5 text-sm text-white placeholder-zinc-500 focus:outline-none focus:border-[#00E676]"
               />
               <p className="text-[11px] text-zinc-500 mt-1">
                 Deixe <strong>0,00</strong> para aparecer como "Entrega grátis". Retiradas no ponto são sempre R$ 0,00.
@@ -536,7 +539,7 @@ export default function AmbulantesOnboardingPage() {
               <select
                 value={praiaReferencia}
                 onChange={(e) => setPraiaReferencia(e.target.value)}
-                className="w-full bg-[#09090B] border border-[#27272A] rounded-xl px-3.5 py-2.5 text-sm text-white focus:outline-none focus:border-[#0DB87E]"
+                className="w-full bg-[#09090B] border border-[#27272A] rounded-xl px-3.5 py-2.5 text-sm text-white focus:outline-none focus:border-[#00E676]"
               >
                 {PRAIAS_UBATUBA.map((praia) => (
                   <option key={praia} value={praia}>
@@ -555,7 +558,7 @@ export default function AmbulantesOnboardingPage() {
                 value={pontoReferencia}
                 onChange={(e) => setPontoReferencia(e.target.value)}
                 placeholder="Ex: Próximo ao Posto 3"
-                className="w-full bg-[#09090B] border border-[#27272A] rounded-xl px-3.5 py-2.5 text-sm text-white placeholder-zinc-500 focus:outline-none focus:border-[#0DB87E]"
+                className="w-full bg-[#09090B] border border-[#27272A] rounded-xl px-3.5 py-2.5 text-sm text-white placeholder-zinc-500 focus:outline-none focus:border-[#00E676]"
               />
             </div>
           </section>
@@ -564,7 +567,7 @@ export default function AmbulantesOnboardingPage() {
           <section className="bg-[#18181B] border border-[#27272A] rounded-2xl p-4 space-y-4">
             <div className="border-b border-[#27272A] pb-2">
               <div className="flex items-center gap-2 text-white font-semibold text-sm">
-                <Sparkles size={18} className="text-[#0DB87E]" />
+                <Sparkles size={18} className="text-[#00E676]" />
                 3. Selos de Confiança & Estrutura (opcionais — exibidos ao cliente na praia)
               </div>
               <p className="text-[11px] text-zinc-400 mt-1">
@@ -580,7 +583,7 @@ export default function AmbulantesOnboardingPage() {
                   type="checkbox"
                   checked={possuiAlvara}
                   onChange={(e) => setPossuiAlvara(e.target.checked)}
-                  className="w-4 h-4 accent-[#0DB87E]"
+                  className="w-4 h-4 accent-[#00E676]"
                 />
               </label>
 
@@ -637,7 +640,7 @@ export default function AmbulantesOnboardingPage() {
                   type="checkbox"
                   checked={possuiVigilancia}
                   onChange={(e) => setPossuiVigilancia(e.target.checked)}
-                  className="w-4 h-4 accent-[#0DB87E]"
+                  className="w-4 h-4 accent-[#00E676]"
                 />
               </label>
 
@@ -714,7 +717,7 @@ export default function AmbulantesOnboardingPage() {
           <button
             type="submit"
             disabled={submitting || uploadingKey !== null}
-            className="w-full bg-[#00FF66] text-black font-extrabold py-3.5 px-4 rounded-xl shadow-lg shadow-[#00FF66]/20 hover:opacity-95 active:scale-[0.98] transition-all cursor-pointer disabled:opacity-50"
+            className="w-full bg-[#00E676] text-black font-extrabold py-3.5 px-4 rounded-xl shadow-lg shadow-[#00E676]/20 hover:opacity-95 active:scale-[0.98] transition-all cursor-pointer disabled:opacity-50"
           >
             {submitting
               ? "Enviando cadastro KYC..."
