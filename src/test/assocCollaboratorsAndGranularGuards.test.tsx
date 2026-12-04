@@ -222,7 +222,8 @@ describe("Fase 2 (v1.16.1) — Aba Colaboradores nas 5 Categorias, Travas Granul
     expect(gerencia.canManageRole("gestao")).toBe(false);
     expect(gerencia.canManageRole("gerencia")).toBe(false);
     expect(gerencia.canManageRole("colaborador")).toBe(true);
-    expect(gerencia.assignableRoles).toEqual(["colaborador"]);
+    expect(gerencia.canManageRole("prestador")).toBe(true);
+    expect(gerencia.assignableRoles).toEqual(["colaborador", "prestador"]);
     expect(gerencia.isReadOnlyCollaborator).toBe(false);
 
     const colaborador = resolveAssociationPermissions(
@@ -405,6 +406,7 @@ describe("Fase 2 (v1.16.1) — Aba Colaboradores nas 5 Categorias, Travas Granul
     const roleSelect = screen.getByTestId("new-collaborator-role-select");
     expect(Array.from(roleSelect.querySelectorAll("option")).map((o) => o.value)).toEqual([
       "colaborador",
+      "prestador",
     ]);
 
     // Tenta vincular -> NICHE_CONFLICT com botão Solicitar Desvinculação

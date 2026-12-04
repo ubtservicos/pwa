@@ -1,3 +1,5 @@
+import { Truck } from "lucide-react";
+import { useNavigate } from "react-router-dom";
 import { AssociationCollaboratorsPanel } from "@/components/admin/AssociationCollaboratorsPanel";
 
 // Re-exports mantidos exclusivamente para compatibilidade retroativa com fluxos legados (ex.: CocoOnboardingPage)
@@ -35,10 +37,23 @@ export function formatPhoneRegexMask(value: string): string {
 }
 
 export default function AdminCocoColaboradores() {
+  const navigate = useNavigate();
+
   return (
     <AssociationCollaboratorsPanel
       categoria="coleta_seletiva"
       title="Colaboradores — Associação de Coleta Seletiva"
+      headerActions={
+        <button
+          type="button"
+          data-testid="btn-shortcut-gestao-frota"
+          onClick={() => navigate("/admin/coco/frota")}
+          className="h-10 px-3.5 rounded-xl bg-[#09090B] hover:bg-zinc-900 border border-zinc-800 hover:border-[#00E676]/50 text-zinc-200 inline-flex items-center gap-1.5 text-xs font-semibold cursor-pointer transition-colors"
+        >
+          <Truck className="w-3.5 h-3.5 text-[#00E676]" />
+          <span>Gestão de Frota</span>
+        </button>
+      }
     />
   );
 }

@@ -60,7 +60,7 @@ export function resolveAssociationPermissions(
   let effectiveRole: EffectiveAssociationRole = null;
   if (g === "super_admin" || g === "admin" || g === "operator") {
     effectiveRole = g;
-  } else if (membership) {
+  } else if (membership && membership.role !== "prestador") {
     effectiveRole = membership.role;
   }
 
@@ -75,14 +75,14 @@ export function resolveAssociationPermissions(
     !isGlobalManager && effectiveRole !== "operator" ? (membership?.associacao_nome ?? null) : null;
 
   const assignableRoles: AssociationRole[] = isFullControl
-    ? ["gestao", "gerencia", "colaborador"]
+    ? ["gestao", "gerencia", "colaborador", "prestador"]
     : isGerencia
-      ? ["colaborador"]
+      ? ["colaborador", "prestador"]
       : [];
 
   const canManageRole = (targetRole: AssociationRole): boolean => {
     if (isFullControl) return true;
-    if (isGerencia) return targetRole === "colaborador";
+    if (isGerencia) return targetRole === "colaborador" || targetRole === "prestador";
     return false;
   };
 

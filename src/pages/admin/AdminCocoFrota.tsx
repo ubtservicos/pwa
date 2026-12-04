@@ -964,7 +964,7 @@ export default function AdminCocoFrota() {
                 colaboradores={colaboradoresList}
                 selectedIds={selectedColaboradores}
                 onChange={setSelectedColaboradores}
-                onManageClick={() => navigate("/admin/coco/prestadores")}
+                onManageClick={() => navigate("/admin/coco/colaboradores")}
               />
 
               {/* Seleção de Bairros + Ordenação Sequencial */}

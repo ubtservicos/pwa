@@ -87,6 +87,7 @@ export interface AssociationCollaboratorsPanelProps {
   title: string;
   subtitle?: string;
   embedded?: boolean;
+  headerActions?: React.ReactNode;
   accessContextOverride?: AccessContextData | null;
 }
 
@@ -104,6 +105,9 @@ function roleBadgeStyle(role: AssociationRole): string {
   if (role === "gerencia") {
     return "bg-sky-500/15 text-sky-300 border-sky-500/35";
   }
+  if (role === "prestador") {
+    return "bg-amber-500/15 text-amber-300 border-amber-500/35";
+  }
   return "bg-zinc-800 text-zinc-200 border-zinc-700";
 }
 
@@ -112,6 +116,7 @@ export function AssociationCollaboratorsPanel({
   title,
   subtitle,
   embedded = false,
+  headerActions,
   accessContextOverride,
 }: AssociationCollaboratorsPanelProps) {
   const perms = useAssociationPermissions(categoria, accessContextOverride);
@@ -126,6 +131,7 @@ export function AssociationCollaboratorsPanel({
   const [loading, setLoading] = useState(true);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [roleFilter, setRoleFilter] = useState<"todos" | AssociationRole>("todos");
 
   // Estado do painel "Adicionar Colaborador"
   const [showAddBox, setShowAddBox] = useState(false);
@@ -387,11 +393,12 @@ export function AssociationCollaboratorsPanel({
           </h1>
           <p className="text-xs text-zinc-400 m-0">
             {subtitle ||
-              "Gestão de papéis da equipe administrativa (Gestão, Gerência e Colaborador) e fila de pedidos de desvinculação."}
+              "Gestão unificada de papéis da associação (Gestão, Gerência, Colaborador e Prestador) e fila de pedidos de desvinculação."}
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
+          {headerActions}
           {canSwitchAssociations && (
             <select
               aria-label="Selecionar Associação"
@@ -620,16 +627,45 @@ export function AssociationCollaboratorsPanel({
 
       {/* BLOCO 1: Equipe & Papéis Ativos */}
       <div className="rounded-3xl bg-[#121215] border border-zinc-800 overflow-hidden">
-        <div className="px-5 py-4 border-b border-zinc-800 flex items-center justify-between gap-2">
+        <div className="px-5 py-4 border-b border-zinc-800 flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2">
             <Shield className="w-4 h-4 text-[#00E676]" />
             <h2 className="font-display text-sm font-extrabold text-white m-0">
-              Equipe Administrativa ({collaborators.length})
+              Equipe &amp; Prestadores ({collaborators.length})
             </h2>
           </div>
+
+          <div className="flex flex-wrap items-center gap-1.5">
+            {(
+              [
+                { key: "todos", label: "Todos" },
+                { key: "gestao", label: "Gestão" },
+                { key: "gerencia", label: "Gerência" },
+                { key: "colaborador", label: "Colaborador" },
+                { key: "prestador", label: "Prestador" },
+              ] as const
+            ).map((f) => {
+              const active = roleFilter === f.key;
+              return (
+                <button
+                  key={f.key}
+                  type="button"
+                  onClick={() => setRoleFilter(f.key)}
+                  className={`h-7 px-2.5 rounded-lg text-[11px] font-bold border cursor-pointer transition-colors ${
+                    active
+                      ? "bg-[#00E676]/15 border-[#00E676]/50 text-[#00E676]"
+                      : "bg-[#09090B] border-zinc-800 text-zinc-400 hover:text-zinc-200"
+                  }`}
+                >
+                  {f.label}
+                </button>
+              );
+            })}
+          </div>
+
           {perms.effectiveRole === "gerencia" && (
             <span className="text-[11px] font-mono text-sky-300">
-              Gerência: pode gerenciar exclusivamente o papel Colaborador
+              Gerência: pode gerenciar os papéis Colaborador e Prestador
             </span>
           )}
         </div>
@@ -639,9 +675,9 @@ export function AssociationCollaboratorsPanel({
             <Loader2 className="w-4 h-4 animate-spin text-[#00E676]" />
             Carregando equipe...
           </div>
-        ) : collaborators.length === 0 ? (
+        ) : collaborators.filter((c) => roleFilter === "todos" || c.role === roleFilter).length === 0 ? (
           <div className="p-8 text-center text-xs text-zinc-400">
-            Nenhum colaborador ativo vinculado a esta associação.
+            Nenhum colaborador ativo encontrado para este filtro.
           </div>
         ) : (
           <div className="overflow-x-auto">
@@ -657,7 +693,9 @@ export function AssociationCollaboratorsPanel({
                 </tr>
               </thead>
               <tbody>
-                {collaborators.map((row) => {
+                {collaborators
+                  .filter((c) => roleFilter === "todos" || c.role === roleFilter)
+                  .map((row) => {
                   const isSelf = row.user_id === currentUserId;
                   const canEditRow =
                     perms.canManageCollaborators && perms.canManageRole(row.role) && !isSelf;

@@ -16,6 +16,7 @@ export const ASSOCIATION_ROLES = [
   "gestao",
   "gerencia",
   "colaborador",
+  "prestador",
 ] as const;
 
 export type AssociationRole = (typeof ASSOCIATION_ROLES)[number];
@@ -101,6 +102,7 @@ export const ASSOCIATION_ROLE_LABELS: Record<AssociationRole, string> = {
   gestao: "Gestão",
   gerencia: "Gerência",
   colaborador: "Colaborador",
+  prestador: "Prestador",
 };
 
 export const ASSOCIATION_CATEGORY_LABELS: Record<AssociationCategory, string> = {
@@ -140,7 +142,12 @@ export function normalizeAssociationCategory(raw?: string | null): AssociationCa
 
 export function normalizeAssociationRole(raw?: string | null): AssociationRole {
   const clean = String(raw || "").trim().toLowerCase();
-  if (clean === "gestao" || clean === "gerencia" || clean === "colaborador") {
+  if (
+    clean === "gestao" ||
+    clean === "gerencia" ||
+    clean === "colaborador" ||
+    clean === "prestador"
+  ) {
     return clean;
   }
   return "colaborador";
@@ -201,8 +208,9 @@ export function resolveAdminDestination(ctx: AccessContextData): string {
   if (ctx.global_role !== "usuario") {
     return resolveGlobalAdminHomeRoute(ctx.global_role);
   }
-  if (ctx.memberships.length > 0) {
-    return getMembershipHomeRoute(ctx.memberships[0]);
+  const adminMemberships = ctx.memberships.filter((m) => m.role !== "prestador");
+  if (adminMemberships.length > 0) {
+    return getMembershipHomeRoute(adminMemberships[0]);
   }
   return "/admin";
 }
@@ -257,6 +265,7 @@ export function getAvailableAreas(ctx: AccessContextData | null | undefined): Sw
   }
 
   for (const m of ctx.memberships) {
+    if (m.role === "prestador") continue;
     areas.push({
       id: m.membership_id || `${m.associacao_id}-${m.categoria}`,
       label: `Área Administrativa · ${m.associacao_nome}`,
@@ -341,7 +350,7 @@ export function canSeeAdminGroup(
     case "ambulantes":
     case "coleta_seletiva": {
       if (r === "super_admin" || r === "admin" || r === "operator") return true;
-      return ctx.memberships.some((m) => m.categoria === groupId);
+      return ctx.memberships.some((m) => m.categoria === groupId && m.role !== "prestador");
     }
     default:
       return false;
@@ -385,12 +394,12 @@ export function canSeeAdminItem(
         return !COCO_RESTRICTED_PATHS.has(path);
       }
       const mem = getActiveMembershipForCategory(ctx, "coleta_seletiva");
-      if (!mem) return false;
+      if (!mem || mem.role === "prestador") return false;
       if (mem.role === "gestao") return true;
       if (mem.role === "gerencia") {
         return !COCO_RESTRICTED_PATHS.has(path);
       }
-      // colaborador: apenas os 5 itens operacionais (sem dashboard de gestão, captação ou config)
+      // colaborador: apenas os itens operacionais (sem dashboard de gestão, captação ou config)
       return !COCO_RESTRICTED_PATHS.has(path) && path !== "/admin/coco";
     }
 
@@ -402,7 +411,7 @@ export function canSeeAdminItem(
     }
 
     const mem = getActiveMembershipForCategory(ctx, cat);
-    if (!mem) return false;
+    if (!mem || mem.role === "prestador") return false;
 
     // Gestão vê tudo no grupo (idêntico ao super_admin)
     if (mem.role === "gestao") return true;

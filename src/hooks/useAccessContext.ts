@@ -48,7 +48,7 @@ export function normalizeAccessContextPayload(raw: any): AccessContextData | nul
   const hasAdminAccess =
     typeof raw.has_admin_access === "boolean"
       ? raw.has_admin_access
-      : globalRole !== "usuario" || memberships.length > 0;
+      : globalRole !== "usuario" || memberships.some((m) => m.role !== "prestador");
 
   return {
     user_id: String(raw.user_id),
