@@ -29,6 +29,7 @@ import {
   type AdminActionClientTarget,
 } from "@/components/admin/AdminClienteActionsModals";
 import { supabase } from "@/lib/supabase";
+import { isEntidadePJ } from "@/lib/entityClassification";
 import { getStatusRules, STATUS_THEMES, StatusRule } from "@/lib/statusRules";
 import { useAccessContext } from "@/hooks/useAccessContext";
 import {
@@ -183,7 +184,7 @@ export default function AdminClientesPage() {
           supabase.from("coco_colaboradores").select("user_id, perfil, status_aprovacao, is_ativo"),
           supabase
             .from("waitlist")
-            .select("id, email, telefone, user_id, cadastro_completo, status, referral_code, referral_slug, slug, padrinho_id, tipo_cadastro, cnpj, chave_pix, pix_chave, tipo_chave_pix, data_nascimento"),
+            .select("id, email, telefone, user_id, cadastro_completo, status, referral_code, referral_slug, slug, padrinho_id, tipo_pessoa, tipo_cadastro, cnpj, chave_pix, pix_chave, tipo_chave_pix, data_nascimento"),
         ]);
 
         if (profilesRes.status === "fulfilled" && profilesRes.value.data) {
@@ -248,37 +249,21 @@ export default function AdminClientesPage() {
     const profMap = new Map<string, any>();
     dbProfiles.forEach((p) => profMap.set(p.id, p));
 
-    const cleanPhone = (p: string) => String(p || "").replace(/\D/g, "");
-    const wlPhoneMap = new Map<string, any>();
     const wlEmailMap = new Map<string, any>();
     const wlUserIdMap = new Map<string, any>();
     dbWaitlist.forEach((w) => {
-      if (w.telefone) wlPhoneMap.set(cleanPhone(w.telefone), w);
+      const wlIsPj =
+        String(w.tipo_pessoa || "").trim().toUpperCase() === "PJ" ||
+        String(w.tipo_cadastro || "").trim().toLowerCase() === "pj" ||
+        Boolean(String(w.cnpj || "").replace(/\D/g, ""));
+      if (wlIsPj) return;
       if (w.email) wlEmailMap.set(String(w.email).toLowerCase().trim(), w);
       if (w.user_id) wlUserIdMap.set(w.user_id, w);
       if (w.id) wlUserIdMap.set(w.id, w);
     });
 
     return dbUsers
-      .filter((u: any) => {
-        const userPhoneDigits = cleanPhone(u.telefone || u.phone || "");
-        const userEmailClean = String(u.email || "").toLowerCase().trim();
-        const matchedWl =
-          wlUserIdMap.get(u.id) ||
-          (userPhoneDigits ? wlPhoneMap.get(userPhoneDigits) : null) ||
-          (userEmailClean ? wlEmailMap.get(userEmailClean) : null);
-
-        const isPJ =
-          u.role === "associacao" ||
-          u.tipo_pessoa === "PJ" ||
-          Boolean(u.cnpj) ||
-          u.metadata?.tipo_cadastro === "pj" ||
-          u.metadata?.tipo_cadastro === "PJ" ||
-          matchedWl?.tipo_cadastro === "PJ" ||
-          matchedWl?.tipo_cadastro === "pj" ||
-          Boolean(matchedWl?.cnpj);
-        return !isPJ;
-      })
+      .filter((u: any) => !isEntidadePJ(u))
       .map((u: any) => {
         const prof = profMap.get(u.id);
         const moto = mototaxisMap.get(u.id);
@@ -317,11 +302,9 @@ export default function AdminClientesPage() {
         const rawCpf = u.cpf || prof?.cpf || null;
         const cpf = rawCpf ? maskCPF(rawCpf) : "Não informado";
 
-        const userPhoneDigits = cleanPhone(u.telefone || prof?.phone || u.phone || "");
         const userEmailClean = String(u.email || prof?.email || "").toLowerCase().trim();
         const matchedWl =
           wlUserIdMap.get(u.id) ||
-          (userPhoneDigits ? wlPhoneMap.get(userPhoneDigits) : null) ||
           (userEmailClean ? wlEmailMap.get(userEmailClean) : null);
 
         const isCadastroCompleto =

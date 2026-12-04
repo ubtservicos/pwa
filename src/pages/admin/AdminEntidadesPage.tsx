@@ -28,6 +28,7 @@ import {
   type AdminActionClientTarget,
 } from "@/components/admin/AdminClienteActionsModals";
 import { supabase } from "@/lib/supabase";
+import { isEntidadePJ } from "@/lib/entityClassification";
 import { maskCNPJ, maskPhone, generateReferralSlug } from "@/utils/masks";
 import { useAccessContext } from "@/hooks/useAccessContext";
 import {
@@ -153,26 +154,33 @@ export default function AdminEntidadesPage() {
 
       const { data: rawWaitlist } = await supabase.from("waitlist").select("*");
 
-      const wlPhoneMap = new Map<string, any>();
+      const wlEmailMap = new Map<string, any>();
       const wlCnpjMap = new Map<string, any>();
       const wlUserIdMap = new Map<string, any>();
 
       (rawWaitlist || []).forEach((w: any) => {
-        const cleanTel = cleanDigits(w.telefone);
         const cleanDoc = cleanDigits(w.cnpj);
-        if (cleanTel) wlPhoneMap.set(cleanTel, w);
+        const wlIsPj =
+          String(w.tipo_pessoa || "").trim().toUpperCase() === "PJ" ||
+          String(w.tipo_cadastro || "").trim().toLowerCase() === "pj" ||
+          Boolean(cleanDoc);
+        if (!wlIsPj) return;
+        const cleanMail = String(w.email || "").toLowerCase().trim();
+        if (cleanMail) wlEmailMap.set(cleanMail, w);
         if (cleanDoc) wlCnpjMap.set(cleanDoc, w);
         if (w.user_id) wlUserIdMap.set(w.user_id, w);
         if (w.id) wlUserIdMap.set(w.id, w);
       });
 
-      const mappedList: EntidadeItem[] = (rawUsers || []).map((u: any) => {
-        const cleanTel = cleanDigits(u.telefone || u.phone);
+      const mappedList: EntidadeItem[] = (rawUsers || [])
+        .filter((u: any) => isEntidadePJ(u))
+        .map((u: any) => {
         const cleanDoc = cleanDigits(u.cnpj || u.metadata?.cnpj);
+        const cleanMail = String(u.email || "").toLowerCase().trim();
         const matchedWl =
           wlUserIdMap.get(u.id) ||
           (cleanDoc ? wlCnpjMap.get(cleanDoc) : null) ||
-          (cleanTel ? wlPhoneMap.get(cleanTel) : null);
+          (cleanMail ? wlEmailMap.get(cleanMail) : null);
 
         const razaoSocial =
           u.razao_social ||

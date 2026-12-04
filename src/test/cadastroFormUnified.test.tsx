@@ -55,6 +55,7 @@ function makeQueryChain(result: { data?: any; error?: any } = { data: null, erro
   const chain: any = {
     select: vi.fn(() => chain),
     eq: vi.fn(() => chain),
+    insert: vi.fn(() => chain),
     upsert: vi.fn(() => chain),
     update: vi.fn(() => chain),
     maybeSingle: vi.fn(() => Promise.resolve(result)),
@@ -140,7 +141,7 @@ describe("Componente Canônico Unificado <CadastroForm /> (v1.13.1)", () => {
     mockFrom.mockImplementation((table: string) => {
       if (table === "waitlist") {
         const ch = makeQueryChain({ data: [{ id: "wl-pedro-1" }], error: null });
-        ch.upsert = waitlistUpsertSpy;
+        ch.insert = waitlistUpsertSpy;
         return ch;
       }
       if (table === "usuarios") {
@@ -182,7 +183,6 @@ describe("Componente Canônico Unificado <CadastroForm /> (v1.13.1)", () => {
     await waitFor(() => {
       expect(waitlistUpsertSpy).toHaveBeenCalledWith(
         expect.objectContaining({ padrinho_id: padrinhoUuid, origem: "indicacao" }),
-        { onConflict: "telefone" },
       );
       expect(usuariosUpsertSpy).toHaveBeenCalledWith(
         expect.objectContaining({ id: "auth-user-999", padrinho_id: padrinhoUuid }),
@@ -224,7 +224,7 @@ describe("Componente Canônico Unificado <CadastroForm /> (v1.13.1)", () => {
     mockFrom.mockImplementation((table: string) => {
       if (table === "waitlist") {
         const ch = makeQueryChain({ data: [{ id: "wl-disabled-1" }], error: null });
-        ch.upsert = waitlistUpsertSpy;
+        ch.insert = waitlistUpsertSpy;
         return ch;
       }
       if (table === "usuarios") {
@@ -261,7 +261,6 @@ describe("Componente Canônico Unificado <CadastroForm /> (v1.13.1)", () => {
     await waitFor(() => {
       expect(waitlistUpsertSpy).toHaveBeenCalledWith(
         expect.objectContaining({ padrinho_id: null, origem: "direto" }),
-        { onConflict: "telefone" },
       );
       expect(usuariosUpsertSpy).toHaveBeenCalledWith(
         expect.objectContaining({ id: "auth-user-disabled", padrinho_id: null }),

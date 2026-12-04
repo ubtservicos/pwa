@@ -463,7 +463,7 @@ describe("Reforma Completa Côco & Cia — App + Admin + Cadastro (Fase 2 — v1
       }
       if (table === "waitlist") {
         const ch = buildChain({ data: [{ id: "wl-1" }] });
-        ch.upsert = waitlistUpsertSpy;
+        ch.insert = waitlistUpsertSpy;
         return ch;
       }
       return buildChain({ data: null });
@@ -493,7 +493,6 @@ describe("Reforma Completa Côco & Cia — App + Admin + Cadastro (Fase 2 — v1
       expect(mocks.rpc).toHaveBeenCalledWith("resolve_referral_slug_details", { p_slug: "cocoecia" });
       expect(waitlistUpsertSpy).toHaveBeenCalledWith(
         expect.objectContaining({ padrinho_id: resolvedUuid }),
-        { onConflict: "telefone" },
       );
       expect(usuariosUpsertSpy).toHaveBeenCalledWith(
         expect.objectContaining({ padrinho_id: resolvedUuid }),

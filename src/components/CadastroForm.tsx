@@ -708,10 +708,11 @@ export function CadastroForm({
         updated_at: new Date().toISOString(),
       };
 
-      // 1º Passo: Upsert resiliente na tabela public.waitlist com onConflict: 'telefone'
+      // 1º Passo: Insert seguro na tabela public.waitlist (sem conflito por telefone para não colidir PF x PJ)
+      waitlistPayload.tipo_cadastro = isPF ? "pf" : "pj";
       const { data: upsertData, error: upsertError } = await supabase
         .from("waitlist")
-        .upsert(waitlistPayload, { onConflict: "telefone" })
+        .insert(waitlistPayload)
         .select();
 
       if (upsertError) {
