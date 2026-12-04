@@ -323,8 +323,8 @@ describe("v1.23.0 — Ambulantes Coluna Única + Tipografia Sans-Serif + Itens d
       </MemoryRouter>,
     );
 
-    // Controles Nível 2 (Sub-categoria Tamanho) e Nível 3 (Opção Pequeno)
-    expect(await screen.findByTestId("menu-add-subcategory-btn")).toBeInTheDocument();
+    // Controles Nível 2 (Item/Grupo Tamanho) e Nível 3 (Opção Pequeno)
+    expect(await screen.findByTestId("menu-add-item-btn")).toBeInTheDocument();
     expect(screen.getByTestId("menu-edit-n-acai-tam")).toBeInTheDocument();
     expect(screen.getByTestId("menu-toggle-n-acai-tam")).toBeInTheDocument();
     expect(screen.getByTestId("menu-add-option-n-acai-tam")).toBeInTheDocument();

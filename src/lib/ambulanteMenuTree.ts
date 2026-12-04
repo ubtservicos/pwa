@@ -11,18 +11,22 @@ export type MenuSelectionType =
   | "item"
   | "opcao";
 
+export type MenuPriceMode = "base" | "adicional";
+
 export interface RawMenuTreeNode {
   id: string;
   prestador_id: string | null;
   parent_id: string | null;
   categoria_slug: string;
-  nivel: 1 | 2 | 3 | number;
+  nivel: 1 | 2 | 3 | 4 | number;
   slug: string;
   nome: string;
   subtitulo?: string | null;
   tipo_selecao: MenuSelectionType | string;
   preco_sugerido: number | string;
   ordem: number;
+  obrigatorio?: boolean;
+  modo_preco?: MenuPriceMode | string;
   ativo_padrao?: boolean;
 }
 
@@ -40,7 +44,7 @@ export interface ResolvedMenuNode {
   id: string;
   parentId: string | null;
   categoriaSlug: string;
-  nivel: 1 | 2 | 3;
+  nivel: 1 | 2 | 3 | 4;
   slug: string;
   nome: string;
   subtitulo: string | null;
@@ -49,10 +53,20 @@ export interface ResolvedMenuNode {
   precoSugerido: number;
   precoVenda: number;
   ordem: number;
+  obrigatorio: boolean;
+  modoPreco: MenuPriceMode;
   isCustom: boolean;
   ownActive: boolean;
   effectiveActive: boolean;
   children: ResolvedMenuNode[];
+}
+
+export interface SelectedMenuOption {
+  id: string;
+  nome: string;
+  precoVenda: number;
+  modoPreco: MenuPriceMode;
+  groupName?: string;
 }
 
 const DEFAULT_EMOJI_BY_SLUG: Record<string, string> = {
@@ -159,18 +173,26 @@ export function buildAmbulanteMenuTree(
     childrenByParent.set(key, list);
   });
 
-  const buildBranch = (parentId: string | null, parentEffectiveActive: boolean): ResolvedMenuNode[] => {
+  const buildBranch = (
+    parentId: string | null,
+    parentEffectiveActive: boolean,
+    parentModoPreco: MenuPriceMode = "adicional",
+  ): ResolvedMenuNode[] => {
     const rawChildren = childrenByParent.get(parentId) || [];
     const resolved: ResolvedMenuNode[] = [];
 
     for (const raw of rawChildren) {
       const cfg = configByNodeId.get(raw.id);
-      const nivel = (raw.nivel === 1 || raw.nivel === 2 || raw.nivel === 3 ? raw.nivel : 2) as 1 | 2 | 3;
+      const nivel = (
+        raw.nivel === 1 || raw.nivel === 2 || raw.nivel === 3 || raw.nivel === 4 ? raw.nivel : 2
+      ) as 1 | 2 | 3 | 4;
       const mergedName = String((cfg?.nome_custom && cfg.nome_custom.trim()) || raw.nome || "").trim();
       const mergedSubtitleRaw =
         cfg?.subtitulo_custom !== undefined && cfg.subtitulo_custom !== null
           ? String(cfg.subtitulo_custom).trim() || null
-          : raw.subtitulo ? String(raw.subtitulo).trim() || null : null;
+          : raw.subtitulo
+            ? String(raw.subtitulo).trim() || null
+            : null;
 
       const { title, subtitle } =
         nivel === 1
@@ -190,7 +212,17 @@ export function buildAmbulanteMenuTree(
           ? Math.max(0, Number(cfg.preco_venda) || 0)
           : precoSugerido;
 
-      const children = buildBranch(raw.id, effectiveActive);
+      const rawModo = String(raw.modo_preco || "").trim().toLowerCase();
+      const modoPreco: MenuPriceMode =
+        rawModo === "base" || rawModo === "adicional"
+          ? (rawModo as MenuPriceMode)
+          : nivel === 4
+            ? parentModoPreco
+            : nivel === 2
+              ? "base"
+              : "adicional";
+
+      const children = buildBranch(raw.id, effectiveActive, modoPreco);
 
       resolved.push({
         id: raw.id,
@@ -205,6 +237,8 @@ export function buildAmbulanteMenuTree(
         precoSugerido,
         precoVenda,
         ordem: Number(raw.ordem || 0),
+        obrigatorio: Boolean(raw.obrigatorio),
+        modoPreco,
         isCustom: Boolean(raw.prestador_id),
         ownActive,
         effectiveActive,
@@ -224,6 +258,63 @@ export function buildAmbulanteMenuTree(
   };
 
   return buildBranch(null, true);
+}
+
+/**
+ * Separa os filhos de um Item (nível 2) em Grupos de Opções (nível 3 com filhos nível 4)
+ * e Opções diretas (compatibilidade com opções vinculadas diretamente ao Item).
+ */
+export function getItemOptionGroups(item: ResolvedMenuNode): {
+  groups: ResolvedMenuNode[];
+  directOptions: ResolvedMenuNode[];
+} {
+  const groups = item.children.filter(
+    (ch) => ch.tipoSelecao === "grupo_unico" || ch.tipoSelecao === "grupo_multiplo",
+  );
+  const directOptions = item.children.filter(
+    (ch) => ch.tipoSelecao !== "grupo_unico" && ch.tipoSelecao !== "grupo_multiplo",
+  );
+  return { groups, directOptions };
+}
+
+/**
+ * Motor puro de cálculo de preço para itens configurados:
+ * - Opções com `modoPreco === 'base'` definem o preço base (ex.: Tamanho do Açaí, Marca da Cerveja, Destilado do Copão);
+ * - Opções com `modoPreco === 'adicional'` somam `+ R$` ao preço base (ex.: Adicionais, Gelo de Sabor, Energético);
+ * - Se não houver opção base com preço > 0, usa `itemBasePrice`.
+ */
+export function calculateConfiguredItemPrice(
+  itemBasePrice: number,
+  selectedOptions: SelectedMenuOption[],
+): number {
+  const safeBase = Math.max(0, Number(itemBasePrice || 0) || 0);
+  const baseOptions = (selectedOptions || []).filter((o) => o.modoPreco === "base");
+  const additionalOptions = (selectedOptions || []).filter((o) => o.modoPreco !== "base");
+
+  const baseSum = baseOptions.reduce(
+    (acc, o) => acc + Math.max(0, Number(o.precoVenda || 0) || 0),
+    0,
+  );
+  const resolvedBase = baseOptions.length > 0 && baseSum > 0 ? baseSum : safeBase;
+
+  const additionalSum = additionalOptions.reduce(
+    (acc, o) => acc + Math.max(0, Number(o.precoVenda || 0) || 0),
+    0,
+  );
+
+  return Number((resolvedBase + additionalSum).toFixed(2));
+}
+
+export function formatConfiguredItemLabel(
+  itemName: string,
+  selectedOptions: SelectedMenuOption[],
+): string {
+  const cleanName = String(itemName || "Item").trim();
+  const names = (selectedOptions || [])
+    .map((o) => String(o.nome || "").trim())
+    .filter(Boolean);
+  if (names.length === 0) return cleanName;
+  return `${cleanName} — ${names.join(" · ")}`;
 }
 
 export function formatHierarchicalOrderItemLabel(

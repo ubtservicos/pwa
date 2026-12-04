@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo, useCallback } from "react";
+import { useState, useEffect, useMemo, useCallback, useRef } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import {
   ArrowLeft,
@@ -15,6 +15,7 @@ import {
   Layers,
   X,
   FolderPlus,
+  ListChecks,
 } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
@@ -28,6 +29,8 @@ import {
 } from "@/lib/ambulantesCatalog";
 import {
   buildAmbulanteMenuTree,
+  getItemOptionGroups,
+  type MenuPriceMode,
   type MenuSelectionType,
   type RawMenuTreeNode,
   type RawProviderMenuConfig,
@@ -71,14 +74,18 @@ export interface ItemEstoque {
   disponivel: boolean;
 }
 
+type AddTargetKind = "categoria" | "item" | "grupo" | "opcao";
+
 type ModalMode =
   | { kind: "edit"; node: ResolvedMenuNode }
   | {
       kind: "add";
-      nivel: 1 | 2 | 3;
+      targetKind: AddTargetKind;
+      nivel: 1 | 2 | 3 | 4;
       parentId: string | null;
       categoriaSlug: string;
       parentLabel: string;
+      defaultPriceMode?: MenuPriceMode;
     };
 
 function resolveImageUrl(url?: string | null): string {
@@ -105,17 +112,25 @@ function buildFallbackTreeNodes(): RawMenuTreeNode[] {
       tipo_selecao: "categoria",
       preco_sugerido: 0,
       ordem: (idx + 1) * 10,
+      obrigatorio: false,
+      modo_preco: "base",
       ativo_padrao: true,
     };
   });
 }
 
-function tipoSelecaoBadgeLabel(tipo: MenuSelectionType): string {
-  if (tipo === "grupo_unico") return "Escolha única";
-  if (tipo === "grupo_multiplo") return "Múltipla escolha";
-  if (tipo === "opcao") return "Opção";
-  if (tipo === "categoria") return "Categoria";
-  return "Item";
+function formatOptionPriceTag(preco: number, modoPreco: MenuPriceMode): string {
+  const formatted = preco.toFixed(2).replace(".", ",");
+  if (modoPreco === "base") {
+    return `R$ ${formatted}`;
+  }
+  if (preco <= 0) return "Incluso";
+  return `+ R$ ${formatted}`;
+}
+
+function countItemOptions(item: ResolvedMenuNode): number {
+  const { groups, directOptions } = getItemOptionGroups(item);
+  return groups.reduce((acc, g) => acc + g.children.length, 0) + directOptions.length;
 }
 
 export default function AmbulantesCatalogoPage() {
@@ -124,20 +139,22 @@ export default function AmbulantesCatalogoPage() {
   const activeSlug = categoriaSlug || marcaSlug;
   const user = useCurrentUser();
 
-  // Árvore hierárquica de cardápios (3 níveis) + configs por prestador
+  // Árvore hierárquica unificada (Categoria -> Item -> Grupo de Opções -> Opção)
   const [rawTreeNodes, setRawTreeNodes] = useState<RawMenuTreeNode[]>([]);
   const [rawMenuConfigs, setRawMenuConfigs] = useState<RawProviderMenuConfig[]>([]);
   const [busyNodeId, setBusyNodeId] = useState<string | null>(null);
 
-  // Modal Editar / Adicionar nó em qualquer um dos 3 níveis
+  // Modal Editar / Adicionar nó em qualquer nível (1..4)
   const [modalState, setModalState] = useState<ModalMode | null>(null);
   const [modalNome, setModalNome] = useState("");
   const [modalSubtitulo, setModalSubtitulo] = useState("");
   const [modalPreco, setModalPreco] = useState("0,00");
   const [modalTipoSelecao, setModalTipoSelecao] = useState<MenuSelectionType>("item");
+  const [modalObrigatorio, setModalObrigatorio] = useState(false);
+  const [modalModoPreco, setModalModoPreco] = useState<MenuPriceMode>("adicional");
   const [savingModal, setSavingModal] = useState(false);
 
-  // Catálogo padrão e estoque diário (compatibilidade total com estoque_ambulante)
+  // Catálogo padrão e estoque diário (compatibilidade com estoque_ambulante)
   const [products, setProducts] = useState<ProdutoPadrao[]>([]);
   const [estoque, setEstoque] = useState<Record<string, ItemEstoque>>({});
   const [priceDrafts, setPriceDrafts] = useState<Record<string, string>>({});
@@ -145,14 +162,25 @@ export default function AmbulantesCatalogoPage() {
   const [savingId, setSavingId] = useState<string | null>(null);
   const [feedbackMsg, setFeedbackMsg] = useState<{ text: string; type: "success" | "error" } | null>(null);
 
-  // Filtros de Nível 2
+  // Filtros
   const [searchQuery, setSearchQuery] = useState("");
-  const [selectedSubcategoria, setSelectedSubcategoria] = useState<string>("Todas");
+  const [selectedGroupFilter, setSelectedGroupFilter] = useState<string>("Todas");
   const [brokenImages, setBrokenImages] = useState<Record<string, boolean>>({});
+
+  const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const savingTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+      if (savingTimerRef.current) clearTimeout(savingTimerRef.current);
+    };
+  }, []);
 
   const showToast = useCallback((text: string, type: "success" | "error" = "success") => {
     setFeedbackMsg({ text, type });
-    setTimeout(() => setFeedbackMsg(null), 3000);
+    if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    toastTimerRef.current = setTimeout(() => setFeedbackMsg(null), 3000);
   }, []);
 
   const loadAllData = useCallback(async () => {
@@ -164,7 +192,7 @@ export default function AmbulantesCatalogoPage() {
           const { data, error } = await supabase
             .from("ambulante_menu_tree")
             .select(
-              "id, prestador_id, parent_id, categoria_slug, nivel, slug, nome, subtitulo, tipo_selecao, preco_sugerido, ordem, ativo_padrao",
+              "id, prestador_id, parent_id, categoria_slug, nivel, slug, nome, subtitulo, tipo_selecao, preco_sugerido, ordem, obrigatorio, modo_preco, ativo_padrao",
             )
             .order("ordem");
           if (error || !Array.isArray(data)) return [];
@@ -261,7 +289,7 @@ export default function AmbulantesCatalogoPage() {
       setPriceDrafts(drafts);
     } catch (err: any) {
       console.error("Erro ao carregar dados do catálogo:", err);
-      showToast("Não foi possível carregar os produtos. Tente recarregar a página.", "error");
+      showToast("Não foi possível carregar os itens. Tente recarregar a página.", "error");
     } finally {
       setLoading(false);
     }
@@ -271,7 +299,7 @@ export default function AmbulantesCatalogoPage() {
     void loadAllData();
   }, [loadAllData]);
 
-  // Árvore completa resolvida para o prestador atual (níveis 1 -> 2 -> 3)
+  // Árvore completa resolvida para o prestador atual (níveis 1 -> 2 -> 3 -> 4)
   const menuTree = useMemo(
     () =>
       buildAmbulanteMenuTree(rawTreeNodes, rawMenuConfigs, {
@@ -298,7 +326,7 @@ export default function AmbulantesCatalogoPage() {
   }, [activeSlug, menuTree]);
 
   useEffect(() => {
-    setSelectedSubcategoria("Todas");
+    setSelectedGroupFilter("Todas");
     setSearchQuery("");
   }, [activeSlug]);
 
@@ -311,7 +339,7 @@ export default function AmbulantesCatalogoPage() {
     return Number(val.toFixed(2));
   };
 
-  // Toggle Ativo/Inativo em qualquer um dos 3 níveis (salva em prestador_ambulante_menu_config)
+  // Toggle Ativo/Inativo em qualquer nível (salva exclusivamente no perfil individual do prestador)
   const handleToggleNodeActive = async (node: ResolvedMenuNode, nextActive: boolean) => {
     if (!user.uid) {
       showToast("Faça login para alterar o status do cardápio.", "error");
@@ -374,19 +402,44 @@ export default function AmbulantesCatalogoPage() {
     setModalSubtitulo(node.subtitulo || "");
     setModalPreco(node.precoVenda.toFixed(2).replace(".", ","));
     setModalTipoSelecao(node.tipoSelecao);
+    setModalObrigatorio(Boolean(node.obrigatorio));
+    setModalModoPreco(node.modoPreco || (node.nivel === 2 ? "base" : "adicional"));
   };
 
   const openAddModal = (
-    nivel: 1 | 2 | 3,
+    targetKind: AddTargetKind,
+    nivel: 1 | 2 | 3 | 4,
     parentId: string | null,
     categoriaSlug: string,
     parentLabel: string,
+    defaultPriceMode?: MenuPriceMode,
   ) => {
-    setModalState({ kind: "add", nivel, parentId, categoriaSlug, parentLabel });
+    setModalState({
+      kind: "add",
+      targetKind,
+      nivel,
+      parentId,
+      categoriaSlug,
+      parentLabel,
+      defaultPriceMode,
+    });
     setModalNome("");
     setModalSubtitulo("");
     setModalPreco("0,00");
-    setModalTipoSelecao(nivel === 1 ? "categoria" : nivel === 3 ? "opcao" : "item");
+    setModalTipoSelecao(
+      targetKind === "categoria"
+        ? "categoria"
+        : targetKind === "item"
+          ? "item"
+          : targetKind === "grupo"
+            ? "grupo_unico"
+            : "opcao",
+    );
+    setModalObrigatorio(targetKind === "grupo");
+    setModalModoPreco(
+      defaultPriceMode ??
+        (targetKind === "item" || targetKind === "categoria" ? "base" : "adicional"),
+    );
   };
 
   const handleSaveModal = async (e: React.FormEvent) => {
@@ -409,12 +462,14 @@ export default function AmbulantesCatalogoPage() {
     try {
       if (modalState.kind === "edit") {
         const target = modalState.node;
+        const isGroupEdit =
+          target.tipoSelecao === "grupo_unico" || target.tipoSelecao === "grupo_multiplo";
         const nextConfig: RawProviderMenuConfig = {
           prestador_id: user.uid,
           node_id: target.id,
           nome_custom: cleanNome,
           subtitulo_custom: cleanSub,
-          preco_venda: parsedPrice,
+          preco_venda: isGroupEdit ? 0 : parsedPrice,
           ativo: target.ownActive,
         };
 
@@ -433,7 +488,15 @@ export default function AmbulantesCatalogoPage() {
           setRawTreeNodes((prev) =>
             prev.map((n) =>
               n.id === target.id
-                ? { ...n, nome: cleanNome, subtitulo: cleanSub, preco_sugerido: parsedPrice }
+                ? {
+                    ...n,
+                    nome: cleanNome,
+                    subtitulo: cleanSub,
+                    preco_sugerido: isGroupEdit ? 0 : parsedPrice,
+                    tipo_selecao: isGroupEdit ? modalTipoSelecao : n.tipo_selecao,
+                    obrigatorio: isGroupEdit ? modalObrigatorio : n.obrigatorio,
+                    modo_preco: modalModoPreco,
+                  }
                 : n,
             ),
           );
@@ -448,7 +511,7 @@ export default function AmbulantesCatalogoPage() {
                 node_id: target.id,
                 nome_custom: cleanNome,
                 subtitulo_custom: cleanSub,
-                preco_venda: parsedPrice,
+                preco_venda: isGroupEdit ? 0 : parsedPrice,
                 ativo: target.ownActive,
                 updated_at: new Date().toISOString(),
               },
@@ -462,7 +525,10 @@ export default function AmbulantesCatalogoPage() {
               .update({
                 nome: cleanNome,
                 subtitulo: cleanSub,
-                preco_sugerido: parsedPrice,
+                preco_sugerido: isGroupEdit ? 0 : parsedPrice,
+                tipo_selecao: isGroupEdit ? modalTipoSelecao : target.tipoSelecao,
+                obrigatorio: isGroupEdit ? modalObrigatorio : target.obrigatorio,
+                modo_preco: modalModoPreco,
                 updated_at: new Date().toISOString(),
               })
               .eq("id", target.id)
@@ -470,36 +536,50 @@ export default function AmbulantesCatalogoPage() {
           }
         }
 
-        showToast(`"${cleanNome}" atualizado com sucesso!`);
+        showToast(`"${cleanNome}" atualizado no seu cardápio!`);
         setModalState(null);
       } else {
-        // kind === "add"
+        // kind === "add" (sempre salvo exclusivamente no perfil do prestador: prestador_id = user.uid)
         const baseSlug = normalizeAmbulanteSlug(cleanNome) || `item-${Date.now()}`;
         const uniqueSlug = `${baseSlug}-${Date.now().toString(36).slice(-4)}`;
         const catSlug =
           modalState.nivel === 1
             ? normalizeAmbulanteSlug(cleanNome) || uniqueSlug
             : modalState.categoriaSlug;
+
         const tipoSel: MenuSelectionType =
-          modalState.nivel === 1
+          modalState.targetKind === "categoria"
             ? "categoria"
-            : modalState.nivel === 3
-              ? "opcao"
-              : modalTipoSelecao;
+            : modalState.targetKind === "item"
+              ? "item"
+              : modalState.targetKind === "grupo"
+                ? modalTipoSelecao === "grupo_multiplo"
+                  ? "grupo_multiplo"
+                  : "grupo_unico"
+                : "opcao";
+
+        const isGroupAdd = modalState.targetKind === "grupo";
+        const resolvedPriceMode: MenuPriceMode =
+          modalState.targetKind === "categoria" || modalState.targetKind === "item"
+            ? "base"
+            : modalModoPreco;
 
         const insertPayload = {
           prestador_id: user.uid,
-          parent_id: modalState.parentId && !modalState.parentId.startsWith("fallback-")
-            ? modalState.parentId
-            : null,
+          parent_id:
+            modalState.parentId && !modalState.parentId.startsWith("fallback-")
+              ? modalState.parentId
+              : null,
           categoria_slug: catSlug,
           nivel: modalState.nivel,
           slug: uniqueSlug,
           nome: cleanNome,
           subtitulo: cleanSub,
           tipo_selecao: tipoSel,
-          preco_sugerido: parsedPrice,
+          preco_sugerido: isGroupAdd ? 0 : parsedPrice,
           ordem: 99,
+          obrigatorio: isGroupAdd ? modalObrigatorio : false,
+          modo_preco: resolvedPriceMode,
           ativo_padrao: true,
         };
 
@@ -507,7 +587,7 @@ export default function AmbulantesCatalogoPage() {
           .from("ambulante_menu_tree")
           .insert(insertPayload)
           .select(
-            "id, prestador_id, parent_id, categoria_slug, nivel, slug, nome, subtitulo, tipo_selecao, preco_sugerido, ordem, ativo_padrao",
+            "id, prestador_id, parent_id, categoria_slug, nivel, slug, nome, subtitulo, tipo_selecao, preco_sugerido, ordem, obrigatorio, modo_preco, ativo_padrao",
           )
           .single();
 
@@ -597,7 +677,8 @@ export default function AmbulantesCatalogoPage() {
       console.error("Erro ao salvar estoque no Supabase:", err);
       showToast("Erro ao sincronizar com o banco.", "error");
     } finally {
-      setTimeout(() => setSavingId(null), 400);
+      if (savingTimerRef.current) clearTimeout(savingTimerRef.current);
+      savingTimerRef.current = setTimeout(() => setSavingId(null), 400);
     }
   };
 
@@ -649,14 +730,14 @@ export default function AmbulantesCatalogoPage() {
     return products.filter((p) => normalizeAmbulanteSlug(p.categoria) === targetSlug);
   }, [products, activeCategoryNode]);
 
-  const subcategoriasDisponiveis = useMemo(() => {
-    const subs = new Set<string>();
+  const gruposDisponiveis = useMemo(() => {
+    const groups = new Set<string>();
     produtosDaCategoria.forEach((p) => {
       if (p.subcategoria && p.subcategoria.trim()) {
-        subs.add(p.subcategoria.trim());
+        groups.add(p.subcategoria.trim());
       }
     });
-    return ["Todas", ...Array.from(subs).sort()];
+    return ["Todas", ...Array.from(groups).sort()];
   }, [produtosDaCategoria]);
 
   const produtosExibidos = useMemo(() => {
@@ -669,25 +750,52 @@ export default function AmbulantesCatalogoPage() {
           p.fornecedores_padrao.nome_marca.toLowerCase().includes(searchQuery.toLowerCase())) ||
         (p.subcategoria && p.subcategoria.toLowerCase().includes(searchQuery.toLowerCase()));
 
-      const matchSubcat =
-        selectedSubcategoria === "Todas" ||
-        (p.subcategoria && p.subcategoria.trim() === selectedSubcategoria);
+      const matchGroup =
+        selectedGroupFilter === "Todas" ||
+        (p.subcategoria && p.subcategoria.trim() === selectedGroupFilter);
 
-      return matchSearch && matchSubcat;
+      return matchSearch && matchGroup;
     });
-  }, [produtosDaCategoria, searchQuery, selectedSubcategoria]);
+  }, [produtosDaCategoria, searchQuery, selectedGroupFilter]);
 
-  const filteredTreeSubcategories = useMemo(() => {
+  // Busca profunda em Itens (Nível 2), Grupos de Opções (Nível 3) e Opções (Nível 4)
+  const filteredTreeItems = useMemo(() => {
     if (!activeCategoryNode) return [];
     const q = searchQuery.trim().toLowerCase();
     if (!q) return activeCategoryNode.children;
     return activeCategoryNode.children.filter(
-      (sub) =>
-        sub.nome.toLowerCase().includes(q) ||
-        (sub.subtitulo || "").toLowerCase().includes(q) ||
-        sub.children.some((opt) => opt.nome.toLowerCase().includes(q)),
+      (item) =>
+        item.nome.toLowerCase().includes(q) ||
+        (item.subtitulo || "").toLowerCase().includes(q) ||
+        item.children.some(
+          (lvl3) =>
+            lvl3.nome.toLowerCase().includes(q) ||
+            (lvl3.subtitulo || "").toLowerCase().includes(q) ||
+            lvl3.children.some(
+              (lvl4) =>
+                lvl4.nome.toLowerCase().includes(q) ||
+                (lvl4.subtitulo || "").toLowerCase().includes(q),
+            ),
+        ),
     );
   }, [activeCategoryNode, searchQuery]);
+
+  const modalIsGroup =
+    (modalState?.kind === "add" && modalState.targetKind === "grupo") ||
+    (modalState?.kind === "edit" &&
+      (modalState.node.tipoSelecao === "grupo_unico" ||
+        modalState.node.tipoSelecao === "grupo_multiplo"));
+
+  const modalShowsPrice =
+    !modalIsGroup &&
+    ((modalState?.kind === "edit" && modalState.node.nivel > 1) ||
+      (modalState?.kind === "add" && modalState.nivel > 1));
+
+  const modalShowsPriceMode =
+    modalIsGroup ||
+    (modalState?.kind === "add" && modalState.targetKind === "opcao") ||
+    (modalState?.kind === "edit" &&
+      (modalState.node.nivel === 4 || modalState.node.tipoSelecao === "opcao"));
 
   return (
     <div
@@ -711,7 +819,7 @@ export default function AmbulantesCatalogoPage() {
       )}
 
       {/* ===================================================================== */}
-      {/* NÍVEL 1: CATEGORIAS HIERÁRQUICAS (TOGGLE + EDITAR + ADICIONAR)        */}
+      {/* NÍVEL 1: CATEGORIAS (TOGGLE + EDITAR + ADICIONAR)                     */}
       {/* ===================================================================== */}
       {!activeCategoryNode ? (
         <div className="max-w-2xl mx-auto px-4 pt-6">
@@ -727,7 +835,7 @@ export default function AmbulantesCatalogoPage() {
             <div className="flex items-center gap-2">
               <span className="w-2.5 h-2.5 rounded-full bg-[#00E676] shadow-[0_0_8px_#00E676] animate-pulse" />
               <span className="text-xs font-bold text-[#00E676] uppercase tracking-wider">
-                Cardápio 3 Níveis
+                Cardápio Inteligente
               </span>
             </div>
           </div>
@@ -738,7 +846,7 @@ export default function AmbulantesCatalogoPage() {
               Meu Cardápio de Praia
             </h1>
             <p className="text-sm text-zinc-400">
-              Ative, edite ou adicione categorias, sub-categorias e opções conforme o que você oferece hoje.
+              Ative, edite ou adicione categorias, itens, grupos de opções e opções conforme o que você oferece hoje.
             </p>
           </div>
 
@@ -764,7 +872,7 @@ export default function AmbulantesCatalogoPage() {
               <button
                 type="button"
                 data-testid="menu-add-category-btn"
-                onClick={() => openAddModal(1, null, "", "Cardápio Principal")}
+                onClick={() => openAddModal("categoria", 1, null, "", "Cardápio Principal", "base")}
                 className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl font-bold text-xs bg-[#00E676] text-[#09090B] hover:bg-[#00d36b] transition cursor-pointer border-0"
               >
                 <FolderPlus size={15} />
@@ -833,7 +941,8 @@ export default function AmbulantesCatalogoPage() {
                           )}
                           <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
                             <span className="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-[#18181B] text-zinc-300 border border-zinc-800">
-                              {activeChildrenCount}/{cat.children.length} itens ativos
+                              {activeChildrenCount}/{cat.children.length}{" "}
+                              {cat.children.length === 1 ? "item ativo" : "itens ativos"}
                             </span>
                             {qtdHoje > 0 && (
                               <span className="px-2 py-0.5 rounded-full text-[11px] font-bold bg-[#00E676]/15 text-[#00E676] border border-[#00E676]/30">
@@ -882,9 +991,10 @@ export default function AmbulantesCatalogoPage() {
         </div>
       ) : (
         /* ===================================================================== */
-        /* NÍVEIS 2 & 3: SUB-CATEGORIAS / ITENS E SUB-SUB-CATEGORIAS / OPÇÕES    */
+        /* NÍVEIS 2, 3 & 4: ITENS -> GRUPOS DE OPÇÕES -> OPÇÕES                  */
         /* ===================================================================== */
         <div className="max-w-2xl mx-auto px-4 pt-6">
+          {/* Topo limpo: apenas botão ← Categorias */}
           <div className="flex items-center justify-between mb-4">
             <button
               type="button"
@@ -893,23 +1003,6 @@ export default function AmbulantesCatalogoPage() {
             >
               <ArrowLeft size={14} />
               Categorias
-            </button>
-
-            <button
-              type="button"
-              data-testid="menu-add-subcategory-btn"
-              onClick={() =>
-                openAddModal(
-                  2,
-                  activeCategoryNode.id,
-                  activeCategoryNode.categoriaSlug,
-                  activeCategoryNode.nome,
-                )
-              }
-              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-[#00E676] hover:bg-[#00d36b] text-[#09090B] font-bold text-xs border-0 cursor-pointer"
-            >
-              <Plus size={14} strokeWidth={2.5} />
-              Adicionar Sub-categoria / Item
             </button>
           </div>
 
@@ -958,13 +1051,14 @@ export default function AmbulantesCatalogoPage() {
           </div>
 
           {/* Barra de Busca */}
-          <div className="relative mb-4">
+          <div className="relative mb-3">
             <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 text-zinc-500" size={16} />
             <input
               type="text"
+              data-testid="menu-search-input"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder={`Buscar sub-categoria, item ou opção em ${activeCategoryNode.nome}...`}
+              placeholder="Buscar item ou opção..."
               className="w-full pl-10 pr-16 py-2.5 rounded-xl bg-[#121215] border border-zinc-800 text-sm text-white placeholder-zinc-500 focus:outline-none focus:border-[#00E676] transition"
             />
             {searchQuery && (
@@ -978,86 +1072,279 @@ export default function AmbulantesCatalogoPage() {
             )}
           </div>
 
-          {/* Árvore Hierárquica: Nível 2 (Sub-categorias/Itens) + Nível 3 (Sub-sub-categorias/Opções) */}
-          <section data-testid="provider-menu-tree-section" className="space-y-3 mb-7">
+          {/* Botão "+ Adicionar Item" posicionado imediatamente abaixo do campo de busca */}
+          <button
+            type="button"
+            data-testid="menu-add-item-btn"
+            onClick={() =>
+              openAddModal(
+                "item",
+                2,
+                activeCategoryNode.id,
+                activeCategoryNode.categoriaSlug,
+                activeCategoryNode.nome,
+                "base",
+              )
+            }
+            className="w-full mb-5 inline-flex items-center justify-center gap-2 py-3 px-4 rounded-xl bg-[#00E676] hover:bg-[#00d36b] text-[#09090B] font-bold text-sm border-0 cursor-pointer shadow-[0_6px_20px_rgba(0,230,118,0.2)] transition-colors"
+          >
+            + Adicionar Item
+          </button>
+
+          {/* Árvore Hierárquica: Itens (Nível 2) -> Grupos de Opções (Nível 3) -> Opções (Nível 4) */}
+          <section data-testid="provider-menu-tree-section" className="space-y-4 mb-7">
             <div className="flex items-center justify-between px-1">
               <h2 className="font-sans text-xs font-bold uppercase tracking-wider text-[#00E676] flex items-center gap-1.5 m-0">
                 <Layers size={14} />
-                Sub-categorias, Itens &amp; Opções ({filteredTreeSubcategories.length})
+                ITENS &amp; OPÇÕES ({filteredTreeItems.length})
               </h2>
             </div>
 
-            {filteredTreeSubcategories.length === 0 ? (
+            {filteredTreeItems.length === 0 ? (
               <div className="p-6 rounded-2xl bg-[#121215] border border-dashed border-zinc-800 text-center">
                 <p className="text-sm font-bold text-white m-0">Nenhum item cadastrado nesta categoria</p>
-                <p className="text-xs text-zinc-400 mt-1 mb-3">
-                  Toque em &ldquo;Adicionar Sub-categoria / Item&rdquo; para montar seu cardápio personalizado.
+                <p className="text-xs text-zinc-400 mt-1 mb-0">
+                  Toque em &ldquo;+ Adicionar Item&rdquo; acima para incluir um item exclusivo no seu cardápio.
                 </p>
               </div>
             ) : (
-              filteredTreeSubcategories.map((sub) => {
-                const subEffective = sub.effectiveActive;
+              filteredTreeItems.map((item) => {
+                const itemEffective = item.effectiveActive;
+                const { groups, directOptions } = getItemOptionGroups(item);
+                const totalOpts = countItemOptions(item);
+                const hasBaseOptionGroup = groups.some((g) => g.modoPreco === "base");
+
                 return (
                   <div
-                    key={sub.id}
-                    data-testid={`provider-sub-card-${sub.slug}`}
+                    key={item.id}
+                    data-testid={`provider-item-card-${item.slug}`}
                     className={`rounded-2xl p-4 border transition-all ${
-                      subEffective
+                      itemEffective
                         ? "bg-[#121215] border-zinc-800"
                         : "bg-[#121215]/50 border-zinc-800/70 opacity-60"
                     }`}
                   >
-                    {/* Linha principal do Nível 2 */}
+                    {/* Cabeçalho do Item (Nível 2) */}
                     <div className="flex items-start justify-between gap-3">
                       <div className="min-w-0 flex-1">
                         <div className="flex flex-wrap items-center gap-1.5">
                           <h3 className="font-sans text-[15px] font-bold text-white m-0">
-                            {sub.nome}
+                            {item.nome}
                           </h3>
-                          <span className="px-2 py-0.5 rounded-md text-[10px] font-semibold bg-[#18181B] border border-zinc-700 text-zinc-300">
-                            {tipoSelecaoBadgeLabel(sub.tipoSelecao)}
-                          </span>
-                          {sub.isCustom && (
+                          {item.isCustom && (
                             <span className="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-[#00E676]/15 text-[#00E676]">
                               Próprio
                             </span>
                           )}
+                          {totalOpts > 0 && (
+                            <span className="px-2 py-0.5 rounded-md text-[10px] font-semibold bg-[#18181B] border border-zinc-700 text-zinc-300">
+                              {totalOpts} {totalOpts === 1 ? "opção" : "opções"}
+                            </span>
+                          )}
                         </div>
-                        {sub.subtitulo && (
-                          <p className="font-sans text-xs text-zinc-400 mt-0.5 m-0">{sub.subtitulo}</p>
+                        {item.subtitulo && (
+                          <p className="font-sans text-xs text-zinc-400 mt-0.5 m-0">{item.subtitulo}</p>
                         )}
-                        {sub.precoVenda > 0 && (
-                          <p className="font-sans text-xs font-bold text-[#00E676] mt-1 m-0">
-                            R$ {sub.precoVenda.toFixed(2).replace(".", ",")}
-                          </p>
-                        )}
+                        <div className="mt-1 flex items-center gap-2">
+                          {item.precoVenda > 0 ? (
+                            <p className="font-sans text-xs font-bold text-[#00E676] m-0">
+                              R$ {item.precoVenda.toFixed(2).replace(".", ",")}
+                            </p>
+                          ) : hasBaseOptionGroup ? (
+                            <p className="font-sans text-[11px] font-medium text-zinc-400 m-0">
+                              Preço definido pela opção escolhida
+                            </p>
+                          ) : null}
+                        </div>
                       </div>
 
-                      {/* Controles Nível 2: Editar + Toggle Ativo/Inativo */}
+                      {/* Controles do Item (Nível 2): Editar + Toggle Ativo/Inativo */}
                       <div className="flex items-center gap-2 shrink-0">
                         <button
                           type="button"
-                          data-testid={`menu-edit-${sub.id}`}
-                          aria-label={`Editar ${sub.nome}`}
-                          onClick={() => openEditModal(sub)}
+                          data-testid={`menu-edit-${item.id}`}
+                          aria-label={`Editar item ${item.nome}`}
+                          onClick={() => openEditModal(item)}
                           className="w-8 h-8 rounded-lg bg-[#18181B] hover:bg-zinc-800 border border-zinc-700 text-zinc-300 hover:text-white flex items-center justify-center cursor-pointer"
                         >
                           <Pencil size={13} />
                         </button>
                         <Switch
-                          data-testid={`menu-toggle-${sub.id}`}
-                          aria-label={`Ativar ou desativar ${sub.nome}`}
-                          disabled={!activeCategoryNode.ownActive || busyNodeId === sub.id}
-                          checked={sub.ownActive}
-                          onCheckedChange={(checked) => void handleToggleNodeActive(sub, checked)}
+                          data-testid={`menu-toggle-${item.id}`}
+                          aria-label={`Ativar ou desativar item ${item.nome}`}
+                          disabled={!activeCategoryNode.ownActive || busyNodeId === item.id}
+                          checked={item.ownActive}
+                          onCheckedChange={(checked) => void handleToggleNodeActive(item, checked)}
                         />
                       </div>
                     </div>
 
-                    {/* Nível 3: Opções / Sub-sub-categorias filhas */}
-                    {sub.children.length > 0 && (
+                    {/* Grupos de Opções (Nível 3) + Opções (Nível 4) */}
+                    {groups.length > 0 && (
+                      <div className="mt-3.5 space-y-3">
+                        {groups.map((grp) => {
+                          const grpEffective = grp.effectiveActive;
+                          return (
+                            <div
+                              key={grp.id}
+                              data-testid={`provider-group-card-${grp.slug}`}
+                              className={`rounded-xl p-3 border ${
+                                grpEffective
+                                  ? "bg-[#18181B]/75 border-zinc-800"
+                                  : "bg-[#09090B]/60 border-zinc-800/60 opacity-55"
+                              }`}
+                            >
+                              {/* Cabeçalho do Grupo de Opções */}
+                              <div className="flex items-start justify-between gap-2 mb-2.5">
+                                <div className="min-w-0 flex-1">
+                                  <div className="flex flex-wrap items-center gap-1.5">
+                                    <ListChecks size={13} className="text-[#00E676] shrink-0" />
+                                    <span className="font-sans text-[13px] font-bold text-white">
+                                      {grp.nome}
+                                    </span>
+                                    <span
+                                      className={`px-1.5 py-0.5 rounded text-[10px] font-bold ${
+                                        grp.obrigatorio
+                                          ? "bg-amber-500/15 text-amber-300 border border-amber-500/30"
+                                          : "bg-zinc-800 text-zinc-400 border border-zinc-700"
+                                      }`}
+                                    >
+                                      {grp.obrigatorio ? "Obrigatório" : "Opcional"}
+                                    </span>
+                                    <span className="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-[#09090B] text-zinc-300 border border-zinc-800">
+                                      {grp.tipoSelecao === "grupo_multiplo"
+                                        ? "Múltiplas"
+                                        : "1 escolha"}
+                                    </span>
+                                    {grp.isCustom && (
+                                      <span className="px-1.5 py-0.5 rounded text-[9px] font-semibold bg-[#00E676]/15 text-[#00E676]">
+                                        Próprio
+                                      </span>
+                                    )}
+                                  </div>
+                                  {grp.subtitulo && (
+                                    <p className="font-sans text-[11px] text-zinc-400 mt-0.5 m-0">
+                                      {grp.subtitulo}
+                                    </p>
+                                  )}
+                                </div>
+
+                                <div className="flex items-center gap-1.5 shrink-0">
+                                  <button
+                                    type="button"
+                                    data-testid={`menu-edit-${grp.id}`}
+                                    aria-label={`Editar grupo ${grp.nome}`}
+                                    onClick={() => openEditModal(grp)}
+                                    className="w-7 h-7 rounded-lg bg-[#121215] hover:bg-zinc-800 border border-zinc-700 text-zinc-300 hover:text-white flex items-center justify-center cursor-pointer"
+                                  >
+                                    <Pencil size={11} />
+                                  </button>
+                                  <Switch
+                                    data-testid={`menu-toggle-${grp.id}`}
+                                    aria-label={`Ativar ou desativar grupo ${grp.nome}`}
+                                    disabled={!itemEffective || busyNodeId === grp.id}
+                                    checked={grp.ownActive}
+                                    onCheckedChange={(checked) =>
+                                      void handleToggleNodeActive(grp, checked)
+                                    }
+                                  />
+                                </div>
+                              </div>
+
+                              {/* Opções (Nível 4) dentro do Grupo */}
+                              {grp.children.length > 0 && (
+                                <div className="space-y-1.5 pl-2 border-l-2 border-zinc-800">
+                                  {grp.children.map((opt) => (
+                                    <div
+                                      key={opt.id}
+                                      data-testid={`provider-opt-card-${opt.slug}`}
+                                      className={`flex items-center justify-between gap-2 rounded-lg px-2.5 py-2 border ${
+                                        opt.effectiveActive
+                                          ? "bg-[#121215] border-zinc-800"
+                                          : "bg-[#09090B]/60 border-zinc-800/60 opacity-55"
+                                      }`}
+                                    >
+                                      <div className="min-w-0 flex-1">
+                                        <div className="flex items-center gap-1.5">
+                                          <span className="font-sans text-[13px] font-semibold text-white truncate">
+                                            {opt.nome}
+                                          </span>
+                                          {opt.isCustom && (
+                                            <span className="px-1.5 py-0.5 rounded text-[9px] font-semibold bg-[#00E676]/15 text-[#00E676]">
+                                              Própria
+                                            </span>
+                                          )}
+                                        </div>
+                                        <div className="flex items-center gap-2 text-[11px] text-zinc-400">
+                                          {opt.subtitulo && <span>{opt.subtitulo}</span>}
+                                          <span
+                                            className={
+                                              opt.precoVenda > 0
+                                                ? "text-[#00E676] font-bold"
+                                                : "text-zinc-500 font-medium"
+                                            }
+                                          >
+                                            {formatOptionPriceTag(opt.precoVenda, opt.modoPreco)}
+                                          </span>
+                                        </div>
+                                      </div>
+
+                                      <div className="flex items-center gap-1.5 shrink-0">
+                                        <button
+                                          type="button"
+                                          data-testid={`menu-edit-${opt.id}`}
+                                          aria-label={`Editar opção ${opt.nome}`}
+                                          onClick={() => openEditModal(opt)}
+                                          className="w-7 h-7 rounded-lg bg-[#18181B] hover:bg-zinc-800 border border-zinc-700 text-zinc-300 hover:text-white flex items-center justify-center cursor-pointer"
+                                        >
+                                          <Pencil size={11} />
+                                        </button>
+                                        <Switch
+                                          data-testid={`menu-toggle-${opt.id}`}
+                                          aria-label={`Ativar ou desativar opção ${opt.nome}`}
+                                          disabled={!grpEffective || busyNodeId === opt.id}
+                                          checked={opt.ownActive}
+                                          onCheckedChange={(checked) =>
+                                            void handleToggleNodeActive(opt, checked)
+                                          }
+                                        />
+                                      </div>
+                                    </div>
+                                  ))}
+                                </div>
+                              )}
+
+                              {/* Botão + Adicionar Opção dentro deste Grupo */}
+                              <div className="mt-2.5 flex justify-end">
+                                <button
+                                  type="button"
+                                  data-testid={`menu-add-option-${grp.id}`}
+                                  onClick={() =>
+                                    openAddModal(
+                                      "opcao",
+                                      4,
+                                      grp.id,
+                                      activeCategoryNode.categoriaSlug,
+                                      `${item.nome} · ${grp.nome}`,
+                                      grp.modoPreco,
+                                    )
+                                  }
+                                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#121215] hover:bg-zinc-800 border border-zinc-700 hover:border-[#00E676]/50 text-[#00E676] text-[11px] font-bold cursor-pointer transition-colors"
+                                >
+                                  <Plus size={12} strokeWidth={2.5} />
+                                  Adicionar Opção
+                                </button>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+
+                    {/* Opções diretas vinculadas ao Item (compatibilidade com nós individuais Nível 3) */}
+                    {directOptions.length > 0 && (
                       <div className="mt-3 pl-3 border-l-2 border-zinc-800 space-y-2">
-                        {sub.children.map((opt) => (
+                        {directOptions.map((opt) => (
                           <div
                             key={opt.id}
                             data-testid={`provider-opt-card-${opt.slug}`}
@@ -1082,13 +1369,12 @@ export default function AmbulantesCatalogoPage() {
                                 {opt.subtitulo && <span>{opt.subtitulo}</span>}
                                 {opt.precoVenda > 0 && (
                                   <span className="text-[#00E676] font-bold">
-                                    R$ {opt.precoVenda.toFixed(2).replace(".", ",")}
+                                    {formatOptionPriceTag(opt.precoVenda, opt.modoPreco)}
                                   </span>
                                 )}
                               </div>
                             </div>
 
-                            {/* Controles Nível 3: Editar + Toggle */}
                             <div className="flex items-center gap-2 shrink-0">
                               <button
                                 type="button"
@@ -1102,7 +1388,7 @@ export default function AmbulantesCatalogoPage() {
                               <Switch
                                 data-testid={`menu-toggle-${opt.id}`}
                                 aria-label={`Ativar ou desativar opção ${opt.nome}`}
-                                disabled={!subEffective || busyNodeId === opt.id}
+                                disabled={!itemEffective || busyNodeId === opt.id}
                                 checked={opt.ownActive}
                                 onCheckedChange={(checked) =>
                                   void handleToggleNodeActive(opt, checked)
@@ -1114,19 +1400,47 @@ export default function AmbulantesCatalogoPage() {
                       </div>
                     )}
 
-                    {/* Botão Adicionar Nível 3 (Sub-sub-categoria / Opção) */}
-                    <div className="mt-3 pt-2.5 border-t border-zinc-800/80 flex justify-end">
+                    {/* Rodapé do Card do Item: + Novo Grupo de Opções / + Adicionar Opção */}
+                    <div className="mt-3 pt-2.5 border-t border-zinc-800/80 flex flex-wrap items-center justify-end gap-2">
                       <button
                         type="button"
-                        data-testid={`menu-add-option-${sub.id}`}
+                        data-testid={`menu-add-group-${item.id}`}
                         onClick={() =>
-                          openAddModal(3, sub.id, activeCategoryNode.categoriaSlug, sub.nome)
+                          openAddModal(
+                            "grupo",
+                            3,
+                            item.id,
+                            activeCategoryNode.categoriaSlug,
+                            item.nome,
+                            "adicional",
+                          )
                         }
-                        className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[#18181B] hover:bg-zinc-800 border border-zinc-700 hover:border-[#00E676]/50 text-[#00E676] text-[11px] font-bold cursor-pointer transition-colors"
+                        className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[#18181B] hover:bg-zinc-800 border border-zinc-700 hover:border-[#00E676]/50 text-zinc-200 hover:text-white text-[11px] font-bold cursor-pointer transition-colors"
                       >
-                        <Plus size={12} strokeWidth={2.5} />
-                        Adicionar Opção / Sub-sub-categoria
+                        <ListChecks size={12} className="text-[#00E676]" />
+                        + Novo Grupo de Opções
                       </button>
+
+                      {groups.length === 0 && (
+                        <button
+                          type="button"
+                          data-testid={`menu-add-option-${item.id}`}
+                          onClick={() =>
+                            openAddModal(
+                              "opcao",
+                              3,
+                              item.id,
+                              activeCategoryNode.categoriaSlug,
+                              item.nome,
+                              "adicional",
+                            )
+                          }
+                          className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[#18181B] hover:bg-zinc-800 border border-zinc-700 hover:border-[#00E676]/50 text-[#00E676] text-[11px] font-bold cursor-pointer transition-colors"
+                        >
+                          <Plus size={12} strokeWidth={2.5} />
+                          Adicionar Opção
+                        </button>
+                      )}
                     </div>
                   </div>
                 );
@@ -1143,22 +1457,22 @@ export default function AmbulantesCatalogoPage() {
                 </h2>
               </div>
 
-              {subcategoriasDisponiveis.length > 2 && (
+              {gruposDisponiveis.length > 2 && (
                 <div className="flex items-center gap-2 overflow-x-auto pb-2 scrollbar-none">
-                  {subcategoriasDisponiveis.map((sub) => {
-                    const isSelected = selectedSubcategoria === sub;
+                  {gruposDisponiveis.map((grp) => {
+                    const isSelected = selectedGroupFilter === grp;
                     return (
                       <button
-                        key={sub}
+                        key={grp}
                         type="button"
-                        onClick={() => setSelectedSubcategoria(sub)}
+                        onClick={() => setSelectedGroupFilter(grp)}
                         className={`px-3 py-1 rounded-full text-xs font-bold whitespace-nowrap transition cursor-pointer ${
                           isSelected
                             ? "bg-[#00E676] text-[#09090B]"
                             : "bg-[#121215] text-zinc-300 border border-zinc-800 hover:border-zinc-700"
                         }`}
                       >
-                        {sub}
+                        {grp}
                       </button>
                     );
                   })}
@@ -1335,7 +1649,7 @@ export default function AmbulantesCatalogoPage() {
       )}
 
       {/* ===================================================================== */}
-      {/* MODAL DARK GAMER/BET (z-[10050]): EDITAR OU ADICIONAR NÓ (3 NÍVEIS)   */}
+      {/* MODAL DARK GAMER/BET (z-[10050]): EDITAR OU ADICIONAR (4 NÍVEIS)      */}
       {/* ===================================================================== */}
       {modalState && (
         <div
@@ -1349,23 +1663,25 @@ export default function AmbulantesCatalogoPage() {
           <form
             onSubmit={handleSaveModal}
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-md rounded-3xl bg-[#121215] border border-zinc-800 p-5 space-y-4 shadow-2xl"
+            className="w-full max-w-md rounded-3xl bg-[#121215] border border-zinc-800 p-5 space-y-4 shadow-2xl max-h-[88dvh] overflow-y-auto"
           >
             <div className="flex items-center justify-between gap-2">
               <div>
                 <span className="text-[10px] font-mono uppercase tracking-wider text-[#00E676] font-bold">
                   {modalState.kind === "edit"
-                    ? `Editar Nível ${modalState.node.nivel}`
-                    : `Adicionar Nível ${modalState.nivel} · ${modalState.parentLabel}`}
+                    ? "Personalizar no Meu Cardápio"
+                    : `Adicionar em ${modalState.parentLabel}`}
                 </span>
                 <h2 className="font-sans text-base font-bold text-white m-0 mt-0.5">
                   {modalState.kind === "edit"
                     ? `Editar "${modalState.node.nome}"`
-                    : modalState.nivel === 1
+                    : modalState.targetKind === "categoria"
                       ? "Nova Categoria"
-                      : modalState.nivel === 2
-                        ? "Nova Sub-categoria / Item"
-                        : "Nova Opção / Sub-sub-categoria"}
+                      : modalState.targetKind === "item"
+                        ? "Novo Item"
+                        : modalState.targetKind === "grupo"
+                          ? "Novo Grupo de Opções"
+                          : "Nova Opção"}
                 </h2>
               </div>
               <button
@@ -1388,7 +1704,11 @@ export default function AmbulantesCatalogoPage() {
                   data-testid="menu-modal-nome-input"
                   value={modalNome}
                   onChange={(e) => setModalNome(e.target.value)}
-                  placeholder="Ex.: Açaí 500ml, Calda de Chocolate..."
+                  placeholder={
+                    modalState.kind === "add" && modalState.targetKind === "grupo"
+                      ? "Ex.: Escolha o Destilado, Adicionais..."
+                      : "Ex.: Copão, Água de Coco, Morango..."
+                  }
                   className="w-full rounded-xl px-3.5 py-2.5 bg-[#09090B] border border-zinc-800 focus:border-[#00E676] text-sm text-white placeholder-zinc-500 outline-none"
                 />
               </div>
@@ -1402,16 +1722,15 @@ export default function AmbulantesCatalogoPage() {
                   data-testid="menu-modal-subtitulo-input"
                   value={modalSubtitulo}
                   onChange={(e) => setModalSubtitulo(e.target.value)}
-                  placeholder="Ex.: Cadeiras, Mesas, Guarda-sóis"
+                  placeholder="Ex.: Gelado na hora, 500ml..."
                   className="w-full rounded-xl px-3.5 py-2.5 bg-[#09090B] border border-zinc-800 focus:border-[#00E676] text-sm text-white placeholder-zinc-500 outline-none"
                 />
               </div>
 
-              {((modalState.kind === "edit" && modalState.node.nivel > 1) ||
-                (modalState.kind === "add" && modalState.nivel > 1)) && (
+              {modalShowsPrice && (
                 <div>
                   <label className="block text-xs font-semibold text-zinc-300 mb-1">
-                    Preço / Adicional (R$)
+                    {modalModoPreco === "base" ? "Preço de venda (R$)" : "Valor adicional (+ R$)"}
                   </label>
                   <input
                     type="text"
@@ -1425,20 +1744,55 @@ export default function AmbulantesCatalogoPage() {
                 </div>
               )}
 
-              {modalState.kind === "add" && modalState.nivel === 2 && (
+              {modalIsGroup && (
+                <>
+                  <div>
+                    <label className="block text-xs font-semibold text-zinc-300 mb-1">
+                      Tipo de escolha do cliente
+                    </label>
+                    <select
+                      data-testid="menu-modal-tipo-select"
+                      value={
+                        modalTipoSelecao === "grupo_multiplo" ? "grupo_multiplo" : "grupo_unico"
+                      }
+                      onChange={(e) => setModalTipoSelecao(e.target.value as MenuSelectionType)}
+                      className="w-full rounded-xl px-3.5 py-2.5 bg-[#09090B] border border-zinc-800 focus:border-[#00E676] text-sm text-white outline-none"
+                    >
+                      <option value="grupo_unico">Escolha única (cliente escolhe 1 opção)</option>
+                      <option value="grupo_multiplo">
+                        Múltipla escolha (cliente pode marcar várias)
+                      </option>
+                    </select>
+                  </div>
+
+                  <label className="flex items-center justify-between gap-2 rounded-xl px-3.5 py-2.5 bg-[#09090B] border border-zinc-800 cursor-pointer">
+                    <span className="text-xs font-semibold text-zinc-200">
+                      Escolha obrigatória para adicionar ao carrinho
+                    </span>
+                    <input
+                      type="checkbox"
+                      data-testid="menu-modal-obrigatorio-checkbox"
+                      checked={modalObrigatorio}
+                      onChange={(e) => setModalObrigatorio(e.target.checked)}
+                      className="accent-[#00E676] w-4 h-4"
+                    />
+                  </label>
+                </>
+              )}
+
+              {modalShowsPriceMode && (
                 <div>
                   <label className="block text-xs font-semibold text-zinc-300 mb-1">
-                    Tipo de seleção no app do cliente
+                    Regra de preço
                   </label>
                   <select
-                    data-testid="menu-modal-tipo-select"
-                    value={modalTipoSelecao}
-                    onChange={(e) => setModalTipoSelecao(e.target.value as MenuSelectionType)}
+                    data-testid="menu-modal-modo-preco-select"
+                    value={modalModoPreco}
+                    onChange={(e) => setModalModoPreco(e.target.value as MenuPriceMode)}
                     className="w-full rounded-xl px-3.5 py-2.5 bg-[#09090B] border border-zinc-800 focus:border-[#00E676] text-sm text-white outline-none"
                   >
-                    <option value="item">Item direto (adiciona ao carrinho)</option>
-                    <option value="grupo_unico">Grupo de escolha única (ex.: Tamanho / Sabor)</option>
-                    <option value="grupo_multiplo">Grupo de múltipla escolha (ex.: Complementos)</option>
+                    <option value="base">Define o preço base (ex.: Tamanho, Marca, Destilado)</option>
+                    <option value="adicional">Soma como adicional (+ R$ ou Incluso)</option>
                   </select>
                 </div>
               )}
@@ -1482,11 +1836,12 @@ export default function AmbulantesCatalogoPage() {
 
           <button
             type="button"
+            data-testid="ambulantes-catalogo-concluir-btn"
             onClick={() => navigate("/app/prestador/ambulantes/online")}
-            className="flex items-center gap-2 px-5 py-2.5 rounded-xl font-bold text-xs bg-[#00E676] text-[#09090B] hover:bg-[#00d36b] transition cursor-pointer border-0 uppercase tracking-wider"
+            className="flex items-center gap-2 px-6 py-2.5 rounded-xl font-bold text-xs bg-[#00E676] text-[#09090B] hover:bg-[#00d36b] transition cursor-pointer border-0 uppercase tracking-wider"
           >
             <Check size={16} strokeWidth={3} />
-            Concluir e Voltar ao Radar
+            CONCLUIR
           </button>
         </div>
       </div>
