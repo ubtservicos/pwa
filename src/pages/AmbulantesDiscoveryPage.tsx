@@ -1,6 +1,15 @@
 import { useState, useEffect, useMemo } from "react";
 import { useNavigate } from "react-router-dom";
-import { ArrowLeft, List, Map as MapIcon, MapPin, Search, X, ShoppingBag } from "lucide-react";
+import {
+  ArrowLeft,
+  ChevronRight,
+  List,
+  Map as MapIcon,
+  MapPin,
+  Search,
+  ShoppingBag,
+  X,
+} from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import { reverseGeocode } from "@/lib/geoService";
 import { UBATUBA_CENTER } from "@/lib/googleMapsConfig";
@@ -11,6 +20,10 @@ import {
   matchesMacroCategory,
   normalizeAmbulanteSlug,
 } from "@/lib/ambulantesCatalog";
+import {
+  getCategoryEmoji,
+  splitCategoryTitleAndSubtitle,
+} from "@/lib/ambulanteMenuTree";
 import AmbulantesLiveMapView, {
   type AmbulanteMapPin,
 } from "@/components/ambulantes/AmbulantesLiveMapView";
@@ -24,6 +37,7 @@ interface DiscoveryVendor extends AmbulanteMapPin {
 interface DiscoveryCategoryItem {
   id: string;
   nome: string;
+  subtitulo: string | null;
   slug: string;
   emoji: string;
 }
@@ -76,20 +90,41 @@ const AmbulantesDiscoveryPage = () => {
     const fetchCategorias = async () => {
       setLoading(true);
       try {
-        const [{ data: cats, error }, { data: onlineSessions }, { data: approvedProfiles }] =
-          await Promise.all([
-            supabase.from("ambulante_cardapios_padrao").select("id, name, emoji, status").order("name"),
-            supabase
-              .from("ambulante_sessions")
-              .select("id, prestador_id, modalidade, lat, lng, delivery_fee, praia_referencia, ponto_referencia")
-              .eq("is_online", true),
-            supabase
-              .from("prestador_ambulante")
-              .select("user_id, nome_comercial, delivery_fee, praia_referencia, ponto_referencia")
-              .eq("kyc_status", "approved"),
-          ]);
+        const fetchTreeCats = async () => {
+          try {
+            const res = await supabase
+              .from("ambulante_menu_tree")
+              .select("id, prestador_id, categoria_slug, slug, nome, subtitulo, ordem, ativo_padrao")
+              .eq("nivel", 1)
+              .order("ordem");
+            return {
+              data: (res?.data || []).filter((r: any) => !r.prestador_id),
+              error: res?.error || null,
+            };
+          } catch {
+            return { data: null, error: null };
+          }
+        };
 
-        if (error) throw error;
+        const [
+          { data: treeCats },
+          { data: legacyCats, error: legacyErr },
+          { data: onlineSessions },
+          { data: approvedProfiles },
+        ] = await Promise.all([
+          fetchTreeCats(),
+          supabase.from("ambulante_cardapios_padrao").select("id, name, emoji, status").order("name"),
+          supabase
+            .from("ambulante_sessions")
+            .select("id, prestador_id, modalidade, lat, lng, delivery_fee, praia_referencia, ponto_referencia")
+            .eq("is_online", true),
+          supabase
+            .from("prestador_ambulante")
+            .select("user_id, nome_comercial, delivery_fee, praia_referencia, ponto_referencia")
+            .eq("kyc_status", "approved"),
+        ]);
+
+        if (legacyErr && (!treeCats || treeCats.length === 0)) throw legacyErr;
 
         const profileMap = new Map<string, any>();
         (approvedProfiles || []).forEach((p: any) => profileMap.set(p.user_id, p));
@@ -124,38 +159,68 @@ const AmbulantesDiscoveryPage = () => {
           });
         }
 
-        const dbCatList: DiscoveryCategoryItem[] = (cats || [])
+        const catMap = new Map<string, DiscoveryCategoryItem>();
+
+        // 1. Prioriza árvore hierárquica canônica (public.ambulante_menu_tree)
+        (treeCats || [])
+          .filter(
+            (c: any) =>
+              c.ativo_padrao !== false &&
+              !isAmbulanteCategoryHidden(c.nome) &&
+              !isAmbulanteCategoryHidden(c.categoria_slug),
+          )
+          .forEach((c: any) => {
+            const { title, subtitle } = splitCategoryTitleAndSubtitle(c.nome, c.subtitulo);
+            const slug = normalizeAmbulanteSlug(c.categoria_slug || c.slug || title);
+            catMap.set(slug, {
+              id: String(c.id),
+              nome: title,
+              subtitulo: subtitle,
+              slug,
+              emoji: getCategoryEmoji(slug),
+            });
+          });
+
+        // 2. Complementa com ambulante_cardapios_padrao (compatibilidade com dados existentes e mocks de teste)
+        (legacyCats || [])
           .filter(
             (c: any) =>
               (!c.status || String(c.status).toLowerCase() === "ativo") &&
               !isAmbulanteCategoryHidden(c.name) &&
               !isAmbulanteCategoryHidden(c.id),
           )
-          .map((c: any) => {
-            const nome = String(c.name || "Categoria");
-            const slug = normalizeAmbulanteSlug(nome) || String(c.id);
-            return {
-              id: String(c.id),
-              nome,
-              slug,
-              emoji: c.emoji || "🛍️",
-            };
+          .forEach((c: any) => {
+            const { title, subtitle } = splitCategoryTitleAndSubtitle(c.name, null);
+            const slug = normalizeAmbulanteSlug(title) || String(c.id);
+            if (!catMap.has(slug)) {
+              catMap.set(slug, {
+                id: String(c.id),
+                nome: title,
+                subtitulo: subtitle,
+                slug,
+                emoji: c.emoji || getCategoryEmoji(slug),
+              });
+            }
           });
 
-        const catList: DiscoveryCategoryItem[] =
-          dbCatList.length > 0
-            ? dbCatList
-            : CATEGORIAS_MACRO.filter((c) => !isAmbulanteCategoryHidden(c.nome)).map((c) => {
-                const slug = normalizeAmbulanteSlug(c.nome);
-                return {
-                  id: slug,
-                  nome: c.nome,
-                  slug,
-                  emoji: c.emoji,
-                };
-              });
+        // 3. Fallback estático oficial caso ambas as tabelas retornem vazio
+        if (catMap.size === 0) {
+          CATEGORIAS_MACRO.filter((c) => !isAmbulanteCategoryHidden(c.nome)).forEach((c) => {
+            const { title, subtitle } = splitCategoryTitleAndSubtitle(c.nome, c.desc);
+            const slug = normalizeAmbulanteSlug(title);
+            catMap.set(slug, {
+              id: slug,
+              nome: title,
+              subtitulo: subtitle,
+              slug,
+              emoji: c.emoji,
+            });
+          });
+        }
 
-        catList.sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR", { sensitivity: "base" }));
+        const catList = Array.from(catMap.values()).sort((a, b) =>
+          a.nome.localeCompare(b.nome, "pt-BR", { sensitivity: "base" }),
+        );
         setRawCategorias(catList);
 
         const vendors: DiscoveryVendor[] = [];
@@ -235,6 +300,7 @@ const AmbulantesDiscoveryPage = () => {
     return categorias.filter(
       (c) =>
         c.nome.toLowerCase().includes(q) ||
+        (c.subtitulo || "").toLowerCase().includes(q) ||
         c.slug.toLowerCase().includes(q),
     );
   }, [query, categorias]);
@@ -242,7 +308,7 @@ const AmbulantesDiscoveryPage = () => {
   return (
     <div
       data-testid="ambulantes-discovery-root"
-      className="min-h-dvh overflow-y-auto bg-[#09090B] text-white p-5 pb-[calc(7rem+env(safe-area-inset-bottom))]"
+      className="min-h-dvh overflow-y-auto bg-[#09090B] text-white font-sans p-5 pb-[calc(7rem+env(safe-area-inset-bottom))]"
     >
       {/* Header */}
       <header className="flex items-center justify-between gap-3">
@@ -255,7 +321,7 @@ const AmbulantesDiscoveryPage = () => {
           <ArrowLeft size={20} />
         </button>
 
-        <h1 className="font-display text-[20px] font-extrabold text-white flex-1 text-center tracking-tight">
+        <h1 className="font-sans text-[19px] font-bold text-white flex-1 text-center tracking-normal">
           Ambulantes
         </h1>
 
@@ -269,7 +335,7 @@ const AmbulantesDiscoveryPage = () => {
       <div className="mt-5">
         <p
           data-testid="ambulantes-discovery-subtitle"
-          className="font-display text-[18px] font-extrabold text-white m-0"
+          className="font-sans text-[18px] font-bold text-white tracking-normal m-0"
         >
           O que você deseja?
         </p>
@@ -348,7 +414,7 @@ const AmbulantesDiscoveryPage = () => {
         </select>
       </div>
 
-      {/* Exclusivamente Categorias de Produtos OR Live Google Maps View */}
+      {/* Categorias em Coluna Única OR Live Google Maps View */}
       {loading ? (
         <div className="mt-16 text-center text-zinc-400 font-sans text-[14px]">
           Buscando categorias na região...
@@ -364,7 +430,7 @@ const AmbulantesDiscoveryPage = () => {
           {filtered.length === 0 ? (
             <div className="mt-10 rounded-2xl bg-[#121215] border border-zinc-800 p-8 flex flex-col items-center text-center">
               <ShoppingBag size={40} className="text-zinc-600" />
-              <p className="font-display text-[17px] font-bold text-white mt-3">
+              <p className="font-sans text-[16px] font-bold text-white mt-3">
                 Nenhuma categoria encontrada
               </p>
               <p className="font-sans text-[13px] text-zinc-400 mt-1">
@@ -372,7 +438,10 @@ const AmbulantesDiscoveryPage = () => {
               </p>
             </div>
           ) : (
-            <div className="grid grid-cols-2 gap-3">
+            <div
+              data-testid="ambulantes-categories-grid"
+              className="grid grid-cols-1 gap-3"
+            >
               {filtered.map((cat) => {
                 const hasOnline = cat.count > 0;
                 return (
@@ -381,32 +450,53 @@ const AmbulantesDiscoveryPage = () => {
                     type="button"
                     data-testid={`ambulante-category-card-${cat.slug}`}
                     onClick={() => navigate(`/app/ambulantes/categoria/${cat.slug}`)}
-                    className={`flex flex-col items-start text-left rounded-2xl p-4 cursor-pointer transition-all active:scale-[0.98] bg-[#121215] border ${
+                    className={`group w-full flex items-center gap-3.5 text-left rounded-2xl p-4 cursor-pointer transition-all active:scale-[0.99] bg-[#121215] border ${
                       hasOnline
                         ? "border-[#00E676]/45 shadow-[0_0_16px_rgba(0,230,118,0.08)] hover:border-[#00E676]"
                         : "border-zinc-800 hover:border-zinc-700"
                     }`}
                   >
-                    <span className="w-12 h-12 rounded-xl bg-[#18181B] border border-zinc-800 flex items-center justify-center text-[26px] leading-none">
+                    {/* Esquerda: Caixa de ícone Dark Gamer/Bet */}
+                    <span className="w-13 h-13 min-w-[52px] min-h-[52px] rounded-2xl bg-[#18181B] border border-zinc-800 flex items-center justify-center text-[26px] leading-none shrink-0">
                       {cat.emoji}
                     </span>
-                    <span className="font-display text-[14px] font-extrabold text-white mt-3 leading-snug">
-                      {cat.nome}
-                    </span>
-                    <div className="mt-1.5 flex items-center gap-1.5">
+
+                    {/* Centro: Título sans-serif limpo + subtítulo + indicador online */}
+                    <div className="flex-1 min-w-0">
                       <span
-                        className={`block w-2 h-2 rounded-full ${
-                          hasOnline ? "bg-[#00E676]" : "bg-zinc-600"
-                        }`}
-                      />
-                      <span
-                        className={`font-sans text-[12px] font-semibold ${
-                          hasOnline ? "text-[#00E676]" : "text-zinc-400"
-                        }`}
+                        data-testid={`ambulante-category-title-${cat.slug}`}
+                        className="block font-sans text-[15px] font-bold tracking-normal text-white leading-snug group-hover:text-[#00E676] transition-colors"
                       >
-                        {cat.count} online
+                        {cat.nome}
                       </span>
+                      {cat.subtitulo && (
+                        <span
+                          data-testid={`ambulante-category-subtitle-${cat.slug}`}
+                          className="block font-sans text-xs text-zinc-400 mt-0.5 leading-snug line-clamp-1"
+                        >
+                          {cat.subtitulo}
+                        </span>
+                      )}
+                      <div className="mt-1.5 inline-flex items-center gap-1.5">
+                        <span
+                          className={`block w-2 h-2 rounded-full ${
+                            hasOnline ? "bg-[#00E676]" : "bg-zinc-600"
+                          }`}
+                        />
+                        <span
+                          className={`font-sans text-[11px] font-semibold ${
+                            hasOnline ? "text-[#00E676]" : "text-zinc-400"
+                          }`}
+                        >
+                          {cat.count} online
+                        </span>
+                      </div>
                     </div>
+
+                    {/* Direita: Seta ChevronRight */}
+                    <span className="w-8 h-8 rounded-full bg-[#18181B] border border-zinc-800 flex items-center justify-center text-zinc-400 group-hover:text-[#09090B] group-hover:bg-[#00E676] group-hover:border-[#00E676] transition-colors shrink-0">
+                      <ChevronRight size={17} />
+                    </span>
                   </button>
                 );
               })}

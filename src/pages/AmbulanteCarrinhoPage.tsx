@@ -242,7 +242,7 @@ const AmbulanteCarrinhoPage = () => {
 
       const itensToInsert = state.itens.map((item) => ({
         pedido_id: pedido.id,
-        produto_id: item.prodId,
+        produto_id: item.prodId.startsWith("tree:") ? null : item.prodId,
         nome: item.nome,
         emoji: item.emoji,
         qty: item.qty,

@@ -10,6 +10,7 @@ import {
   matchesMacroCategory,
   normalizeAmbulanteSlug,
 } from "@/lib/ambulantesCatalog";
+import { splitCategoryTitleAndSubtitle } from "@/lib/ambulanteMenuTree";
 import AmbulantesLiveMapView from "@/components/ambulantes/AmbulantesLiveMapView";
 import AmbulanteTrustBadges, {
   formatDistanceLabel,
@@ -93,23 +94,27 @@ const AmbulantesCategoriaAmbulantesPage = () => {
           .select("id, name, emoji, status");
 
         const slugNorm = normalizeAmbulanteSlug(slug);
-        const rawCat = (allCats || []).find(
-          (c: any) =>
+        const rawCat = (allCats || []).find((c: any) => {
+          const { title } = splitCategoryTitleAndSubtitle(String(c.name || ""));
+          return (
             c.id === slug ||
+            normalizeAmbulanteSlug(title) === slugNorm ||
             normalizeAmbulanteSlug(String(c.name || "")) === slugNorm ||
-            normalizeAmbulanteSlug(String(c.id || "")) === slugNorm,
-        );
+            normalizeAmbulanteSlug(String(c.id || "")) === slugNorm
+          );
+        });
 
         if (!rawCat) {
           setCat(null);
           setAmbulantes([]);
           return;
         }
+        const { title: cleanCatTitle } = splitCategoryTitleAndSubtitle(String(rawCat.name || slug));
         const catData = {
           id: String(rawCat.id),
-          nome: String(rawCat.name || slug),
+          nome: cleanCatTitle,
           emoji: rawCat.emoji || "🛍️",
-          slug: normalizeAmbulanteSlug(String(rawCat.name || slug)) || String(rawCat.id),
+          slug: normalizeAmbulanteSlug(cleanCatTitle) || String(rawCat.id),
         };
         setCat(catData);
 
