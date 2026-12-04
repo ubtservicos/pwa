@@ -7,6 +7,7 @@ import PrimaryButton from "@/components/auth/PrimaryButton";
 import { useSimpleToast } from "@/hooks/useToast2";
 import Toast from "@/components/auth/Toast";
 import { supabase } from "@/lib/supabase";
+import { translateFriendlySignupError } from "@/lib/friendlyAuthErrors";
 import { trackEvent } from "@/services/AnalyticsService";
 import { logSystem } from "@/services/LoggingService";
 import { maskPhone } from "@/utils/masks";
@@ -242,7 +243,8 @@ export default function OnboardingPage() {
         err.code || "ONBOARDING_ERROR",
         { email: leadInfo?.email }
       );
-      showToast(err.message || "Não foi possível ativar sua conta. Tente novamente.");
+      const friendly = translateFriendlySignupError(err);
+      showToast(friendly.message || "Não foi possível ativar sua conta. Tente novamente.");
     } finally {
       setSubmitting(false);
     }

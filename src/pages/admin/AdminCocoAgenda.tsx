@@ -118,7 +118,10 @@ export default function AdminCocoAgenda() {
 
   const handleSaveAgenda = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!agendaBairroNome) {
+    const cleanBairro = agendaBairroNome.normalize("NFC").trim();
+    const cleanDia = agendaDiaSemana.normalize("NFC").trim();
+
+    if (!cleanBairro) {
       toast.show("Selecione o bairro oficial de Ubatuba.");
       return;
     }
@@ -128,14 +131,28 @@ export default function AdminCocoAgenda() {
       return;
     }
 
+    // Impede duplicata idêntica de bairro + dia da semana
+    const hasDuplicate = agendas.some(
+      (a) =>
+        a.id !== editingAgenda?.id &&
+        a.bairro_nome.normalize("NFC").trim().toLowerCase() === cleanBairro.toLowerCase() &&
+        a.dia_semana.normalize("NFC").trim().toLowerCase() === cleanDia.toLowerCase(),
+    );
+    if (hasDuplicate) {
+      toast.show(
+        `Já existe uma escala cadastrada para ${cleanBairro} em ${cleanDia}. Edite o registro existente em vez de duplicar.`,
+      );
+      return;
+    }
+
     setSaving(true);
     try {
       if (editingAgenda) {
         const { data, error } = await supabase
           .from("coco_agenda_bairros")
           .update({
-            bairro_nome: agendaBairroNome,
-            dia_semana: agendaDiaSemana,
+            bairro_nome: cleanBairro,
+            dia_semana: cleanDia,
             horario_inicio: agendaHoraInicio,
             horario_fim: agendaHoraFim
           })
@@ -145,13 +162,13 @@ export default function AdminCocoAgenda() {
 
         if (error) throw error;
         if (!data) throw new Error("Nenhuma escala atualizada. Verifique suas permissões.");
-        toast.show(`Escala de ${agendaBairroNome} atualizada com sucesso!`);
+        toast.show(`Escala de ${cleanBairro} atualizada com sucesso!`);
       } else {
         const { data, error } = await supabase
           .from("coco_agenda_bairros")
           .insert([{
-            bairro_nome: agendaBairroNome,
-            dia_semana: agendaDiaSemana,
+            bairro_nome: cleanBairro,
+            dia_semana: cleanDia,
             horario_inicio: agendaHoraInicio,
             horario_fim: agendaHoraFim,
             is_active: true
@@ -161,14 +178,22 @@ export default function AdminCocoAgenda() {
 
         if (error) throw error;
         if (!data) throw new Error("Falha ao confirmar inserção no banco de dados.");
-        toast.show(`Bairro ${agendaBairroNome} adicionado à escala de coleta!`);
+        toast.show(`Bairro ${cleanBairro} adicionado à escala de coleta!`);
       }
 
       setIsAgendaModalOpen(false);
       await fetchAgendas();
     } catch (err: any) {
       console.error("[AdminCocoAgenda] Erro ao salvar escala:", err);
-      toast.show(`Erro ao salvar escala no banco: ${err?.message || "verifique sua conexão."}`);
+      const isDup =
+        err?.code === "23505" ||
+        String(err?.message || "").toLowerCase().includes("duplicate") ||
+        String(err?.message || "").toLowerCase().includes("unique");
+      toast.show(
+        isDup
+          ? `Já existe uma escala cadastrada para ${cleanBairro} em ${cleanDia}.`
+          : `Erro ao salvar escala no banco: ${err?.message || "verifique sua conexão."}`,
+      );
     } finally {
       setSaving(false);
     }

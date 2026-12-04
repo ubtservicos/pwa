@@ -183,6 +183,9 @@ describe("Blindagem de Segurança, RLS e RBAC — Vertical Côco & Cia (Fase 1 �
 
     await waitFor(() => {
       expect(screen.getByText("Coleta Seletiva")).toBeInTheDocument();
+    });
+    fireEvent.click(screen.getByText("Coleta Seletiva"));
+    await waitFor(() => {
       expect(screen.getByText("Mapa Operacional")).toBeInTheDocument();
       expect(screen.getByText("Escala de Bairros")).toBeInTheDocument();
       expect(screen.getByText("Dicas & Manuais")).toBeInTheDocument();
@@ -245,6 +248,10 @@ describe("Blindagem de Segurança, RLS e RBAC — Vertical Côco & Cia (Fase 1 �
         </MemoryRouter>,
       );
 
+      await waitFor(() => {
+        expect(screen.getByText("Coleta Seletiva")).toBeInTheDocument();
+      });
+      fireEvent.click(screen.getByText("Coleta Seletiva"));
       await waitFor(() => {
         expect(screen.getByText("Indicadores (Dashboard)")).toBeInTheDocument();
         expect(screen.getByText("Mapa Operacional")).toBeInTheDocument();

@@ -73,6 +73,9 @@ describe("Módulo Admin da Vertical Ambulantes (Fase 3 — v1.10.2)", () => {
 
     await waitFor(() => {
       expect(screen.getByText("Ambulantes")).toBeInTheDocument();
+    });
+    fireEvent.click(screen.getByText("Ambulantes"));
+    await waitFor(() => {
       expect(screen.getByText("Produtos & Catálogo")).toBeInTheDocument();
     });
     expect(screen.getAllByText("Dashboard").length).toBeGreaterThan(0);
@@ -114,6 +117,9 @@ describe("Módulo Admin da Vertical Ambulantes (Fase 3 — v1.10.2)", () => {
 
     await waitFor(() => {
       expect(screen.getByText("Ambulantes")).toBeInTheDocument();
+    });
+    fireEvent.click(screen.getByText("Ambulantes"));
+    await waitFor(() => {
       expect(screen.getByText("Dashboard")).toBeInTheDocument();
       expect(screen.getByText("Produtos & Catálogo")).toBeInTheDocument();
       expect(screen.getByText("Associação")).toBeInTheDocument();

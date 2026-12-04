@@ -73,6 +73,9 @@ describe("Módulo Admin da Vertical Diaristas (Fase 3 — v1.11.2)", () => {
 
     await waitFor(() => {
       expect(screen.getByText("Diaristas")).toBeInTheDocument();
+    });
+    fireEvent.click(screen.getByText("Diaristas"));
+    await waitFor(() => {
       expect(screen.getByText("Materiais & Kit")).toBeInTheDocument();
     });
     expect(screen.getAllByText("Dashboard").length).toBeGreaterThan(0);
@@ -114,6 +117,9 @@ describe("Módulo Admin da Vertical Diaristas (Fase 3 — v1.11.2)", () => {
 
     await waitFor(() => {
       expect(screen.getByText("Diaristas")).toBeInTheDocument();
+    });
+    fireEvent.click(screen.getByText("Diaristas"));
+    await waitFor(() => {
       expect(screen.getByText("Dashboard")).toBeInTheDocument();
       expect(screen.getByText("Materiais & Kit")).toBeInTheDocument();
       expect(screen.getByText("Associação")).toBeInTheDocument();

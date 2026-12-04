@@ -306,6 +306,7 @@ describe("Nova Arquitetura de Acessos, Login Único (/login) e Matriz N:N (v1.16
       name: string;
       ctx: AccessContextData;
       initialPath: string;
+      expandGroups?: string[];
       mustSee: string[];
       mustNotSee: string[];
       expectAssocBanner?: string;
@@ -314,9 +315,10 @@ describe("Nova Arquitetura de Acessos, Login Único (/login) e Matriz N:N (v1.16
         name: "super_admin",
         ctx: makeCtx({ global_role: "super_admin" }),
         initialPath: "/admin/financeiro/fechamento",
+        expandGroups: ["Financeiro"],
         mustSee: [
           "Sistema & Config",
-          "Comunicação & Marketing",
+          "Comunicação & Mkt",
           "Financeiro",
           "Fechamento & Repasses",
           "Logs Financeiros",
@@ -332,7 +334,7 @@ describe("Nova Arquitetura de Acessos, Login Único (/login) e Matriz N:N (v1.16
         initialPath: "/admin",
         mustSee: [
           "Operações & Entidades",
-          "Comunicação & Marketing",
+          "Comunicação & Mkt",
           "Financeiro",
           "Compliance & Risco",
           "Wiki",
@@ -344,10 +346,11 @@ describe("Nova Arquitetura de Acessos, Login Único (/login) e Matriz N:N (v1.16
         name: "financeiro",
         ctx: makeCtx({ global_role: "financeiro" }),
         initialPath: "/admin/financeiro/fechamento",
+        expandGroups: ["Financeiro"],
         mustSee: ["Financeiro", "Fechamento & Repasses", "Logs Financeiros"],
         mustNotSee: [
           "Operações & Entidades",
-          "Comunicação & Marketing",
+          "Comunicação & Mkt",
           "Compliance & Risco",
           "Wiki",
           "Sistema & Config",
@@ -358,6 +361,7 @@ describe("Nova Arquitetura de Acessos, Login Único (/login) e Matriz N:N (v1.16
         name: "operator",
         ctx: makeCtx({ global_role: "operator" }),
         initialPath: "/admin/clientes",
+        expandGroups: ["Operações & Entidades"],
         mustSee: [
           "Operações & Entidades",
           "Fila de Espera (Waitlist)",
@@ -368,7 +372,7 @@ describe("Nova Arquitetura de Acessos, Login Único (/login) e Matriz N:N (v1.16
           "Coleta Seletiva",
         ],
         mustNotSee: [
-          "Comunicação & Marketing",
+          "Comunicação & Mkt",
           "Conteúdo",
           "Mensageria",
           "Captação & Afiliados",
@@ -381,11 +385,12 @@ describe("Nova Arquitetura de Acessos, Login Único (/login) e Matriz N:N (v1.16
         name: "moderador",
         ctx: makeCtx({ global_role: "moderador" }),
         initialPath: "/app/admin/documentos",
+        expandGroups: ["Compliance & Risco"],
         mustSee: ["Compliance & Risco", "Auditoria de Docs", "Wiki"],
         mustNotSee: [
           "Logs Financeiros",
           "Financeiro",
-          "Comunicação & Marketing",
+          "Comunicação & Mkt",
           "Sistema & Config",
         ],
       },
@@ -393,7 +398,8 @@ describe("Nova Arquitetura de Acessos, Login Único (/login) e Matriz N:N (v1.16
         name: "marketing",
         ctx: makeCtx({ global_role: "marketing" }),
         initialPath: "/admin/conteudo",
-        mustSee: ["Comunicação & Marketing", "Conteúdo", "Mensageria", "Wiki"],
+        expandGroups: ["Comunicação & Mkt"],
+        mustSee: ["Comunicação & Mkt", "Conteúdo", "Mensageria", "Wiki"],
         mustNotSee: [
           "Financeiro",
           "Compliance & Risco",
@@ -416,6 +422,7 @@ describe("Nova Arquitetura de Acessos, Login Único (/login) e Matriz N:N (v1.16
           ],
         }),
         initialPath: "/admin/coco",
+        expandGroups: ["Coleta Seletiva"],
         mustSee: [
           "Coleta Seletiva",
           "Indicadores (Dashboard)",
@@ -447,6 +454,14 @@ describe("Nova Arquitetura de Acessos, Login Único (/login) e Matriz N:N (v1.16
           </AdminLayout>
         </MemoryRouter>,
       );
+
+      for (const groupLabel of c.expandGroups || []) {
+        await waitFor(() => {
+          expect(screen.getAllByText(groupLabel).length).toBeGreaterThanOrEqual(1);
+        });
+        const btn = screen.getAllByText(groupLabel).find((el) => el.closest("button"))?.closest("button");
+        fireEvent.click(btn || screen.getAllByText(groupLabel)[0]);
+      }
 
       for (const label of c.mustSee) {
         await waitFor(() => {

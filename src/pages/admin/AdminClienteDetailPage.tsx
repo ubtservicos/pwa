@@ -30,9 +30,13 @@ import {
   Bike,
   ShoppingBag,
   Sparkles,
+  Edit3,
+  Save,
+  X,
 } from "lucide-react";
 import { Card, Avatar, Pill, KYC_PILL } from "@/components/admin/ui";
 import { useAdminToast } from "@/components/admin/AdminToast";
+import { useAccessContext } from "@/hooks/useAccessContext";
 import AdminPixQuickEditor from "@/components/admin/AdminPixQuickEditor";
 import {
   DeleteClientAlertModal,
@@ -98,6 +102,8 @@ export default function AdminClienteDetailPage() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
   const toast = useAdminToast();
+  const { context: accessCtx } = useAccessContext();
+  const isSuperAdmin = accessCtx?.global_role === "super_admin";
 
   const [dbUser, setDbUser] = useState<any | null>(null);
   const [dbProfile, setDbProfile] = useState<any | null>(null);
@@ -113,6 +119,23 @@ export default function AdminClienteDetailPage() {
   const [mpAccountInfo, setMpAccountInfo] = useState<MpAccountInfo | null>(null);
   const [apadrinhados, setApadrinhados] = useState<ApadrinhadoItem[]>([]);
   const [loadingApadrinhados, setLoadingApadrinhados] = useState(false);
+
+  // Modo de edição exclusivo para super_admin
+  const [isEditing, setIsEditing] = useState(false);
+  const [savingEdit, setSavingEdit] = useState(false);
+  const [editError, setEditError] = useState("");
+  const [editForm, setEditForm] = useState({
+    nome: "",
+    email: "",
+    cpf: "",
+    data_nascimento: "",
+    telefone: "",
+    cidade: "",
+    bairro_moradia: "",
+    bairro_trabalho: "",
+    endereco: "",
+    praias_frequenta: "",
+  });
   const [loading, setLoading] = useState(true);
   const [togglingReferralLink, setTogglingReferralLink] = useState(false);
 
@@ -574,6 +597,113 @@ export default function AdminClienteDetailPage() {
     </div>
   );
 
+  const cleanPlaceholder = (v?: string | null) => {
+    const s = String(v || "").trim();
+    if (!s || s === "Não informado" || s === "Não cadastrado" || s === "Sem nome") {
+      return "";
+    }
+    return s;
+  };
+
+  const handleStartEdit = () => {
+    if (!isSuperAdmin || !client) return;
+    setEditError("");
+    setEditForm({
+      nome: cleanPlaceholder(client.name),
+      email: cleanPlaceholder(client.email),
+      cpf: cleanPlaceholder(client.cpf),
+      data_nascimento: client.dataNascimento ? String(client.dataNascimento).slice(0, 10) : "",
+      telefone: cleanPlaceholder(client.phone),
+      cidade: cleanPlaceholder(client.cidade),
+      bairro_moradia: cleanPlaceholder(client.bairroMoradia),
+      bairro_trabalho: cleanPlaceholder(client.bairroTrabalho),
+      endereco: cleanPlaceholder(client.endereco),
+      praias_frequenta: cleanPlaceholder(client.praiasFrequenta),
+    });
+    setIsEditing(true);
+  };
+
+  const handleCancelEdit = () => {
+    setEditError("");
+    setIsEditing(false);
+  };
+
+  const handleSaveEdit = async () => {
+    if (!isSuperAdmin || !client) return;
+    setSavingEdit(true);
+    setEditError("");
+    try {
+      const { data, error } = await (supabase as any).rpc("superadmin_update_cliente_details", {
+        p_user_id: client.id,
+        p_payload: {
+          nome: editForm.nome.trim(),
+          email: editForm.email.trim().toLowerCase(),
+          cpf: editForm.cpf.trim(),
+          data_nascimento: editForm.data_nascimento.trim(),
+          telefone: editForm.telefone.trim(),
+          cidade: editForm.cidade.trim(),
+          bairro_moradia: editForm.bairro_moradia.trim(),
+          bairro_trabalho: editForm.bairro_trabalho.trim(),
+          endereco: editForm.endereco.trim(),
+          praias_frequenta: editForm.praias_frequenta.trim(),
+        },
+      });
+      if (error) {
+        setEditError(error.message || "Não foi possível salvar as alterações.");
+        toast.show("Erro ao salvar dados do cliente.");
+        return;
+      }
+      if (data?.usuario) {
+        setDbUser(data.usuario);
+      } else {
+        setDbUser((prev: any) =>
+          prev
+            ? {
+                ...prev,
+                nome: editForm.nome.trim() || prev.nome,
+                email: editForm.email.trim().toLowerCase() || prev.email,
+                cpf: editForm.cpf.trim() || prev.cpf,
+                telefone: editForm.telefone.trim() || prev.telefone,
+                bairro_moradia: editForm.bairro_moradia.trim() || prev.bairro_moradia,
+                bairro_trabalho: editForm.bairro_trabalho.trim() || prev.bairro_trabalho,
+                praias_frequenta: editForm.praias_frequenta.trim() || prev.praias_frequenta,
+                metadata: {
+                  ...(prev.metadata || {}),
+                  data_nascimento: editForm.data_nascimento.trim(),
+                  cidade: editForm.cidade.trim(),
+                  endereco: editForm.endereco.trim(),
+                },
+              }
+            : prev,
+        );
+      }
+      setDbProfile((prev: any) =>
+        prev
+          ? {
+              ...prev,
+              name: editForm.nome.trim() || prev.name,
+              email: editForm.email.trim().toLowerCase() || prev.email,
+              cpf: editForm.cpf.trim() || prev.cpf,
+              phone: editForm.telefone.trim() || prev.phone,
+              cidade: editForm.cidade.trim() || prev.cidade,
+              bairro_moradia: editForm.bairro_moradia.trim() || prev.bairro_moradia,
+              bairro_trabalho: editForm.bairro_trabalho.trim() || prev.bairro_trabalho,
+              endereco: editForm.endereco.trim() || prev.endereco,
+              praias_frequenta: editForm.praias_frequenta.trim() || prev.praias_frequenta,
+              data_nascimento: editForm.data_nascimento.trim() || prev.data_nascimento,
+            }
+          : prev,
+      );
+      setIsEditing(false);
+      toast.show("Dados do cliente atualizados com sucesso! ✓");
+    } catch (err: any) {
+      setEditError(err?.message || "Erro inesperado ao salvar.");
+      toast.show("Erro ao salvar dados do cliente.");
+    } finally {
+      setSavingEdit(false);
+    }
+  };
+
   return (
     <div style={{ padding: "28px 24px", maxWidth: 1220, margin: "0 auto" }}>
       {/* Top Bar */}
@@ -587,6 +717,39 @@ export default function AdminClienteDetailPage() {
         </button>
 
         <div className="flex flex-wrap items-center gap-2">
+          {isSuperAdmin && !isEditing && (
+            <button
+              type="button"
+              data-testid="superadmin-edit-cliente-btn"
+              onClick={handleStartEdit}
+              className="h-9 px-3.5 rounded-xl bg-[#00E676]/15 border border-[#00E676]/50 text-[#00E676] hover:bg-[#00E676]/25 text-xs font-bold inline-flex items-center gap-1.5 transition-colors"
+            >
+              <Edit3 size={14} /> Editar Dados
+            </button>
+          )}
+          {isSuperAdmin && isEditing && (
+            <>
+              <button
+                type="button"
+                data-testid="superadmin-save-cliente-btn"
+                disabled={savingEdit}
+                onClick={handleSaveEdit}
+                className="h-9 px-3.5 rounded-xl bg-[#00E676] hover:bg-[#00d36b] text-[#09090B] text-xs font-extrabold inline-flex items-center gap-1.5 transition-colors disabled:opacity-60"
+              >
+                {savingEdit ? <Loader2 size={14} className="animate-spin" /> : <Save size={14} />}
+                Salvar Alterações
+              </button>
+              <button
+                type="button"
+                data-testid="superadmin-cancel-cliente-btn"
+                disabled={savingEdit}
+                onClick={handleCancelEdit}
+                className="h-9 px-3.5 rounded-xl bg-[#09090B] border border-zinc-700 text-zinc-300 hover:bg-zinc-800 text-xs font-bold inline-flex items-center gap-1.5 transition-colors"
+              >
+                <X size={14} /> Cancelar
+              </button>
+            </>
+          )}
           <button
             type="button"
             onClick={() => setShowHistoryModal(true)}
@@ -692,6 +855,181 @@ export default function AdminClienteDetailPage() {
           </div>
         </div>
       </Card>
+
+      {/* Painel de Edição Exclusivo super_admin */}
+      {isSuperAdmin && isEditing && (
+        <Card
+          style={{
+            padding: 24,
+            marginBottom: 24,
+            background: "#121215",
+            border: "1px solid rgba(0, 230, 118, 0.45)",
+            borderRadius: 16,
+          }}
+        >
+          <div data-testid="superadmin-edit-cliente-panel" className="space-y-5">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-zinc-800 pb-3">
+              <div>
+                <h2 className="font-display text-sm font-bold text-[#00E676] uppercase tracking-wider m-0">
+                  Edição Cadastral do Cliente (Super Admin)
+                </h2>
+                <p className="text-xs text-zinc-400 mt-1 mb-0">
+                  Alterações são auditadas em <code className="text-zinc-300">admin_audit_logs</code> e sincronizadas imediatamente na ficha.
+                </p>
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  disabled={savingEdit}
+                  onClick={handleSaveEdit}
+                  className="h-9 px-4 rounded-xl bg-[#00E676] hover:bg-[#00d36b] text-[#09090B] text-xs font-extrabold inline-flex items-center gap-1.5 transition-colors disabled:opacity-60"
+                >
+                  {savingEdit ? <Loader2 size={14} className="animate-spin" /> : <Save size={14} />}
+                  Salvar Alterações
+                </button>
+                <button
+                  type="button"
+                  disabled={savingEdit}
+                  onClick={handleCancelEdit}
+                  className="h-9 px-3.5 rounded-xl bg-[#09090B] border border-zinc-700 text-zinc-300 hover:bg-zinc-800 text-xs font-bold inline-flex items-center gap-1.5 transition-colors"
+                >
+                  <X size={14} /> Cancelar
+                </button>
+              </div>
+            </div>
+
+            {editError && (
+              <div className="rounded-xl bg-red-950/50 border border-red-500/40 px-4 py-2.5 text-xs text-red-300 font-medium">
+                {editError}
+              </div>
+            )}
+
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+              <div>
+                <label className="block text-[11px] uppercase tracking-wider font-bold text-zinc-400 mb-1.5">
+                  Nome Completo
+                </label>
+                <input
+                  type="text"
+                  name="nome"
+                  value={editForm.nome}
+                  onChange={(e) => setEditForm((f) => ({ ...f, nome: e.target.value }))}
+                  className="w-full h-10 rounded-xl bg-[#09090B] border border-zinc-800 focus:border-[#00E676] px-3 text-sm text-zinc-100 outline-none"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] uppercase tracking-wider font-bold text-zinc-400 mb-1.5">
+                  E-mail
+                </label>
+                <input
+                  type="email"
+                  name="email"
+                  value={editForm.email}
+                  onChange={(e) => setEditForm((f) => ({ ...f, email: e.target.value }))}
+                  className="w-full h-10 rounded-xl bg-[#09090B] border border-zinc-800 focus:border-[#00E676] px-3 text-sm text-zinc-100 outline-none"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] uppercase tracking-wider font-bold text-zinc-400 mb-1.5">
+                  CPF
+                </label>
+                <input
+                  type="text"
+                  name="cpf"
+                  value={editForm.cpf}
+                  onChange={(e) => setEditForm((f) => ({ ...f, cpf: e.target.value }))}
+                  className="w-full h-10 rounded-xl bg-[#09090B] border border-zinc-800 focus:border-[#00E676] px-3 text-sm text-zinc-100 outline-none font-mono"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] uppercase tracking-wider font-bold text-zinc-400 mb-1.5">
+                  Data de Nascimento
+                </label>
+                <input
+                  type="date"
+                  name="data_nascimento"
+                  value={editForm.data_nascimento}
+                  onChange={(e) => setEditForm((f) => ({ ...f, data_nascimento: e.target.value }))}
+                  className="w-full h-10 rounded-xl bg-[#09090B] border border-zinc-800 focus:border-[#00E676] px-3 text-sm text-zinc-100 outline-none"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] uppercase tracking-wider font-bold text-zinc-400 mb-1.5">
+                  Telefone / WhatsApp
+                </label>
+                <input
+                  type="text"
+                  name="telefone"
+                  value={editForm.telefone}
+                  onChange={(e) => setEditForm((f) => ({ ...f, telefone: e.target.value }))}
+                  className="w-full h-10 rounded-xl bg-[#09090B] border border-zinc-800 focus:border-[#00E676] px-3 text-sm text-zinc-100 outline-none"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] uppercase tracking-wider font-bold text-zinc-400 mb-1.5">
+                  Cidade
+                </label>
+                <input
+                  type="text"
+                  name="cidade"
+                  value={editForm.cidade}
+                  onChange={(e) => setEditForm((f) => ({ ...f, cidade: e.target.value }))}
+                  className="w-full h-10 rounded-xl bg-[#09090B] border border-zinc-800 focus:border-[#00E676] px-3 text-sm text-zinc-100 outline-none"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] uppercase tracking-wider font-bold text-zinc-400 mb-1.5">
+                  Bairro de Moradia
+                </label>
+                <input
+                  type="text"
+                  name="bairro_moradia"
+                  value={editForm.bairro_moradia}
+                  onChange={(e) => setEditForm((f) => ({ ...f, bairro_moradia: e.target.value }))}
+                  className="w-full h-10 rounded-xl bg-[#09090B] border border-zinc-800 focus:border-[#00E676] px-3 text-sm text-zinc-100 outline-none"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] uppercase tracking-wider font-bold text-zinc-400 mb-1.5">
+                  Bairro de Trabalho
+                </label>
+                <input
+                  type="text"
+                  name="bairro_trabalho"
+                  value={editForm.bairro_trabalho}
+                  onChange={(e) => setEditForm((f) => ({ ...f, bairro_trabalho: e.target.value }))}
+                  className="w-full h-10 rounded-xl bg-[#09090B] border border-zinc-800 focus:border-[#00E676] px-3 text-sm text-zinc-100 outline-none"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] uppercase tracking-wider font-bold text-zinc-400 mb-1.5">
+                  Endereço
+                </label>
+                <input
+                  type="text"
+                  name="endereco"
+                  value={editForm.endereco}
+                  onChange={(e) => setEditForm((f) => ({ ...f, endereco: e.target.value }))}
+                  className="w-full h-10 rounded-xl bg-[#09090B] border border-zinc-800 focus:border-[#00E676] px-3 text-sm text-zinc-100 outline-none"
+                />
+              </div>
+              <div className="md:col-span-2 lg:col-span-3">
+                <label className="block text-[11px] uppercase tracking-wider font-bold text-zinc-400 mb-1.5">
+                  Praias que Frequenta
+                </label>
+                <input
+                  type="text"
+                  name="praias_frequenta"
+                  value={editForm.praias_frequenta}
+                  onChange={(e) => setEditForm((f) => ({ ...f, praias_frequenta: e.target.value }))}
+                  placeholder="Ex.: Itaguá, Praia Grande, Tenório"
+                  className="w-full h-10 rounded-xl bg-[#09090B] border border-zinc-800 focus:border-[#00E676] px-3 text-sm text-zinc-100 outline-none"
+                />
+              </div>
+            </div>
+          </div>
+        </Card>
+      )}
 
       {/* Grid das 5 Seções Cadastrais */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">

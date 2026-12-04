@@ -272,52 +272,21 @@ const Sidebar = ({
   const ambulantesItems = filterCategoryGroup("ambulantes", AMBULANTES_NAV_ITEMS, "ambulantes");
   const coletaItems = filterCategoryGroup("coleta_seletiva", COCO_NAV_ITEMS, "coco_cia");
 
-  const [expanded, setExpanded] = useState<Record<AdminGroupId, boolean>>(() => {
-    const initial: Record<AdminGroupId, boolean> = {
-      painel: false,
-      operacoes: false,
-      marketing: false,
-      financeiro: false,
-      compliance: false,
-      wiki: false,
-      sistema: false,
-      diaristas: false,
-      mototaxi: false,
-      carros: false,
-      ambulantes: false,
-      coleta_seletiva: false,
-    };
-
-    if (GROUP_PATH_MAP.painel.includes(pathname)) initial.painel = true;
-    else if (GROUP_PATH_MAP.operacoes.includes(pathname) || pathname.startsWith("/admin/clientes/") || pathname.startsWith("/admin/entidades/")) initial.operacoes = true;
-    else if (GROUP_PATH_MAP.marketing.includes(pathname)) initial.marketing = true;
-    else if (GROUP_PATH_MAP.financeiro.includes(pathname) || pathname.startsWith("/admin/payments/")) initial.financeiro = true;
-    else if (GROUP_PATH_MAP.compliance.includes(pathname)) initial.compliance = true;
-    else if (GROUP_PATH_MAP.wiki.includes(pathname)) initial.wiki = true;
-    else if (GROUP_PATH_MAP.sistema.includes(pathname)) initial.sistema = true;
-    else if (pathname.startsWith("/admin/diaristas")) initial.diaristas = true;
-    else if (pathname.startsWith("/admin/mototaxistas")) initial.mototaxi = true;
-    else if (pathname.startsWith("/admin/carros")) initial.carros = true;
-    else if (pathname.startsWith("/admin/ambulantes")) initial.ambulantes = true;
-    else if (pathname.startsWith("/admin/coco")) initial.coleta_seletiva = true;
-    else initial.painel = true;
-
-    return initial;
+  // Todos os grupos do menu lateral iniciam 100% recolhidos de primeira (o usuário expande ao clicar)
+  const [expanded, setExpanded] = useState<Record<AdminGroupId, boolean>>({
+    painel: false,
+    operacoes: false,
+    marketing: false,
+    financeiro: false,
+    compliance: false,
+    wiki: false,
+    sistema: false,
+    diaristas: false,
+    mototaxi: false,
+    carros: false,
+    ambulantes: false,
+    coleta_seletiva: false,
   });
-
-  useEffect(() => {
-    if (pathname.startsWith("/admin/carros")) setExpanded((p) => ({ ...p, carros: true }));
-    else if (pathname.startsWith("/admin/mototaxistas")) setExpanded((p) => ({ ...p, mototaxi: true }));
-    else if (pathname.startsWith("/admin/ambulantes")) setExpanded((p) => ({ ...p, ambulantes: true }));
-    else if (pathname.startsWith("/admin/diaristas")) setExpanded((p) => ({ ...p, diaristas: true }));
-    else if (pathname.startsWith("/admin/coco")) setExpanded((p) => ({ ...p, coleta_seletiva: true }));
-    else if (GROUP_PATH_MAP.financeiro.includes(pathname)) setExpanded((p) => ({ ...p, financeiro: true }));
-    else if (GROUP_PATH_MAP.marketing.includes(pathname)) setExpanded((p) => ({ ...p, marketing: true }));
-    else if (GROUP_PATH_MAP.compliance.includes(pathname)) setExpanded((p) => ({ ...p, compliance: true }));
-    else if (GROUP_PATH_MAP.wiki.includes(pathname)) setExpanded((p) => ({ ...p, wiki: true }));
-    else if (GROUP_PATH_MAP.sistema.includes(pathname)) setExpanded((p) => ({ ...p, sistema: true }));
-    else if (GROUP_PATH_MAP.operacoes.includes(pathname)) setExpanded((p) => ({ ...p, operacoes: true }));
-  }, [pathname]);
 
   const toggleCategory = (id: AdminGroupId) => {
     setExpanded((prev) => ({ ...prev, [id]: !prev[id] }));
@@ -453,16 +422,16 @@ const Sidebar = ({
       >
         {renderCategory("painel", "Painel de Controle", BarChart3, painelItems)}
         {renderCategory("operacoes", "Operações & Entidades", Users, operacoesItems)}
-        {renderCategory("marketing", "Comunicação & Marketing", Megaphone, marketingItems)}
+        {renderCategory("marketing", "Comunicação & Mkt", Megaphone, marketingItems)}
         {renderCategory("financeiro", "Financeiro", CreditCard, financeiroItems)}
         {renderCategory("compliance", "Compliance & Risco", ShieldAlert, complianceItems)}
-        {renderCategory("wiki", "Wiki", BookOpen, wikiItems)}
         {renderCategory("sistema", "Sistema & Config", Settings, sistemaItems)}
         {renderCategory("diaristas", "Diaristas", Sparkles, diaristasItems)}
         {renderCategory("mototaxi", "Mototaxistas", Bike, mototaxiItems)}
         {renderCategory("carros", "Carros", Car, carrosItems)}
         {renderCategory("ambulantes", "Ambulantes", ShoppingBag, ambulantesItems)}
         {renderCategory("coleta_seletiva", "Coleta Seletiva", Recycle, coletaItems)}
+        {renderCategory("wiki", "Wiki", BookOpen, wikiItems)}
       </nav>
 
       <div

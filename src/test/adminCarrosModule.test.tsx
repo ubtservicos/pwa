@@ -159,6 +159,8 @@ describe("Módulo Admin da Vertical Carros (v1.9.2)", () => {
       expect(screen.getByText("Mototaxistas")).toBeInTheDocument();
     });
 
+    fireEvent.click(screen.getByText("Carros"));
+
     expect(screen.getByRole("link", { name: "Tarifas & Preço Dinâmico" })).toHaveAttribute(
       "href",
       "/admin/carros/preco-dinamico",
@@ -208,6 +210,7 @@ describe("Módulo Admin da Vertical Carros (v1.9.2)", () => {
     await waitFor(() => {
       expect(screen.getByText("Carros")).toBeInTheDocument();
     });
+    fireEvent.click(screen.getByText("Carros"));
 
     expect(screen.queryByText("Mototaxistas")).not.toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Dashboard" })).toHaveAttribute("href", "/admin/carros");

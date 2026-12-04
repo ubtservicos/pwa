@@ -25,6 +25,7 @@ import {
   X,
 } from "lucide-react";
 import { supabase } from "@/lib/supabase";
+import { translateFriendlySignupError } from "@/lib/friendlyAuthErrors";
 import {
   maskCPF,
   maskCNPJ,
@@ -441,6 +442,7 @@ export function CadastroForm({
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
+  const [submitErrorShowLogin, setSubmitErrorShowLogin] = useState(false);
   const [showApprovalModal, setShowApprovalModal] = useState(false);
   const [submitSuccess, setSubmitSuccess] = useState(false);
   const [showWelcomeModal, setShowWelcomeModal] = useState(false);
@@ -621,6 +623,7 @@ export function CadastroForm({
   const onSubmit = async (values: CadastroFormData) => {
     setIsSubmitting(true);
     setSubmitError(null);
+    setSubmitErrorShowLogin(false);
 
     try {
       const cleanCpf = (values.cpf || "").replace(/\D/g, "");
@@ -841,9 +844,10 @@ export function CadastroForm({
       });
     } catch (err: any) {
       console.error("[CadastroForm] Falha na submissão:", err);
-      const msg = err.message || "Erro de conexão ao processar o cadastro. Tente novamente.";
-      setSubmitError(msg);
-      toast.error(msg);
+      const friendly = translateFriendlySignupError(err);
+      setSubmitError(friendly.message);
+      setSubmitErrorShowLogin(friendly.showLoginShortcut);
+      toast.error(friendly.message);
     } finally {
       setIsSubmitting(false);
     }
@@ -1409,8 +1413,21 @@ export function CadastroForm({
 
             {/* AVISO DE ERRO DE SUBMISSÃO SE HOUVER */}
             {submitError && (
-              <div className="p-3.5 rounded-xl bg-red-950/60 border border-red-800/80 text-red-200 text-xs font-sans">
-                {submitError}
+              <div
+                data-testid="cadastro-submit-error"
+                className="p-4 rounded-xl bg-red-950/60 border border-red-800/80 text-red-100 text-xs font-sans space-y-2.5"
+              >
+                <p className="m-0 leading-relaxed">{submitError}</p>
+                {submitErrorShowLogin && (
+                  <button
+                    type="button"
+                    data-testid="cadastro-error-login-link"
+                    onClick={() => navigate("/login")}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#00E676] hover:bg-[#00d36b] text-[#09090B] font-display font-extrabold text-[11px] uppercase tracking-wider cursor-pointer border-0"
+                  >
+                    <span>Já sou cadastrado · Ir para Login →</span>
+                  </button>
+                )}
               </div>
             )}
 
