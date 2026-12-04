@@ -90,6 +90,7 @@ import AdminPrecoPage from "./pages/admin/AdminPrecoPage.tsx";
 import AdminArbitragemPage from "./pages/admin/AdminArbitragemPage.tsx";
 import AdminConteudoPage from "./pages/admin/AdminConteudoPage.tsx";
 import AdminCocoPage from "./pages/admin/AdminCocoPage.tsx";
+import AdminCocoPrestadoresPage from "./pages/admin/AdminCocoPrestadoresPage.tsx";
 import AdminDiaristasDashboardPage from "./pages/admin/AdminDiaristasDashboardPage.tsx";
 import AdminDiaristasMateriaisPage from "./pages/admin/AdminDiaristasMateriaisPage.tsx";
 import AdminDiaristasAssociacaoPage from "./pages/admin/AdminDiaristasAssociacaoPage.tsx";
@@ -312,6 +313,7 @@ const App = () => (
               <Route path="/admin/coco/manuais" element={<VerticalRouteGuard vertical="coco_cia" redirectTo="/admin">{adminGuard(<AdminCocoManuais />, ["cocoecia-colaborador", "cocoecia", "cocoecia-dirigentes", "operator", "admin", "super_admin", "superadmin"])}</VerticalRouteGuard>} />
               <Route path="/admin/coco/captacao" element={<VerticalRouteGuard vertical="coco_cia" redirectTo="/admin">{adminGuard(<AdminCocoCaptacao />, ["cocoecia", "cocoecia-dirigentes", "admin", "super_admin", "superadmin"])}</VerticalRouteGuard>} />
               <Route path="/admin/coco/frota" element={<VerticalRouteGuard vertical="coco_cia" redirectTo="/admin">{adminGuard(<AdminCocoFrota />, ["cocoecia-colaborador", "cocoecia", "cocoecia-dirigentes", "operator", "admin", "super_admin", "superadmin"])}</VerticalRouteGuard>} />
+              <Route path="/admin/coco/prestadores" element={<VerticalRouteGuard vertical="coco_cia" redirectTo="/admin">{adminGuard(<AdminCocoPrestadoresPage />, ["cocoecia-colaborador", "cocoecia", "cocoecia-dirigentes", "operator", "admin", "super_admin", "superadmin"])}</VerticalRouteGuard>} />
               <Route path="/admin/coco/colaboradores" element={<VerticalRouteGuard vertical="coco_cia" redirectTo="/admin">{adminGuard(<AdminCocoColaboradores />, ["cocoecia-colaborador", "cocoecia", "cocoecia-dirigentes", "operator", "admin", "super_admin", "superadmin"])}</VerticalRouteGuard>} />
               <Route path="/admin/coco/config" element={<VerticalRouteGuard vertical="coco_cia" redirectTo="/admin">{adminGuard(<AdminCocoSettings />, ["cocoecia", "cocoecia-dirigentes", "admin", "super_admin", "superadmin"])}</VerticalRouteGuard>} />
               <Route path="/admin/diaristas" element={<Navigate to="/admin/diaristas/dashboard" replace />} />

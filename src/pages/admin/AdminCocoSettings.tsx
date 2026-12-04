@@ -589,7 +589,7 @@ export default function AdminCocoSettings() {
                     Chave PIX Restrita (RBAC)
                   </div>
                   <p style={{ margin: "2px 0 0", fontFamily: "DM Sans", fontSize: 12, color: "var(--admin-subtle)" }}>
-                    Seu perfil ({user.role || "colaborador"}) não possui privilégios para visualizar ou alterar a Chave PIX e dados bancários da entidade. Apenas a Alta Gestão (Dirigentes) e Superadmin têm essa permissão.
+                    Seu perfil ({user.role || "colaborador"}) não possui privilégios para visualizar ou alterar a Chave PIX e dados bancários da entidade. Apenas a Gestão da Associação e o Superadmin têm essa permissão.
                   </p>
                 </div>
               </div>

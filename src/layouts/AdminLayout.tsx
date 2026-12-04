@@ -38,6 +38,7 @@ import {
   ShoppingBag,
   Utensils,
   ClipboardCheck,
+  UserCheck,
 } from "lucide-react";
 import { AdminToastProvider } from "@/components/admin/AdminToast";
 import { supabase } from "@/lib/supabase";
@@ -63,6 +64,7 @@ export const COCO_NAV_ITEMS = [
   { icon: BookOpen, label: "Dicas & Manuais", path: "/admin/coco/manuais" },
   { icon: QrCode, label: "Captação & Afiliados", path: "/admin/coco/captacao" },
   { icon: Truck, label: "Gestão de Frota", path: "/admin/coco/frota" },
+  { icon: UserCheck, label: "Prestadores", path: "/admin/coco/prestadores" },
   { icon: Users, label: "Colaboradores", path: "/admin/coco/colaboradores" },
   { icon: Settings, label: "Configurações", path: "/admin/coco/config" },
 ];
