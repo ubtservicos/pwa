@@ -988,3 +988,16 @@ Na **Fase 3**, o motor financeiro e o webhook de liquidação consultarão `publ
     - Barra superior com 5 etapas numeradas e clicáveis na ordem exata: **`1. Tipo de material reciclável` (multi-seleção + ícone ⓘ preservado)** → **`2. Quantidade de materiais` (multi-seleção + detalhe opcional)** → **`3. Local da coleta`** → **`4. Foto ou tipo da embalagem` (câmera + multi-seleção com chips removíveis)** → **`5. Endereço para coleta & Confirmação`** (com GPS abrindo `GpsAddressNumberModal`, aviso de rota e resumo editável).
     - Persistência 100% compatível com as colunas `text` existentes em `public.coco_pontos` (zero migration destrutiva) e `getMaterial` / `formatMaterialsLabel` em `src/mocks/cocoMateriais.ts` adaptados para listas separadas por vírgula.
   - **Validação & Release (`v1.19.1-coco-5step-modal-multiselect-and-gps-number-modal`):** nova suíte `src/test/cocoWizardMultiselectAndGpsModal.test.tsx` (`3/3` PASS; total `55/55` arquivos, `420/420` testes PASS); `npx tsc --noEmit`, `npx vitest run --maxWorkers=4`, `npm run build` e varredura de segredos verdes; promovido via fast-forward `main` → `prod`.
+
+
+- **2026-12-04 (`v1.19.2-coco-wizard-footer-nav-and-concluir-cta` — Rodapé Fixo de Navegação com Setas Voltar/Próximo + CTA `Concluir`, Portal `document.body` Acima da `nav-bottom` e Polimento Mobile em `CocoCollectionWizardModal`):**
+  - **Camada & Layout 3 Zonas (`src/components/coco/CocoCollectionWizardModal.tsx` e `src/components/shared/GpsAddressNumberModal.tsx`):**
+    - `CocoCollectionWizardModal` (`z-[1500]`) e `GpsAddressNumberModal` (`z-[2200]`) renderizados via `createPortal(..., document.body)` escapando de qualquer contexto de empilhamento interno e garantindo hierarquia sempre acima da `nav-bottom` (e abaixo do Manual de Descarte `z-[9999]`).
+    - Estrutura em 3 zonas com `max-h-[92dvh]`: Header fixo (`shrink-0`), Body rolável (`flex-1 overflow-y-auto min-h-0`) e Footer fixo sempre visível (`shrink-0 border-t border-zinc-800 bg-[#09090B]/95 px-4 pt-3 pb-[calc(0.875rem+env(safe-area-inset-bottom))]`).
+  - **Navegação Inferior com Setas + Botão `Concluir`:**
+    - Etapas 1–4: botão esquerdo `← Voltar` (desabilitado na Etapa 1) e botão direito verde neon `#00E676` `Próximo →`.
+    - Etapa 5: botão esquerdo `← Voltar` e botão direito verde neon `#00E676` **`Concluir`** com ícone `CheckCircle2` e estado de loading (`Loader2`) durante envio.
+  - **Polimentos Mobile:**
+    - Rótulos curtos sem truncamento nas 5 pílulas superiores (`Material`, `Qtd.`, `Local`, `Embalagem`, `Endereço` em `text-[9px] sm:text-[10px] whitespace-nowrap`).
+    - Resumo da Etapa 5 (e botão da câmera na Etapa 4) exibindo **`Foto anexada`** em vez do nome bruto longo do arquivo da câmera.
+  - **Validação & Release (`v1.19.2-coco-wizard-footer-nav-and-concluir-cta`):** suíte `src/test/cocoWizardMultiselectAndGpsModal.test.tsx` expandida para `4/4` PASS (`55/55` arquivos, `421/421` testes PASS); `npx tsc --noEmit`, `npx vitest run --maxWorkers=4`, `npm run build` e varredura de segredos verdes; promovido via fast-forward `main` → `prod`.

@@ -1,11 +1,13 @@
 import React, { useState, useEffect } from "react";
+import { createPortal } from "react-dom";
 import {
+  ArrowLeft,
+  ArrowRight,
   Calendar,
   Camera,
   Check,
   CheckCircle,
-  ChevronLeft,
-  ChevronRight,
+  CheckCircle2,
   Crosshair,
   Loader2,
   MapPin,
@@ -39,7 +41,7 @@ export const EMBALAGEM_OPTIONS = [
 
 const STEPS = [
   { num: 1, short: "Material", title: "1. Tipo de material reciclável" },
-  { num: 2, short: "Quantidade", title: "2. Quantidade de materiais" },
+  { num: 2, short: "Qtd.", title: "2. Quantidade de materiais" },
   { num: 3, short: "Local", title: "3. Local da coleta" },
   { num: 4, short: "Embalagem", title: "4. Foto ou tipo da embalagem" },
   { num: 5, short: "Endereço", title: "5. Endereço para coleta" },
@@ -147,13 +149,7 @@ export function CocoCollectionWizardModal({
     return found ? `${found.emoji} ${found.label}` : id;
   };
 
-  const finalCtaLabel = matchedBairroAgenda
-    ? isBairroHoje
-      ? "Confirmar Coleta (Hoje)"
-      : `Agendar Coleta (${matchedBairroAgenda.dia_semana})`
-    : "Confirmar Coleta";
-
-  return (
+  const modalContent = (
     <div
       data-testid="coco-wizard-modal"
       className="fixed inset-0 z-[1500] flex items-end sm:items-center justify-center bg-black/80 backdrop-blur-sm sm:p-4"
@@ -161,9 +157,9 @@ export function CocoCollectionWizardModal({
       aria-modal="true"
       aria-label="Agendar coleta seletiva em 5 etapas"
     >
-      <div className="w-full max-w-lg max-h-[92svh] flex flex-col rounded-t-3xl sm:rounded-3xl bg-[#121215] border border-emerald-500/35 shadow-2xl overflow-hidden text-zinc-100">
+      <div className="w-full max-w-lg max-h-[92dvh] flex flex-col rounded-t-3xl sm:rounded-3xl bg-[#121215] border border-emerald-500/35 shadow-2xl overflow-hidden text-zinc-100">
         {/* Top Header + 5 Clickable Steps */}
-        <div className="px-5 pt-4 pb-3 border-b border-zinc-800 bg-[#09090B]/80 shrink-0">
+        <div className="px-4 sm:px-5 pt-4 pb-3 border-b border-zinc-800 bg-[#09090B]/90 shrink-0">
           <div className="flex items-center justify-between gap-2 mb-3">
             <div>
               <span className="text-[10px] font-mono uppercase tracking-widest text-[#00E676] font-bold">
@@ -177,14 +173,14 @@ export function CocoCollectionWizardModal({
               type="button"
               onClick={onClose}
               aria-label="Fechar modal de coleta"
-              className="w-8 h-8 rounded-xl bg-zinc-900 border border-zinc-800 text-zinc-400 hover:text-white flex items-center justify-center cursor-pointer"
+              className="w-8 h-8 rounded-xl bg-zinc-900 border border-zinc-800 text-zinc-400 hover:text-white flex items-center justify-center cursor-pointer shrink-0"
             >
               <X className="w-4 h-4" />
             </button>
           </div>
 
           {/* Clickable 5-step progress bar */}
-          <div className="grid grid-cols-5 gap-1.5" role="tablist" aria-label="Etapas da coleta">
+          <div className="grid grid-cols-5 gap-1" role="tablist" aria-label="Etapas da coleta">
             {STEPS.map((s) => {
               const active = step === s.num;
               const done = isStepComplete(s.num);
@@ -196,7 +192,7 @@ export function CocoCollectionWizardModal({
                   aria-selected={active}
                   data-testid={`coco-wizard-step-${s.num}`}
                   onClick={() => setStep(s.num)}
-                  className={`flex flex-col items-center justify-center gap-1 py-1.5 px-1 rounded-xl border transition-all cursor-pointer ${
+                  className={`flex flex-col items-center justify-center gap-1 py-1.5 px-0.5 rounded-xl border transition-all cursor-pointer ${
                     active
                       ? "bg-[#00E676]/15 border-[#00E676] text-[#00E676]"
                       : done
@@ -215,7 +211,7 @@ export function CocoCollectionWizardModal({
                   >
                     {done && !active ? <Check className="w-3 h-3 stroke-[3]" /> : s.num}
                   </span>
-                  <span className="text-[9px] sm:text-[10px] font-bold uppercase tracking-tight leading-none truncate max-w-full">
+                  <span className="text-[9px] sm:text-[10px] font-bold uppercase tracking-tight leading-none whitespace-nowrap">
                     {s.short}
                   </span>
                 </button>
@@ -225,7 +221,7 @@ export function CocoCollectionWizardModal({
         </div>
 
         {/* Scrollable Step Body */}
-        <div className="flex-1 overflow-y-auto px-5 py-4 space-y-4">
+        <div className="flex-1 overflow-y-auto min-h-0 px-4 sm:px-5 py-4 space-y-4">
           {/* STEP 1: Tipo de material reciclável (MULTI-SELEÇÃO) */}
           {step === 1 && (
             <div data-testid="coco-wizard-panel-1" className="space-y-3">
@@ -424,7 +420,7 @@ export function CocoCollectionWizardModal({
                   {uploadingPhoto
                     ? "Enviando foto..."
                     : fotoFile
-                      ? `Foto selecionada: ${fotoFile.name}`
+                      ? "Foto anexada (toque para trocar)"
                       : "Tirar Foto com a Câmera"}
                 </span>
                 <input
@@ -624,10 +620,10 @@ export function CocoCollectionWizardModal({
                   </button>
                 </div>
                 <div className="flex items-center justify-between gap-2">
-                  <span className="text-zinc-400">
+                  <span className="text-zinc-400" data-testid="coco-summary-embalagem">
                     <strong className="text-zinc-200">Embalagem:</strong>{" "}
                     {[
-                      fotoFile ? `Foto (${fotoFile.name})` : null,
+                      fotoFile ? "Foto anexada" : null,
                       ...embalagensSel.map(embalagemLabelById),
                     ]
                       .filter(Boolean)
@@ -646,27 +642,21 @@ export function CocoCollectionWizardModal({
           )}
         </div>
 
-        {/* Footer Navigation */}
-        <div className="px-5 py-4 border-t border-zinc-800 bg-[#09090B]/90 flex items-center justify-between gap-3 shrink-0 pb-[max(1rem,env(safe-area-inset-bottom))]">
-          {step > 1 ? (
-            <button
-              type="button"
-              data-testid="coco-wizard-prev-btn"
-              onClick={() => setStep((s) => Math.max(1, s - 1))}
-              className="h-11 px-4 rounded-xl bg-zinc-900 border border-zinc-700 hover:border-zinc-500 text-zinc-200 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
-            >
-              <ChevronLeft className="w-4 h-4" />
-              Voltar
-            </button>
-          ) : (
-            <button
-              type="button"
-              onClick={onClose}
-              className="h-11 px-4 rounded-xl bg-zinc-900 border border-zinc-800 text-zinc-400 hover:text-zinc-200 text-xs font-bold cursor-pointer"
-            >
-              Fechar
-            </button>
-          )}
+        {/* Fixed Footer Navigation (always visible above nav-bottom) */}
+        <div
+          data-testid="coco-wizard-footer"
+          className="shrink-0 border-t border-zinc-800 bg-[#09090B]/95 px-4 pt-3 pb-[calc(0.875rem+env(safe-area-inset-bottom))] flex items-center justify-between gap-3"
+        >
+          <button
+            type="button"
+            data-testid="coco-wizard-prev-btn"
+            disabled={step === 1}
+            onClick={() => setStep((s) => Math.max(1, s - 1))}
+            className="h-11 px-4 rounded-xl bg-zinc-900 border border-zinc-700 hover:border-zinc-500 text-zinc-200 text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed"
+          >
+            <ArrowLeft className="w-4 h-4 shrink-0" />
+            <span>Voltar</span>
+          </button>
 
           {step < 5 ? (
             <button
@@ -676,7 +666,7 @@ export function CocoCollectionWizardModal({
               className="flex-1 h-11 px-5 rounded-xl bg-[#00E676] hover:bg-[#00d36b] text-[#09090B] font-display text-xs font-extrabold uppercase tracking-wider inline-flex items-center justify-center gap-1.5 cursor-pointer border-0"
             >
               <span>Próximo</span>
-              <ChevronRight className="w-4 h-4" />
+              <ArrowRight className="w-4 h-4 shrink-0" />
             </button>
           ) : (
             <button
@@ -684,16 +674,25 @@ export function CocoCollectionWizardModal({
               data-testid="coco-wizard-submit-btn"
               disabled={!endereco.trim() || submitting || uploadingPhoto}
               onClick={onSubmit}
-              className="flex-1 h-11 px-5 rounded-xl bg-[#00E676] hover:bg-[#00d36b] text-[#09090B] font-display text-xs font-extrabold uppercase tracking-wider inline-flex items-center justify-center gap-2 cursor-pointer border-0 disabled:opacity-45"
+              className="flex-1 h-11 px-5 rounded-xl bg-[#00E676] hover:bg-[#00d36b] text-[#09090B] font-display text-xs font-extrabold uppercase tracking-wider inline-flex items-center justify-center gap-2 cursor-pointer border-0 disabled:opacity-45 disabled:cursor-not-allowed"
             >
-              {(submitting || uploadingPhoto) && <Loader2 className="w-4 h-4 animate-spin" />}
-              <span>{finalCtaLabel}</span>
+              {submitting || uploadingPhoto ? (
+                <Loader2 className="w-4 h-4 animate-spin shrink-0" />
+              ) : (
+                <CheckCircle2 className="w-4 h-4 shrink-0" />
+              )}
+              <span>{submitting || uploadingPhoto ? "Enviando..." : "Concluir"}</span>
             </button>
           )}
         </div>
       </div>
     </div>
   );
+
+  if (typeof document !== "undefined") {
+    return createPortal(modalContent, document.body);
+  }
+  return modalContent;
 }
 
 export default CocoCollectionWizardModal;

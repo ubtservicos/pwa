@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { Check, Crosshair, MapPin, X } from "lucide-react";
 
 export interface GpsConfirmedAddress {
@@ -144,7 +145,7 @@ export function GpsAddressNumberModal({
     });
   };
 
-  return (
+  const modalContent = (
     <div
       data-testid="gps-address-number-modal"
       className="fixed inset-0 z-[2200] flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm"
@@ -300,6 +301,11 @@ export function GpsAddressNumberModal({
       </div>
     </div>
   );
+
+  if (typeof document !== "undefined") {
+    return createPortal(modalContent, document.body);
+  }
+  return modalContent;
 }
 
 export default GpsAddressNumberModal;

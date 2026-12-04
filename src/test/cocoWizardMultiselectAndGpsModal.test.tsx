@@ -8,6 +8,7 @@ import {
   parseGpsReverseAddress,
   buildFullGpsAddress,
 } from "@/components/shared/GpsAddressNumberModal";
+import { CocoCollectionWizardModal } from "@/components/coco/CocoCollectionWizardModal";
 
 const mockReverseGeocode = vi.fn();
 
@@ -213,5 +214,86 @@ describe("v1.19.1 — Coco 5-step clickable modal, multiselect, standardized tab
     );
     expect(motoSrc).toContain("GpsAddressNumberModal");
     expect(carroSrc).toContain("GpsAddressNumberModal");
+  });
+
+  it("4. (v1.19.2) Rodapé fixo navega por Próximo (1->5) e Voltar, exibe Concluir na Etapa 5 acionando onSubmit, e mostra 'Foto anexada' sem expor nome numérico longo", () => {
+    const onSubmit = vi.fn();
+    const fakePhoto = new File(["img"], "17964059049388111359256216027838.jpg", {
+      type: "image/jpeg",
+    });
+
+    render(
+      <CocoCollectionWizardModal
+        isOpen
+        onClose={vi.fn()}
+        materiaisSel={["plastico", "vidro"]}
+        onToggleMaterial={vi.fn()}
+        dicasMateriais={{}}
+        onOpenMaterialDica={vi.fn()}
+        quantidadesSel={["1 a 2 sacolas (pequeno)"]}
+        onToggleQuantidade={vi.fn()}
+        quantidadeExtra=""
+        onChangeQuantidadeExtra={vi.fn()}
+        localColeta="Na calçada / frente de casa"
+        onChangeLocalColeta={vi.fn()}
+        localObservacao=""
+        onChangeLocalObservacao={vi.fn()}
+        embalagensSel={["preset_saco_verde"]}
+        onToggleEmbalagem={vi.fn()}
+        fotoFile={fakePhoto}
+        fotoPreviewUrl="blob:preview-1"
+        uploadingPhoto={false}
+        onSelectPhotoFile={vi.fn()}
+        endereco="Rua Otávio da Silva Frade, 420 — Estufa II, Ubatuba"
+        onChangeEndereco={vi.fn()}
+        locatingGps={false}
+        onRequestGps={vi.fn()}
+        matchedBairroAgenda={null}
+        isBairroHoje={false}
+        submitting={false}
+        onSubmit={onSubmit}
+      />,
+    );
+
+    // Pílulas dos 5 steps sem truncamento com rótulos curtos exatos
+    expect(screen.getByTestId("coco-wizard-step-1").textContent).toContain("Material");
+    expect(screen.getByTestId("coco-wizard-step-2").textContent).toContain("Qtd.");
+    expect(screen.getByTestId("coco-wizard-step-3").textContent).toContain("Local");
+    expect(screen.getByTestId("coco-wizard-step-4").textContent).toContain("Embalagem");
+    expect(screen.getByTestId("coco-wizard-step-5").textContent).toContain("Endereço");
+
+    // Etapa 1: Voltar desabilitado, Próximo avança para Etapa 2
+    const prevBtn = () => screen.getByTestId("coco-wizard-prev-btn") as HTMLButtonElement;
+    expect(prevBtn().disabled).toBe(true);
+    expect(screen.getByTestId("coco-wizard-panel-1")).toBeTruthy();
+
+    fireEvent.click(screen.getByTestId("coco-wizard-next-btn"));
+    expect(screen.getByTestId("coco-wizard-panel-2")).toBeTruthy();
+    expect(prevBtn().disabled).toBe(false);
+
+    fireEvent.click(screen.getByTestId("coco-wizard-next-btn"));
+    expect(screen.getByTestId("coco-wizard-panel-3")).toBeTruthy();
+
+    fireEvent.click(screen.getByTestId("coco-wizard-next-btn"));
+    expect(screen.getByTestId("coco-wizard-panel-4")).toBeTruthy();
+
+    // Testa retorno via Voltar (4 -> 3) e avanço novamente até 5
+    fireEvent.click(prevBtn());
+    expect(screen.getByTestId("coco-wizard-panel-3")).toBeTruthy();
+    fireEvent.click(screen.getByTestId("coco-wizard-next-btn"));
+    expect(screen.getByTestId("coco-wizard-panel-4")).toBeTruthy();
+    fireEvent.click(screen.getByTestId("coco-wizard-next-btn"));
+    expect(screen.getByTestId("coco-wizard-panel-5")).toBeTruthy();
+
+    // Resumo do descarte exibe "Foto anexada" sem expor nome numérico longo da câmera
+    const summaryEmbalagem = screen.getByTestId("coco-summary-embalagem");
+    expect(summaryEmbalagem.textContent).toContain("Foto anexada");
+    expect(summaryEmbalagem.textContent).not.toContain("17964059049388111359256216027838.jpg");
+
+    // Etapa 5: botão "Concluir" visível e aciona onSubmit
+    const submitBtn = screen.getByTestId("coco-wizard-submit-btn");
+    expect(submitBtn.textContent).toContain("Concluir");
+    fireEvent.click(submitBtn);
+    expect(onSubmit).toHaveBeenCalledTimes(1);
   });
 });
