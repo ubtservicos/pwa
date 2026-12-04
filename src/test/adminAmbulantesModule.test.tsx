@@ -247,7 +247,7 @@ describe("Módulo Admin da Vertical Ambulantes (Fase 3 — v1.10.2)", () => {
       }
       if (table === "produtos_padrao") {
         return buildChain({
-          data: [{ id: "prod-1", nome: "Água de Coco Gelada" }],
+          data: [{ id: "prod-1", nome_produto: "Água de Coco Gelada" }],
         });
       }
       if (table === "pedido_itens") {

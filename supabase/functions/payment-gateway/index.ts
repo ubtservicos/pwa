@@ -1685,10 +1685,15 @@ async function handlePayment(req: Request, body: Record<string, any>, customerId
   const serviceType = normalizeServiceType(inferredServiceType);
   const rideTable = isRideServiceType(serviceType) ? RIDE_TABLE_BY_SERVICE[serviceType] : null;
   const serviceId = assertUuid(
-    body.service_id ?? body.serviceId ?? body.agendamento_id ?? body.pedido_id,
+    body.service_id ?? body.serviceId ?? body.agendamento_id ?? body.pedido_id ?? body.order_id,
     "service_id",
   );
-  const providerId = assertUuid(body.provider_id ?? body.providerId, "provider_id");
+  const providerIdRaw = optionalUuid(body.provider_id ?? body.providerId, "provider_id");
+  let providerId = serviceType === "ambulante" && providerIdRaw
+    ? providerIdRaw
+    : serviceType === "ambulante"
+      ? ""
+      : assertUuid(body.provider_id ?? body.providerId, "provider_id");
   const paymentAttempt = resolvePaymentAttemptId(body);
   const paymentAttemptId = paymentAttempt.id;
   const entityId = optionalUuid(body.entity_id ?? body.entityId, "entity_id");
@@ -1884,14 +1889,31 @@ async function handlePayment(req: Request, body: Record<string, any>, customerId
     }
     if (!pedido) throw new HttpError(404, "order_not_found", "Pedido de ambulante não encontrado.");
 
+    const isOrderCustomer = Boolean(pedido.tomador_id) && pedido.tomador_id === customerId;
+    const isOrderProvider = Boolean(pedido.prestador_id) && pedido.prestador_id === customerId;
+
+    // Resolve e valida providerId real do pedido de ambulante
+    if (!providerId && pedido.prestador_id) {
+      providerId = assertUuid(pedido.prestador_id, "provider_id");
+    } else if (!providerId) {
+      throw new HttpError(400, "missing_provider_id", "O pedido de ambulante não possui prestador vinculado.");
+    }
+    if (pedido.prestador_id && providerId !== pedido.prestador_id) {
+      throw new HttpError(403, "provider_mismatch", "O prestador informado não corresponde ao ambulante do pedido.");
+    }
+
     if (providerInitiatedRidePix) {
       if (paymentMethodId !== "pix") {
-        throw new HttpError(400, "invalid_provider_pix_charge", "A cobrança presencial aceita apenas Pix.");
+        throw new HttpError(400, "invalid_provider_pix_charge", "A cobrança via create_ambulante_pix_charge aceita apenas Pix.");
       }
-      if (pedido.prestador_id !== customerId || providerId !== customerId) {
-        throw new HttpError(403, "provider_not_assigned", "Somente o ambulante atribuído pode gerar esta cobrança Pix.");
+      if (!isOrderCustomer && !isOrderProvider) {
+        throw new HttpError(
+          403,
+          "not_order_participant",
+          "Somente o cliente ou o ambulante atribuído ao pedido pode gerar esta cobrança Pix.",
+        );
       }
-    } else if (pedido.tomador_id && pedido.tomador_id !== customerId) {
+    } else if (!isOrderCustomer) {
       throw new HttpError(403, "customer_not_assigned", "Somente o cliente do pedido pode realizar este pagamento.");
     }
 

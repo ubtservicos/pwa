@@ -769,9 +769,13 @@ export default function AmbulantesCatalogoPage() {
       )}
 
       {/* ========================================================================= */}
-      {/* BARRA FIXA DE AÇÃO NO RODAPÉ - GAMER / BETS STYLE                        */}
+      {/* BARRA FIXA DE AÇÃO NO RODAPÉ - GAMER / BETS STYLE (acima de BottomNav 1500) */}
       {/* ========================================================================= */}
-      <div className="fixed bottom-0 left-0 right-0 z-40 bg-zinc-950/95 backdrop-blur-md border-t border-zinc-800 p-3.5">
+      <div
+        data-testid="ambulantes-catalogo-footer-cta"
+        className="fixed left-0 right-0 bottom-[calc(4rem+env(safe-area-inset-bottom))] z-[1600] bg-zinc-950/95 backdrop-blur-md border-t border-zinc-800 p-3.5"
+        style={{ zIndex: 1600 }}
+      >
         <div className="max-w-2xl mx-auto flex items-center justify-between gap-3">
           <div>
             <p className="text-xs text-zinc-400 font-medium">Carrinho hoje</p>

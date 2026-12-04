@@ -55,7 +55,7 @@ interface ProviderOrder {
   delivery_referencia?: string | null;
   payment_method?: string | null;
   pix_payment_id?: string | null;
-  pix_qr_code?: string | null;
+  pix_copy_paste?: string | null;
   pix_qr_code_base64?: string | null;
   cancel_reason?: string | null;
   created_at: string;
@@ -118,9 +118,9 @@ export default function AmbulantesGerenciarPedidoPage() {
         const row = data as unknown as ProviderOrder;
         setPedido(row);
 
-        if (row.pix_qr_code || row.pix_qr_code_base64) {
+        if (row.pix_copy_paste || row.pix_qr_code_base64) {
           setPixData({
-            qr_code: row.pix_qr_code || undefined,
+            qr_code: row.pix_copy_paste || undefined,
             qr_code_base64: row.pix_qr_code_base64 || undefined,
             payment_id: row.pix_payment_id || undefined,
           });
@@ -155,7 +155,7 @@ export default function AmbulantesGerenciarPedidoPage() {
           .from("ambulante_avaliacoes")
           .select("id")
           .eq("pedido_id", id)
-          .eq("avaliador_id", user.uid)
+          .eq("reviewer_id", user.uid)
           .maybeSingle();
         if (active && data?.id) setAlreadyRated(true);
       } catch {
@@ -289,13 +289,24 @@ export default function AmbulantesGerenciarPedidoPage() {
   };
 
   const handleChargePixPresencial = async () => {
-    if (!id) return;
+    if (!id || !pedido) return;
     setPixLoading(true);
     try {
+      const baseAmount = Number(Number(pedido.total).toFixed(2));
       const { data, error } = await supabase.functions.invoke("payment-gateway", {
         body: {
           action: "create_ambulante_pix_charge",
+          service_type: "ambulante",
+          service_id: id,
+          order_id: id,
           pedido_id: id,
+          provider_id: pedido.prestador_id || user.uid,
+          payment_attempt_id: crypto.randomUUID(),
+          base_amount: baseAmount,
+          amount: baseAmount,
+          transaction_amount: baseAmount,
+          payment_method: "pix",
+          payment_method_id: "pix",
         },
       });
       if (error || !data || data.error) {
@@ -338,11 +349,11 @@ export default function AmbulantesGerenciarPedidoPage() {
     try {
       const { error } = await supabase.from("ambulante_avaliacoes").insert({
         pedido_id: id,
-        avaliador_id: user.uid,
-        avaliado_id: pedido.tomador_id,
-        papel_avaliador: "prestador",
-        nota: rating,
-        comentario: comentario.trim() || null,
+        reviewer_id: user.uid,
+        reviewed_id: pedido.tomador_id,
+        reviewer_role: "prestador",
+        rating,
+        comment: comentario.trim() || null,
       });
       if (error) throw error;
       setAlreadyRated(true);

@@ -31,6 +31,24 @@ interface AmbulanteCardData {
   previewItens: Array<{ nome: string; preco: number }>;
 }
 
+const normalizeSlug = (text: string): string =>
+  text
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "");
+
+const matchesCategoryName = (productCategoria: string | null | undefined, macroName: string, macroSlug: string): boolean => {
+  if (!productCategoria) return false;
+  const prodNorm = normalizeSlug(productCategoria);
+  const macroNorm = normalizeSlug(macroName);
+  if (prodNorm === macroNorm || prodNorm === macroSlug) return true;
+  if (macroNorm === "sorvete" && /(picole|paleta|cone|casquinha|sorvete)/i.test(prodNorm)) return true;
+  if (macroNorm === "acai" && /acai/i.test(prodNorm)) return true;
+  return false;
+};
+
 const AmbulantesCategoriaAmbulantesPage = () => {
   const navigate = useNavigate();
   const { slug } = useParams<{ slug: string }>();
@@ -73,18 +91,30 @@ const AmbulantesCategoriaAmbulantesPage = () => {
       if (!slug) return;
       setLoading(true);
       try {
-        // 1. Category details
-        const { data: catData } = await supabase
-          .from("categorias_ambulante")
-          .select("*")
-          .eq("slug", slug)
-          .maybeSingle();
+        // 1. Category details from canonical public.ambulante_cardapios_padrao
+        const { data: allCats } = await supabase
+          .from("ambulante_cardapios_padrao")
+          .select("id, name, emoji, status");
 
-        if (!catData) {
+        const slugNorm = normalizeSlug(slug);
+        const rawCat = (allCats || []).find(
+          (c: any) =>
+            c.id === slug ||
+            normalizeSlug(String(c.name || "")) === slugNorm ||
+            normalizeSlug(String(c.id || "")) === slugNorm,
+        );
+
+        if (!rawCat) {
           setCat(null);
           setAmbulantes([]);
           return;
         }
+        const catData = {
+          id: String(rawCat.id),
+          nome: String(rawCat.name || slug),
+          emoji: rawCat.emoji || "🛍️",
+          slug: normalizeSlug(String(rawCat.name || slug)) || String(rawCat.id),
+        };
         setCat(catData);
 
         // 2. Strict filter: ONLY online sessions AND KYC-approved prestador_ambulante
@@ -92,7 +122,7 @@ const AmbulantesCategoriaAmbulantesPage = () => {
           supabase
             .from("ambulante_sessions")
             .select(
-              "id, is_online, categoria_slug, modalidades, lat, lng, delivery_fee, praia_referencia, ponto_referencia, usuarios(nome)",
+              "id, prestador_id, is_online, modalidade, lat, lng, delivery_fee, praia_referencia, ponto_referencia",
             )
             .eq("is_online", true),
           supabase
@@ -106,48 +136,56 @@ const AmbulantesCategoriaAmbulantesPage = () => {
         const profileMap = new Map<string, any>();
         (approvedProfiles || []).forEach((p: any) => profileMap.set(p.user_id, p));
 
-        const eligibleSessions = (sessions || []).filter((s: any) => profileMap.has(s.id));
+        const eligibleSessions = (sessions || []).filter((s: any) =>
+          profileMap.has(s.prestador_id || s.id),
+        );
         if (eligibleSessions.length === 0) {
           setAmbulantes([]);
           return;
         }
 
-        const eligibleIds = eligibleSessions.map((s: any) => s.id);
+        const eligibleIds = Array.from(
+          new Set(eligibleSessions.map((s: any) => s.prestador_id || s.id)),
+        );
 
-        // 3. Stock > 0 and disponivel = true for eligible vendors
+        // 3. Stock > 0 and disponivel = true for eligible vendors (real schema columns)
         const [{ data: stockRows }, { data: ratingRows }] = await Promise.all([
           supabase
             .from("estoque_ambulante")
             .select(
-              "prestador_id, preco_venda, quantidade, disponivel, produtos_padrao(nome, categoria_id)",
+              "id_ambulante, preco_venda, quantidade, disponivel, produtos_padrao(nome_produto, categoria)",
             )
-            .in("prestador_id", eligibleIds)
+            .in("id_ambulante", eligibleIds)
             .eq("disponivel", true)
             .gt("quantidade", 0),
           supabase
             .from("ambulante_avaliacoes")
-            .select("avaliado_id, nota")
-            .in("avaliado_id", eligibleIds),
+            .select("reviewed_id, rating")
+            .in("reviewed_id", eligibleIds),
         ]);
 
         // Aggregate ratings
         const ratingMap = new Map<string, { sum: number; count: number }>();
         (ratingRows || []).forEach((r: any) => {
-          const cur = ratingMap.get(r.avaliado_id) || { sum: 0, count: 0 };
-          cur.sum += Number(r.nota || 0);
+          const cur = ratingMap.get(r.reviewed_id) || { sum: 0, count: 0 };
+          cur.sum += Number(r.rating || 0);
           cur.count += 1;
-          ratingMap.set(r.avaliado_id, cur);
+          ratingMap.set(r.reviewed_id, cur);
         });
 
-        // Group active stock per vendor (matching category OR vendor's primary slug)
+        // Group active stock per vendor (matching category)
         const stockByVendor = new Map<string, Array<{ nome: string; preco: number; matchesCat: boolean }>>();
         (stockRows || []).forEach((row: any) => {
-          const pid = row.prestador_id;
+          const pid = row.id_ambulante;
           if (!pid) return;
-          const matchesCat = row?.produtos_padrao?.categoria_id === catData.id;
+          const matchesCat = matchesCategoryName(
+            row?.produtos_padrao?.categoria,
+            catData.nome,
+            catData.slug,
+          );
           if (!stockByVendor.has(pid)) stockByVendor.set(pid, []);
           stockByVendor.get(pid)!.push({
-            nome: row?.produtos_padrao?.nome || "Produto",
+            nome: row?.produtos_padrao?.nome_produto || "Produto",
             preco: Number(row.preco_venda || 0),
             matchesCat,
           });
@@ -155,30 +193,29 @@ const AmbulantesCategoriaAmbulantesPage = () => {
 
         const list: AmbulanteCardData[] = [];
         for (const sess of eligibleSessions as any[]) {
-          const prof = profileMap.get(sess.id);
-          const allVendorStock = stockByVendor.get(sess.id) || [];
+          const vendorUid = sess.prestador_id || sess.id;
+          const prof = profileMap.get(vendorUid);
+          const allVendorStock = stockByVendor.get(vendorUid) || [];
           const catStock = allVendorStock.filter((i) => i.matchesCat);
-          const effectiveStock =
-            catStock.length > 0
-              ? catStock
-              : sess.categoria_slug === slug
-                ? allVendorStock
-                : [];
+          const effectiveStock = catStock.length > 0 ? catStock : [];
 
-          // Must have at least 1 active product in stock
+          // Must have at least 1 active product in stock matching category
           if (effectiveStock.length === 0) continue;
 
           const lat = sess.lat !== null && sess.lat !== undefined ? Number(sess.lat) : null;
           const lng = sess.lng !== null && sess.lng !== undefined ? Number(sess.lng) : null;
           const dist = haversineDistanceKm(userCoords.lat, userCoords.lng, lat, lng);
-          const rInfo = ratingMap.get(sess.id);
+          const rInfo = ratingMap.get(vendorUid);
           const avgRating = rInfo && rInfo.count > 0 ? +(rInfo.sum / rInfo.count).toFixed(1) : 5.0;
 
-          const modalidadesRaw: string[] = Array.isArray(prof?.modalidades) && prof.modalidades.length > 0
-            ? prof.modalidades
-            : Array.isArray(sess.modalidades) && sess.modalidades.length > 0
-              ? sess.modalidades
-              : ["entrega", "retirada"];
+          const modalidadesRaw: string[] =
+            Array.isArray(prof?.modalidades) && prof.modalidades.length > 0
+              ? prof.modalidades
+              : sess.modalidade === "delivery"
+                ? ["entrega"]
+                : sess.modalidade === "local_fixo"
+                  ? ["retirada"]
+                  : ["entrega", "retirada"];
 
           const deliveryFee = Math.max(
             0,
@@ -187,8 +224,8 @@ const AmbulantesCategoriaAmbulantesPage = () => {
 
           list.push({
             sessionId: sess.id,
-            prestadorId: sess.id,
-            nome: prof?.nome_comercial || sess.usuarios?.nome || "Ambulante UBT",
+            prestadorId: vendorUid,
+            nome: prof?.nome_comercial || "Ambulante UBT",
             emoji: catData.emoji || "🛍️",
             rating: avgRating,
             lat,
@@ -237,8 +274,8 @@ const AmbulantesCategoriaAmbulantesPage = () => {
 
   return (
     <div
-      className="min-h-[100svh] overflow-y-auto"
-      style={{ background: "#0B1B3E", padding: 24, paddingBottom: 48 }}
+      className="min-h-[100svh] overflow-y-auto p-6 pb-28"
+      style={{ background: "#0B1B3E" }}
     >
       {/* Header */}
       <header className="flex items-center gap-3">

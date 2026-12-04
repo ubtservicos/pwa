@@ -5,6 +5,27 @@ import { supabase } from "@/lib/supabase";
 import { reverseGeocode } from "@/lib/geoService";
 import { UBATUBA_CENTER } from "@/lib/googleMapsConfig";
 
+const normalizeCatSlug = (text: string): string =>
+  text
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "");
+
+const matchesMacroCategory = (productCategoria: string | null | undefined, macroName: string, macroSlug: string): boolean => {
+  if (!productCategoria) return false;
+  const prodNorm = normalizeCatSlug(productCategoria);
+  const macroNorm = normalizeCatSlug(macroName);
+  if (prodNorm === macroNorm || prodNorm === macroSlug) return true;
+  // Subcategorias de picolé/paleta/cone pertencem à macro "Sorvete"
+  if (macroNorm === "sorvete" && /(picole|paleta|cone|casquinha|sorvete)/i.test(prodNorm)) {
+    return true;
+  }
+  if (macroNorm === "acai" && /acai/i.test(prodNorm)) return true;
+  return false;
+};
+
 const AmbulantesDiscoveryPage = () => {
   const navigate = useNavigate();
   const [query, setQuery] = useState("");
@@ -52,56 +73,63 @@ const AmbulantesDiscoveryPage = () => {
       try {
         const [{ data: cats, error }, { data: onlineSessions }, { data: approvedProfiles }] =
           await Promise.all([
-            supabase.from("categorias_ambulante").select("*").order("nome"),
-            supabase.from("ambulante_sessions").select("id, categoria_slug").eq("is_online", true),
+            supabase.from("ambulante_cardapios_padrao").select("id, name, emoji, status").order("name"),
+            supabase.from("ambulante_sessions").select("id, prestador_id, modalidade").eq("is_online", true),
             supabase.from("prestador_ambulante").select("user_id").eq("kyc_status", "approved"),
           ]);
 
         if (error) throw error;
 
         const approvedSet = new Set((approvedProfiles || []).map((p: any) => p.user_id));
-        const onlineApprovedIds = (onlineSessions || [])
-          .filter((s: any) => approvedSet.has(s.id))
-          .map((s: any) => s.id);
+        const onlineApprovedIds = Array.from(
+          new Set(
+            (onlineSessions || [])
+              .map((s: any) => s.prestador_id || s.id)
+              .filter((uid: string) => approvedSet.has(uid)),
+          ),
+        );
 
         // Count online + KYC-approved vendors that have active stock > 0 per category
-        const vendorIdsWithStock = new Set<string>();
-        const categoryVendors = new Map<string, Set<string>>();
+        const stockRowsByVendor: Array<{ vendorId: string; categoria: string }> = [];
 
         if (onlineApprovedIds.length > 0) {
           const { data: stockRows } = await supabase
             .from("estoque_ambulante")
-            .select("prestador_id, quantidade, disponivel, produtos_padrao(categoria_id)")
-            .in("prestador_id", onlineApprovedIds)
+            .select("id_ambulante, quantidade, disponivel, produtos_padrao(categoria)")
+            .in("id_ambulante", onlineApprovedIds)
             .eq("disponivel", true)
             .gt("quantidade", 0);
 
           (stockRows || []).forEach((row: any) => {
-            if (!row?.prestador_id) return;
-            vendorIdsWithStock.add(row.prestador_id);
-            const catId = row?.produtos_padrao?.categoria_id;
-            if (catId) {
-              if (!categoryVendors.has(catId)) categoryVendors.set(catId, new Set());
-              categoryVendors.get(catId)!.add(row.prestador_id);
+            if (!row?.id_ambulante) return;
+            const prodCat = row?.produtos_padrao?.categoria;
+            if (prodCat) {
+              stockRowsByVendor.push({ vendorId: row.id_ambulante, categoria: String(prodCat) });
             }
           });
         }
 
         if (cats) {
           setCategorias(
-            cats.map((c: any) => {
-              const fromStock = categoryVendors.get(c.id)?.size ?? 0;
-              const fromSlug = (onlineSessions || []).filter(
-                (s: any) =>
-                  approvedSet.has(s.id) &&
-                  vendorIdsWithStock.has(s.id) &&
-                  s.categoria_slug === c.slug,
-              ).length;
-              return {
-                ...c,
-                count: Math.max(fromStock, fromSlug),
-              };
-            }),
+            cats
+              .filter((c: any) => !c.status || String(c.status).toLowerCase() === "ativo")
+              .map((c: any) => {
+                const nome = String(c.name || "Categoria");
+                const slug = normalizeCatSlug(nome) || String(c.id);
+                const matchingVendors = new Set<string>();
+                stockRowsByVendor.forEach((entry) => {
+                  if (matchesMacroCategory(entry.categoria, nome, slug)) {
+                    matchingVendors.add(entry.vendorId);
+                  }
+                });
+                return {
+                  id: String(c.id),
+                  nome,
+                  slug,
+                  emoji: c.emoji || "🛍️",
+                  count: matchingVendors.size,
+                };
+              }),
           );
         }
       } catch (err) {
@@ -126,8 +154,8 @@ const AmbulantesDiscoveryPage = () => {
 
   return (
     <div
-      className="min-h-[100svh] overflow-y-auto"
-      style={{ background: "#0B1B3E", padding: 24, paddingBottom: 48 }}
+      className="min-h-[100svh] overflow-y-auto p-6 pb-28"
+      style={{ background: "#0B1B3E" }}
     >
       {/* Header */}
       <header className="flex items-center justify-between gap-3">

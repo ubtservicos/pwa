@@ -62,30 +62,36 @@ const AmbulanteCatalogPage = () => {
       if (!sessionId) return;
       setLoading(true);
       try {
-        const [{ data: sess }, { data: profile }, { data: estoqueRows }, { data: ratingRows }] =
+        const { data: sess } = await supabase
+          .from("ambulante_sessions")
+          .select("id, prestador_id, is_online, modalidade, lat, lng, delivery_fee, praia_referencia, ponto_referencia")
+          .eq("id", sessionId)
+          .maybeSingle();
+
+        const vendorUid = sess?.prestador_id || sessionId;
+
+        const [{ data: profile }, { data: estoqueRows }, { data: ratingRows }, { data: cardapiosRows }] =
           await Promise.all([
-            supabase
-              .from("ambulante_sessions")
-              .select("id, is_online, categoria_slug, modalidades, lat, lng, delivery_fee, praia_referencia, ponto_referencia, usuarios(nome)")
-              .eq("id", sessionId)
-              .maybeSingle(),
             supabase
               .from("prestador_ambulante")
               .select(
                 "user_id, nome_comercial, delivery_fee, modalidades, praia_referencia, ponto_referencia, tipo_estrutura, estrutura_photo_url, possui_alvara, possui_vigilancia_sanitaria, kyc_status",
               )
-              .eq("user_id", sessionId)
+              .eq("user_id", vendorUid)
               .maybeSingle(),
             supabase
               .from("estoque_ambulante")
-              .select("produto_id, preco_venda, quantidade, disponivel, produtos_padrao(id, nome, foto_url, categorias_ambulante(nome, emoji))")
-              .eq("prestador_id", sessionId)
+              .select("id_produto_padrao, preco_venda, quantidade, disponivel, produtos_padrao(id, nome_produto, imagem_url, categoria)")
+              .eq("id_ambulante", vendorUid)
               .eq("disponivel", true)
               .gt("quantidade", 0),
             supabase
               .from("ambulante_avaliacoes")
-              .select("nota")
-              .eq("avaliado_id", sessionId),
+              .select("rating")
+              .eq("reviewed_id", vendorUid),
+            supabase
+              .from("ambulante_cardapios_padrao")
+              .select("name, emoji"),
           ]);
 
         if (!sess && !profile) {
@@ -93,24 +99,41 @@ const AmbulanteCatalogPage = () => {
           return;
         }
 
+        const emojiByCategory = new Map<string, string>();
+        (cardapiosRows || []).forEach((c: any) => {
+          if (c?.name && c?.emoji) {
+            emojiByCategory.set(String(c.name).toLowerCase(), String(c.emoji));
+          }
+        });
+        const resolveCatEmoji = (catName?: string | null): string => {
+          if (!catName) return "🛍️";
+          const lower = String(catName).toLowerCase();
+          if (emojiByCategory.has(lower)) return emojiByCategory.get(lower)!;
+          if (/(picol[eé]|paleta|cone|casquinha|sorvete)/i.test(lower)) return "🍦";
+          if (/a[cç]a[ií]/i.test(lower)) return "🍧";
+          return "🛍️";
+        };
+
         const avgRating =
           ratingRows && ratingRows.length > 0
             ? +(
-                ratingRows.reduce((acc: number, r: any) => acc + Number(r.nota || 0), 0) /
+                ratingRows.reduce((acc: number, r: any) => acc + Number(r.rating || 0), 0) /
                 ratingRows.length
               ).toFixed(1)
             : 5.0;
 
-        const firstCatEmoji =
-          (estoqueRows || []).find((r: any) => r?.produtos_padrao?.categorias_ambulante?.emoji)
-            ?.produtos_padrao?.categorias_ambulante?.emoji || "🛍️";
+        const firstCatEmoji = resolveCatEmoji(
+          (estoqueRows || []).find((r: any) => r?.produtos_padrao?.categoria)?.produtos_padrao?.categoria,
+        );
 
         const modalidades: string[] =
           Array.isArray(profile?.modalidades) && profile.modalidades.length > 0
             ? profile.modalidades
-            : Array.isArray(sess?.modalidades) && sess.modalidades.length > 0
-              ? sess.modalidades
-              : ["entrega", "retirada"];
+            : sess?.modalidade === "delivery"
+              ? ["entrega"]
+              : sess?.modalidade === "local_fixo"
+                ? ["retirada"]
+                : ["entrega", "retirada"];
 
         const deliveryFee = Math.max(
           0,
@@ -118,8 +141,8 @@ const AmbulanteCatalogPage = () => {
         );
 
         const vendorObj: CatalogVendor = {
-          id: sessionId,
-          nome: profile?.nome_comercial || (sess as any)?.usuarios?.nome || "Ambulante UBT",
+          id: vendorUid,
+          nome: profile?.nome_comercial || "Ambulante UBT",
           emoji: firstCatEmoji,
           rating: avgRating,
           isOnline: Boolean(sess?.is_online),
@@ -139,7 +162,7 @@ const AmbulanteCatalogPage = () => {
         setVendor(vendorObj);
 
         setSession(sessionId, {
-          prestadorId: sessionId,
+          prestadorId: vendorUid,
           nome: vendorObj.nome,
           emoji: vendorObj.emoji,
           rating: vendorObj.rating,
@@ -158,11 +181,11 @@ const AmbulanteCatalogPage = () => {
         const mappedProducts: CatalogProduct[] = (estoqueRows || [])
           .filter((r: any) => r?.produtos_padrao)
           .map((r: any) => ({
-            prodId: r.produto_id || r.produtos_padrao.id,
-            nome: r.produtos_padrao.nome,
-            emoji: r.produtos_padrao.categorias_ambulante?.emoji || "🛍️",
-            foto_url: r.produtos_padrao.foto_url || null,
-            categoriaNome: r.produtos_padrao.categorias_ambulante?.nome || "Produtos",
+            prodId: r.id_produto_padrao || r.produtos_padrao.id,
+            nome: r.produtos_padrao.nome_produto || "Produto",
+            emoji: resolveCatEmoji(r.produtos_padrao.categoria),
+            foto_url: r.produtos_padrao.imagem_url || null,
+            categoriaNome: r.produtos_padrao.categoria || "Produtos",
             preco: Number(r.preco_venda || 0),
             estoque: Math.max(0, Number(r.quantidade || 0)),
           }));
@@ -214,8 +237,8 @@ const AmbulanteCatalogPage = () => {
 
   return (
     <div
-      className="min-h-[100svh] overflow-y-auto"
-      style={{ background: "#0B1B3E", padding: 24, paddingBottom: totalQty > 0 ? 110 : 48 }}
+      className="min-h-[100svh] overflow-y-auto p-6"
+      style={{ background: "#0B1B3E", paddingBottom: totalQty > 0 ? 180 : 112 }}
     >
       {/* Header */}
       <header className="flex items-center gap-3">
@@ -386,11 +409,12 @@ const AmbulanteCatalogPage = () => {
         )}
       </section>
 
-      {/* Floating Cart Bar */}
+      {/* Floating Cart Bar (posicionado acima da BottomNav z-[1500]) */}
       {totalQty > 0 && (
         <div
-          className="fixed left-4 right-4 bottom-5 z-30"
-          style={{ maxWidth: 480, margin: "0 auto" }}
+          data-testid="ambulante-catalog-cart-cta"
+          className="fixed left-4 right-4 bottom-[calc(4.5rem+env(safe-area-inset-bottom))] z-[1600]"
+          style={{ maxWidth: 480, margin: "0 auto", zIndex: 1600 }}
         >
           <button
             type="button"

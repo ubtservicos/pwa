@@ -59,7 +59,7 @@ interface OrderRow {
   delivery_referencia?: string | null;
   payment_method?: string | null;
   pix_payment_id?: string | null;
-  pix_qr_code?: string | null;
+  pix_copy_paste?: string | null;
   pix_qr_code_base64?: string | null;
   prestador_snapshot?: Record<string, any> | null;
   cancel_reason?: string | null;
@@ -144,9 +144,9 @@ const AmbulantePedidoPage = () => {
       if (!error && data) {
         const row = data as unknown as OrderRow;
         setPedido(row);
-        if (row.pix_qr_code || row.pix_qr_code_base64) {
+        if (row.pix_copy_paste || row.pix_qr_code_base64) {
           setPixData({
-            qr_code: row.pix_qr_code || undefined,
+            qr_code: row.pix_copy_paste || undefined,
             qr_code_base64: row.pix_qr_code_base64 || undefined,
             payment_id: row.pix_payment_id || undefined,
           });
@@ -173,7 +173,7 @@ const AmbulantePedidoPage = () => {
           .from("ambulante_avaliacoes")
           .select("id")
           .eq("pedido_id", id)
-          .eq("avaliador_id", user.uid)
+          .eq("reviewer_id", user.uid)
           .maybeSingle();
         if (active && data?.id) setAlreadyRated(true);
       } catch {
@@ -198,9 +198,9 @@ const AmbulantePedidoPage = () => {
           const updated = payload.new as Partial<OrderRow>;
           if (!updated) return;
           setPedido((prev) => (prev ? { ...prev, ...updated } : prev));
-          if (updated.pix_qr_code || updated.pix_qr_code_base64) {
+          if (updated.pix_copy_paste || updated.pix_qr_code_base64) {
             setPixData({
-              qr_code: updated.pix_qr_code || undefined,
+              qr_code: updated.pix_copy_paste || undefined,
               qr_code_base64: updated.pix_qr_code_base64 || undefined,
               payment_id: updated.pix_payment_id || undefined,
             });
@@ -337,11 +337,11 @@ const AmbulantePedidoPage = () => {
     try {
       const { error } = await supabase.from("ambulante_avaliacoes").insert({
         pedido_id: id,
-        avaliador_id: user.uid,
-        avaliado_id: pedido.prestador_id,
-        papel_avaliador: "tomador",
-        nota: rating,
-        comentario: comentario.trim() || null,
+        reviewer_id: user.uid,
+        reviewed_id: pedido.prestador_id,
+        reviewer_role: "tomador",
+        rating,
+        comment: comentario.trim() || null,
       });
       if (error) throw error;
       setAlreadyRated(true);

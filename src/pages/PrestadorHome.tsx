@@ -369,7 +369,13 @@ const PrestadorHome = () => {
         } else {
           const { error } = await supabase
             .from('ambulante_sessions')
-            .insert({ id: user.uid, is_online: nextStatus, updated_at: new Date().toISOString() });
+            .insert({
+              id: user.uid,
+              prestador_id: user.uid,
+              modalidade: 'both',
+              is_online: nextStatus,
+              updated_at: new Date().toISOString(),
+            });
           if (error) throw error;
         }
       } else if (key === 'diarista') {

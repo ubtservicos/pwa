@@ -723,14 +723,17 @@ export default function AdminAmbulantesAssociacaoPage() {
               />
             </div>
 
-            <button
-              type="button"
-              onClick={() => setMassModalOpen(true)}
-              className="h-9 px-3.5 rounded-xl bg-[#00E676] hover:bg-[#00d16b] text-black text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer border-none"
-            >
-              <Megaphone className="w-3.5 h-3.5" />
-              Enviar Mensagem em Massa (App)
-            </button>
+            {!perms.isReadOnlyCollaborator && (
+              <button
+                type="button"
+                data-testid="ambulantes-assoc-mass-msg-btn"
+                onClick={() => setMassModalOpen(true)}
+                className="h-9 px-3.5 rounded-xl bg-[#00E676] hover:bg-[#00d16b] text-black text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer border-none"
+              >
+                <Megaphone className="w-3.5 h-3.5" />
+                Enviar Mensagem em Massa (App)
+              </button>
+            )}
           </div>
         </div>
 

@@ -141,9 +141,9 @@ describe("Ambulantes App Flow (Fase 2 — v1.10.1)", () => {
 
   it("1. Descoberta filtra apenas ambulantes online + KYC aprovado + estoque > 0 e exibe selos de confiança e taxa individual", async () => {
     mocks.from.mockImplementation((table: string) => {
-      if (table === "categorias_ambulante") {
+      if (table === "ambulante_cardapios_padrao") {
         return buildChain({
-          data: { id: "cat-1", nome: "Bebidas", slug: "bebidas", emoji: "🥥" },
+          data: [{ id: "cat-bebidas", name: "Bebidas", emoji: "🥥", status: "Ativo" }],
         });
       }
       if (table === "ambulante_sessions") {
@@ -151,37 +151,34 @@ describe("Ambulantes App Flow (Fase 2 — v1.10.1)", () => {
           data: [
             {
               id: "amb-approved-1",
+              prestador_id: "amb-approved-1",
               is_online: true,
-              categoria_slug: "bebidas",
-              modalidades: ["entrega", "retirada"],
+              modalidade: "both",
               lat: -23.4526,
               lng: -45.0631,
               delivery_fee: 4.5,
               praia_referencia: "Praia do Tenório",
               ponto_referencia: "Posto 2",
-              usuarios: { nome: "João da Praia" },
             },
             {
               id: "amb-approved-free",
+              prestador_id: "amb-approved-free",
               is_online: true,
-              categoria_slug: "bebidas",
-              modalidades: ["entrega", "retirada"],
+              modalidade: "both",
               lat: -23.453,
               lng: -45.064,
               delivery_fee: 0,
               praia_referencia: "Itaguá",
               ponto_referencia: null,
-              usuarios: { nome: "Maria Coco" },
             },
             {
               id: "amb-unapproved",
+              prestador_id: "amb-unapproved",
               is_online: true,
-              categoria_slug: "bebidas",
-              modalidades: ["entrega"],
+              modalidade: "delivery",
               lat: -23.4526,
               lng: -45.0631,
               delivery_fee: 2,
-              usuarios: { nome: "Sem KYC" },
             },
           ],
         });
@@ -222,31 +219,31 @@ describe("Ambulantes App Flow (Fase 2 — v1.10.1)", () => {
         return buildChain({
           data: [
             {
-              prestador_id: "amb-approved-1",
+              id_ambulante: "amb-approved-1",
               preco_venda: 12,
               quantidade: 10,
               disponivel: true,
-              produtos_padrao: { nome: "Água de Coco", categoria_id: "cat-1" },
+              produtos_padrao: { nome_produto: "Água de Coco", categoria: "Bebidas" },
             },
             {
-              prestador_id: "amb-approved-free",
+              id_ambulante: "amb-approved-free",
               preco_venda: 10,
               quantidade: 5,
               disponivel: true,
-              produtos_padrao: { nome: "Suco Natural", categoria_id: "cat-1" },
+              produtos_padrao: { nome_produto: "Suco Natural", categoria: "Bebidas" },
             },
             {
-              prestador_id: "amb-unapproved",
+              id_ambulante: "amb-unapproved",
               preco_venda: 8,
               quantidade: 5,
               disponivel: true,
-              produtos_padrao: { nome: "Refri", categoria_id: "cat-1" },
+              produtos_padrao: { nome_produto: "Refri", categoria: "Bebidas" },
             },
           ],
         });
       }
       if (table === "ambulante_avaliacoes") {
-        return buildChain({ data: [{ avaliado_id: "amb-approved-1", nota: 5 }] });
+        return buildChain({ data: [{ reviewed_id: "amb-approved-1", rating: 5 }] });
       }
       return buildChain({ data: [] });
     });

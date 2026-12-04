@@ -181,10 +181,10 @@ export default function AdminAmbulantesDashboardPage() {
           supabase
             .from("estoque_ambulante")
             .select("id, id_ambulante, id_produto_padrao, quantidade, disponivel"),
-          supabase.from("produtos_padrao").select("id, nome"),
+          supabase.from("produtos_padrao").select("id, nome_produto"),
           supabase
             .from("ambulante_avaliacoes")
-            .select("id, avaliado_id, nota, papel_avaliador"),
+            .select("id, reviewed_id, rating, reviewer_role"),
         ]);
 
         const matchesScope = (vendorId?: string | null) => {
@@ -203,8 +203,8 @@ export default function AdminAmbulantesDashboardPage() {
         const estoque = (estoqueRows || []).filter((e: any) => matchesScope(e.id_ambulante));
         const avaliacoes = (avaliacoesRows || []).filter(
           (a: any) =>
-            matchesScope(a.avaliado_id) &&
-            (!a.papel_avaliador || a.papel_avaliador === "tomador"),
+            matchesScope(a.reviewed_id) &&
+            (!a.reviewer_role || a.reviewer_role === "tomador"),
         );
 
         // Fetch pedido_itens for the scoped pedidos
@@ -297,7 +297,7 @@ export default function AdminAmbulantesDashboardPage() {
 
         // Real average rating
         if (avaliacoes.length > 0) {
-          const sum = avaliacoes.reduce((acc: number, a: any) => acc + Number(a.nota || 0), 0);
+          const sum = avaliacoes.reduce((acc: number, a: any) => acc + Number(a.rating || 0), 0);
           setAvgRating(Number((sum / avaliacoes.length).toFixed(1)));
           setRatingCount(avaliacoes.length);
         } else {
@@ -308,7 +308,7 @@ export default function AdminAmbulantesDashboardPage() {
         // Top Products Sold (pedido_itens + produtos_padrao)
         const produtoNameMap = new Map<string, string>();
         (produtosRows || []).forEach((pr: any) => {
-          produtoNameMap.set(String(pr.id), String(pr.nome || "Produto"));
+          produtoNameMap.set(String(pr.id), String(pr.nome_produto || "Produto"));
         });
 
         const productAgg = new Map<string, TopProductStat>();

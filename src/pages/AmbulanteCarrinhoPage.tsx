@@ -200,6 +200,19 @@ const AmbulanteCarrinhoPage = () => {
       const { error: itensErr } = await supabase.from("pedido_itens").insert(itensToInsert);
       if (itensErr) {
         console.error("Erro ao gravar itens do pedido:", itensErr);
+        // Reverte/cancela o pedido órfão recém-criado para impedir pedido vazio com total > 0
+        try {
+          const { error: delErr } = await supabase.from("pedidos").delete().eq("id", pedido.id);
+          if (delErr) {
+            await supabase.rpc("cancel_ambulante_order", {
+              p_pedido_id: pedido.id,
+              p_reason: "Falha ao gravar itens do pedido",
+            });
+          }
+        } catch {
+          // best-effort rollback
+        }
+        throw new Error("Não foi possível registrar os itens do seu pedido. Tente novamente.");
       }
 
       setState({
@@ -222,8 +235,8 @@ const AmbulanteCarrinhoPage = () => {
 
   return (
     <div
-      className="min-h-[100svh] overflow-y-auto"
-      style={{ background: "#0B1B3E", padding: 24, paddingBottom: 120 }}
+      className="min-h-[100svh] overflow-y-auto p-6"
+      style={{ background: "#0B1B3E", paddingBottom: 180 }}
     >
       <Toast message={toast} />
 
@@ -442,10 +455,11 @@ const AmbulanteCarrinhoPage = () => {
         </p>
       </div>
 
-      {/* Confirm CTA */}
+      {/* Confirm CTA (posicionado acima da BottomNav z-[1500]) */}
       <div
-        className="fixed left-4 right-4 bottom-5 z-30"
-        style={{ maxWidth: 480, margin: "0 auto" }}
+        data-testid="ambulante-carrinho-submit-cta"
+        className="fixed left-4 right-4 bottom-[calc(4.5rem+env(safe-area-inset-bottom))] z-[1600]"
+        style={{ maxWidth: 480, margin: "0 auto", zIndex: 1600 }}
       >
         <button
           type="button"

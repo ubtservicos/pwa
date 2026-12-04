@@ -30,6 +30,7 @@ import {
 } from "lucide-react";
 import { useAdminToast } from "@/components/admin/AdminToast";
 import { supabase } from "@/lib/supabase";
+import { useAssociationPermissions } from "@/hooks/useAssociationPermissions";
 
 interface Fornecedor {
   id: string;
@@ -93,6 +94,8 @@ export default function AdminAmbulantesProdutosPage() {
   const toast = useAdminToast();
   const navigate = useNavigate();
   const { categoriaSlug } = useParams<{ categoriaSlug?: string }>();
+  const perms = useAssociationPermissions("ambulantes");
+  const isReadOnly = perms.isReadOnlyCollaborator;
 
   // Dados do backend
   const [fornecedores, setFornecedores] = useState<Fornecedor[]>([]);
@@ -725,14 +728,23 @@ export default function AdminAmbulantesProdutosPage() {
 
             {/* Ações Globais */}
             <div className="flex flex-wrap items-center gap-2.5">
-              <button
-                type="button"
-                onClick={() => setIsSupplierModalOpen(true)}
-                className="px-4 py-2 rounded-xl bg-[#18181B] border border-[#27272A] hover:border-[#0DB87E]/50 text-zinc-200 text-xs font-semibold flex items-center gap-2 transition-all hover:bg-[#27272A] cursor-pointer"
-              >
-                <Building2 size={15} className="text-[#00FF66]" />
-                <span>Gerenciar Marcas ({fornecedores.length})</span>
-              </button>
+              {isReadOnly ? (
+                <span
+                  data-testid="ambulantes-produtos-readonly-badge"
+                  className="px-3 py-1.5 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-300 text-xs font-bold"
+                >
+                  Modo Somente Leitura
+                </span>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setIsSupplierModalOpen(true)}
+                  className="px-4 py-2 rounded-xl bg-[#18181B] border border-[#27272A] hover:border-[#0DB87E]/50 text-zinc-200 text-xs font-semibold flex items-center gap-2 transition-all hover:bg-[#27272A] cursor-pointer"
+                >
+                  <Building2 size={15} className="text-[#00FF66]" />
+                  <span>Gerenciar Marcas ({fornecedores.length})</span>
+                </button>
+              )}
             </div>
           </div>
 
@@ -888,14 +900,23 @@ export default function AdminAmbulantesProdutosPage() {
             </div>
 
             <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={() => setIsSupplierModalOpen(true)}
-                className="px-3 py-2 rounded-xl bg-[#09090B] border border-[#27272A] text-zinc-300 hover:text-white text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer"
-              >
-                <Building2 size={14} className="text-[#00FF66]" />
-                <span>Marcas Parceiras</span>
-              </button>
+              {isReadOnly ? (
+                <span
+                  data-testid="ambulantes-produtos-readonly-badge"
+                  className="px-3 py-1.5 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-300 text-xs font-bold"
+                >
+                  Modo Somente Leitura
+                </span>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setIsSupplierModalOpen(true)}
+                  className="px-3 py-2 rounded-xl bg-[#09090B] border border-[#27272A] text-zinc-300 hover:text-white text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer"
+                >
+                  <Building2 size={14} className="text-[#00FF66]" />
+                  <span>Marcas Parceiras</span>
+                </button>
+              )}
             </div>
           </div>
 
@@ -971,26 +992,34 @@ export default function AdminAmbulantesProdutosPage() {
                 <span>Exportar XLSX</span>
               </button>
 
-              <label className="px-3 py-2 rounded-xl bg-[#09090B] border border-[#27272A] hover:border-[#0DB87E] text-zinc-300 hover:text-white text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer">
-                <Upload size={14} className="text-[#0DB87E]" />
-                <span>Importar XLSX</span>
-                <input
-                  type="file"
-                  ref={excelFileInputRef}
-                  accept=".xlsx,.xls,.csv"
-                  onChange={handleFileImportChange}
-                  className="hidden"
-                />
-              </label>
+              {!isReadOnly && (
+                <>
+                  <label
+                    data-testid="ambulantes-produtos-import-xlsx-btn"
+                    className="px-3 py-2 rounded-xl bg-[#09090B] border border-[#27272A] hover:border-[#0DB87E] text-zinc-300 hover:text-white text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer"
+                  >
+                    <Upload size={14} className="text-[#0DB87E]" />
+                    <span>Importar XLSX</span>
+                    <input
+                      type="file"
+                      ref={excelFileInputRef}
+                      accept=".xlsx,.xls,.csv"
+                      onChange={handleFileImportChange}
+                      className="hidden"
+                    />
+                  </label>
 
-              <button
-                type="button"
-                onClick={handleOpenAddProduct}
-                className="px-4 py-2 rounded-xl bg-[#0DB87E] hover:bg-[#00FF66] text-[#09090B] text-xs font-bold flex items-center justify-center gap-1.5 shadow-lg shadow-[#0DB87E]/20 transition-all active:scale-95 cursor-pointer shrink-0"
-              >
-                <Plus size={16} />
-                <span>Novo Produto em {selectedCategoria.nome}</span>
-              </button>
+                  <button
+                    type="button"
+                    data-testid="ambulantes-produtos-new-btn"
+                    onClick={handleOpenAddProduct}
+                    className="px-4 py-2 rounded-xl bg-[#0DB87E] hover:bg-[#00FF66] text-[#09090B] text-xs font-bold flex items-center justify-center gap-1.5 shadow-lg shadow-[#0DB87E]/20 transition-all active:scale-95 cursor-pointer shrink-0"
+                  >
+                    <Plus size={16} />
+                    <span>Novo Produto em {selectedCategoria.nome}</span>
+                  </button>
+                </>
+              )}
             </div>
           </div>
 
@@ -1082,8 +1111,11 @@ export default function AdminAmbulantesProdutosPage() {
                         <td className="p-3.5 text-center">
                           <button
                             type="button"
-                            onClick={() => handleToggleProductStatus(p)}
-                            className={`px-2.5 py-1 rounded-full text-[10px] font-extrabold uppercase tracking-wider border cursor-pointer transition-all ${
+                            disabled={isReadOnly}
+                            onClick={() => !isReadOnly && handleToggleProductStatus(p)}
+                            className={`px-2.5 py-1 rounded-full text-[10px] font-extrabold uppercase tracking-wider border transition-all ${
+                              isReadOnly ? "cursor-default opacity-80" : "cursor-pointer"
+                            } ${
                               p.ativo
                                 ? "bg-[#0DB87E]/15 text-[#00FF66] border-[#0DB87E]/30 hover:bg-[#0DB87E]/25"
                                 : "bg-zinc-800 text-zinc-400 border-zinc-700 hover:bg-zinc-700"
@@ -1093,24 +1125,28 @@ export default function AdminAmbulantesProdutosPage() {
                           </button>
                         </td>
                         <td className="p-3.5 text-right">
-                          <div className="flex items-center justify-end gap-1.5">
-                            <button
-                              type="button"
-                              onClick={() => handleOpenEditProduct(p)}
-                              className="w-7 h-7 rounded-lg bg-[#09090B] border border-[#27272A] flex items-center justify-center text-zinc-400 hover:text-white transition-colors cursor-pointer"
-                              title="Editar"
-                            >
-                              <Pencil size={13} />
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => handleDeleteProduct(p.id, p.nome_produto)}
-                              className="w-7 h-7 rounded-lg bg-red-950/30 border border-red-900/40 flex items-center justify-center text-red-400 hover:text-red-300 transition-colors cursor-pointer"
-                              title="Excluir"
-                            >
-                              <Trash2 size={13} />
-                            </button>
-                          </div>
+                          {isReadOnly ? (
+                            <span className="text-[10px] text-zinc-500 font-mono">Somente leitura</span>
+                          ) : (
+                            <div className="flex items-center justify-end gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() => handleOpenEditProduct(p)}
+                                className="w-7 h-7 rounded-lg bg-[#09090B] border border-[#27272A] flex items-center justify-center text-zinc-400 hover:text-white transition-colors cursor-pointer"
+                                title="Editar"
+                              >
+                                <Pencil size={13} />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleDeleteProduct(p.id, p.nome_produto)}
+                                className="w-7 h-7 rounded-lg bg-red-950/30 border border-red-900/40 flex items-center justify-center text-red-400 hover:text-red-300 transition-colors cursor-pointer"
+                                title="Excluir"
+                              >
+                                <Trash2 size={13} />
+                              </button>
+                            </div>
+                          )}
                         </td>
                       </tr>
                     );
@@ -1126,24 +1162,26 @@ export default function AdminAmbulantesProdutosPage() {
                         <p className="text-xs text-zinc-500 max-w-sm mx-auto">
                           Adicione produtos manualmente ou importe uma planilha XLSX do Google Sheets.
                         </p>
-                        <div className="pt-2 flex items-center justify-center gap-2">
-                          <button
-                            type="button"
-                            onClick={handleOpenAddProduct}
-                            className="px-3.5 py-2 rounded-xl bg-[#0DB87E] text-[#09090B] text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
-                          >
-                            <Plus size={14} />
-                            <span>Adicionar Manualmente</span>
-                          </button>
-                          <button
-                            type="button"
-                            onClick={handleDownloadTemplateXLSX}
-                            className="px-3.5 py-2 rounded-xl bg-[#18181B] border border-[#27272A] text-zinc-300 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer hover:border-[#0DB87E]"
-                          >
-                            <Download size={14} />
-                            <span>Baixar Modelo XLSX</span>
-                          </button>
-                        </div>
+                        {!isReadOnly && (
+                          <div className="pt-2 flex items-center justify-center gap-2">
+                            <button
+                              type="button"
+                              onClick={handleOpenAddProduct}
+                              className="px-3.5 py-2 rounded-xl bg-[#0DB87E] text-[#09090B] text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                            >
+                              <Plus size={14} />
+                              <span>Adicionar Manualmente</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={handleDownloadTemplateXLSX}
+                              className="px-3.5 py-2 rounded-xl bg-[#18181B] border border-[#27272A] text-zinc-300 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer hover:border-[#0DB87E]"
+                            >
+                              <Download size={14} />
+                              <span>Baixar Modelo XLSX</span>
+                            </button>
+                          </div>
+                        )}
                       </td>
                     </tr>
                   )}

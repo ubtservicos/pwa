@@ -223,16 +223,26 @@ export default function AmbulantesOnlinePage() {
     setToggling(true);
     try {
       const coords = nextOnline ? await getCurrentCoords() : null;
+      const rawMods = Array.isArray(profile.modalidades) ? profile.modalidades : [];
+      const hasEntrega = rawMods.some((m) => /entrega|delivery/i.test(String(m)));
+      const hasRetirada = rawMods.some((m) => /retirada|local/i.test(String(m)));
+      const canonicalModalidade =
+        hasEntrega && hasRetirada
+          ? "both"
+          : hasEntrega
+            ? "delivery"
+            : hasRetirada
+              ? "local_fixo"
+              : "both";
+
       const payload: Record<string, any> = {
         id: user.uid,
+        prestador_id: user.uid,
         is_online: nextOnline,
+        modalidade: canonicalModalidade,
         delivery_fee: Number(profile.delivery_fee ?? 0) || 0,
         praia_referencia: profile.praia_referencia || null,
         ponto_referencia: profile.ponto_referencia || null,
-        modalidades:
-          Array.isArray(profile.modalidades) && profile.modalidades.length > 0
-            ? profile.modalidades
-            : ["entrega", "retirada"],
         updated_at: new Date().toISOString(),
       };
       if (coords) {
@@ -333,8 +343,8 @@ export default function AmbulantesOnlinePage() {
 
   return (
     <div
-      className="min-h-[100svh] overflow-y-auto text-white"
-      style={{ background: "#0B1B3E", padding: 20, paddingBottom: 60 }}
+      className="min-h-[100svh] overflow-y-auto text-white p-5 pb-28"
+      style={{ background: "#0B1B3E" }}
     >
       <Toast message={toast} />
 

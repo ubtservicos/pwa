@@ -1033,3 +1033,25 @@ Na **Fase 3**, o motor financeiro e o webhook de liquidação consultarão `publ
   - **Login limpo (`src/pages/Login.tsx`):** removido o botão **"Receber link por SMS"** e o import órfão `MessageSquare`, mantendo apenas E-mail, Senha, "Esqueci minha senha", "Entrar", divisor "ou", **"Acessar com biometria"** e rodapé "Não tem conta? Cadastre-se".
   - **PWA Service Worker:** `CACHE_VERSION` atualizado para `ubt-v8-prod-20261204` (`public/sw.js`) e registro `/sw.js?v=20261204_v8` (`index.html`).
   - **Validação & Release (`v1.20.1-remove-login-sms-link`):** asserção explícita adicionada em `src/test/pwaWebauthnBiometrics.test.tsx`; `npx tsc --noEmit`, `npx vitest run --maxWorkers=4`, `npm run build` e varredura de segredos verdes; promovido via fast-forward `main` → `prod`.
+
+
+- **2026-12-04 (`v1.21.0-ambulantes-phase-a-critical-fixes-db-pix-rbac` — Vertical Ambulantes Fase A: Correções Críticas de Banco/RLS/Seed, Schema Real, PIX Cliente/Prestador, `z-index` Mobile e RBAC Admin):**
+  - **1. Migration Idempotente (`supabase/migrations/20261204220000_ambulantes_phase_a_rls_seed_and_integrity.sql`) aplicada e verificada ao vivo em Homologação (`xqujubbqcfqxkfczbidq`) e Produção (`bfqidoduceusbqlnrsol`):**
+    - Removida definitivamente a policy permissiva `Allow all ambulante_cardapios_padrao`; `public.ambulante_cardapios_padrao` agora possui `SELECT` público/autenticado e escrita restrita a `public.is_admin()`.
+    - Semeado catálogo canônico idempotente (`6` registros em `fornecedores_padrao` sem URLs de ambiente + `31` produtos em `produtos_padrao` com `ON CONFLICT DO NOTHING`) sincronizando Produção com Homologação (zero dados de usuários).
+    - Expandida a constraint `prestador_ambulante_tipo_estrutura_check` e atualizada a RPC `submit_ambulante_kyc` para aceitar `'outro'`.
+    - Tabelas legadas `ambulante_messages`, `ambulante_session_produtos` e `ambulante_pedidos` marcadas como `DEPRECATED` via `COMMENT ON TABLE` (não destrutivo).
+  - **2. Alinhamento 100% ao Schema Real (App + Admin):**
+    - `AmbulantesDiscoveryPage.tsx`, `AmbulantesCategoriaAmbulantesPage.tsx` e `AmbulanteCatalogPage.tsx`: consultas à tabela inexistente `categorias_ambulante` substituídas por `ambulante_cardapios_padrao`; `estoque_ambulante` alinhado para `id_ambulante`/`id_produto_padrao`; `produtos_padrao` alinhado para `nome_produto`/`imagem_url`/`categoria`.
+    - `ambulante_avaliacoes`: todos os 5 pontos de leitura/escrita (App + `AdminAmbulantesDashboardPage.tsx`) alinhados às colunas reais (`reviewer_id`, `reviewed_id`, `reviewer_role`, `rating`, `comment`), e Dashboard corrigido para `produtos_padrao.nome_produto`.
+    - `AmbulantesOnlinePage.tsx` e `PrestadorHome.tsx`: `upsert`/`insert` em `ambulante_sessions` passando `prestador_id: user.uid` e `modalidade` canônica (`delivery` / `local_fixo` / `both`).
+    - `AmbulanteCarrinhoPage.tsx`: erro no insert de `pedido_itens` agora reverte/cancela o pedido órfão em `pedidos`, exibe toast amigável e bloqueia navegação.
+    - `AmbulantePedidoPage.tsx` e `AmbulantesGerenciarPedidoPage.tsx`: leitura corrigida para `row.pix_copy_paste`.
+  - **3. Conserto Definitivo do PIX (`supabase/functions/payment-gateway/index.ts` deployada em Homologação e Produção):**
+    - Ação `create_ambulante_pix_charge` separa corretamente chamador **Cliente (`pedido.tomador_id === customerId`)** e **Prestador (`pedido.prestador_id === customerId`)**, validando `provider_id` contra `pedido.prestador_id` e mantendo bloqueio HTTP 403 para terceiros.
+    - `AmbulantesGerenciarPedidoPage.tsx` envia payload completo (`order_id`, `pedido_id`, `base_amount`, `amount`, `provider_id`).
+  - **4. Camadas `z-index` Mobile & RBAC Admin + SW v9:**
+    - CTAs fixos em `AmbulanteCatalogPage.tsx`, `AmbulanteCarrinhoPage.tsx` e `AmbulantesCatalogoPage.tsx` elevados para `z-[1600]` acima de `BottomNav (1500)`; `pb-28` aplicado em Discovery, Categoria e Online.
+    - Guard de `/admin/ambulantes/produtos` em `App.tsx` alinhado a `accessControl.ts` (liberando `associacao`/`associacao_lider`); `AdminAmbulantesProdutosPage.tsx` conectado a `useAssociationPermissions("ambulantes")` em Modo Somente Leitura para `colaborador`/`operator`; botão **Mensagem em Massa** oculto para read-only em `AdminAmbulantesAssociacaoPage.tsx`.
+    - Feature flag pública de Ambulantes preservada inalterada (`false` em Produção até Fase B); Service Worker atualizado para `ubt-v9-prod-20261204`.
+  - **Validação & Release (`v1.21.0-ambulantes-phase-a-critical-fixes-db-pix-rbac`):** nova suíte `src/test/ambulantesPhaseAFixes.test.tsx` (`4/4` PASS) + `ambulantesAppFlow.test.tsx` e `adminAmbulantesModule.test.tsx` alinhadas; `npx tsc --noEmit`, `npx vitest run --maxWorkers=4`, `npm run build` e varredura de segredos verdes; promovido via fast-forward `main` → `prod`.
