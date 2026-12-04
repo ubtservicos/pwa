@@ -53,6 +53,7 @@ import {
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { supabase } from "@/lib/supabase";
 import { toast } from "sonner";
+import { GpsAddressNumberModal } from "@/components/shared/GpsAddressNumberModal";
 import { validateGeofence } from "@/services/GeofenceService";
 import { trackEvent } from "@/services/AnalyticsService";
 import { logSystem } from "@/services/LoggingService";
@@ -1388,6 +1389,10 @@ const CarroTomadorPage = () => {
   );
 
   // Geolocation init
+  const [gpsConfirm, setGpsConfirm] = useState<{
+    coords: { lat: number; lng: number };
+    rawAddress: string;
+  } | null>(null);
   useEffect(() => {
     if (initOnce.current) return;
     initOnce.current = true;
@@ -2035,7 +2040,10 @@ const CarroTomadorPage = () => {
                 const c = { lat: pos.coords.latitude, lng: pos.coords.longitude };
                 setCenter(c);
                 const addr = await reverseGeocode(c.lat, c.lng);
-                setState({ origin: { ...c, address: addr || "Sua localização atual" } });
+                setGpsConfirm({
+                  coords: c,
+                  rawAddress: addr || "Ubatuba, SP",
+                });
               });
             }
           }}
@@ -2084,6 +2092,18 @@ const CarroTomadorPage = () => {
           chatError={carroChat.error}
         />
       )}
+
+      <GpsAddressNumberModal
+        isOpen={Boolean(gpsConfirm)}
+        initialAddress={gpsConfirm?.rawAddress || ""}
+        onClose={() => setGpsConfirm(null)}
+        onConfirm={(confirmed) => {
+          if (gpsConfirm) {
+            setState({ origin: { ...gpsConfirm.coords, address: confirmed.fullAddress } });
+          }
+          setGpsConfirm(null);
+        }}
+      />
 
       <style>{`
         @keyframes ubt-scale-in {

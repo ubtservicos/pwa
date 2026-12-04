@@ -21,7 +21,7 @@ import {
   Calendar,
   AlertTriangle
 } from "lucide-react";
-import { MATERIAIS_COCO, getMaterial, normalizeMaterialId } from "@/mocks/cocoMateriais";
+import { MATERIAIS_COCO, getMaterial, normalizeMaterialId, formatMaterialsLabel } from "@/mocks/cocoMateriais";
 import type { PontoColeta, CaminhaoCoco } from "@/mocks/cocoMock";
 import { getTruckIconUrl } from "@/utils/cocoIcons";
 import { TomadorMarker, ColetaMarker, CaminhaoMarker } from "@/lib/mapIcons";
@@ -33,6 +33,8 @@ import { useGeolocation } from "@/hooks/useGeolocation";
 import { validateGeofence } from "@/services/GeofenceService";
 import InAppNotificationBell, { sendInAppNotification } from "@/components/notifications/InAppNotificationBell";
 import CocoSmartBanner from "@/components/notifications/CocoSmartBanner";
+import { CocoCollectionWizardModal } from "@/components/coco/CocoCollectionWizardModal";
+import { GpsAddressNumberModal } from "@/components/shared/GpsAddressNumberModal";
 import { uploadCocoPontoPhoto, resolveCocoPontoPhotoUrl, stripHtmlToParagraphs } from "@/utils/cocoStorage";
 
 
@@ -88,13 +90,21 @@ const CocoPage = () => {
   const [activeTab, setActiveTab] = useState<Tab>("informar");
   const [endereco, setEndereco] = useState("");
   const [coordenadas, setCoordenadas] = useState<{ lat: number; lng: number } | null>(null);
-  const [materialSel, setMaterialSel] = useState<string | null>(null);
-  const [fotoSel, setFotoSel] = useState<string | null>(null);
+  const [materiaisSel, setMateriaisSel] = useState<string[]>([]);
+  const [embalagensSel, setEmbalagensSel] = useState<string[]>([]);
   const [fotoFile, setFotoFile] = useState<File | null>(null);
   const [fotoPreviewUrl, setFotoPreviewUrl] = useState<string | null>(null);
   const [uploadingPhoto, setUploadingPhoto] = useState(false);
-  const [quantidadeEstimada, setQuantidadeEstimada] = useState<string>("");
-  const [localArmazenamento, setLocalArmazenamento] = useState<string>("");
+  const [quantidadesSel, setQuantidadesSel] = useState<string[]>([]);
+  const [quantidadeExtra, setQuantidadeExtra] = useState<string>("");
+  const [localColeta, setLocalColeta] = useState<string>("");
+  const [localObservacao, setLocalObservacao] = useState<string>("");
+  const [isWizardOpen, setIsWizardOpen] = useState(false);
+  const [submittingPonto, setSubmittingPonto] = useState(false);
+  const [gpsConfirm, setGpsConfirm] = useState<{
+    coords: { lat: number; lng: number };
+    rawAddress: string;
+  } | null>(null);
   const [dicasMateriais, setDicasMateriais] = useState<Record<string, { titulo: string; conteudo_html: string }>>({});
   const [activeMaterialDica, setActiveMaterialDica] = useState<{ id: string; nome: string; emoji: string; cor: string; titulo?: string; html?: string } | null>(null);
   const [agendaBairros, setAgendaBairros] = useState<any[]>([]);
@@ -328,6 +338,23 @@ const CocoPage = () => {
     };
   }, [user.uid]);
 
+  const toggleInArray = (setter: React.Dispatch<React.SetStateAction<string[]>>, id: string) => {
+    setter((prev) => (prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]));
+  };
+
+  const handleSelectPhotoFile = (file: File | null) => {
+    setFotoFile(file);
+    if (file) {
+      try {
+        setFotoPreviewUrl(URL.createObjectURL(file));
+      } catch {
+        setFotoPreviewUrl(null);
+      }
+    } else {
+      setFotoPreviewUrl(null);
+    }
+  };
+
   const useGps = async () => {
     setLocatingGps(true);
     try {
@@ -354,12 +381,10 @@ const CocoPage = () => {
       flyMapTo(targetCoords.lat, targetCoords.lng, 16);
 
       const resolvedFullAddress = await reverseGeocode(targetCoords.lat, targetCoords.lng);
-      setEndereco(resolvedFullAddress || geoAddress || "");
-
-      // Mantém o input totalmente editável e foca para o Tomador ajustar o número ou ponto de referência
-      window.setTimeout(() => {
-        addressInputRef.current?.focus();
-      }, 100);
+      setGpsConfirm({
+        coords: targetCoords,
+        rawAddress: resolvedFullAddress || geoAddress || "Ubatuba, SP",
+      });
     } finally {
       setLocatingGps(false);
     }
@@ -386,8 +411,15 @@ const CocoPage = () => {
         : `Agendado: ${matchedBairroAgenda.dia_semana} (${matchedBairroAgenda.horario_inicio} às ${matchedBairroAgenda.horario_fim})`
       : "Aguardando rota";
 
+    const serializedMaterial = materiaisSel.length > 0 ? materiaisSel.join(", ") : "misto";
+    const serializedQuantidade =
+      [...quantidadesSel, quantidadeExtra.trim()].filter(Boolean).join(", ") || null;
+    const serializedLocal =
+      [localColeta, localObservacao.trim()].filter(Boolean).join(" — ") || null;
+
+    setSubmittingPonto(true);
     try {
-      let finalFotoUrl: string | null = fotoSel || null;
+      let finalFotoUrl: string | null = embalagensSel.length > 0 ? embalagensSel.join(", ") : null;
       if (fotoFile) {
         setUploadingPhoto(true);
         try {
@@ -404,10 +436,10 @@ const CocoPage = () => {
           lat,
           lng,
           address: endereco,
-          material: materialSel ?? "misto",
+          material: serializedMaterial,
           foto_url: finalFotoUrl,
-          quantidade_estimada: quantidadeEstimada || null,
-          local_armazenamento: localArmazenamento || null,
+          quantidade_estimada: serializedQuantidade,
+          local_armazenamento: serializedLocal,
           horario_previsto: horarioPrevisto,
           status: "aguardando"
         })
@@ -416,6 +448,7 @@ const CocoPage = () => {
 
       if (error) throw error;
       setPontoConfirmadoId(data.id);
+      setIsWizardOpen(false);
       setShowSuccess(true);
       fetchPontos();
 
@@ -430,18 +463,22 @@ const CocoPage = () => {
       );
     } catch (err: any) {
       alert("Erro ao salvar ponto no Supabase: " + err.message);
+    } finally {
+      setSubmittingPonto(false);
     }
   };
 
   const resetForm = () => {
     setShowSuccess(false);
     setEndereco("");
-    setMaterialSel(null);
-    setFotoSel(null);
+    setMateriaisSel([]);
+    setEmbalagensSel([]);
     setFotoFile(null);
     setFotoPreviewUrl(null);
-    setQuantidadeEstimada("");
-    setLocalArmazenamento("");
+    setQuantidadesSel([]);
+    setQuantidadeExtra("");
+    setLocalColeta("");
+    setLocalObservacao("");
     setCoordenadas(null);
   };
 
@@ -541,7 +578,7 @@ const CocoPage = () => {
                 </span>
                 <p className="text-sm font-semibold text-white truncate mt-0.5">{selectedPonto.address}</p>
                 <p className="text-xs text-zinc-400 mt-0.5">
-                  {getMaterial(selectedPonto.material).emoji} {getMaterial(selectedPonto.material).nome}
+                  {getMaterial(selectedPonto.material).emoji} {formatMaterialsLabel(selectedPonto.material)}
                   {selectedPonto.horarioPrevisto ? ` · ${selectedPonto.horarioPrevisto}` : ""}
                 </p>
                 {selectedPontoPhotoUrl && (
@@ -636,568 +673,122 @@ const CocoPage = () => {
         )}
 
         {/* Smart Scheduled Pickup Notification Banner */}
-        <CocoSmartBanner currentAddress={endereco} onCtaClick={() => setActiveTab("informar")} />
-
-        {/* Tabs */}
-        <div
-          style={{
-            display: "flex",
-            borderBottom: "1px solid rgba(255,255,255,0.10)",
-            marginBottom: 16,
+        <CocoSmartBanner
+          currentAddress={endereco}
+          onCtaClick={() => {
+            setActiveTab("informar");
+            setShowSuccess(false);
+            setIsWizardOpen(true);
           }}
+        />
+
+        {/* Tabs Padronizadas: ícone em cima, texto reduzido embaixo */}
+        <div
+          data-testid="coco-top-tabs"
+          className="grid grid-cols-3 border-b border-white/10 mb-4"
         >
           {(
             [
-              { key: "informar", label: "📍 Informar" },
-              { key: "acompanhar", label: "🗺️ Acompanhar" },
-              { key: "contribuir", label: "💚 Contribuir" },
+              { key: "informar", icon: "📍", label: "Informar" },
+              { key: "acompanhar", icon: "🗺️", label: "Acompanhar" },
+              { key: "contribuir", icon: "💚", label: "Contribuir" },
             ] as const
-          ).map((tab) => (
-            <button
-              key={tab.key}
-              onClick={() => setActiveTab(tab.key)}
-              style={{
-                flex: 1,
-                padding: "0 0 12px",
-                background: "none",
-                border: "none",
-                cursor: "pointer",
-                borderBottom: `2px solid ${activeTab === tab.key ? "#10B981" : "transparent"}`,
-                fontFamily: "Syne",
-                fontSize: 12,
-                letterSpacing: "0.08em",
-                textTransform: "uppercase",
-                fontWeight: activeTab === tab.key ? 700 : 500,
-                color: activeTab === tab.key ? "#10B981" : "rgba(255,255,255,0.48)",
-              }}
-            >
-              {tab.label}
-            </button>
-          ))}
+          ).map((tab) => {
+            const active = activeTab === tab.key;
+            return (
+              <button
+                key={tab.key}
+                type="button"
+                data-testid={`coco-tab-${tab.key}`}
+                onClick={() => setActiveTab(tab.key)}
+                className={`flex flex-col items-center justify-center gap-1 pb-2.5 pt-1 bg-transparent border-0 border-b-2 cursor-pointer transition-colors ${
+                  active
+                    ? "border-[#10B981] text-[#10B981]"
+                    : "border-transparent text-white/50 hover:text-white/80"
+                }`}
+              >
+                <span className="text-base leading-none" aria-hidden="true">
+                  {tab.icon}
+                </span>
+                <span className="font-display text-[10px] sm:text-xs font-bold tracking-wide uppercase whitespace-nowrap">
+                  {tab.label}
+                </span>
+              </button>
+            );
+          })}
         </div>
 
-        {/* INFORMAR TAB */}
+        {/* INFORMAR TAB — Apresentação limpa + abertura do Modal de 5 Etapas */}
         {activeTab === "informar" && (
           <div>
-            <h2 style={{ fontFamily: "Syne", fontSize: 16, fontWeight: 700, color: "white" }}>
-              Onde está seu reciclável?
-            </h2>
-            <p
-              style={{
-                fontFamily: "DM Sans",
-                fontSize: 13,
-                color: "rgba(255,255,255,0.55)",
-                marginTop: 4,
-              }}
-            >
-              Informe o local e ajude os caminhões a planejar a rota.
-            </p>
-
             {!showSuccess && (
-              <>
-                <div style={{ display: "flex", gap: 10, alignItems: "center", marginTop: 14 }}>
-                  <div
-                    style={{
-                      flex: 1,
-                      display: "flex",
-                      alignItems: "center",
-                      gap: 10,
-                      background: "#0B0F14",
-                      border: "1px solid rgba(16,185,129,0.35)",
-                      borderRadius: 12,
-                      height: 48,
-                      padding: "0 14px",
-                      boxShadow: "0 0 14px rgba(16,185,129,0.08)",
-                    }}
-                  >
-                    <MapPin size={16} color="#10B981" style={{ flexShrink: 0 }} />
-                    <input
-                      ref={addressInputRef}
-                      value={endereco}
-                      onChange={(e) => setEndereco(e.target.value)}
-                      placeholder="Rua, número, bairro — Ubatuba, SP"
-                      style={{
-                        flex: 1,
-                        minWidth: 0,
-                        background: "transparent",
-                        border: "none",
-                        outline: "none",
-                        fontFamily: "DM Sans",
-                        fontSize: 14,
-                        color: "#FFFFFF",
-                      }}
-                    />
-                  </div>
-                  <button
-                    type="button"
-                    onClick={useGps}
-                    disabled={locatingGps}
-                    aria-label="Usar GPS"
-                    title="Preencher endereço completo via GPS (editável)"
-                    style={{
-                      width: 44,
-                      height: 44,
-                      borderRadius: 12,
-                      background: "rgba(16,185,129,0.16)",
-                      border: "1px solid rgba(16,185,129,0.45)",
-                      boxShadow: "0 0 16px rgba(16,185,129,0.20)",
-                      cursor: locatingGps ? "wait" : "pointer",
-                      display: "flex",
-                      alignItems: "center",
-                      justifyContent: "center",
-                      flexShrink: 0,
-                    }}
-                  >
-                    <Crosshair size={19} color="#10B981" className={locatingGps ? "animate-spin" : ""} />
-                  </button>
-                </div>
-                <p style={{ fontFamily: "DM Sans", fontSize: 11, color: "rgba(167,243,208,0.75)", marginTop: 6 }}>
-                  {locatingGps
-                    ? "Buscando endereço completo pelo GPS..."
-                    : "Toque no alvo para preencher o endereço completo via GPS e ajuste o número ou referência se precisar."}
-                </p>
-
-                {/* 2. Tipo de material com Tooltip Educativo */}
-                <div style={{ marginTop: 16 }}>
-                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 8 }}>
-                    <p style={{ fontFamily: "DM Sans", fontSize: 12, color: "rgba(255,255,255,0.70)", fontWeight: 600 }}>
-                      Tipo de material reciclável (opcional)
-                    </p>
-                    <span style={{ fontSize: 11, color: "#0DB87E", fontFamily: "DM Sans" }}>
-                      Toque no ⓘ para ver o manual
-                    </span>
-                  </div>
-                  <div style={{ display: "grid", gridTemplateColumns: "repeat(4,1fr)", gap: 8 }}>
-                    {MATERIAIS_COCO.map((m) => {
-                      const sel = materialSel === m.id;
-                      const dica = dicasMateriais[m.id];
-                      return (
-                        <div
-                          key={m.id}
-                          style={{
-                            position: "relative",
-                            borderRadius: 12,
-                            border: "1.5px solid",
-                            borderColor: sel ? m.cor : "rgba(255,255,255,0.10)",
-                            background: sel ? `${m.cor}25` : "rgba(255,255,255,0.04)",
-                            transition: "all 0.2s",
-                          }}
-                        >
-                          <button
-                            type="button"
-                            onClick={() => setMaterialSel(sel ? null : m.id)}
-                            style={{
-                              width: "100%",
-                              padding: "10px 4px 8px",
-                              cursor: "pointer",
-                              background: "none",
-                              border: "none",
-                              display: "flex",
-                              flexDirection: "column",
-                              alignItems: "center",
-                              gap: 4,
-                            }}
-                          >
-                            <span style={{ fontSize: 22 }}>{m.emoji}</span>
-                            <span
-                              style={{
-                                fontFamily: "DM Sans",
-                                fontSize: 10,
-                                fontWeight: 600,
-                                color: sel ? m.cor : "rgba(255,255,255,0.75)",
-                                textAlign: "center",
-                                lineHeight: 1.2,
-                              }}
-                            >
-                              {m.nome.split("/")[0]}
-                            </span>
-                          </button>
-                          
-                          {/* Info Button for Educational Modal */}
-                          <button
-                            type="button"
-                            aria-label={`Dicas de descarte para ${m.nome}`}
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              setActiveMaterialDica({
-                                id: m.id,
-                                nome: m.nome,
-                                emoji: m.emoji,
-                                cor: m.cor,
-                                titulo: dica?.titulo || `Manual de Descarte: ${m.nome}`,
-                                html: dica?.conteudo_html || `<p>Separe o material limpo e seco para os caminhões da Côco & Cia.</p>`
-                              });
-                            }}
-                            style={{
-                              position: "absolute",
-                              top: 4,
-                              right: 4,
-                              width: 18,
-                              height: 18,
-                              borderRadius: 999,
-                              background: "rgba(255,255,255,0.12)",
-                              border: "none",
-                              color: "rgba(255,255,255,0.7)",
-                              fontSize: 10,
-                              fontWeight: "bold",
-                              display: "flex",
-                              alignItems: "center",
-                              justifyContent: "center",
-                              cursor: "pointer",
-                            }}
-                          >
-                            ⓘ
-                          </button>
-                        </div>
-                      );
-                    })}
-                  </div>
-                </div>
-
-                {/* 3. Quantidade Estimada de Resíduos (Novo Requisito) */}
-                <div style={{ marginTop: 16 }}>
-                  <label style={{ display: "block", fontFamily: "DM Sans", fontSize: 12, color: "rgba(255,255,255,0.70)", fontWeight: 600, marginBottom: 8 }}>
-                    Quantidade Aproximada
-                  </label>
-                  <div style={{ display: "grid", gridTemplateColumns: "repeat(2,1fr)", gap: 6, marginBottom: 8 }}>
-                    {[
-                      { id: "1 a 2 sacolas (pequeno)", label: "1 a 2 sacolas", desc: "Pequeno" },
-                      { id: "3 a 5 sacolas (médio)", label: "3 a 5 sacolas", desc: "Médio" },
-                      { id: "Volume grande (+5 sacolas)", label: "Grande volume", desc: "+5 sacolas" },
-                      { id: "Caixas / Fardos fechados", label: "Caixas / Fardos", desc: "Comércio" },
-                    ].map((item) => {
-                      const isSelected = quantidadeEstimada === item.id;
-                      return (
-                        <button
-                          key={item.id}
-                          type="button"
-                          onClick={() => setQuantidadeEstimada(isSelected ? "" : item.id)}
-                          style={{
-                            padding: "8px 10px",
-                            borderRadius: 10,
-                            background: isSelected ? "rgba(13,184,126,0.15)" : "rgba(255,255,255,0.04)",
-                            border: "1px solid",
-                            borderColor: isSelected ? "#0DB87E" : "rgba(255,255,255,0.10)",
-                            color: isSelected ? "#0DB87E" : "white",
-                            fontFamily: "DM Sans",
-                            fontSize: 12,
-                            textAlign: "left",
-                            cursor: "pointer",
-                            display: "flex",
-                            flexDirection: "column",
-                            gap: 2,
-                            transition: "all 0.2s"
-                          }}
-                        >
-                          <span style={{ fontWeight: 600 }}>{item.label}</span>
-                          <span style={{ fontSize: 10, color: isSelected ? "rgba(13,184,126,0.8)" : "rgba(255,255,255,0.4)" }}>{item.desc}</span>
-                        </button>
-                      );
-                    })}
-                  </div>
-                  <input
-                    type="text"
-                    value={quantidadeEstimada}
-                    onChange={(e) => setQuantidadeEstimada(e.target.value)}
-                    placeholder="Ou especifique o volume (ex: 2 bombonas de 20L)"
-                    style={{
-                      width: "100%",
-                      padding: "10px 14px",
-                      borderRadius: 10,
-                      background: "rgba(255,255,255,0.04)",
-                      border: "1px solid rgba(255,255,255,0.10)",
-                      outline: "none",
-                      color: "white",
-                      fontSize: 13,
-                      fontFamily: "DM Sans"
-                    }}
-                  />
-                </div>
-
-                {/* 4. Local de Armazenamento (Novo Requisito) */}
-                <div style={{ marginTop: 16 }}>
-                  <label style={{ display: "block", fontFamily: "DM Sans", fontSize: 12, color: "rgba(255,255,255,0.70)", fontWeight: 600, marginBottom: 8 }}>
-                    Onde o material estará guardado?
-                  </label>
-                  <div style={{ display: "grid", gridTemplateColumns: "repeat(2,1fr)", gap: 6, marginBottom: 8 }}>
-                    {[
-                      { id: "Na calçada / lixeira externa", label: "Calçada / Lixeira", desc: "Acesso livre" },
-                      { id: "Na portaria / condomínio", label: "Portaria / Prédio", desc: "Identificado" },
-                      { id: "Garagem / Quintal visível", label: "Garagem / Quintal", desc: "Chamar no portão" },
-                      { id: "Quiosque / Ponto de Praia", label: "Quiosque / Praia", desc: "Orla marítima" },
-                    ].map((item) => {
-                      const isSelected = localArmazenamento === item.id;
-                      return (
-                        <button
-                          key={item.id}
-                          type="button"
-                          onClick={() => setLocalArmazenamento(isSelected ? "" : item.id)}
-                          style={{
-                            padding: "8px 10px",
-                            borderRadius: 10,
-                            background: isSelected ? "rgba(13,184,126,0.15)" : "rgba(255,255,255,0.04)",
-                            border: "1px solid",
-                            borderColor: isSelected ? "#0DB87E" : "rgba(255,255,255,0.10)",
-                            color: isSelected ? "#0DB87E" : "white",
-                            fontFamily: "DM Sans",
-                            fontSize: 12,
-                            textAlign: "left",
-                            cursor: "pointer",
-                            display: "flex",
-                            flexDirection: "column",
-                            gap: 2,
-                            transition: "all 0.2s"
-                          }}
-                        >
-                          <span style={{ fontWeight: 600 }}>{item.label}</span>
-                          <span style={{ fontSize: 10, color: isSelected ? "rgba(13,184,126,0.8)" : "rgba(255,255,255,0.4)" }}>{item.desc}</span>
-                        </button>
-                      );
-                    })}
-                  </div>
-                  <input
-                    type="text"
-                    value={localArmazenamento}
-                    onChange={(e) => setLocalArmazenamento(e.target.value)}
-                    placeholder="Ponto de referência (ex: Ao lado do portão preto)"
-                    style={{
-                      width: "100%",
-                      padding: "10px 14px",
-                      borderRadius: 10,
-                      background: "rgba(255,255,255,0.04)",
-                      border: "1px solid rgba(255,255,255,0.10)",
-                      outline: "none",
-                      color: "white",
-                      fontSize: 13,
-                      fontFamily: "DM Sans"
-                    }}
-                  />
-                </div>
-
-                {/* 5. Foto da Embalagem / Sacola (Exposição Direta sem Drag/Slide) */}
-                <div style={{ marginTop: 16 }}>
-                  <label style={{ display: "block", fontFamily: "DM Sans", fontSize: 12, color: "rgba(255,255,255,0.70)", fontWeight: 600, marginBottom: 8 }}>
-                    Foto ou Tipo de Embalagem (opcional)
-                  </label>
-                  
-                  <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
-                    {/* Botão Direto de Câmera / Upload (Storage privado coco-pontos) */}
-                    <label
-                      style={{
-                        gridColumn: "span 2",
-                        borderRadius: 12,
-                        padding: "12px 16px",
-                        background: fotoFile ? "rgba(13,184,126,0.20)" : "rgba(255,255,255,0.06)",
-                        border: "1.5px dashed",
-                        borderColor: fotoFile ? "#0DB87E" : "rgba(255,255,255,0.20)",
-                        color: "white",
-                        fontFamily: "DM Sans",
-                        fontSize: 13,
-                        fontWeight: 600,
-                        display: "flex",
-                        alignItems: "center",
-                        justifyContent: "center",
-                        gap: 8,
-                        cursor: "pointer",
-                        transition: "all 0.2s"
-                      }}
-                    >
-                      <Camera size={18} color="#0DB87E" />
-                      <span>
-                        {uploadingPhoto
-                          ? "Enviando foto..."
-                          : fotoFile
-                            ? `Foto selecionada: ${fotoFile.name}`
-                            : "Tirar Foto com a Câmera"}
-                      </span>
-                      <input
-                        type="file"
-                        accept="image/*"
-                        capture="environment"
-                        onChange={(e) => {
-                          const file = e.target.files?.[0];
-                          if (file) {
-                            setFotoFile(file);
-                            setFotoSel(null);
-                            try {
-                              setFotoPreviewUrl(URL.createObjectURL(file));
-                            } catch {
-                              setFotoPreviewUrl(null);
-                            }
-                          }
-                        }}
-                        style={{ display: "none" }}
-                      />
-                    </label>
-                    {fotoPreviewUrl && (
-                      <div style={{ gridColumn: "span 2", position: "relative" }}>
-                        <img
-                          src={fotoPreviewUrl}
-                          alt="Prévia da foto selecionada"
-                          style={{
-                            width: "100%",
-                            maxHeight: 140,
-                            objectFit: "cover",
-                            borderRadius: 10,
-                            border: "1px solid rgba(13,184,126,0.35)",
-                          }}
-                        />
-                      </div>
-                    )}
-
-                    {/* Presets Rápidos de Embalagem */}
-                    {[
-                      { id: "preset_saco_verde", label: "Saco Verde", emoji: "🟢" },
-                      { id: "preset_caixa_papelao", label: "Caixa Papelão", emoji: "📦" },
-                      { id: "preset_caixote_plastico", label: "Caixote Plástico", emoji: "🗑️" },
-                      { id: "preset_sacola_comum", label: "Sacola Comum", emoji: "🛍️" },
-                    ].map((p) => {
-                      const sel = fotoSel === p.id;
-                      return (
-                        <button
-                          key={p.id}
-                          type="button"
-                          onClick={() => {
-                            setFotoFile(null);
-                            setFotoPreviewUrl(null);
-                            setFotoSel(sel ? null : p.id);
-                          }}
-                          style={{
-                            borderRadius: 10,
-                            padding: "8px 12px",
-                            background: sel ? "rgba(13,184,126,0.15)" : "rgba(255,255,255,0.04)",
-                            border: "1px solid",
-                            borderColor: sel ? "#0DB87E" : "rgba(255,255,255,0.10)",
-                            color: "white",
-                            fontFamily: "DM Sans",
-                            fontSize: 12,
-                            display: "flex",
-                            alignItems: "center",
-                            gap: 6,
-                            cursor: "pointer",
-                            transition: "all 0.2s"
-                          }}
-                        >
-                          <span>{p.emoji}</span>
-                          <span>{p.label}</span>
-                        </button>
-                      );
-                    })}
-                  </div>
-
-                  {fotoSel && (
-                    <div style={{ marginTop: 10, display: "flex", alignItems: "center", gap: 10, background: "rgba(13,184,126,0.08)", padding: "8px 12px", borderRadius: 10 }}>
-                      {fotoSel.startsWith("preset_") ? (
-                        <span style={{ fontSize: 13, color: "#0DB87E", fontFamily: "DM Sans" }}>
-                          Identificado como: <strong>{
-                            fotoSel === "preset_saco_verde" ? "Saco Verde 🟢" :
-                            fotoSel === "preset_caixa_papelao" ? "Caixa Papelão 📦" :
-                            fotoSel === "preset_caixote_plastico" ? "Caixote Plástico 🗑️" : "Sacola Comum 🛍️"
-                          }</strong>
-                        </span>
-                      ) : (
-                        <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                          <img src={fotoSel} alt="Preview" style={{ width: 36, height: 36, borderRadius: 8, objectFit: "cover", border: "1px solid rgba(255,255,255,0.2)" }} />
-                          <span style={{ fontSize: 12, color: "#0DB87E", fontFamily: "DM Sans", fontWeight: 600 }}>Foto anexada com sucesso!</span>
-                        </div>
-                      )}
-                      <button
-                        type="button"
-                        onClick={() => setFotoSel(null)}
-                        style={{
-                          background: "none",
-                          border: "none",
-                          color: "#E84040",
-                          fontSize: 12,
-                          fontFamily: "DM Sans",
-                          cursor: "pointer",
-                          marginLeft: "auto",
-                          fontWeight: 600
-                        }}
-                      >
-                        Remover
-                      </button>
+              <div className="space-y-4">
+                <div className="rounded-2xl bg-[#121215]/90 border border-emerald-500/30 p-4 space-y-3">
+                  <div className="flex items-start gap-3">
+                    <div className="w-10 h-10 rounded-xl bg-[#00E676]/15 border border-[#00E676]/35 flex items-center justify-center shrink-0 text-[#00E676]">
+                      <MapPin className="w-5 h-5" />
                     </div>
-                  )}
-                </div>
+                    <div className="min-w-0 flex-1">
+                      <h2 className="font-display text-base font-extrabold text-white m-0">
+                        Onde está seu reciclável?
+                      </h2>
+                      <p className="text-xs text-zinc-400 mt-1 mb-0 leading-relaxed">
+                        Informe os materiais, quantidade, local, embalagem e endereço em 5 passos rápidos para os caminhões planejarem a rota.
+                      </p>
+                    </div>
+                  </div>
 
-                {/* Trava Geográfica de Bairros (Req 5) */}
-                {matchedBairroAgenda && (
-                  <div
-                    style={{
-                      marginTop: 14,
-                      padding: "12px 14px",
-                      borderRadius: 12,
-                      background: isBairroHoje ? "rgba(13,184,126,0.12)" : "rgba(245,166,35,0.12)",
-                      border: "1px solid",
-                      borderColor: isBairroHoje ? "rgba(13,184,126,0.30)" : "rgba(245,166,35,0.30)",
-                      display: "flex",
-                      gap: 10,
-                      alignItems: "center"
-                    }}
-                  >
-                    {isBairroHoje ? (
-                      <CheckCircle size={20} color="#0DB87E" style={{ flexShrink: 0 }} />
-                    ) : (
-                      <Calendar size={20} color="#F5A623" style={{ flexShrink: 0 }} />
-                    )}
+                  {matchedBairroAgenda && (
                     <div
-                      style={{
-                        fontFamily: "DM Sans",
-                        fontSize: 12,
-                        color: isBairroHoje ? "#0DB87E" : "#F5A623",
-                        lineHeight: 1.4
-                      }}
+                      className={`p-3 rounded-xl border flex items-center gap-2.5 text-xs ${
+                        isBairroHoje
+                          ? "bg-emerald-500/10 border-emerald-500/30 text-emerald-300"
+                          : "bg-amber-500/10 border-amber-500/30 text-amber-300"
+                      }`}
                     >
                       {isBairroHoje ? (
-                        <>
-                          <strong>Rota Ativa Hoje!</strong> O caminhão da Côco & Cia atende <strong>{matchedBairroAgenda.bairro_nome}</strong> hoje ({matchedBairroAgenda.horario_inicio} às {matchedBairroAgenda.horario_fim}).
-                        </>
+                        <CheckCircle size={16} className="shrink-0" />
                       ) : (
-                        <>
-                          <strong>Aviso de Rota:</strong> O caminhão passa em <strong>{matchedBairroAgenda.bairro_nome}</strong> às <strong>{matchedBairroAgenda.dia_semana}s</strong> ({matchedBairroAgenda.horario_inicio} às {matchedBairroAgenda.horario_fim}). Seu resíduo será <strong>agendado</strong> para a próxima data.
-                        </>
+                        <Calendar size={16} className="shrink-0" />
                       )}
+                      <span>
+                        {isBairroHoje
+                          ? `Rota ativa hoje em ${matchedBairroAgenda.bairro_nome} (${matchedBairroAgenda.horario_inicio} às ${matchedBairroAgenda.horario_fim}).`
+                          : `Próxima coleta em ${matchedBairroAgenda.bairro_nome}: ${matchedBairroAgenda.dia_semana} (${matchedBairroAgenda.horario_inicio} às ${matchedBairroAgenda.horario_fim}).`}
+                      </span>
+                    </div>
+                  )}
+
+                  <button
+                    type="button"
+                    data-testid="coco-open-wizard-btn"
+                    onClick={() => setIsWizardOpen(true)}
+                    className="w-full min-h-[48px] px-5 py-3.5 rounded-2xl bg-[#00E676] hover:bg-[#00d36b] text-[#09090B] font-display text-xs sm:text-sm font-extrabold uppercase tracking-wide flex items-center justify-center gap-2 cursor-pointer border-0 transition-colors"
+                  >
+                    <MapPin className="w-4 h-4 shrink-0" />
+                    <span>Informar Reciclável / Marcar Ponto</span>
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-2 gap-2.5 text-xs">
+                  <div className="rounded-xl bg-white/[0.03] border border-white/10 p-3">
+                    <div className="text-[10px] font-mono uppercase tracking-wider text-zinc-500">
+                      Caminhões Online
+                    </div>
+                    <div className="font-display text-lg font-extrabold text-[#00E676] mt-0.5">
+                      {onlineCount}
                     </div>
                   </div>
-                )}
-
-                <button
-                  onClick={confirmarPonto}
-                  disabled={!endereco}
-                  style={{
-                    marginTop: 14,
-                    width: "100%",
-                    minHeight: 48,
-                    borderRadius: 999,
-                    border: "none",
-                    cursor: endereco ? "pointer" : "not-allowed",
-                    background: matchedBairroAgenda && !isBairroHoje ? "#F5A623" : "#0DB87E",
-                    color: matchedBairroAgenda && !isBairroHoje ? "#0B0F14" : "white",
-                    fontFamily: "Syne",
-                    fontSize: 15,
-                    fontWeight: 700,
-                    opacity: endereco ? 1 : 0.5,
-                    display: "flex",
-                    alignItems: "center",
-                    justifyContent: "center",
-                    gap: 8,
-                    transition: "all 0.2s"
-                  }}
-                >
-                  {matchedBairroAgenda && !isBairroHoje ? (
-                    <>
-                      <Calendar size={18} />
-                      <span>Agendar Coleta ({matchedBairroAgenda.dia_semana})</span>
-                    </>
-                  ) : (
-                    <>
-                      <Check size={18} />
-                      <span>Confirmar Ponto de Descarte</span>
-                    </>
-                  )}
-                </button>
-              </>
+                  <div className="rounded-xl bg-white/[0.03] border border-white/10 p-3">
+                    <div className="text-[10px] font-mono uppercase tracking-wider text-zinc-500">
+                      Seus Pontos Ativos
+                    </div>
+                    <div className="font-display text-lg font-extrabold text-white mt-0.5">
+                      {aguardandoCount}
+                    </div>
+                  </div>
+                </div>
+              </div>
             )}
 
             {showSuccess && (
@@ -2080,7 +1671,9 @@ const CocoPage = () => {
             <button
               type="button"
               onClick={() => {
-                setMaterialSel(activeMaterialDica.id);
+                setMateriaisSel((prev) =>
+                  prev.includes(activeMaterialDica.id) ? prev : [...prev, activeMaterialDica.id],
+                );
                 setActiveMaterialDica(null);
               }}
               style={{
@@ -2101,6 +1694,52 @@ const CocoPage = () => {
           </div>
         </div>
       )}
+
+      {/* Modal de 5 Etapas Clicáveis com Multi-Seleção */}
+      <CocoCollectionWizardModal
+        isOpen={isWizardOpen}
+        onClose={() => setIsWizardOpen(false)}
+        materiaisSel={materiaisSel}
+        onToggleMaterial={(id) => toggleInArray(setMateriaisSel, id)}
+        dicasMateriais={dicasMateriais}
+        onOpenMaterialDica={(dica) => setActiveMaterialDica(dica)}
+        quantidadesSel={quantidadesSel}
+        onToggleQuantidade={(id) => toggleInArray(setQuantidadesSel, id)}
+        quantidadeExtra={quantidadeExtra}
+        onChangeQuantidadeExtra={setQuantidadeExtra}
+        localColeta={localColeta}
+        onChangeLocalColeta={setLocalColeta}
+        localObservacao={localObservacao}
+        onChangeLocalObservacao={setLocalObservacao}
+        embalagensSel={embalagensSel}
+        onToggleEmbalagem={(id) => toggleInArray(setEmbalagensSel, id)}
+        fotoFile={fotoFile}
+        fotoPreviewUrl={fotoPreviewUrl}
+        uploadingPhoto={uploadingPhoto}
+        onSelectPhotoFile={handleSelectPhotoFile}
+        endereco={endereco}
+        onChangeEndereco={setEndereco}
+        locatingGps={locatingGps}
+        onRequestGps={() => void useGps()}
+        matchedBairroAgenda={matchedBairroAgenda}
+        isBairroHoje={isBairroHoje}
+        submitting={submittingPonto}
+        onSubmit={() => void confirmarPonto()}
+      />
+
+      {/* Modal Compartilhado de Confirmação de Rua & Número via GPS */}
+      <GpsAddressNumberModal
+        isOpen={Boolean(gpsConfirm)}
+        initialAddress={gpsConfirm?.rawAddress || ""}
+        onClose={() => setGpsConfirm(null)}
+        onConfirm={(confirmed) => {
+          if (gpsConfirm) {
+            setCoordenadas(gpsConfirm.coords);
+          }
+          setEndereco(confirmed.fullAddress);
+          setGpsConfirm(null);
+        }}
+      />
 
       <style>{`
         @keyframes ubt-fadeIn {

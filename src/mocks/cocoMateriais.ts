@@ -27,6 +27,16 @@ export const normalizeMaterialId = (id?: string | null): string => {
 };
 
 export const getMaterial = (id?: string | null): MaterialCoco => {
-  const norm = normalizeMaterialId(id);
+  const first = String(id || "").split(",")[0]?.trim();
+  const norm = normalizeMaterialId(first);
   return MATERIAIS_COCO.find((m) => m.id === norm) ?? MATERIAIS_COCO[MATERIAIS_COCO.length - 1];
+};
+
+export const formatMaterialsLabel = (raw?: string | null): string => {
+  const parts = String(raw || "")
+    .split(",")
+    .map((p) => p.trim())
+    .filter(Boolean);
+  if (parts.length === 0) return getMaterial("misto").nome;
+  return parts.map((p) => getMaterial(p).nome.split("/")[0].trim()).join(", ");
 };

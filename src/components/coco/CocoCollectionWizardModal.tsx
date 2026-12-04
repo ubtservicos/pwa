@@ -1,0 +1,699 @@
+import React, { useState, useEffect } from "react";
+import {
+  Calendar,
+  Camera,
+  Check,
+  CheckCircle,
+  ChevronLeft,
+  ChevronRight,
+  Crosshair,
+  Loader2,
+  MapPin,
+  Package,
+  X,
+} from "lucide-react";
+import { MATERIAIS_COCO, getMaterial } from "@/mocks/cocoMateriais";
+
+export const QUANTIDADE_OPTIONS = [
+  { id: "1 a 2 sacolas (pequeno)", label: "1 a 2 sacolas", desc: "Pequeno" },
+  { id: "3 a 5 sacolas (médio)", label: "3 a 5 sacolas", desc: "Médio" },
+  { id: "Volume grande (+5 sacolas)", label: "Grande volume", desc: "+5 sacolas" },
+  { id: "Caixas / Fardos fechados", label: "Caixas / Fardos", desc: "Comércio" },
+] as const;
+
+export const LOCAL_COLETA_OPTIONS = [
+  { id: "Na calçada / frente de casa", label: "Na calçada / frente de casa", desc: "Acesso livre" },
+  { id: "No portão / garagem", label: "No portão / garagem", desc: "Chamar no portão" },
+  { id: "Portaria / condomínio", label: "Portaria / condomínio", desc: "Identificado" },
+  { id: "Comércio / estabelecimento", label: "Comércio / estabelecimento", desc: "Ponto comercial" },
+  { id: "Quiosque / ponto de praia", label: "Quiosque / ponto de praia", desc: "Orla marítima" },
+  { id: "Outro local", label: "Outro local", desc: "Informe abaixo" },
+] as const;
+
+export const EMBALAGEM_OPTIONS = [
+  { id: "preset_saco_verde", label: "Saco Verde", emoji: "🟢" },
+  { id: "preset_caixa_papelao", label: "Caixa Papelão", emoji: "📦" },
+  { id: "preset_caixote_plastico", label: "Caixote Plástico", emoji: "🗑️" },
+  { id: "preset_sacola_comum", label: "Sacola Comum", emoji: "🛍️" },
+] as const;
+
+const STEPS = [
+  { num: 1, short: "Material", title: "1. Tipo de material reciclável" },
+  { num: 2, short: "Quantidade", title: "2. Quantidade de materiais" },
+  { num: 3, short: "Local", title: "3. Local da coleta" },
+  { num: 4, short: "Embalagem", title: "4. Foto ou tipo da embalagem" },
+  { num: 5, short: "Endereço", title: "5. Endereço para coleta" },
+] as const;
+
+export interface CocoCollectionWizardModalProps {
+  isOpen: boolean;
+  onClose: () => void;
+  materiaisSel: string[];
+  onToggleMaterial: (id: string) => void;
+  dicasMateriais: Record<string, { titulo: string; conteudo_html: string }>;
+  onOpenMaterialDica: (dica: {
+    id: string;
+    nome: string;
+    emoji: string;
+    cor: string;
+    titulo: string;
+    html: string;
+  }) => void;
+  quantidadesSel: string[];
+  onToggleQuantidade: (id: string) => void;
+  quantidadeExtra: string;
+  onChangeQuantidadeExtra: (val: string) => void;
+  localColeta: string;
+  onChangeLocalColeta: (val: string) => void;
+  localObservacao: string;
+  onChangeLocalObservacao: (val: string) => void;
+  embalagensSel: string[];
+  onToggleEmbalagem: (id: string) => void;
+  fotoFile: File | null;
+  fotoPreviewUrl: string | null;
+  uploadingPhoto: boolean;
+  onSelectPhotoFile: (file: File | null) => void;
+  endereco: string;
+  onChangeEndereco: (val: string) => void;
+  locatingGps: boolean;
+  onRequestGps: () => void;
+  matchedBairroAgenda: any | null;
+  isBairroHoje: boolean;
+  submitting: boolean;
+  onSubmit: () => void;
+}
+
+export function CocoCollectionWizardModal({
+  isOpen,
+  onClose,
+  materiaisSel,
+  onToggleMaterial,
+  dicasMateriais,
+  onOpenMaterialDica,
+  quantidadesSel,
+  onToggleQuantidade,
+  quantidadeExtra,
+  onChangeQuantidadeExtra,
+  localColeta,
+  onChangeLocalColeta,
+  localObservacao,
+  onChangeLocalObservacao,
+  embalagensSel,
+  onToggleEmbalagem,
+  fotoFile,
+  fotoPreviewUrl,
+  uploadingPhoto,
+  onSelectPhotoFile,
+  endereco,
+  onChangeEndereco,
+  locatingGps,
+  onRequestGps,
+  matchedBairroAgenda,
+  isBairroHoje,
+  submitting,
+  onSubmit,
+}: CocoCollectionWizardModalProps) {
+  const [step, setStep] = useState<number>(1);
+
+  useEffect(() => {
+    if (isOpen) {
+      setStep(1);
+    }
+  }, [isOpen]);
+
+  if (!isOpen) return null;
+
+  const isStepComplete = (num: number): boolean => {
+    switch (num) {
+      case 1:
+        return materiaisSel.length > 0;
+      case 2:
+        return quantidadesSel.length > 0 || quantidadeExtra.trim().length > 0;
+      case 3:
+        return localColeta.trim().length > 0 || localObservacao.trim().length > 0;
+      case 4:
+        return Boolean(fotoFile) || embalagensSel.length > 0;
+      case 5:
+        return endereco.trim().length > 0;
+      default:
+        return false;
+    }
+  };
+
+  const currentStepMeta = STEPS[step - 1];
+
+  const embalagemLabelById = (id: string) => {
+    const found = EMBALAGEM_OPTIONS.find((e) => e.id === id);
+    return found ? `${found.emoji} ${found.label}` : id;
+  };
+
+  const finalCtaLabel = matchedBairroAgenda
+    ? isBairroHoje
+      ? "Confirmar Coleta (Hoje)"
+      : `Agendar Coleta (${matchedBairroAgenda.dia_semana})`
+    : "Confirmar Coleta";
+
+  return (
+    <div
+      data-testid="coco-wizard-modal"
+      className="fixed inset-0 z-[1500] flex items-end sm:items-center justify-center bg-black/80 backdrop-blur-sm sm:p-4"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Agendar coleta seletiva em 5 etapas"
+    >
+      <div className="w-full max-w-lg max-h-[92svh] flex flex-col rounded-t-3xl sm:rounded-3xl bg-[#121215] border border-emerald-500/35 shadow-2xl overflow-hidden text-zinc-100">
+        {/* Top Header + 5 Clickable Steps */}
+        <div className="px-5 pt-4 pb-3 border-b border-zinc-800 bg-[#09090B]/80 shrink-0">
+          <div className="flex items-center justify-between gap-2 mb-3">
+            <div>
+              <span className="text-[10px] font-mono uppercase tracking-widest text-[#00E676] font-bold">
+                Coleta Seletiva · Etapa {step} de 5
+              </span>
+              <h2 className="font-display text-base font-extrabold text-white m-0 mt-0.5">
+                {currentStepMeta.title}
+              </h2>
+            </div>
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Fechar modal de coleta"
+              className="w-8 h-8 rounded-xl bg-zinc-900 border border-zinc-800 text-zinc-400 hover:text-white flex items-center justify-center cursor-pointer"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+
+          {/* Clickable 5-step progress bar */}
+          <div className="grid grid-cols-5 gap-1.5" role="tablist" aria-label="Etapas da coleta">
+            {STEPS.map((s) => {
+              const active = step === s.num;
+              const done = isStepComplete(s.num);
+              return (
+                <button
+                  key={s.num}
+                  type="button"
+                  role="tab"
+                  aria-selected={active}
+                  data-testid={`coco-wizard-step-${s.num}`}
+                  onClick={() => setStep(s.num)}
+                  className={`flex flex-col items-center justify-center gap-1 py-1.5 px-1 rounded-xl border transition-all cursor-pointer ${
+                    active
+                      ? "bg-[#00E676]/15 border-[#00E676] text-[#00E676]"
+                      : done
+                        ? "bg-emerald-950/40 border-emerald-500/40 text-emerald-300"
+                        : "bg-[#09090B] border-zinc-800 text-zinc-400 hover:border-zinc-700"
+                  }`}
+                >
+                  <span
+                    className={`w-5 h-5 rounded-full text-[10px] font-extrabold flex items-center justify-center ${
+                      active
+                        ? "bg-[#00E676] text-[#09090B]"
+                        : done
+                          ? "bg-emerald-500/25 text-[#00E676]"
+                          : "bg-zinc-800 text-zinc-400"
+                    }`}
+                  >
+                    {done && !active ? <Check className="w-3 h-3 stroke-[3]" /> : s.num}
+                  </span>
+                  <span className="text-[9px] sm:text-[10px] font-bold uppercase tracking-tight leading-none truncate max-w-full">
+                    {s.short}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* Scrollable Step Body */}
+        <div className="flex-1 overflow-y-auto px-5 py-4 space-y-4">
+          {/* STEP 1: Tipo de material reciclável (MULTI-SELEÇÃO) */}
+          {step === 1 && (
+            <div data-testid="coco-wizard-panel-1" className="space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <p className="text-xs text-zinc-400 m-0">
+                  Selecione <strong className="text-zinc-200">um ou mais</strong> tipos de material:
+                </p>
+                <span
+                  data-testid="coco-materiais-count"
+                  className="text-[11px] font-mono font-bold text-[#00E676]"
+                >
+                  {materiaisSel.length} selecionado{materiaisSel.length === 1 ? "" : "s"}
+                </span>
+              </div>
+
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                {MATERIAIS_COCO.map((m) => {
+                  const sel = materiaisSel.includes(m.id);
+                  const dica = dicasMateriais[m.id];
+                  return (
+                    <div
+                      key={m.id}
+                      className={`relative rounded-2xl border transition-all ${
+                        sel
+                          ? "bg-[#00E676]/15 border-[#00E676] shadow-[0_0_12px_rgba(0,230,118,0.18)]"
+                          : "bg-[#09090B] border-zinc-800 hover:border-zinc-700"
+                      }`}
+                    >
+                      <button
+                        type="button"
+                        data-testid={`coco-material-opt-${m.id}`}
+                        onClick={() => onToggleMaterial(m.id)}
+                        className="w-full py-3 px-2 bg-transparent border-0 flex flex-col items-center gap-1.5 cursor-pointer"
+                      >
+                        <span className="text-2xl leading-none">{m.emoji}</span>
+                        <span
+                          className={`text-[11px] font-bold text-center leading-tight ${
+                            sel ? "text-[#00E676]" : "text-zinc-200"
+                          }`}
+                        >
+                          {m.nome.split("/")[0].trim()}
+                        </span>
+                      </button>
+
+                      {/* Info icon (i) preserved */}
+                      <button
+                        type="button"
+                        aria-label={`Dicas de descarte para ${m.nome}`}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onOpenMaterialDica({
+                            id: m.id,
+                            nome: m.nome,
+                            emoji: m.emoji,
+                            cor: m.cor,
+                            titulo: dica?.titulo || `Manual de Descarte: ${m.nome}`,
+                            html:
+                              dica?.conteudo_html ||
+                              "<p>Separe o material limpo e seco para os caminhões da Coleta Seletiva.</p>",
+                          });
+                        }}
+                        className="absolute top-1.5 right-1.5 w-5 h-5 rounded-full bg-zinc-800/90 text-zinc-300 hover:text-white text-[10px] font-bold flex items-center justify-center border-0 cursor-pointer"
+                      >
+                        ⓘ
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+
+              <p className="text-[11px] text-zinc-500 m-0">
+                Toque no ícone ⓘ em qualquer material para abrir o manual de descarte.
+              </p>
+            </div>
+          )}
+
+          {/* STEP 2: Quantidade de materiais (MULTI-SELEÇÃO) */}
+          {step === 2 && (
+            <div data-testid="coco-wizard-panel-2" className="space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <p className="text-xs text-zinc-400 m-0">
+                  Selecione <strong className="text-zinc-200">uma ou mais</strong> quantidades aproximadas:
+                </p>
+                <span
+                  data-testid="coco-quantidades-count"
+                  className="text-[11px] font-mono font-bold text-[#00E676]"
+                >
+                  {quantidadesSel.length} selecionada{quantidadesSel.length === 1 ? "" : "s"}
+                </span>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2.5">
+                {QUANTIDADE_OPTIONS.map((item) => {
+                  const sel = quantidadesSel.includes(item.id);
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      data-testid={`coco-qty-opt-${item.id}`}
+                      onClick={() => onToggleQuantidade(item.id)}
+                      className={`p-3 rounded-2xl border text-left transition-all cursor-pointer flex flex-col gap-1 ${
+                        sel
+                          ? "bg-[#00E676]/15 border-[#00E676] text-[#00E676]"
+                          : "bg-[#09090B] border-zinc-800 text-zinc-100 hover:border-zinc-700"
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-1">
+                        <span className="text-xs font-extrabold">{item.label}</span>
+                        {sel && <Check className="w-3.5 h-3.5 shrink-0" />}
+                      </div>
+                      <span className={`text-[11px] ${sel ? "text-emerald-300" : "text-zinc-500"}`}>
+                        {item.desc}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div>
+                <label className="block text-[11px] uppercase tracking-wider font-bold text-zinc-400 mb-1.5">
+                  Detalhe adicional de volume (opcional)
+                </label>
+                <input
+                  type="text"
+                  value={quantidadeExtra}
+                  onChange={(e) => onChangeQuantidadeExtra(e.target.value)}
+                  placeholder="Ex.: 2 bombonas de 20L, 3 caixas grandes"
+                  className="w-full h-10 rounded-xl bg-[#09090B] border border-zinc-800 focus:border-[#00E676] px-3 text-sm text-white placeholder-zinc-600 outline-none"
+                />
+              </div>
+            </div>
+          )}
+
+          {/* STEP 3: Local da coleta */}
+          {step === 3 && (
+            <div data-testid="coco-wizard-panel-3" className="space-y-3">
+              <p className="text-xs text-zinc-400 m-0">
+                Onde o material estará posicionado para o coletor encontrar com segurança?
+              </p>
+
+              <div className="grid grid-cols-2 gap-2.5">
+                {LOCAL_COLETA_OPTIONS.map((item) => {
+                  const sel = localColeta === item.id;
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      data-testid={`coco-local-opt-${item.id}`}
+                      onClick={() => onChangeLocalColeta(sel ? "" : item.id)}
+                      className={`p-3 rounded-2xl border text-left transition-all cursor-pointer flex flex-col gap-1 ${
+                        sel
+                          ? "bg-[#00E676]/15 border-[#00E676] text-[#00E676]"
+                          : "bg-[#09090B] border-zinc-800 text-zinc-100 hover:border-zinc-700"
+                      }`}
+                    >
+                      <span className="text-xs font-extrabold leading-snug">{item.label}</span>
+                      <span className={`text-[11px] ${sel ? "text-emerald-300" : "text-zinc-500"}`}>
+                        {item.desc}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div>
+                <label className="block text-[11px] uppercase tracking-wider font-bold text-zinc-400 mb-1.5">
+                  Observação / Ponto de referência (opcional)
+                </label>
+                <input
+                  type="text"
+                  value={localObservacao}
+                  onChange={(e) => onChangeLocalObservacao(e.target.value)}
+                  placeholder="Ex.: Ao lado do portão preto, falar com zelador"
+                  className="w-full h-10 rounded-xl bg-[#09090B] border border-zinc-800 focus:border-[#00E676] px-3 text-sm text-white placeholder-zinc-600 outline-none"
+                />
+              </div>
+            </div>
+          )}
+
+          {/* STEP 4: Foto ou tipo da embalagem (MULTI-SELEÇÃO) */}
+          {step === 4 && (
+            <div data-testid="coco-wizard-panel-4" className="space-y-3.5">
+              <p className="text-xs text-zinc-400 m-0">
+                Tire uma foto e/ou selecione <strong className="text-zinc-200">um ou mais</strong> tipos de embalagem:
+              </p>
+
+              <label
+                className={`w-full rounded-2xl py-3.5 px-4 border-2 border-dashed flex items-center justify-center gap-2 text-xs font-bold cursor-pointer transition-colors ${
+                  fotoFile
+                    ? "bg-[#00E676]/15 border-[#00E676] text-[#00E676]"
+                    : "bg-[#09090B] border-zinc-700 hover:border-[#00E676]/60 text-zinc-200"
+                }`}
+              >
+                <Camera className="w-4 h-4 text-[#00E676]" />
+                <span>
+                  {uploadingPhoto
+                    ? "Enviando foto..."
+                    : fotoFile
+                      ? `Foto selecionada: ${fotoFile.name}`
+                      : "Tirar Foto com a Câmera"}
+                </span>
+                <input
+                  type="file"
+                  accept="image/*"
+                  capture="environment"
+                  onChange={(e) => {
+                    const file = e.target.files?.[0] || null;
+                    if (file) onSelectPhotoFile(file);
+                  }}
+                  className="hidden"
+                />
+              </label>
+
+              {fotoPreviewUrl && (
+                <div className="relative rounded-2xl overflow-hidden border border-[#00E676]/40">
+                  <img
+                    src={fotoPreviewUrl}
+                    alt="Prévia da foto selecionada"
+                    className="w-full max-h-36 object-cover"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => onSelectPhotoFile(null)}
+                    className="absolute top-2 right-2 px-2.5 py-1 rounded-lg bg-black/80 text-red-400 text-[11px] font-bold border border-red-500/40 cursor-pointer"
+                  >
+                    Remover foto
+                  </button>
+                </div>
+              )}
+
+              <div className="grid grid-cols-2 gap-2">
+                {EMBALAGEM_OPTIONS.map((p) => {
+                  const sel = embalagensSel.includes(p.id);
+                  return (
+                    <button
+                      key={p.id}
+                      type="button"
+                      data-testid={`coco-embalagem-opt-${p.id}`}
+                      onClick={() => onToggleEmbalagem(p.id)}
+                      className={`p-3 rounded-2xl border flex items-center justify-between gap-2 text-xs font-bold cursor-pointer transition-all ${
+                        sel
+                          ? "bg-[#00E676]/15 border-[#00E676] text-[#00E676]"
+                          : "bg-[#09090B] border-zinc-800 text-zinc-200 hover:border-zinc-700"
+                      }`}
+                    >
+                      <span className="inline-flex items-center gap-1.5">
+                        <span>{p.emoji}</span>
+                        <span>{p.label}</span>
+                      </span>
+                      {sel && <Check className="w-3.5 h-3.5 shrink-0" />}
+                    </button>
+                  );
+                })}
+              </div>
+
+              {embalagensSel.length > 0 && (
+                <div className="flex flex-wrap gap-1.5 pt-1">
+                  {embalagensSel.map((id) => (
+                    <span
+                      key={id}
+                      data-testid={`coco-embalagem-chip-${id}`}
+                      className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#00E676]/15 border border-[#00E676]/40 text-[11px] font-bold text-[#00E676]"
+                    >
+                      <span>{embalagemLabelById(id)}</span>
+                      <button
+                        type="button"
+                        aria-label={`Remover ${id}`}
+                        onClick={() => onToggleEmbalagem(id)}
+                        className="bg-transparent border-0 text-emerald-300 hover:text-white cursor-pointer p-0 leading-none"
+                      >
+                        ×
+                      </button>
+                    </span>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* STEP 5: Endereço para coleta & Confirmação */}
+          {step === 5 && (
+            <div data-testid="coco-wizard-panel-5" className="space-y-4">
+              <div>
+                <label className="block text-[11px] uppercase tracking-wider font-bold text-zinc-400 mb-1.5">
+                  Endereço completo para coleta *
+                </label>
+                <div className="flex items-center gap-2">
+                  <div className="flex-1 flex items-center gap-2 rounded-xl bg-[#09090B] border border-emerald-500/40 focus-within:border-[#00E676] px-3 h-12">
+                    <MapPin className="w-4 h-4 text-[#00E676] shrink-0" />
+                    <input
+                      data-testid="coco-wizard-address-input"
+                      type="text"
+                      value={endereco}
+                      onChange={(e) => onChangeEndereco(e.target.value)}
+                      placeholder="Rua, número, bairro — Ubatuba, SP"
+                      className="flex-1 min-w-0 bg-transparent border-0 outline-none text-sm text-white placeholder-zinc-600"
+                    />
+                  </div>
+                  <button
+                    type="button"
+                    data-testid="coco-wizard-gps-btn"
+                    onClick={onRequestGps}
+                    disabled={locatingGps}
+                    aria-label="Usar GPS"
+                    title="Identificar rua pelo GPS e confirmar número"
+                    className="w-12 h-12 rounded-xl bg-[#00E676]/15 border border-[#00E676]/50 hover:bg-[#00E676]/25 text-[#00E676] flex items-center justify-center shrink-0 cursor-pointer disabled:opacity-60"
+                  >
+                    <Crosshair className={`w-5 h-5 ${locatingGps ? "animate-spin" : ""}`} />
+                  </button>
+                </div>
+                <p className="text-[11px] text-emerald-300/80 mt-1.5 mb-0">
+                  {locatingGps
+                    ? "Localizando sua rua via GPS..."
+                    : "Toque no alvo para localizar a rua via GPS e confirmar o número."}
+                </p>
+              </div>
+
+              {/* Aviso de Rota Automático */}
+              {matchedBairroAgenda && (
+                <div
+                  className={`p-3 rounded-2xl border flex items-start gap-2.5 text-xs leading-relaxed ${
+                    isBairroHoje
+                      ? "bg-emerald-500/10 border-emerald-500/35 text-emerald-300"
+                      : "bg-amber-500/10 border-amber-500/35 text-amber-300"
+                  }`}
+                >
+                  {isBairroHoje ? (
+                    <CheckCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                  ) : (
+                    <Calendar className="w-4 h-4 shrink-0 mt-0.5" />
+                  )}
+                  <div>
+                    {isBairroHoje ? (
+                      <>
+                        <strong>Rota Ativa Hoje!</strong> Coleta em{" "}
+                        <strong>{matchedBairroAgenda.bairro_nome}</strong> hoje (
+                        {matchedBairroAgenda.horario_inicio} às {matchedBairroAgenda.horario_fim}).
+                      </>
+                    ) : (
+                      <>
+                        <strong>Aviso de Rota:</strong> O caminhão passa em{" "}
+                        <strong>{matchedBairroAgenda.bairro_nome}</strong> às{" "}
+                        <strong>{matchedBairroAgenda.dia_semana}s</strong> (
+                        {matchedBairroAgenda.horario_inicio} às {matchedBairroAgenda.horario_fim}).
+                      </>
+                    )}
+                  </div>
+                </div>
+              )}
+
+              {/* Resumo compacto dos 4 passos anteriores com atalho de edição */}
+              <div className="rounded-2xl bg-[#09090B] border border-zinc-800 p-3.5 space-y-2 text-xs">
+                <div className="text-[10px] font-mono uppercase tracking-wider text-zinc-500 font-bold flex items-center gap-1.5">
+                  <Package className="w-3.5 h-3.5 text-[#00E676]" />
+                  Resumo do descarte
+                </div>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-zinc-400">
+                    <strong className="text-zinc-200">Materiais:</strong>{" "}
+                    {materiaisSel.length > 0
+                      ? materiaisSel.map((id) => getMaterial(id).nome.split("/")[0].trim()).join(", ")
+                      : "Misto (padrão)"}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setStep(1)}
+                    className="text-[11px] font-bold text-[#00E676] bg-transparent border-0 cursor-pointer shrink-0"
+                  >
+                    Editar
+                  </button>
+                </div>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-zinc-400">
+                    <strong className="text-zinc-200">Quantidade:</strong>{" "}
+                    {[...quantidadesSel, quantidadeExtra.trim()].filter(Boolean).join(", ") || "Não informada"}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setStep(2)}
+                    className="text-[11px] font-bold text-[#00E676] bg-transparent border-0 cursor-pointer shrink-0"
+                  >
+                    Editar
+                  </button>
+                </div>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-zinc-400">
+                    <strong className="text-zinc-200">Local:</strong>{" "}
+                    {[localColeta, localObservacao.trim()].filter(Boolean).join(" — ") || "Não informado"}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setStep(3)}
+                    className="text-[11px] font-bold text-[#00E676] bg-transparent border-0 cursor-pointer shrink-0"
+                  >
+                    Editar
+                  </button>
+                </div>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-zinc-400">
+                    <strong className="text-zinc-200">Embalagem:</strong>{" "}
+                    {[
+                      fotoFile ? `Foto (${fotoFile.name})` : null,
+                      ...embalagensSel.map(embalagemLabelById),
+                    ]
+                      .filter(Boolean)
+                      .join(", ") || "Não informada"}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setStep(4)}
+                    className="text-[11px] font-bold text-[#00E676] bg-transparent border-0 cursor-pointer shrink-0"
+                  >
+                    Editar
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
+        </div>
+
+        {/* Footer Navigation */}
+        <div className="px-5 py-4 border-t border-zinc-800 bg-[#09090B]/90 flex items-center justify-between gap-3 shrink-0 pb-[max(1rem,env(safe-area-inset-bottom))]">
+          {step > 1 ? (
+            <button
+              type="button"
+              data-testid="coco-wizard-prev-btn"
+              onClick={() => setStep((s) => Math.max(1, s - 1))}
+              className="h-11 px-4 rounded-xl bg-zinc-900 border border-zinc-700 hover:border-zinc-500 text-zinc-200 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+            >
+              <ChevronLeft className="w-4 h-4" />
+              Voltar
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={onClose}
+              className="h-11 px-4 rounded-xl bg-zinc-900 border border-zinc-800 text-zinc-400 hover:text-zinc-200 text-xs font-bold cursor-pointer"
+            >
+              Fechar
+            </button>
+          )}
+
+          {step < 5 ? (
+            <button
+              type="button"
+              data-testid="coco-wizard-next-btn"
+              onClick={() => setStep((s) => Math.min(5, s + 1))}
+              className="flex-1 h-11 px-5 rounded-xl bg-[#00E676] hover:bg-[#00d36b] text-[#09090B] font-display text-xs font-extrabold uppercase tracking-wider inline-flex items-center justify-center gap-1.5 cursor-pointer border-0"
+            >
+              <span>Próximo</span>
+              <ChevronRight className="w-4 h-4" />
+            </button>
+          ) : (
+            <button
+              type="button"
+              data-testid="coco-wizard-submit-btn"
+              disabled={!endereco.trim() || submitting || uploadingPhoto}
+              onClick={onSubmit}
+              className="flex-1 h-11 px-5 rounded-xl bg-[#00E676] hover:bg-[#00d36b] text-[#09090B] font-display text-xs font-extrabold uppercase tracking-wider inline-flex items-center justify-center gap-2 cursor-pointer border-0 disabled:opacity-45"
+            >
+              {(submitting || uploadingPhoto) && <Loader2 className="w-4 h-4 animate-spin" />}
+              <span>{finalCtaLabel}</span>
+            </button>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+export default CocoCollectionWizardModal;

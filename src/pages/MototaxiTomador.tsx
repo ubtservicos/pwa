@@ -40,6 +40,7 @@ import { searchAddressesWithSessionToken, getPlaceDetails, createAutocompleteSes
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { supabase } from "@/lib/supabase";
 import { toast } from "sonner";
+import { GpsAddressNumberModal } from "@/components/shared/GpsAddressNumberModal";
 import { validateGeofence } from "@/services/GeofenceService";
 import { trackEvent } from "@/services/AnalyticsService";
 import { logSystem } from "@/services/LoggingService";
@@ -1294,6 +1295,10 @@ const MototaxiTomadorPage = () => {
     };
   }, []);
   const initOnce = useRef(false);
+  const [gpsConfirm, setGpsConfirm] = useState<{
+    coords: { lat: number; lng: number };
+    rawAddress: string;
+  } | null>(null);
   const mototaxiChat = useMototaxiQuickMessages(state.rideId, "tomador", (message) => {
     setIncomingMessage({ text: message.text, sender: "Motorista" });
   });
@@ -2074,7 +2079,10 @@ const MototaxiTomadorPage = () => {
                 const c = { lat: pos.coords.latitude, lng: pos.coords.longitude };
                 setCenter(c);
                 const addr = await reverseGeocode(c.lat, c.lng);
-                setState({ origin: { ...c, address: addr || "Sua localização atual" } });
+                setGpsConfirm({
+                  coords: c,
+                  rawAddress: addr || "Ubatuba, SP",
+                });
               });
             }
           }}
@@ -2125,6 +2133,18 @@ const MototaxiTomadorPage = () => {
           chatError={mototaxiChat.error}
         />
       )}
+
+      <GpsAddressNumberModal
+        isOpen={Boolean(gpsConfirm)}
+        initialAddress={gpsConfirm?.rawAddress || ""}
+        onClose={() => setGpsConfirm(null)}
+        onConfirm={(confirmed) => {
+          if (gpsConfirm) {
+            setState({ origin: { ...gpsConfirm.coords, address: confirmed.fullAddress } });
+          }
+          setGpsConfirm(null);
+        }}
+      />
 
       <style>{`
         @keyframes ubt-pulse {
