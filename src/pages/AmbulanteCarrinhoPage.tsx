@@ -10,6 +10,8 @@ import {
   Minus,
   Trash2,
   ShieldCheck,
+  Waves,
+  Trees,
 } from "lucide-react";
 import { useAmbulantePedido } from "@/contexts/AmbulantePedidoContext";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
@@ -20,6 +22,13 @@ import {
   formatDeliveryFeeLabel,
   isDeliveryModalidade,
 } from "@/components/ambulantes/AmbulanteTrustBadges";
+import {
+  BEACH_SAND_ZONE_OPTIONS,
+  encodeDeliveryReferenceWithZone,
+  type BeachSandZone,
+} from "@/lib/ambulantesCatalog";
+import { CheckoutPriceTransparencyCard } from "@/components/Payment/CheckoutPriceTransparencyCard";
+import { useCheckoutFeeConfig } from "@/hooks/useCheckoutFeeConfig";
 import GpsAddressNumberModal, {
   type GpsConfirmedAddress,
 } from "@/components/shared/GpsAddressNumberModal";
@@ -44,8 +53,10 @@ const AmbulanteCarrinhoPage = () => {
   );
   const [address, setAddress] = useState(state.tomadorAddress || "");
   const [coords, setCoords] = useState<{ lat: number; lng: number }>(UBATUBA_CENTER);
+  const [sandZone, setSandZone] = useState<BeachSandZone | null>(null);
   const [referencia, setReferencia] = useState("");
   const [submitting, setSubmitting] = useState(false);
+  const { creditCardFeePercent } = useCheckoutFeeConfig();
   const [locatingGps, setLocatingGps] = useState(false);
   const [gpsModalOpen, setGpsModalOpen] = useState(false);
   const [gpsInitialAddress, setGpsInitialAddress] = useState("");
@@ -184,6 +195,10 @@ const AmbulanteCarrinhoPage = () => {
       showToast("Ambulante não identificado. Volte ao cardápio.");
       return;
     }
+    if (!sandZone) {
+      showToast("Selecione sua posição na faixa de areia (Beira-mar ou Orla / Entrada da praia).");
+      return;
+    }
     if (modalidade === "entrega" && !address.trim()) {
       showToast("Informe o endereço ou ponto na praia para entrega.");
       return;
@@ -191,6 +206,7 @@ const AmbulanteCarrinhoPage = () => {
 
     setSubmitting(true);
     try {
+      const encodedDeliveryRef = encodeDeliveryReferenceWithZone(sandZone, referencia);
       const snapshotPayload = state.prestadorSnapshot || {
         prestador_id: prestadorId,
         nome_comercial: state.prestadorInfo?.nome || "Ambulante UBT",
@@ -217,8 +233,7 @@ const AmbulanteCarrinhoPage = () => {
           delivery_address: modalidade === "entrega" ? address.trim() : null,
           delivery_lat: modalidade === "entrega" ? coords.lat : null,
           delivery_lng: modalidade === "entrega" ? coords.lng : null,
-          delivery_referencia:
-            modalidade === "entrega" && referencia.trim() ? referencia.trim() : null,
+          delivery_referencia: encodedDeliveryRef,
           prestador_snapshot: snapshotPayload,
         })
         .select("id")
@@ -345,6 +360,74 @@ const AmbulanteCarrinhoPage = () => {
         </div>
       </section>
 
+      {/* Seletor obrigatório: Posição do Tomador na Faixa de Areia */}
+      <section
+        data-testid="sand-zone-selector"
+        className="mt-4 rounded-2xl p-4 space-y-3"
+        style={{
+          background: "rgba(255,255,255,0.06)",
+          border: sandZone
+            ? "1.5px solid rgba(0,230,118,0.45)"
+            : "1.5px solid rgba(245,166,35,0.45)",
+        }}
+      >
+        <div>
+          <p className="font-sans text-[12px] font-bold text-white uppercase tracking-wider m-0">
+            Onde você está na faixa de areia? <span className="text-[#00E676]">*</span>
+          </p>
+          <p className="font-sans text-[11px] text-white/65 mt-1 leading-snug m-0">
+            Em praias lotadas, o encontro acontece no corredor da beira-mar ou na entrada da praia, conforme o trajeto do ambulante.
+          </p>
+        </div>
+
+        <div className="grid grid-cols-2 gap-2.5">
+          {BEACH_SAND_ZONE_OPTIONS.map((opt) => {
+            const active = sandZone === opt.value;
+            const Icon = opt.value === "beira_mar" ? Waves : Trees;
+            return (
+              <button
+                key={opt.value}
+                type="button"
+                data-testid={`sand-zone-${opt.value}`}
+                aria-pressed={active}
+                onClick={() => setSandZone(opt.value)}
+                className="rounded-2xl p-3 text-left transition-all cursor-pointer"
+                style={{
+                  background: active ? "rgba(0,230,118,0.16)" : "rgba(255,255,255,0.04)",
+                  border: `1.5px solid ${active ? "#00E676" : "rgba(255,255,255,0.12)"}`,
+                }}
+              >
+                <Icon size={18} color={active ? "#00E676" : "rgba(255,255,255,0.65)"} />
+                <p className="font-display text-[13px] font-extrabold text-white mt-2 m-0 leading-snug">
+                  {opt.label}
+                </p>
+                <p className="font-sans text-[11px] text-white/60 mt-0.5 m-0 leading-snug">
+                  {opt.shortDesc}
+                </p>
+              </button>
+            );
+          })}
+        </div>
+
+        <div>
+          <label className="font-sans text-[12px] text-white/70 block mb-1">
+            Ponto de referência visual (opcional)
+          </label>
+          <input
+            type="text"
+            data-testid="ambulante-carrinho-ref-input"
+            value={referencia}
+            onChange={(e) => setReferencia(e.target.value)}
+            placeholder="Ex.: Guarda-sol azul, próximo ao quiosque 4"
+            className="w-full rounded-xl px-3.5 py-2.5 font-sans text-[13px] text-white placeholder:text-white/40 outline-none"
+            style={{
+              background: "rgba(255,255,255,0.07)",
+              border: "1px solid rgba(255,255,255,0.12)",
+            }}
+          />
+        </div>
+      </section>
+
       {/* Delivery Address or Pickup Point */}
       {modalidade === "entrega" ? (
         <section
@@ -354,7 +437,7 @@ const AmbulanteCarrinhoPage = () => {
           <div>
             <label className="font-sans text-[12px] font-semibold text-white/75 flex items-center gap-1.5 mb-1.5">
               <MapPin size={14} color="#0DB87E" />
-              Onde você está?
+              Praia / Endereço de entrega
             </label>
             <div className="flex items-center gap-2">
               <input
@@ -381,22 +464,6 @@ const AmbulanteCarrinhoPage = () => {
                 <Crosshair size={18} className={locatingGps ? "animate-spin" : ""} />
               </button>
             </div>
-          </div>
-          <div>
-            <label className="font-sans text-[12px] text-white/60 block mb-1">
-              Ponto de referência (guarda-sol, quiosque, camisa...)
-            </label>
-            <input
-              type="text"
-              value={referencia}
-              onChange={(e) => setReferencia(e.target.value)}
-              placeholder="Ex: Guarda-sol azul perto do quiosque do Zé"
-              className="w-full rounded-xl px-3.5 py-2.5 font-sans text-[13px] text-white placeholder:text-white/40 outline-none"
-              style={{
-                background: "rgba(255,255,255,0.07)",
-                border: "1px solid rgba(255,255,255,0.12)",
-              }}
-            />
           </div>
         </section>
       ) : (
@@ -493,9 +560,17 @@ const AmbulanteCarrinhoPage = () => {
           </span>
         </div>
         <div className="pt-2 border-t border-white/10 flex justify-between font-display text-[17px] font-extrabold text-white">
-          <span>Total</span>
+          <span>Valor base do pedido</span>
           <span className="text-[#0DB87E]">R$ {total.toFixed(2).replace(".", ",")}</span>
         </div>
+
+        {/* Transparência total de taxas PIX vs. Cartão de Crédito antes de confirmar */}
+        <CheckoutPriceTransparencyCard
+          baseAmount={total}
+          selectedMethod={null}
+          creditCardFeePercent={creditCardFeePercent}
+          className="mt-2"
+        />
       </section>
 
       {/* Pay at end notice */}
@@ -505,8 +580,7 @@ const AmbulanteCarrinhoPage = () => {
       >
         <ShieldCheck size={18} color="#0DB87E" className="shrink-0 mt-0.5" />
         <p className="font-sans text-[12px] text-white/80 leading-relaxed">
-          <strong>Pagamento somente ao final:</strong> você paga por PIX ou Cartão no app apenas
-          quando seu pedido estiver pronto ou entregue.
+          <strong>Pagamento transparente no app:</strong> no PIX (QR Code / Copia e Cola) não há acréscimo; no Cartão de Crédito, a taxa da operadora é exibida antes do pagamento.
         </p>
       </div>
 

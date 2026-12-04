@@ -109,7 +109,7 @@ const OVERRIDE_ENV_MAP: Record<VerticalKey, string> = {
 
 /**
  * Indica se uma vertical está habilitada no ambiente atual.
- * - Produção: `diaristas` e `ambulantes` => `false`; `mototaxi`, `carros` e `coco_cia` => `true`.
+ * - Produção: `diaristas` => `false` ("Em breve"); `ambulantes`, `mototaxi`, `carros` e `coco_cia` => `true`.
  * - Homologação / Dev: todas => `true`.
  * - Override opcional via `VITE_ENABLE_CARROS`, `VITE_ENABLE_DIARISTAS`, `VITE_ENABLE_AMBULANTES`.
  */
@@ -127,12 +127,26 @@ export function isVerticalEnabled(
   if (rawOverride === "false" || rawOverride === "0") return false;
 
   if (isProductionEnv(ctx)) {
-    if (vertical === "diaristas" || vertical === "ambulantes") {
+    if (vertical === "diaristas") {
       return false;
     }
   }
 
   return true;
+}
+
+/**
+ * Ordenação determinística em dois blocos para grids/listas de categorias profissionais:
+ * 1º bloco: categorias ativas em ordem alfabética (A → Z, pt-BR)
+ * 2º bloco: categorias "Em breve" em ordem alfabética (A → Z, pt-BR)
+ */
+export function sortVerticalItems<T extends { label: string; available: boolean }>(items: T[]): T[] {
+  return [...items].sort((a, b) => {
+    if (a.available !== b.available) {
+      return a.available ? -1 : 1;
+    }
+    return a.label.localeCompare(b.label, "pt-BR", { sensitivity: "base" });
+  });
 }
 
 /**

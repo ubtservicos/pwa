@@ -22,7 +22,9 @@ import { useAmbulanteQuickMessages } from "@/hooks/useAmbulanteQuickMessages";
 import CheckoutUniversal from "@/components/Payment/CheckoutUniversal";
 import { CheckoutPriceTransparencyCard } from "@/components/Payment/CheckoutPriceTransparencyCard";
 import { useCheckoutFeeConfig } from "@/hooks/useCheckoutFeeConfig";
-import { calculateCheckoutBreakdown } from "@/lib/checkoutPricing";
+import { calculateCheckoutBreakdown, formatFeePercentBR } from "@/lib/checkoutPricing";
+import { parseDeliveryReferenceZone } from "@/lib/ambulantesCatalog";
+import { formatBRL } from "@/utils/ride";
 import AmbulanteTrustBadges, { isDeliveryModalidade } from "@/components/ambulantes/AmbulanteTrustBadges";
 import Toast from "@/components/auth/Toast";
 import { useSimpleToast } from "@/hooks/useToast2";
@@ -543,6 +545,40 @@ const AmbulantePedidoPage = () => {
         )}
       </section>
 
+      {/* Badge de Posição na Faixa de Areia (Beira-mar / Orla) */}
+      {(() => {
+        const parsedZone = parseDeliveryReferenceZone(pedido.delivery_referencia);
+        if (!parsedZone.label && !parsedZone.visualRef) return null;
+        return (
+          <section
+            data-testid="pedido-sand-zone-badge"
+            className="mt-4 rounded-2xl p-3.5 flex flex-col gap-1.5"
+            style={{
+              background: "rgba(0,230,118,0.12)",
+              border: "1.5px solid rgba(0,230,118,0.45)",
+            }}
+          >
+            {parsedZone.label && (
+              <div className="flex items-center gap-2">
+                <span className="px-2.5 py-1 rounded-full bg-[#00E676] text-[#09090B] font-display text-[11px] font-extrabold uppercase tracking-wider">
+                  {parsedZone.label}
+                </span>
+                {parsedZone.shortDesc && (
+                  <span className="font-sans text-[11px] text-white/75">
+                    {parsedZone.shortDesc}
+                  </span>
+                )}
+              </div>
+            )}
+            {parsedZone.visualRef && (
+              <p className="font-sans text-[12px] text-white/90 m-0">
+                <strong>Referência visual:</strong> {parsedZone.visualRef}
+              </p>
+            )}
+          </section>
+        );
+      })()}
+
       {/* Vendor trust badges */}
       {Object.keys(snap).length > 0 && (
         <section
@@ -563,8 +599,13 @@ const AmbulantePedidoPage = () => {
         </section>
       )}
 
-      {/* PAYMENT SECTION — ONLY AT THE END ('ready' or 'completed') */}
-      {canPayNow && (
+      {/* PAYMENT SECTION — PARIDADE COM MOTOTAXISTAS E CARROS (PIX QR/COPIA E COLA + CARTÃO + TRANSPARÊNCIA DE TAXAS) */}
+      {canPayNow && (() => {
+        const baseTotal = Number(pedido.total);
+        const pixBreakdown = calculateCheckoutBreakdown(baseTotal, "pix", creditCardFeePercent);
+        const cardBreakdown = calculateCheckoutBreakdown(baseTotal, "card", creditCardFeePercent);
+        const activeBreakdown = payTab === "pix" ? pixBreakdown : cardBreakdown;
+        return (
         <section
           data-testid="ambulante-payment-section"
           className="mt-5 rounded-2xl p-4"
@@ -578,42 +619,64 @@ const AmbulantePedidoPage = () => {
               Finalizar Pagamento
             </h3>
             <span className="font-display text-[18px] font-extrabold text-[#0DB87E]">
-              R${" "}
-              {calculateCheckoutBreakdown(Number(pedido.total), payTab, creditCardFeePercent)
-                .chargedAmount.toFixed(2)
-                .replace(".", ",")}
+              {formatBRL(activeBreakdown.chargedAmount)}
             </span>
           </div>
 
-          <div className="grid grid-cols-2 gap-2 mb-3">
+          <div className="rounded-xl bg-white/[0.04] border border-white/10 p-3 mb-3 space-y-1 text-[12px] font-sans text-white/75">
+            <div className="flex justify-between">
+              <span>Subtotal dos produtos</span>
+              <span>{formatBRL(Number(pedido.subtotal || pedido.total))}</span>
+            </div>
+            <div className="flex justify-between">
+              <span>Taxa de entrega</span>
+              <span>
+                {Number(pedido.delivery_fee || 0) <= 0
+                  ? "Grátis (R$ 0,00)"
+                  : formatBRL(Number(pedido.delivery_fee))}
+              </span>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 gap-2.5 mb-3">
             <button
               type="button"
+              data-testid="ambulante-pay-tab-pix"
               onClick={() => setPayTab("pix")}
-              className="rounded-xl py-2.5 px-3 font-sans text-[13px] font-bold flex items-center justify-center gap-1.5 cursor-pointer"
+              className="rounded-2xl p-3 flex flex-col items-start text-left cursor-pointer transition-all"
               style={{
-                background: payTab === "pix" ? "#0DB87E" : "rgba(255,255,255,0.07)",
-                color: "#fff",
-                border: "none",
+                background: payTab === "pix" ? "rgba(13,184,126,0.20)" : "rgba(255,255,255,0.05)",
+                border: payTab === "pix" ? "2px solid #0DB87E" : "1px solid rgba(255,255,255,0.10)",
               }}
             >
-              <QrCode size={15} /> PIX
+              <span className="font-display text-[13px] font-bold text-white flex items-center gap-1.5">
+                <QrCode size={15} className="text-[#0DB87E]" /> PIX
+              </span>
+              <span className="font-sans text-[11px] text-[#0DB87E] font-semibold mt-1">
+                Sem acréscimo · {formatBRL(pixBreakdown.chargedAmount)}
+              </span>
             </button>
             <button
               type="button"
+              data-testid="ambulante-pay-tab-card"
               onClick={() => setPayTab("card")}
-              className="rounded-xl py-2.5 px-3 font-sans text-[13px] font-bold flex items-center justify-center gap-1.5 cursor-pointer"
+              className="rounded-2xl p-3 flex flex-col items-start text-left cursor-pointer transition-all"
               style={{
-                background: payTab === "card" ? "#0DB87E" : "rgba(255,255,255,0.07)",
-                color: "#fff",
-                border: "none",
+                background: payTab === "card" ? "rgba(13,184,126,0.20)" : "rgba(255,255,255,0.05)",
+                border: payTab === "card" ? "2px solid #0DB87E" : "1px solid rgba(255,255,255,0.10)",
               }}
             >
-              <CreditCard size={15} /> Cartão
+              <span className="font-display text-[13px] font-bold text-white flex items-center gap-1.5">
+                <CreditCard size={15} className="text-[#0DB87E]" /> Cartão de Crédito
+              </span>
+              <span className="font-sans text-[11px] text-amber-300 font-semibold mt-1">
+                +{formatFeePercentBR(cardBreakdown.cardFeePercent)} · {formatBRL(cardBreakdown.chargedAmount)}
+              </span>
             </button>
           </div>
 
           <CheckoutPriceTransparencyCard
-            baseAmount={Number(pedido.total)}
+            baseAmount={baseTotal}
             selectedMethod={payTab}
             creditCardFeePercent={creditCardFeePercent}
             className="mb-3"
@@ -666,7 +729,7 @@ const AmbulantePedidoPage = () => {
               serviceId={pedido.id}
               providerId={pedido.prestador_id}
               providerName={vendorName}
-              amount={Number(pedido.total)}
+              amount={baseTotal}
               creditCardFeePercent={creditCardFeePercent}
               onSuccess={() => {
                 setPedido((prev) =>
@@ -678,7 +741,8 @@ const AmbulantePedidoPage = () => {
             />
           )}
         </section>
-      )}
+        );
+      })()}
 
       {/* Quick Chat Panel */}
       {chatOpen && !isCancelled && (

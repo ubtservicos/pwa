@@ -24,7 +24,7 @@ import { ActivationNextStepCard } from "@/components/ActivationNextStepCard";
 import { AreaSwitcherDropdown } from "@/components/AreaSwitcherDropdown";
 import { useAccessContext } from "@/hooks/useAccessContext";
 import { resolveAdminDestination } from "@/lib/accessControl";
-import { isVerticalEnabled, type VerticalKey } from "@/config/verticalFlags";
+import { isVerticalEnabled, sortVerticalItems, type VerticalKey } from "@/config/verticalFlags";
 
 interface ServiceItem {
   label: string;
@@ -44,16 +44,18 @@ const ALL_SERVICES: Array<ServiceItem & { vertical?: VerticalKey }> = [
   // { label: "Aulas", Icon: GraduationCap, available: false },
 ];
 
-const getVisibleServices = (): ServiceItem[] =>
-  ALL_SERVICES.map((s) => {
-    const enabled = s.available && (!s.vertical || isVerticalEnabled(s.vertical));
-    return {
-      label: s.label,
-      Icon: s.Icon,
-      to: enabled ? s.to : undefined,
-      available: enabled,
-    };
-  });
+export const getVisibleServices = (): ServiceItem[] =>
+  sortVerticalItems(
+    ALL_SERVICES.map((s) => {
+      const enabled = s.available && (!s.vertical || isVerticalEnabled(s.vertical));
+      return {
+        label: s.label,
+        Icon: s.Icon,
+        to: enabled ? s.to : undefined,
+        available: enabled,
+      };
+    }),
+  );
 
 interface ActiveOrder {
   id: string;

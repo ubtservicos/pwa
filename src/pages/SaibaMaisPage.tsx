@@ -16,6 +16,7 @@ import { trackEvent } from "@/services/AnalyticsService";
 import { usePwaInstall } from "@/hooks/usePwaInstall";
 import {
   isVerticalEnabled,
+  sortVerticalItems,
   SHOW_PUBLIC_LOGIN_BUTTON,
   type VerticalKey,
 } from "@/config/verticalFlags";
@@ -408,8 +409,14 @@ export default function SaibaMaisPage() {
         </div>
 
         <div className="flex flex-col gap-10">
-          {PROTAGONISTS.map((item) => {
-            const enabled = isVerticalEnabled(item.vertical);
+          {sortVerticalItems(
+            PROTAGONISTS.map((item) => ({
+              ...item,
+              label: item.title,
+              available: isVerticalEnabled(item.vertical),
+            })),
+          ).map((item) => {
+            const enabled = item.available;
             return (
               <div
                 key={item.title}

@@ -14,10 +14,10 @@ export interface AmbulanteQuickMessage {
 
 export const AMBULANTE_PRESET_MESSAGES: Record<AmbulanteSenderRole, string[]> = {
   tomador: [
-    "Estou próximo ao ponto de referência",
+    "Estou na beira-mar, pode vir ao meu encontro próximo à água.",
+    "Estou na entrada/orla da praia, pode vir ao meu encontro atrás dos guarda-sóis.",
     "Vou pagar pelo app (PIX ou Cartão) assim que chegar",
     "Já cheguei para retirar",
-    "Onde você está na praia agora?",
   ],
   prestador: [
     "Estou preparando seu pedido",

@@ -279,7 +279,9 @@ const ConfigServicosPage = () => {
           </SettingsGroup>
         )}
 
-        {FUTURE.map(({ key, label, icon: Icon }) => (
+        {[...FUTURE]
+          .sort((a, b) => a.label.localeCompare(b.label, "pt-BR", { sensitivity: "base" }))
+          .map(({ key, label, icon: Icon }) => (
           <div key={key} style={{ opacity: 0.5, pointerEvents: "none" }}>
             <SettingsGroup>
               <SettingsRow

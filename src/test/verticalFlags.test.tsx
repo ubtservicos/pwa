@@ -78,7 +78,7 @@ describe("Feature Flags de Verticais por Ambiente (v1.8.13 / v1.8.14)", () => {
     };
     expect(verticalFlags.isProductionEnv(prodByHost)).toBe(true);
     expect(verticalFlags.isVerticalEnabled("diaristas", prodByHost)).toBe(false);
-    expect(verticalFlags.isVerticalEnabled("ambulantes", prodByHost)).toBe(false);
+    expect(verticalFlags.isVerticalEnabled("ambulantes", prodByHost)).toBe(true);
     expect(verticalFlags.isVerticalEnabled("mototaxi", prodByHost)).toBe(true);
     expect(verticalFlags.isVerticalEnabled("coco_cia", prodByHost)).toBe(true);
     // No Painel Admin, diaristas e ambulantes permanecem liberadas mesmo em Produção
@@ -93,7 +93,7 @@ describe("Feature Flags de Verticais por Ambiente (v1.8.13 / v1.8.14)", () => {
     };
     expect(verticalFlags.isProductionEnv(prodByRef)).toBe(true);
     expect(verticalFlags.isVerticalEnabled("diaristas", prodByRef)).toBe(false);
-    expect(verticalFlags.isVerticalEnabled("ambulantes", prodByRef)).toBe(false);
+    expect(verticalFlags.isVerticalEnabled("ambulantes", prodByRef)).toBe(true);
 
     // Override futuro via env reativa sem alterar código
     expect(

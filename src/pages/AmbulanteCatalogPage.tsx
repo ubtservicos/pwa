@@ -4,6 +4,7 @@ import { ArrowLeft, Star, Plus, Minus, ShoppingCart, Package } from "lucide-reac
 import { supabase } from "@/lib/supabase";
 import { useAmbulantePedido } from "@/contexts/AmbulantePedidoContext";
 import { UBATUBA_CENTER } from "@/lib/googleMapsConfig";
+import { isAmbulanteProductHidden } from "@/lib/ambulantesCatalog";
 import AmbulanteTrustBadges, {
   formatDistanceLabel,
   haversineDistanceKm,
@@ -179,7 +180,7 @@ const AmbulanteCatalogPage = () => {
         });
 
         const mappedProducts: CatalogProduct[] = (estoqueRows || [])
-          .filter((r: any) => r?.produtos_padrao)
+          .filter((r: any) => r?.produtos_padrao && !isAmbulanteProductHidden(r.produtos_padrao))
           .map((r: any) => ({
             prodId: r.id_produto_padrao || r.produtos_padrao.id,
             nome: r.produtos_padrao.nome_produto || "Produto",

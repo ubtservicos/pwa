@@ -179,6 +179,7 @@ describe("v1.21.0 — Ambulantes Fase A: Schema Real, PIX, Rollback pedido_itens
       expect(screen.getByDisplayValue(/Praia Grande/i)).toBeTruthy();
     });
 
+    fireEvent.click(screen.getByTestId("sand-zone-beira_mar"));
     fireEvent.click(submitBtn);
 
     await waitFor(() => {
@@ -267,10 +268,10 @@ describe("v1.21.0 — Ambulantes Fase A: Schema Real, PIX, Rollback pedido_itens
     expect(appSrc).toContain('path="/admin/ambulantes/produtos"');
     expect(appSrc).toMatch(/path="\/admin\/ambulantes\/produtos"[^\n]+"associacao"/);
 
-    // Feature flag de produção de Ambulantes permanece false na Fase A
+    // Ambulantes oficialmente liberado em Produção a partir da v1.22.0
     expect(
-      isVerticalEnabled("ambulantes", { hostname: "ubtservicos.vercel.app", env: {} }),
-    ).toBe(false);
+      isVerticalEnabled("ambulantes", { hostname: "ubtservicos.vercel.app", envOverrides: {} }),
+    ).toBe(true);
 
     // RBAC Somente Leitura em AdminAmbulantesProdutosPage
     mocks.from.mockImplementation(() => buildChain({ data: [] }));

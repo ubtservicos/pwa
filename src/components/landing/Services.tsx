@@ -1,19 +1,21 @@
 import { useReveal } from "@/hooks/useReveal";
-import { isVerticalEnabled, type VerticalKey } from "@/config/verticalFlags";
+import { isVerticalEnabled, sortVerticalItems, type VerticalKey } from "@/config/verticalFlags";
 
 const ALL_LANDING_SERVICES: Array<{ label: string; img: string; vertical: VerticalKey }> = [
-  { label: "Mototaxi", img: "/mototaxi_pop.png", vertical: "mototaxi" },
-  { label: "Carros", img: "https://images.unsplash.com/photo-1549317661-bd32c8ce0db2?w=600", vertical: "carros" },
   { label: "Ambulantes", img: "/ambulante_praia.png", vertical: "ambulantes" },
+  { label: "Carros", img: "https://images.unsplash.com/photo-1549317661-bd32c8ce0db2?w=600", vertical: "carros" },
   { label: "Diaristas", img: "https://images.unsplash.com/photo-1581578731548-c64695cc6952?w=400", vertical: "diaristas" },
+  { label: "Mototaxi", img: "/mototaxi_pop.png", vertical: "mototaxi" },
 ];
 
 export const Services = () => {
   const ref = useReveal<HTMLElement>();
-  const services = ALL_LANDING_SERVICES.map((s) => ({
-    ...s,
-    available: isVerticalEnabled(s.vertical),
-  }));
+  const services = sortVerticalItems(
+    ALL_LANDING_SERVICES.map((s) => ({
+      ...s,
+      available: isVerticalEnabled(s.vertical),
+    })),
+  );
   return (
     <section ref={ref} className="reveal bg-secondary py-16 px-6">
       <div className="max-w-[1100px] mx-auto md:max-w-[640px] lg:max-w-[1100px]">

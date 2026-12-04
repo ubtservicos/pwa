@@ -18,8 +18,17 @@ import {
 import { supabase } from "@/lib/supabase";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { Switch } from "@/components/ui/switch";
-import { CATEGORIAS_MACRO, slugify } from "@/lib/ambulantesCatalog";
+import {
+  CATEGORIAS_MACRO,
+  isAmbulanteCategoryHidden,
+  isAmbulanteProductHidden,
+  slugify,
+} from "@/lib/ambulantesCatalog";
 export { CATEGORIAS_MACRO, slugify };
+
+const VISIBLE_APP_CATEGORIAS = CATEGORIAS_MACRO.filter(
+  (c) => !isAmbulanteCategoryHidden(c.nome),
+);
 
 export interface Fornecedor {
   id: string;
@@ -101,7 +110,7 @@ export default function AmbulantesCatalogoPage() {
       return;
     }
 
-    const matched = CATEGORIAS_MACRO.find((cat) => {
+    const matched = VISIBLE_APP_CATEGORIAS.find((cat) => {
       const s = slugify(cat.nome);
       return s === activeSlug.toLowerCase() || s.startsWith(activeSlug.toLowerCase()) || activeSlug.toLowerCase().startsWith(s);
     });
@@ -142,7 +151,10 @@ export default function AmbulantesCatalogoPage() {
         .order("nome_produto");
 
       if (pError) throw pError;
-      setProducts((produtosData as unknown as ProdutoPadrao[]) || []);
+      const visibleProds = ((produtosData as unknown as ProdutoPadrao[]) || []).filter(
+        (p) => !isAmbulanteProductHidden(p),
+      );
+      setProducts(visibleProds);
 
       // 2. Carrega estoque atual do prestador da tabela estoque_ambulante
       if (user.uid) {
@@ -416,7 +428,7 @@ export default function AmbulantesCatalogoPage() {
                   </span>
                 </div>
                 <p className="text-xs text-[#00FF66] mt-1 font-bold">
-                  {categoriasComEstoque.size} de {CATEGORIAS_MACRO.length} categorias ativas
+                  {categoriasComEstoque.size} de {VISIBLE_APP_CATEGORIAS.length} categorias ativas
                 </p>
               </div>
 
@@ -430,16 +442,16 @@ export default function AmbulantesCatalogoPage() {
             </div>
           </div>
 
-          {/* Grid das 9 Categorias Macro */}
+          {/* Grid das Categorias Macro visíveis no App (Sorvetes oculto temporariamente) */}
           <div className="space-y-3">
             <div className="flex items-center justify-between px-1 mb-1">
               <span className="text-xs font-black uppercase tracking-wider text-zinc-400">
-                Categorias Oficiais ({CATEGORIAS_MACRO.length})
+                Categorias Oficiais ({VISIBLE_APP_CATEGORIAS.length})
               </span>
               <span className="text-xs text-zinc-500 font-mono">Ordem Alfabética</span>
             </div>
 
-            {CATEGORIAS_MACRO.map((cat, idx) => {
+            {VISIBLE_APP_CATEGORIAS.map((cat, idx) => {
               const qtdHoje = contagemPorCategoria[cat.nome] || 0;
               const hasEstoque = qtdHoje > 0;
 

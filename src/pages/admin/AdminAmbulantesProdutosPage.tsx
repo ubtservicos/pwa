@@ -31,7 +31,7 @@ import {
 import { useAdminToast } from "@/components/admin/AdminToast";
 import { supabase } from "@/lib/supabase";
 import { useAssociationPermissions } from "@/hooks/useAssociationPermissions";
-import { CATEGORIAS_MACRO, slugify } from "@/lib/ambulantesCatalog";
+import { CATEGORIAS_MACRO, isAmbulanteCategoryHidden, slugify } from "@/lib/ambulantesCatalog";
 export { CATEGORIAS_MACRO, slugify };
 
 interface Fornecedor {
@@ -814,9 +814,19 @@ export default function AdminAmbulantesProdutosPage() {
                         {cat.emoji}
                       </div>
 
-                      <span className="text-[11px] font-extrabold px-2.5 py-1 rounded-full bg-[#0DB87E]/10 text-[#00FF66] border border-[#0DB87E]/25">
-                        {catProds.length} {catProds.length === 1 ? "item" : "itens"}
-                      </span>
+                      <div className="flex flex-col items-end gap-1">
+                        <span className="text-[11px] font-extrabold px-2.5 py-1 rounded-full bg-[#0DB87E]/10 text-[#00FF66] border border-[#0DB87E]/25">
+                          {catProds.length} {catProds.length === 1 ? "item" : "itens"}
+                        </span>
+                        {isAmbulanteCategoryHidden(cat.nome) && (
+                          <span
+                            data-testid={`admin-cat-hidden-badge-${slugify(cat.nome)}`}
+                            className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-300 border border-amber-500/35"
+                          >
+                            Oculto no App (Negociação)
+                          </span>
+                        )}
+                      </div>
                     </div>
 
                     <div className="mt-4">

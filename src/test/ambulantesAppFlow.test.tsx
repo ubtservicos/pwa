@@ -345,7 +345,7 @@ describe("Ambulantes App Flow (Fase 2 — v1.10.1)", () => {
     // Qty capped at maxStock=2 => subtotal = 20,00; entrega fee = 4,50 => total = 24,50
     await waitFor(() => {
       expect(screen.getByText("Água de Coco")).toBeInTheDocument();
-      expect(screen.getByText("R$ 24,50")).toBeInTheDocument();
+      expect(screen.getAllByText("R$ 24,50").length).toBeGreaterThanOrEqual(1);
     });
     expect(screen.getByLabelText("Aumentar Água de Coco")).toBeDisabled();
 
@@ -357,6 +357,8 @@ describe("Ambulantes App Flow (Fase 2 — v1.10.1)", () => {
     });
 
     // Submit pickup order
+    // Seleciona faixa de areia obrigatória antes de enviar o pedido
+    fireEvent.click(screen.getByTestId("sand-zone-beira_mar"));
     fireEvent.click(screen.getByRole("button", { name: /Enviar Pedido/i }));
 
     await waitFor(() => {
@@ -589,8 +591,8 @@ describe("Ambulantes App Flow (Fase 2 — v1.10.1)", () => {
   });
 
   it("6. Feature flag mantém Ambulantes oculto (Em breve) no app público de Produção e ativo em Homologação", () => {
-    expect(isVerticalEnabled("ambulantes", { hostname: "ubtservicos.com.br" })).toBe(false);
-    expect(isVerticalEnabled("ambulantes", { hostname: "www.ubtservicos.com.br" })).toBe(false);
+    expect(isVerticalEnabled("ambulantes", { hostname: "ubtservicos.com.br" })).toBe(true);
+    expect(isVerticalEnabled("ambulantes", { hostname: "www.ubtservicos.com.br" })).toBe(true);
     expect(isVerticalEnabled("ambulantes", { hostname: "ubt-homologacao.vercel.app" })).toBe(true);
     expect(isVerticalEnabled("ambulantes", { hostname: "localhost" })).toBe(true);
   });

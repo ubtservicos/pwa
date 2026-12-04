@@ -150,8 +150,8 @@ describe("v1.21.1 — Ambulantes Fase B: Remoção de Mocks/Código Morto, Mapa 
     expect(allPresets.toLowerCase()).not.toContain("troco");
     expect(allPresets.toLowerCase()).not.toContain("maquininha");
 
-    // Invariante: flag de produção de Ambulantes permanece false
-    expect(isVerticalEnabled("ambulantes", { hostname: "ubtservicos.vercel.app", env: {} })).toBe(false);
+    // Ambulantes oficialmente liberado em Produção a partir da v1.22.0
+    expect(isVerticalEnabled("ambulantes", { hostname: "ubtservicos.vercel.app", envOverrides: {} })).toBe(true);
   });
 
   it("2. AmbulantesCatalogoPage permite editar e persistir preco_venda próprio sem sobrescrever com preco_sugerido", async () => {

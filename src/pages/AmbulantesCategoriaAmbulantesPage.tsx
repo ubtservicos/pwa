@@ -4,7 +4,12 @@ import { ArrowLeft, List, Map as MapIcon, MapPin, ShoppingBag, Star } from "luci
 import { supabase } from "@/lib/supabase";
 import { reverseGeocode } from "@/lib/geoService";
 import { UBATUBA_CENTER } from "@/lib/googleMapsConfig";
-import { matchesMacroCategory, normalizeAmbulanteSlug } from "@/lib/ambulantesCatalog";
+import {
+  isAmbulanteCategoryHidden,
+  isAmbulanteProductHidden,
+  matchesMacroCategory,
+  normalizeAmbulanteSlug,
+} from "@/lib/ambulantesCatalog";
 import AmbulantesLiveMapView from "@/components/ambulantes/AmbulantesLiveMapView";
 import AmbulanteTrustBadges, {
   formatDistanceLabel,
@@ -75,6 +80,12 @@ const AmbulantesCategoriaAmbulantesPage = () => {
   useEffect(() => {
     const fetchAmbulantes = async () => {
       if (!slug) return;
+      if (isAmbulanteCategoryHidden(slug)) {
+        setCat(null);
+        setAmbulantes([]);
+        setLoading(false);
+        return;
+      }
       setLoading(true);
       try {
         // 1. Category details from canonical public.ambulante_cardapios_padrao
@@ -164,6 +175,7 @@ const AmbulantesCategoriaAmbulantesPage = () => {
         (stockRows || []).forEach((row: any) => {
           const pid = row.id_ambulante;
           if (!pid) return;
+          if (isAmbulanteProductHidden(row?.produtos_padrao)) return;
           const matchesCat = matchesMacroCategory(
             row?.produtos_padrao?.categoria,
             catData.nome,

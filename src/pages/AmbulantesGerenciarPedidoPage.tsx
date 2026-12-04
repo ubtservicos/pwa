@@ -19,6 +19,7 @@ import { supabase } from "@/lib/supabase";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { useAmbulanteQuickMessages } from "@/hooks/useAmbulanteQuickMessages";
 import { isDeliveryModalidade } from "@/components/ambulantes/AmbulanteTrustBadges";
+import { parseDeliveryReferenceZone } from "@/lib/ambulantesCatalog";
 import Toast from "@/components/auth/Toast";
 import { useSimpleToast } from "@/hooks/useToast2";
 
@@ -541,6 +542,43 @@ export default function AmbulantesGerenciarPedidoPage() {
           </>
         )}
       </section>
+
+      {/* Badge de Posição do Tomador na Faixa de Areia */}
+      {(() => {
+        const parsedZone = parseDeliveryReferenceZone(pedido.delivery_referencia);
+        if (!parsedZone.label && !parsedZone.visualRef) return null;
+        return (
+          <section
+            data-testid="provider-pedido-sand-zone-badge"
+            className="mt-4 rounded-2xl p-3.5 flex flex-col gap-1.5"
+            style={{
+              background: "rgba(0,230,118,0.14)",
+              border: "1.5px solid rgba(0,230,118,0.50)",
+            }}
+          >
+            <span className="font-sans text-[10px] uppercase tracking-wider font-bold text-[#00E676]">
+              Local do Cliente na Areia
+            </span>
+            {parsedZone.label && (
+              <div className="flex items-center gap-2">
+                <span className="px-2.5 py-1 rounded-full bg-[#00E676] text-[#09090B] font-display text-[11px] font-extrabold uppercase tracking-wider">
+                  {parsedZone.label}
+                </span>
+                {parsedZone.shortDesc && (
+                  <span className="font-sans text-[11px] text-white/80">
+                    {parsedZone.shortDesc}
+                  </span>
+                )}
+              </div>
+            )}
+            {parsedZone.visualRef && (
+              <p className="font-sans text-[12px] text-white/90 m-0">
+                <strong>Ponto visual:</strong> {parsedZone.visualRef}
+              </p>
+            )}
+          </section>
+        );
+      })()}
 
       {/* Cobrar PIX Presencial (available at 'ready' or 'completed') */}
       {canChargePix && (

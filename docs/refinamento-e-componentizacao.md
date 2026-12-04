@@ -1072,3 +1072,17 @@ Na **Fase 3**, o motor financeiro e o webhook de liquidação consultarão `publ
     - `AdminAmbulantesProdutosPage.tsx`: todos os `confirm()` nativos substituídos por modal de confirmação Dark Gamer/Bets (`#09090B` / `#121215` / ação destrutiva vermelha), preservando `useAssociationPermissions("ambulantes")`.
     - Service Worker atualizado para `ubt-v10-prod-20261204` (`/sw.js?v=20261204_v10`); `verticalFlags.ts` mantido inalterado (`false` em Produção).
   - **Validação & Release (`v1.21.1-ambulantes-phase-b-remove-mocks-map-pricing-ux`):** nova suíte `src/test/ambulantesPhaseBRefinement.test.tsx` (`4/4` PASS); `npx tsc --noEmit`, `npx vitest run --maxWorkers=4`, `npm run build` e varredura de segredos verdes; promovido via fast-forward `main` → `prod`.
+
+
+- **2026-12-04 (`v1.22.0-ambulantes-prod-launch-ux-beach-zone-and-payments` — Liberação Oficial de Ambulantes em Produção + Ordenação Alfabética de Categorias + Entrada "O que você deseja?" + Ocultação de Sorvetes + Posição na Faixa de Areia + Transparência Total de Taxas):**
+  - **1. Liberação de Ambulantes em Produção (`src/config/verticalFlags.ts`):** `isVerticalEnabled("ambulantes")` ativado em Produção (`true` em Homologação e Produção), mantendo `diaristas` em modo `"Em breve"` em Produção.
+  - **2. Ordenação Alfabética Determinística (`sortVerticalItems`):** aplicada em `AppHome.tsx`, `Services.tsx`, `SaibaMaisPage.tsx` e `ConfigServicosPage.tsx` (1º bloco: Ativos A→Z `Ambulantes`, `Carros`, `Côco & Cia`, `Mototaxi`; 2º bloco: Em breve A→Z `Beleza`, `Diaristas`, `Praia`).
+  - **3. Entrada de Produtos ("O que você deseja?") & Ocultação de Sorvetes (`src/lib/ambulantesCatalog.ts` + App/Admin):**
+    - `AmbulantesDiscoveryPage.tsx` exibe subtítulo **`"O que você deseja?"`** destacando a lista/grid de produtos disponíveis reais (`produtos_padrao` + `estoque_ambulante`, zero mocks), mantendo busca, filtro por praia e alternância Lista/Mapa (`UBTMap`).
+    - Centralizados `HIDDEN_AMBULANTE_SLUGS`, `isAmbulanteCategoryHidden` e `isAmbulanteProductHidden` ocultando **Sorvetes/Picolés** no App (Tomador e Prestador) sem apagar nada do banco, enquanto `/admin/ambulantes/produtos` exibe o badge **`Oculto no App (Negociação)`**.
+  - **4. Posição na Faixa de Areia (`Beira-mar` vs `Orla / Entrada da praia`):**
+    - Seletor obrigatório em `AmbulanteCarrinhoPage.tsx` com microcopy operacional e campo opcional de ponto de referência visual, persistido de forma estruturada em `delivery_referencia` (`[FAIXA:BEIRA_MAR]` / `[FAIXA:ORLA_ENTRADA]`, zero migration destrutiva).
+    - Badge de alto contraste exibido tanto em `AmbulantePedidoPage.tsx` (Tomador) quanto em `AmbulantesGerenciarPedidoPage.tsx` (Ambulante) + 2 presets dedicados em `useAmbulanteQuickMessages.ts`.
+  - **5. Paridade de Pagamentos com Mototaxistas e Carros:**
+    - `AmbulanteCarrinhoPage.tsx` e `AmbulantePedidoPage.tsx` exibem `CheckoutPriceTransparencyCard` + seletores explícitos de **PIX (QR Code + Copia e Cola, Sem acréscimo)** e **Cartão de Crédito (+taxa configurável via gross-up)** alinhados 100% ao `payment-gateway`.
+  - **6. SW v11, Validação & Release (`v1.22.0-ambulantes-prod-launch-ux-beach-zone-and-payments`):** Service Worker atualizado para `ubt-v11-prod-20261204`; nova suíte `src/test/ambulantesProdLaunchAndPaymentUX.test.tsx` (`3/3` PASS) + suítes existentes atualizadas; `npx tsc --noEmit`, `npx vitest run --maxWorkers=4`, `npm run build` e varredura de segredos verdes; promovido via fast-forward `main` → `prod`.
