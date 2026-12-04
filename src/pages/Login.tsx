@@ -15,6 +15,11 @@ import { logSystem } from "@/services/LoggingService";
 import { clearAccessContextCache, fetchAccessContext } from "@/hooks/useAccessContext";
 import { resolvePostLoginDestination } from "@/lib/accessControl";
 import { PRE_LAUNCH_MODE } from "@/config/verticalFlags";
+import {
+  getStoredBiometricHints,
+  isPlatformBiometricsAvailable,
+  loginWithDeviceBiometrics,
+} from "@/lib/webauthnBiometrics";
 
 const Login = () => {
   const navigate = useNavigate();
@@ -25,6 +30,7 @@ const Login = () => {
   const [errors, setErrors] = useState<{ email?: string; senha?: string }>({});
   const [loginError, setLoginError] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [biometricLoading, setBiometricLoading] = useState(false);
 
   // Se o usuário já possui sessão autenticada persistida no Supabase (ex.: PWA instalado),
   // redireciona automaticamente sem exigir novo login.
@@ -141,6 +147,39 @@ const Login = () => {
     }
   };
 
+  const handleBiometricLogin = async () => {
+    if (biometricLoading || loading) return;
+    setLoginError(false);
+    setBiometricLoading(true);
+    try {
+      const supported = await isPlatformBiometricsAvailable();
+      if (!supported) {
+        showToast("Este aparelho ou navegador não suporta login por biometria.");
+        return;
+      }
+
+      const hints = getStoredBiometricHints();
+      const result = await loginWithDeviceBiometrics(email.trim() || hints.emailHint || undefined);
+
+      trackEvent("login", "ux", { method: "webauthn_biometrics", email: result.email });
+      clearAccessContextCache();
+      const accessCtx = await fetchAccessContext(true);
+      const dest = accessCtx
+        ? resolvePostLoginDestination(accessCtx)
+        : PRE_LAUNCH_MODE
+          ? "/sou-fundador"
+          : "/app/home";
+      navigate(dest, { replace: true });
+    } catch (err: any) {
+      showToast(
+        err?.message ||
+          "Nenhuma biometria vinculada a este aparelho ainda. Entre com e-mail e senha uma primeira vez e ative em Configurações.",
+      );
+    } finally {
+      setBiometricLoading(false);
+    }
+  };
+
   return (
     <div className="min-h-[100svh] bg-navy text-white flex flex-col px-6 overflow-hidden">
       <AuthTopBar backTo="/" />
@@ -239,10 +278,12 @@ const Login = () => {
 
         <div className="flex flex-col gap-3">
           <GhostButton
-            onClick={() => showToast("Biometria disponível no app instalado")}
+            data-testid="login-biometrics-btn"
+            disabled={biometricLoading || loading}
+            onClick={handleBiometricLogin}
           >
             <Fingerprint size={20} className="text-green" />
-            Acessar com biometria
+            {biometricLoading ? "Validando biometria..." : "Acessar com biometria"}
           </GhostButton>
           <GhostButton
             onClick={() => showToast("Link enviado para o número cadastrado")}

@@ -8,6 +8,7 @@ import {
   CheckCircle2,
   ClipboardCheck,
   Copy,
+  Fingerprint,
   Handshake,
   KeyRound,
   Link2,
@@ -41,6 +42,12 @@ import {
 import { AreaSwitcherDropdown } from "@/components/AreaSwitcherDropdown";
 import { PixKeyQuickModal } from "@/components/PixKeyQuickModal";
 import { MercadoPagoConnectModal } from "@/components/MercadoPagoConnectModal";
+import {
+  BIOMETRIC_PROMPT_DISMISSED_KEY,
+  getStoredBiometricHints,
+  isPlatformBiometricsAvailable,
+  registerDeviceBiometrics,
+} from "@/lib/webauthnBiometrics";
 
 interface FounderProfile {
   id: string;
@@ -87,6 +94,54 @@ export default function SouFundadorPage() {
   // Modais auxiliares
   const [pixModalOpen, setPixModalOpen] = useState(false);
   const [mpModalOpen, setMpModalOpen] = useState(false);
+
+  // Convite discreto pós-login para ativar biometria (Digital / Face ID)
+  const [showBiometricInvite, setShowBiometricInvite] = useState(false);
+  const [activatingBiometrics, setActivatingBiometrics] = useState(false);
+
+  useEffect(() => {
+    if (authState !== "authenticated") return;
+    let cancelled = false;
+    const checkBiometricInvite = async () => {
+      try {
+        const dismissed = sessionStorage.getItem(BIOMETRIC_PROMPT_DISMISSED_KEY) === "1";
+        const hints = getStoredBiometricHints();
+        if (dismissed || hints.credentialId) return;
+        const supported = await isPlatformBiometricsAvailable();
+        if (!cancelled && supported) {
+          setShowBiometricInvite(true);
+        }
+      } catch {
+        // ignore
+      }
+    };
+    void checkBiometricInvite();
+    return () => {
+      cancelled = true;
+    };
+  }, [authState]);
+
+  const handleActivateBiometricsFromBanner = async () => {
+    setActivatingBiometrics(true);
+    try {
+      await registerDeviceBiometrics();
+      setShowBiometricInvite(false);
+      toast.success("Biometria ativada! Na próxima vez, entre com 1 toque.");
+    } catch (err: any) {
+      toast.error(err?.message || "Não foi possível ativar a biometria agora.");
+    } finally {
+      setActivatingBiometrics(false);
+    }
+  };
+
+  const handleDismissBiometricInvite = () => {
+    setShowBiometricInvite(false);
+    try {
+      sessionStorage.setItem(BIOMETRIC_PROMPT_DISMISSED_KEY, "1");
+    } catch {
+      // ignore
+    }
+  };
 
   // Customizador de Slug & Cópia
   const [slugInput, setSlugInput] = useState("");
@@ -401,6 +456,46 @@ export default function SouFundadorPage() {
                 <p className="text-xs font-mono text-zinc-400 m-0">{profile.email}</p>
               )}
             </div>
+
+            {showBiometricInvite && (
+              <div
+                data-testid="founder-biometrics-invite"
+                className="rounded-2xl border border-[#00E676]/35 bg-[#121215] p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+              >
+                <div className="flex items-start gap-2.5">
+                  <div className="w-9 h-9 rounded-xl bg-[#00E676]/15 border border-[#00E676]/30 flex items-center justify-center shrink-0 text-[#00E676]">
+                    <Fingerprint className="w-4 h-4" />
+                  </div>
+                  <div>
+                    <p className="text-xs font-extrabold text-white m-0">
+                      Ative o login por biometria (Digital / Face ID)
+                    </p>
+                    <p className="text-[11px] text-zinc-400 m-0 mt-0.5">
+                      Acesse sua conta UBT com 1 toque sem precisar digitar senha.
+                    </p>
+                  </div>
+                </div>
+                <div className="flex items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick={handleDismissBiometricInvite}
+                    className="px-3 py-2 rounded-xl bg-zinc-900 border border-zinc-800 text-zinc-400 hover:text-white text-[11px] font-bold cursor-pointer"
+                  >
+                    Agora não
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="founder-activate-biometrics-btn"
+                    disabled={activatingBiometrics}
+                    onClick={handleActivateBiometricsFromBanner}
+                    className="px-3.5 py-2 rounded-xl bg-[#00E676] hover:bg-[#00d36b] text-[#09090B] text-[11px] font-extrabold uppercase tracking-wider cursor-pointer border-0 inline-flex items-center gap-1.5 disabled:opacity-60"
+                  >
+                    {activatingBiometrics && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                    <span>Ativar</span>
+                  </button>
+                </div>
+              </div>
+            )}
 
             {/* ============================================================== */}
             {/* SEÇÃO 1 — LANÇAMENTO UBT                                       */}

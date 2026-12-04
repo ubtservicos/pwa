@@ -32,8 +32,8 @@ const BottomNav = () => {
     <>
       <nav
         data-testid="bottom-nav"
-        className="fixed bottom-0 left-0 right-0 h-16 bg-navy border-t flex items-center justify-around z-50"
-        style={{ borderTopColor: "rgba(255,255,255,0.07)", zIndex: 50 }}
+        className="fixed bottom-0 left-0 right-0 h-16 bg-navy border-t flex items-center justify-around z-[1500]"
+        style={{ borderTopColor: "rgba(255,255,255,0.07)", zIndex: 1500 }}
       >
         {items.map(({ to, label, Icon }) => (
           <NavLink

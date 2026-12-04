@@ -617,12 +617,12 @@ const CocoPage = () => {
 
       {/* Bottom sheet */}
       <div
-        className="absolute left-0 right-0 bottom-0 z-[1010]"
+        data-testid="coco-bottom-sheet"
+        className="absolute left-0 right-0 bottom-0 z-[1010] pb-28 px-5 pt-3"
         style={{
           background: "linear-gradient(180deg, #111827 0%, #0B0F14 100%)",
           borderTop: "1px solid rgba(16,185,129,0.38)",
           borderRadius: "24px 24px 0 0",
-          padding: "12px 20px 96px",
           maxHeight: "72svh",
           overflowY: "auto",
           boxShadow: "0 -10px 32px rgba(0,0,0,0.65), 0 -2px 18px rgba(16,185,129,0.12)",

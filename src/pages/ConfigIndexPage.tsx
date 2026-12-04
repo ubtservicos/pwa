@@ -20,6 +20,7 @@ import SettingsGroup from "@/components/settings/SettingsGroup";
 import SettingsRow from "@/components/settings/SettingsRow";
 import SectionHeader from "@/components/settings/SectionHeader";
 import BottomSheet from "@/components/settings/BottomSheet";
+import BiometricsSettingsCard from "@/components/settings/BiometricsSettingsCard";
 import { supabase } from "@/lib/supabase";
 
 
@@ -151,6 +152,11 @@ const ConfigIndexPage = () => {
             isLast
           />
         </SettingsGroup>
+
+        <SectionHeader>Segurança &amp; Biometria</SectionHeader>
+        <div style={{ marginBottom: 20 }}>
+          <BiometricsSettingsCard />
+        </div>
 
         {isPrestadorUser && (
           <>
