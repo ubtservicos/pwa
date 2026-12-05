@@ -434,15 +434,19 @@ describe("v1.25.0 — Reset de Cardápio Padrão + Micro-UX Grupo/Opção + De M
       "Pizzas",
     ]);
     expect(prodList.filter((s) => !s.available).map((s) => s.label)).toEqual([
+      "Arte & Cultura",
       "Beleza",
       "Casa & Reparos",
       "Diaristas",
       "Esportes & Bem-estar",
+      "Pets",
     ]);
     expect(prodList.some((s) => s.label === "Praia")).toBe(false);
 
-    // Homologação (todas ativas)
-    vi.spyOn(verticalFlags, "isVerticalEnabled").mockImplementation(() => true);
+    // Homologação (todas ativas exceto futuras)
+    vi.spyOn(verticalFlags, "isVerticalEnabled").mockImplementation(
+      (v) => v !== "arte_cultura" && v !== "pets",
+    );
     const hmlList = getVisibleServices();
     expect(hmlList.filter((s) => s.available).map((s) => s.label)).toEqual([
       "Adegas",
@@ -454,9 +458,11 @@ describe("v1.25.0 — Reset de Cardápio Padrão + Micro-UX Grupo/Opção + De M
       "Pizzas",
     ]);
     expect(hmlList.filter((s) => !s.available).map((s) => s.label)).toEqual([
+      "Arte & Cultura",
       "Beleza",
       "Casa & Reparos",
       "Esportes & Bem-estar",
+      "Pets",
     ]);
     expect(hmlList.some((s) => s.label === "Praia")).toBe(false);
 

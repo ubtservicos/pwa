@@ -30,7 +30,9 @@ interface AdminRouteProps {
     | "diaristas"
     | "coleta_seletiva"
     | "adegas"
+    | "arte_cultura"
     | "pizzas"
+    | "pets"
     | "casa_reparos"
     | "esportes_bem_estar";
 }

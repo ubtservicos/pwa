@@ -12,6 +12,9 @@ import {
   Wine,
   Wrench,
   Pizza,
+  Palette,
+  PawPrint,
+  HeartHandshake,
   ArrowRight,
   Lock,
 } from "lucide-react";
@@ -19,10 +22,18 @@ import { supabase } from "@/lib/supabase";
 import { useAssociationPermissions } from "@/hooks/useAssociationPermissions";
 import type { AssociationCategory } from "@/lib/accessControl";
 
-export type NewVerticalCategory = "adegas" | "pizzas" | "casa_reparos" | "esportes_bem_estar";
+export type NewVerticalCategory =
+  | "adegas"
+  | "arte_cultura"
+  | "pizzas"
+  | "pets"
+  | "casa_reparos"
+  | "esportes_bem_estar";
 export type NewVerticalProviderTable =
   | "prestador_adega"
+  | "arte_cultura_organizacoes"
   | "prestador_pizza"
+  | "prestador_pet"
   | "prestador_casa_reparos"
   | "prestador_esportes_bem_estar";
 
@@ -33,7 +44,8 @@ export interface AdminVerticalScaffoldDashboardProps {
   providerTable: NewVerticalProviderTable;
   collaboratorsPath: string;
   isLiveInApp?: boolean;
-  ordersTable?: "adega_pedidos" | "pizza_pedidos";
+  isSocialNonProfit?: boolean;
+  ordersTable?: "adega_pedidos" | "pizza_pedidos" | "arte_cultura_doacoes";
 }
 
 interface VerticalKpis {
@@ -43,6 +55,7 @@ interface VerticalKpis {
   activeMembers: number;
   linkedAssociations: number;
   totalOrders: number;
+  totalDonated: number;
 }
 
 const INITIAL_KPIS: VerticalKpis = {
@@ -52,11 +65,14 @@ const INITIAL_KPIS: VerticalKpis = {
   activeMembers: 0,
   linkedAssociations: 0,
   totalOrders: 0,
+  totalDonated: 0,
 };
 
 function getCategoryIcon(categoria: NewVerticalCategory) {
   if (categoria === "adegas") return Wine;
+  if (categoria === "arte_cultura") return Palette;
   if (categoria === "pizzas") return Pizza;
+  if (categoria === "pets") return PawPrint;
   if (categoria === "casa_reparos") return Wrench;
   return Dumbbell;
 }
@@ -68,6 +84,7 @@ export default function AdminVerticalScaffoldDashboardPage({
   providerTable,
   collaboratorsPath,
   isLiveInApp = false,
+  isSocialNonProfit = false,
   ordersTable,
 }: AdminVerticalScaffoldDashboardProps) {
   const navigate = useNavigate();
@@ -91,7 +108,9 @@ export default function AdminVerticalScaffoldDashboardPage({
           .eq("categoria", categoria)
           .eq("is_active", true),
         supabase.from("associations").select("id, categoria").eq("categoria", categoria),
-        ordersTable
+        ordersTable === "arte_cultura_doacoes"
+          ? supabase.from("arte_cultura_doacoes").select("id, valor_doacao, payment_status")
+          : ordersTable
           ? supabase.from(ordersTable).select("id")
           : Promise.resolve({ data: [], error: null }),
       ]);
@@ -112,6 +131,13 @@ export default function AdminVerticalScaffoldDashboardPage({
         (r: any) => String(r?.kyc_status || "").toLowerCase() === "pending",
       ).length;
 
+      const totalDonated =
+        ordersTable === "arte_cultura_doacoes"
+          ? orderRows
+              .filter((r: any) => String(r?.payment_status || "") === "paid")
+              .reduce((acc: number, r: any) => acc + Number(r?.valor_doacao || 0), 0)
+          : 0;
+
       setKpis({
         totalProviders: providerRows.length,
         approvedKyc,
@@ -119,6 +145,7 @@ export default function AdminVerticalScaffoldDashboardPage({
         activeMembers: memberRows.length,
         linkedAssociations: assocRows.length,
         totalOrders: orderRows.length,
+        totalDonated,
       });
       setLastUpdated(new Date().toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" }));
     } catch (err: any) {
@@ -160,6 +187,15 @@ export default function AdminVerticalScaffoldDashboardPage({
                   className="px-2.5 py-0.5 rounded-full text-[10px] font-extrabold uppercase tracking-wider bg-amber-500/15 text-amber-300 border border-amber-500/35"
                 >
                   EM BREVE NO APP
+                </span>
+              )}
+              {isSocialNonProfit && (
+                <span
+                  data-testid={`vertical-social-badge-${categoria}`}
+                  className="px-2.5 py-0.5 rounded-full text-[10px] font-extrabold uppercase tracking-wider bg-[#00E676] text-[#09090B] inline-flex items-center gap-1"
+                >
+                  <HeartHandshake size={11} />
+                  Responsabilidade Social · 0% Taxa UBT
                 </span>
               )}
               {perms.isReadOnlyCollaborator && (
@@ -338,6 +374,24 @@ export default function AdminVerticalScaffoldDashboardPage({
                   {ordersTable
                     ? ` · ${loading ? "—" : kpis.totalOrders} ${kpis.totalOrders === 1 ? "pedido registrado" : "pedidos registrados"} em ${ordersTable}.`
                     : "."}
+                </p>
+              </>
+            ) : isSocialNonProfit ? (
+              <>
+                <div className="flex items-center gap-2 text-xs font-bold text-[#00E676]">
+                  <HeartHandshake size={14} className="text-[#00E676]" />
+                  <span>Responsabilidade Social · 0% Taxa UBT</span>
+                </div>
+                <p className="text-xs text-zinc-400 m-0 leading-relaxed">
+                  Doação direta ao CNPJ do evento cultural/arte (sem lucro UBT). Total doado:{" "}
+                  <strong className="text-[#00E676] font-mono">
+                    {loading
+                      ? "—"
+                      : `R$ ${kpis.totalDonated.toFixed(2).replace(".", ",")}`}
+                  </strong>{" "}
+                  ({loading ? "—" : kpis.totalOrders}{" "}
+                  {kpis.totalOrders === 1 ? "doação" : "doações"}). Mantida como{" "}
+                  <strong className="text-amber-300">Em breve</strong> no App.
                 </p>
               </>
             ) : (

@@ -141,10 +141,12 @@ describe("v1.26.1 — Área do Prestador: espelhamento de Adegas, Casa & Reparos
       "Carros",
       "Mototaxi",
       "Pizzas",
+      "Arte & Cultura",
       "Beleza",
       "Casa & Reparos",
       "Diaristas",
       "Esportes & Bem-estar",
+      "Pets",
     ]);
     expect(titles).not.toContain("Praia");
 
@@ -187,9 +189,11 @@ describe("v1.26.1 — Área do Prestador: espelhamento de Adegas, Casa & Reparos
       "Diaristas",
       "Mototaxi",
       "Pizzas",
+      "Arte & Cultura",
       "Beleza",
       "Casa & Reparos",
       "Esportes & Bem-estar",
+      "Pets",
     ]);
 
     const diaristasBtn = screen.getByTestId("prestador-opportunity-diaristas") as HTMLButtonElement;

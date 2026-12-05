@@ -170,7 +170,9 @@ const adminGuard = (
     | "ambulante"
     | "diarista"
     | "adegas"
+    | "arte_cultura"
     | "pizzas"
+    | "pets"
     | "casa_reparos"
     | "esportes_bem_estar",
 ) => (
@@ -382,6 +384,12 @@ const App = () => (
               <Route path="/admin/pizzas/dashboard" element={adminGuard(<AdminVerticalScaffoldDashboardPage categoria="pizzas" title="Pizzas" subtitle="Operação oficial e gestão de pizzarias em Ubatuba." providerTable="prestador_pizza" collaboratorsPath="/admin/pizzas/colaboradores" isLiveInApp ordersTable="pizza_pedidos" />, ["operator", "admin", "super_admin", "superadmin", "associacao", "associacao_lider"], undefined, "pizzas")} />
               <Route path="/admin/pizzas/produtos" element={adminGuard(<AdminPizzasProdutosPage />, ["operator", "admin", "super_admin", "superadmin", "associacao", "associacao_lider"], undefined, "pizzas")} />
               <Route path="/admin/pizzas/colaboradores" element={adminGuard(<AssociationCollaboratorsPanel categoria="pizzas" title="Colaboradores — Pizzas" />, ["operator", "admin", "super_admin", "superadmin", "associacao", "associacao_lider"], undefined, "pizzas")} />
+              <Route path="/admin/arte-cultura" element={<Navigate to="/admin/arte-cultura/dashboard" replace />} />
+              <Route path="/admin/arte-cultura/dashboard" element={adminGuard(<AdminVerticalScaffoldDashboardPage categoria="arte_cultura" title="Arte & Cultura" subtitle="Vertical de responsabilidade social (0% taxa UBT · doação direta ao CNPJ do evento cultural ou de arte)." providerTable="arte_cultura_organizacoes" collaboratorsPath="/admin/arte-cultura/colaboradores" isSocialNonProfit ordersTable="arte_cultura_doacoes" />, ["operator", "admin", "super_admin", "superadmin", "associacao", "associacao_lider"], undefined, "arte_cultura")} />
+              <Route path="/admin/arte-cultura/colaboradores" element={adminGuard(<AssociationCollaboratorsPanel categoria="arte_cultura" title="Colaboradores — Arte & Cultura" />, ["operator", "admin", "super_admin", "superadmin", "associacao", "associacao_lider"], undefined, "arte_cultura")} />
+              <Route path="/admin/pets" element={<Navigate to="/admin/pets/dashboard" replace />} />
+              <Route path="/admin/pets/dashboard" element={adminGuard(<AdminVerticalScaffoldDashboardPage categoria="pets" title="Pets" subtitle="Estrutura operacional e gestão de prestadores da vertical Pets em Ubatuba." providerTable="prestador_pet" collaboratorsPath="/admin/pets/colaboradores" />, ["operator", "admin", "super_admin", "superadmin", "associacao", "associacao_lider"], undefined, "pets")} />
+              <Route path="/admin/pets/colaboradores" element={adminGuard(<AssociationCollaboratorsPanel categoria="pets" title="Colaboradores — Pets" />, ["operator", "admin", "super_admin", "superadmin", "associacao", "associacao_lider"], undefined, "pets")} />
               <Route path="/admin/casa-reparos" element={<Navigate to="/admin/casa-reparos/dashboard" replace />} />
               <Route path="/admin/casa-reparos/dashboard" element={adminGuard(<AdminVerticalScaffoldDashboardPage categoria="casa_reparos" title="Casa & Reparos" subtitle="Estrutura operacional e gestão de prestadores da vertical Casa & Reparos em Ubatuba." providerTable="prestador_casa_reparos" collaboratorsPath="/admin/casa-reparos/colaboradores" />, ["operator", "admin", "super_admin", "superadmin", "associacao", "associacao_lider"], undefined, "casa_reparos")} />
               <Route path="/admin/casa-reparos/colaboradores" element={adminGuard(<AssociationCollaboratorsPanel categoria="casa_reparos" title="Colaboradores — Casa & Reparos" />, ["operator", "admin", "super_admin", "superadmin", "associacao", "associacao_lider"], undefined, "casa_reparos")} />

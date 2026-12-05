@@ -499,10 +499,12 @@ describe("v1.28.1 — Release 2 & Lançamento Oficial de Adegas (Tomador + Googl
       "Pizzas",
     ]);
     expect(prodServices.filter((s) => !s.available).map((s) => s.label)).toEqual([
+      "Arte & Cultura",
       "Beleza",
       "Casa & Reparos",
       "Diaristas",
       "Esportes & Bem-estar",
+      "Pets",
     ]);
 
     // AdminLayout removeu 'Em breve' de Adegas, mantendo em Casa & Reparos e Esportes & Bem-estar
@@ -510,9 +512,9 @@ describe("v1.28.1 — Release 2 & Lançamento Oficial de Adegas (Tomador + Googl
       path.resolve(process.cwd(), "src/layouts/AdminLayout.tsx"),
       "utf8",
     );
-    expect(adminLayoutSrc).toContain('renderCategory("adegas", "Adegas", Wine, adegasItems)');
-    expect(adminLayoutSrc).toContain('renderCategory("casa_reparos", "Casa & Reparos", Wrench, casaReparosItems, "Em breve")');
-    expect(adminLayoutSrc).toContain('renderCategory("esportes_bem_estar", "Esportes & Bem-estar", Dumbbell, esportesItems, "Em breve")');
+    expect(adminLayoutSrc).toContain('{ id: "adegas", title: "Adegas", Icon: Wine, items: adegasItems }');
+    expect(adminLayoutSrc).toContain('{ id: "casa_reparos", title: "Casa & Reparos", Icon: Wrench, items: casaReparosItems, badge: "Em breve" }');
+    expect(adminLayoutSrc).toContain('{ id: "esportes_bem_estar", title: "Esportes & Bem-estar", Icon: Dumbbell, items: esportesItems, badge: "Em breve" }');
 
     // Admin Dashboard de Adegas com isLiveInApp mostra badge ATIVA NO APP e contagem real de adega_pedidos
     mockFrom.mockImplementation((table: string) => {

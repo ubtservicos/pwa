@@ -10,6 +10,8 @@ import {
   Scissors,
   Wine,
   Pizza,
+  Palette,
+  PawPrint,
   Wrench,
   Dumbbell,
   Recycle,
@@ -33,6 +35,7 @@ interface ServiceItem {
   Icon: LucideIcon;
   to?: string;
   available: boolean;
+  socialImpact?: boolean;
 }
 
 const ALL_SERVICES: Array<ServiceItem & { vertical?: VerticalKey }> = [
@@ -40,12 +43,14 @@ const ALL_SERVICES: Array<ServiceItem & { vertical?: VerticalKey }> = [
   { label: "Carros", Icon: Car, to: "/app/carros", available: true, vertical: "carros" },
   { label: "Ambulantes", Icon: ShoppingBag, to: "/app/ambulantes", available: true, vertical: "ambulantes" },
   { label: "Diaristas", Icon: Sparkles, to: "/app/diaristas", available: true, vertical: "diaristas" },
-  { label: "Côco & Cia", Icon: Recycle, to: "/app/coco", available: true, vertical: "coco_cia" },
+  { label: "Côco & Cia", Icon: Recycle, to: "/app/coco", available: true, vertical: "coco_cia", socialImpact: true },
   { label: "Adegas", Icon: Wine, to: "/app/adegas", available: true, vertical: "adegas" },
   { label: "Pizzas", Icon: Pizza, to: "/app/pizzas", available: true, vertical: "pizzas" },
+  { label: "Arte & Cultura", Icon: Palette, available: false, vertical: "arte_cultura", socialImpact: true },
   { label: "Beleza", Icon: Scissors, available: false },
   { label: "Casa & Reparos", Icon: Wrench, available: false },
   { label: "Esportes & Bem-estar", Icon: Dumbbell, available: false },
+  { label: "Pets", Icon: PawPrint, available: false, vertical: "pets" },
 ];
 
 export const getVisibleServices = (): ServiceItem[] =>
@@ -57,6 +62,7 @@ export const getVisibleServices = (): ServiceItem[] =>
         Icon: s.Icon,
         to: enabled ? s.to : undefined,
         available: enabled,
+        socialImpact: Boolean(s.socialImpact),
       };
     }),
   );
@@ -487,51 +493,81 @@ const AppHome = () => {
         >
           O que você precisa?
         </p>
-        <div className="mt-4 grid grid-cols-3 gap-3">
-          {services.map(({ label, Icon, to, available }) => (
-            <button
-              key={label}
-              type="button"
-              disabled={!available}
-              aria-disabled={!available}
-              onClick={() => {
-                if (activeRule && activeRule.blockRequests) {
-                  alert(`Solicitação de serviços bloqueada devido ao status: ${activeRule.label}`);
-                  return;
-                }
-                available && to && navigate(to);
-              }}
-              className="relative flex flex-col items-center gap-2 rounded-2xl transition-transform active:scale-95"
-              style={{
-                background: "rgba(255,255,255,0.06)",
-                border: "1px solid rgba(255,255,255,0.08)",
-                padding: "16px 12px",
-                opacity: available ? 1 : 0.4,
-                cursor: available ? "pointer" : "not-allowed",
-              }}
-            >
-              {!available && (
+        <div className="mt-4 grid grid-cols-3 gap-3" data-testid="app-home-services-grid">
+          {services.map(({ label, Icon, to, available, socialImpact }) => {
+            const cardSlug = label
+              .toLowerCase()
+              .normalize("NFD")
+              .replace(/[\u0300-\u036f]/g, "")
+              .replace(/[^a-z0-9]+/g, "-")
+              .replace(/(^-|-$)/g, "");
+            return (
+              <button
+                key={label}
+                type="button"
+                data-testid={`app-service-card-${cardSlug}`}
+                data-social-impact={socialImpact ? "true" : "false"}
+                disabled={!available}
+                aria-disabled={!available}
+                onClick={() => {
+                  if (activeRule && activeRule.blockRequests) {
+                    alert(`Solicitação de serviços bloqueada devido ao status: ${activeRule.label}`);
+                    return;
+                  }
+                  available && to && navigate(to);
+                }}
+                className="relative flex flex-col items-center gap-1.5 rounded-2xl transition-transform active:scale-95"
+                style={{
+                  background: socialImpact ? "#00E676" : "rgba(255,255,255,0.06)",
+                  border: socialImpact ? "1px solid #00E676" : "1px solid rgba(255,255,255,0.08)",
+                  padding: "16px 10px",
+                  opacity: available ? 1 : socialImpact ? 0.88 : 0.4,
+                  cursor: available ? "pointer" : "not-allowed",
+                }}
+              >
+                {!available && (
+                  <span
+                    className="absolute top-1.5 right-1.5 px-1.5 py-0.5 rounded-full font-sans text-[9px] font-semibold"
+                    style={{
+                      background: socialImpact ? "#09090B" : "rgba(255,255,255,0.10)",
+                      color: socialImpact ? "#00E676" : "rgba(255,255,255,0.55)",
+                    }}
+                  >
+                    Em breve
+                  </span>
+                )}
                 <span
-                  className="absolute top-1.5 right-1.5 px-1.5 py-0.5 rounded-full font-sans text-[9px] font-medium"
+                  className="w-12 h-12 rounded-xl flex items-center justify-center"
                   style={{
-                    background: "rgba(255,255,255,0.10)",
-                    color: "rgba(255,255,255,0.55)",
+                    background: socialImpact ? "#09090B" : "rgba(13,184,126,0.12)",
                   }}
                 >
-                  Em breve
+                  <Icon size={24} style={{ color: socialImpact ? "#00E676" : "#0DB87E" }} />
                 </span>
-              )}
-              <span
-                className="w-12 h-12 rounded-xl flex items-center justify-center"
-                style={{ background: "rgba(13,184,126,0.12)" }}
-              >
-                <Icon size={24} style={{ color: "#0DB87E" }} />
-              </span>
-              <span className="font-sans text-[12px] font-medium text-white">
-                {label}
-              </span>
-            </button>
-          ))}
+                <span
+                  className="font-sans text-[12px] text-center leading-tight"
+                  style={{
+                    color: socialImpact ? "#09090B" : "#FFFFFF",
+                    fontWeight: socialImpact ? 700 : 500,
+                  }}
+                >
+                  {label}
+                </span>
+                {socialImpact && (
+                  <span
+                    data-testid={`social-impact-badge-${cardSlug}`}
+                    className="px-1.5 py-0.5 rounded-full font-sans text-[8.5px] font-bold leading-tight text-center"
+                    style={{
+                      background: "rgba(9,9,11,0.14)",
+                      color: "#09090B",
+                    }}
+                  >
+                    Responsabilidade Social
+                  </span>
+                )}
+              </button>
+            );
+          })}
         </div>
       </section>
 

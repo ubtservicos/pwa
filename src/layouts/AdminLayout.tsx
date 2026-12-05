@@ -42,6 +42,8 @@ import {
   Wrench,
   Dumbbell,
   Pizza,
+  Palette,
+  PawPrint,
 } from "lucide-react";
 import { AdminToastProvider } from "@/components/admin/AdminToast";
 import { supabase } from "@/lib/supabase";
@@ -109,6 +111,16 @@ export const PIZZAS_NAV_ITEMS = [
   { icon: LayoutDashboard, label: "Dashboard", path: "/admin/pizzas/dashboard" },
   { icon: Utensils, label: "Produtos & Cardápio", path: "/admin/pizzas/produtos" },
   { icon: Users, label: "Colaboradores", path: "/admin/pizzas/colaboradores" },
+];
+
+export const ARTE_CULTURA_NAV_ITEMS = [
+  { icon: LayoutDashboard, label: "Dashboard", path: "/admin/arte-cultura/dashboard" },
+  { icon: Users, label: "Colaboradores", path: "/admin/arte-cultura/colaboradores" },
+];
+
+export const PETS_NAV_ITEMS = [
+  { icon: LayoutDashboard, label: "Dashboard", path: "/admin/pets/dashboard" },
+  { icon: Users, label: "Colaboradores", path: "/admin/pets/colaboradores" },
 ];
 
 export const CASA_REPAROS_NAV_ITEMS = [
@@ -229,6 +241,14 @@ const sectionTitle = (path: string) => {
     const match = PIZZAS_NAV_ITEMS.find((n) => n.path === path);
     return match ? `Pizzas › ${match.label}` : "Pizzas";
   }
+  if (path.startsWith("/admin/arte-cultura")) {
+    const match = ARTE_CULTURA_NAV_ITEMS.find((n) => n.path === path);
+    return match ? `Arte & Cultura › ${match.label}` : "Arte & Cultura";
+  }
+  if (path.startsWith("/admin/pets")) {
+    const match = PETS_NAV_ITEMS.find((n) => n.path === path);
+    return match ? `Pets › ${match.label}` : "Pets";
+  }
   if (path.startsWith("/admin/casa-reparos")) {
     const match = CASA_REPAROS_NAV_ITEMS.find((n) => n.path === path);
     return match ? `Casa & Reparos › ${match.label}` : "Casa & Reparos";
@@ -245,7 +265,9 @@ const sectionTitle = (path: string) => {
     ...CARROS_NAV_ITEMS,
     ...AMBULANTES_NAV_ITEMS,
     ...ADEGAS_NAV_ITEMS,
+    ...ARTE_CULTURA_NAV_ITEMS,
     ...PIZZAS_NAV_ITEMS,
+    ...PETS_NAV_ITEMS,
     ...CASA_REPAROS_NAV_ITEMS,
     ...ESPORTES_BEM_ESTAR_NAV_ITEMS,
   ];
@@ -302,7 +324,9 @@ const Sidebar = ({
       | "ambulantes"
       | "coleta_seletiva"
       | "adegas"
+      | "arte_cultura"
       | "pizzas"
+      | "pets"
       | "casa_reparos"
       | "esportes_bem_estar",
     items: { icon: any; label: string; path: string }[],
@@ -327,7 +351,9 @@ const Sidebar = ({
   const ambulantesItems = filterCategoryGroup("ambulantes", AMBULANTES_NAV_ITEMS, "ambulantes");
   const coletaItems = filterCategoryGroup("coleta_seletiva", COCO_NAV_ITEMS, "coco_cia");
   const adegasItems = filterCategoryGroup("adegas", ADEGAS_NAV_ITEMS);
+  const arteCulturaItems = filterCategoryGroup("arte_cultura", ARTE_CULTURA_NAV_ITEMS);
   const pizzasItems = filterCategoryGroup("pizzas", PIZZAS_NAV_ITEMS);
+  const petsItems = filterCategoryGroup("pets", PETS_NAV_ITEMS);
   const casaReparosItems = filterCategoryGroup("casa_reparos", CASA_REPAROS_NAV_ITEMS);
   const esportesItems = filterCategoryGroup("esportes_bem_estar", ESPORTES_BEM_ESTAR_NAV_ITEMS);
 
@@ -346,7 +372,9 @@ const Sidebar = ({
     ambulantes: false,
     coleta_seletiva: false,
     adegas: false,
+    arte_cultura: false,
     pizzas: false,
+    pets: false,
     casa_reparos: false,
     esportes_bem_estar: false,
   });
@@ -510,15 +538,57 @@ const Sidebar = ({
         {renderCategory("financeiro", "Financeiro", CreditCard, financeiroItems)}
         {renderCategory("compliance", "Compliance & Risco", ShieldAlert, complianceItems)}
         {renderCategory("sistema", "Sistema & Config", Settings, sistemaItems)}
-        {renderCategory("diaristas", "Diaristas", Sparkles, diaristasItems)}
-        {renderCategory("mototaxi", "Mototaxistas", Bike, mototaxiItems)}
-        {renderCategory("carros", "Carros", Car, carrosItems)}
-        {renderCategory("ambulantes", "Ambulantes", ShoppingBag, ambulantesItems)}
-        {renderCategory("coleta_seletiva", "Coleta Seletiva", Recycle, coletaItems)}
-        {renderCategory("adegas", "Adegas", Wine, adegasItems)}
-        {renderCategory("pizzas", "Pizzas", Pizza, pizzasItems)}
-        {renderCategory("casa_reparos", "Casa & Reparos", Wrench, casaReparosItems, "Em breve")}
-        {renderCategory("esportes_bem_estar", "Esportes & Bem-estar", Dumbbell, esportesItems, "Em breve")}
+
+        {(() => {
+          const categoryGroups: Array<{
+            id: AdminGroupId;
+            title: string;
+            Icon: any;
+            items: { icon: any; label: string; path: string }[];
+            badge?: string;
+          }> = [
+            { id: "adegas", title: "Adegas", Icon: Wine, items: adegasItems },
+            { id: "ambulantes", title: "Ambulantes", Icon: ShoppingBag, items: ambulantesItems },
+            { id: "arte_cultura", title: "Arte & Cultura", Icon: Palette, items: arteCulturaItems, badge: "Em breve" },
+            { id: "carros", title: "Carros", Icon: Car, items: carrosItems },
+            { id: "casa_reparos", title: "Casa & Reparos", Icon: Wrench, items: casaReparosItems, badge: "Em breve" },
+            { id: "coleta_seletiva", title: "Coleta Seletiva", Icon: Recycle, items: coletaItems },
+            { id: "diaristas", title: "Diaristas", Icon: Sparkles, items: diaristasItems },
+            { id: "esportes_bem_estar", title: "Esportes & Bem-estar", Icon: Dumbbell, items: esportesItems, badge: "Em breve" },
+            { id: "mototaxi", title: "Mototaxistas", Icon: Bike, items: mototaxiItems },
+            { id: "pets", title: "Pets", Icon: PawPrint, items: petsItems, badge: "Em breve" },
+            { id: "pizzas", title: "Pizzas", Icon: Pizza, items: pizzasItems },
+          ]
+            .filter((g) => g.items.length > 0)
+            .sort((a, b) => a.title.localeCompare(b.title, "pt-BR", { sensitivity: "base" }));
+
+          if (categoryGroups.length === 0) return null;
+
+          return (
+            <>
+              <div
+                data-testid="admin-sidebar-divider-top"
+                className="border-t border-zinc-800 my-3 pt-2.5"
+              >
+                <span className="px-3 text-[10px] font-bold uppercase tracking-wider text-zinc-500">
+                  Categorias
+                </span>
+              </div>
+              <div data-testid="admin-sidebar-categories-section">
+                {categoryGroups.map((g) =>
+                  renderCategory(g.id, g.title, g.Icon, g.items, g.badge),
+                )}
+              </div>
+            </>
+          );
+        })()}
+
+        {wikiItems.length > 0 && (
+          <div
+            data-testid="admin-sidebar-divider-bottom"
+            className="border-t border-zinc-800 my-3"
+          />
+        )}
         {renderCategory("wiki", "Wiki", BookOpen, wikiItems)}
       </nav>
 

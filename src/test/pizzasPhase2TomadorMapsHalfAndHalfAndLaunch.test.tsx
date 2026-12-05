@@ -160,13 +160,17 @@ describe("v1.29.1 — Release 2 & Lançamento Oficial de Pizzas (Tomador Maps + 
       "Pizzas",
     ]);
     expect(prodServices.filter((s) => !s.available).map((s) => s.label)).toEqual([
+      "Arte & Cultura",
       "Beleza",
       "Casa & Reparos",
       "Diaristas",
       "Esportes & Bem-estar",
+      "Pets",
     ]);
 
-    vi.spyOn(verticalFlags, "isVerticalEnabled").mockImplementation(() => true);
+    vi.spyOn(verticalFlags, "isVerticalEnabled").mockImplementation(
+      (v) => v !== "arte_cultura" && v !== "pets",
+    );
     const hmlServices = getVisibleServices();
     expect(hmlServices.filter((s) => s.available).map((s) => s.label)).toEqual([
       "Adegas",
@@ -178,17 +182,19 @@ describe("v1.29.1 — Release 2 & Lançamento Oficial de Pizzas (Tomador Maps + 
       "Pizzas",
     ]);
     expect(hmlServices.filter((s) => !s.available).map((s) => s.label)).toEqual([
+      "Arte & Cultura",
       "Beleza",
       "Casa & Reparos",
       "Esportes & Bem-estar",
+      "Pets",
     ]);
 
     const adminLayoutSrc = fs.readFileSync(
       path.resolve(process.cwd(), "src/layouts/AdminLayout.tsx"),
       "utf8",
     );
-    expect(adminLayoutSrc).toContain('renderCategory("pizzas", "Pizzas", Pizza, pizzasItems)');
-    expect(adminLayoutSrc).toContain('renderCategory("casa_reparos", "Casa & Reparos", Wrench, casaReparosItems, "Em breve")');
+    expect(adminLayoutSrc).toContain('{ id: "pizzas", title: "Pizzas", Icon: Pizza, items: pizzasItems }');
+    expect(adminLayoutSrc).toContain('{ id: "casa_reparos", title: "Casa & Reparos", Icon: Wrench, items: casaReparosItems, badge: "Em breve" }');
 
     mockFrom.mockImplementation((table: string) => {
       if (table === "pizza_pedidos") {

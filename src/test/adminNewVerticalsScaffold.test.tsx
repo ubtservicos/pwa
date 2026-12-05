@@ -119,9 +119,9 @@ describe("v1.26.0 — Estruturação DB + Painel Admin das 3 novas categorias (A
       path.resolve(process.cwd(), "src/layouts/AdminLayout.tsx"),
       "utf8",
     );
-    expect(adminLayoutSrc).toContain('renderCategory("adegas", "Adegas"');
-    expect(adminLayoutSrc).toContain('renderCategory("casa_reparos", "Casa & Reparos"');
-    expect(adminLayoutSrc).toContain('renderCategory("esportes_bem_estar", "Esportes & Bem-estar"');
+    expect(adminLayoutSrc).toContain('id: "adegas", title: "Adegas"');
+    expect(adminLayoutSrc).toContain('id: "casa_reparos", title: "Casa & Reparos"');
+    expect(adminLayoutSrc).toContain('id: "esportes_bem_estar", title: "Esportes & Bem-estar"');
     expect(adminLayoutSrc).toContain('"Em breve"');
 
     const appTsxSrc = fs.readFileSync(path.resolve(process.cwd(), "src/App.tsx"), "utf8");

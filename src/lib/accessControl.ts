@@ -28,7 +28,9 @@ export const ASSOCIATION_CATEGORIES = [
   "diaristas",
   "coleta_seletiva",
   "adegas",
+  "arte_cultura",
   "pizzas",
+  "pets",
   "casa_reparos",
   "esportes_bem_estar",
 ] as const;
@@ -49,7 +51,9 @@ export type AdminGroupId =
   | "ambulantes"
   | "coleta_seletiva"
   | "adegas"
+  | "arte_cultura"
   | "pizzas"
+  | "pets"
   | "casa_reparos"
   | "esportes_bem_estar";
 
@@ -120,7 +124,9 @@ export const ASSOCIATION_CATEGORY_LABELS: Record<AssociationCategory, string> = 
   diaristas: "Diaristas",
   coleta_seletiva: "Coleta Seletiva",
   adegas: "Adegas",
+  arte_cultura: "Arte & Cultura",
   pizzas: "Pizzas",
+  pets: "Pets",
   casa_reparos: "Casa & Reparos",
   esportes_bem_estar: "Esportes & Bem-estar",
 };
@@ -150,7 +156,11 @@ export function normalizeAssociationCategory(raw?: string | null): AssociationCa
   if (clean === "ambulante" || clean === "ambulantes") return "ambulantes";
   if (clean === "diarista" || clean === "diaristas") return "diaristas";
   if (clean === "adega" || clean === "adegas") return "adegas";
+  if (["arte_cultura", "arte-cultura", "arte_e_cultura", "arte e cultura", "arte & cultura"].includes(clean)) {
+    return "arte_cultura";
+  }
   if (["pizza", "pizzas", "pizzaria", "pizzarias"].includes(clean)) return "pizzas";
+  if (clean === "pet" || clean === "pets") return "pets";
   if (["casa_reparos", "casa-reparos", "casa e reparos", "casa & reparos"].includes(clean)) {
     return "casa_reparos";
   }
@@ -193,8 +203,12 @@ export function getAssociationCategoryRoute(categoria: string): string {
       return "/admin/diaristas/dashboard";
     case "adegas":
       return "/admin/adegas/dashboard";
+    case "arte_cultura":
+      return "/admin/arte-cultura/dashboard";
     case "pizzas":
       return "/admin/pizzas/dashboard";
+    case "pets":
+      return "/admin/pets/dashboard";
     case "casa_reparos":
       return "/admin/casa-reparos/dashboard";
     case "esportes_bem_estar":
@@ -219,7 +233,9 @@ export function getCategoryFromAdminPath(pathname: string): AssociationCategory 
   if (pathname.startsWith("/admin/ambulantes")) return "ambulantes";
   if (pathname.startsWith("/admin/diaristas")) return "diaristas";
   if (pathname.startsWith("/admin/adegas")) return "adegas";
+  if (pathname.startsWith("/admin/arte-cultura")) return "arte_cultura";
   if (pathname.startsWith("/admin/pizzas")) return "pizzas";
+  if (pathname.startsWith("/admin/pets")) return "pets";
   if (pathname.startsWith("/admin/casa-reparos")) return "casa_reparos";
   if (pathname.startsWith("/admin/esportes-bem-estar")) return "esportes_bem_estar";
   return null;
@@ -389,7 +405,9 @@ export function canSeeAdminGroup(
     case "ambulantes":
     case "coleta_seletiva":
     case "adegas":
+    case "arte_cultura":
     case "pizzas":
+    case "pets":
     case "casa_reparos":
     case "esportes_bem_estar": {
       if (r === "super_admin" || r === "admin" || r === "operator") return true;

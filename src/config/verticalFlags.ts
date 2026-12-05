@@ -10,7 +10,16 @@
  *   VITE_ENABLE_AMBULANTES=true
  */
 
-export type VerticalKey = "mototaxi" | "carros" | "diaristas" | "ambulantes" | "coco_cia" | "adegas" | "pizzas";
+export type VerticalKey =
+  | "mototaxi"
+  | "carros"
+  | "diaristas"
+  | "ambulantes"
+  | "coco_cia"
+  | "adegas"
+  | "pizzas"
+  | "arte_cultura"
+  | "pets";
 
 /**
  * Controle temporário de exibição do botão público de login ("FAZER LOGIN" / "Entrar")
@@ -107,6 +116,8 @@ const OVERRIDE_ENV_MAP: Record<VerticalKey, string> = {
   coco_cia: "VITE_ENABLE_COCO_CIA",
   adegas: "VITE_ENABLE_ADEGAS",
   pizzas: "VITE_ENABLE_PIZZAS",
+  arte_cultura: "VITE_ENABLE_ARTE_CULTURA",
+  pets: "VITE_ENABLE_PETS",
 };
 
 /**
@@ -127,6 +138,10 @@ export function isVerticalEnabled(
 
   if (rawOverride === "true" || rawOverride === "1") return true;
   if (rawOverride === "false" || rawOverride === "0") return false;
+
+  if (vertical === "arte_cultura" || vertical === "pets") {
+    return false;
+  }
 
   if (isProductionEnv(ctx)) {
     if (vertical === "diaristas") {
@@ -176,5 +191,7 @@ export function getVerticalFlags(ctx?: VerticalEnvContext): Record<VerticalKey, 
     coco_cia: isVerticalEnabled("coco_cia", ctx),
     adegas: isVerticalEnabled("adegas", ctx),
     pizzas: isVerticalEnabled("pizzas", ctx),
+    arte_cultura: isVerticalEnabled("arte_cultura", ctx),
+    pets: isVerticalEnabled("pets", ctx),
   };
 }
