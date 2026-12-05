@@ -27,6 +27,8 @@ import {
   type AssociationRole,
 } from "@/lib/accessControl";
 import { useAssociationPermissions } from "@/hooks/useAssociationPermissions";
+import { ProviderKycDossierView } from "@/components/kyc/ProviderKycDossierView";
+import type { KycCategoryKey } from "@/components/kyc/ProviderKycWizardModal";
 
 export interface CollaboratorRow {
   membership_id: string;
@@ -161,6 +163,8 @@ export function AssociationCollaboratorsPanel({
   const [loading, setLoading] = useState(true);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [viewingDossierRow, setViewingDossierRow] = useState<CollaboratorRow | null>(null);
+  const supportsKycDossier = categoria !== "coleta_seletiva";
   const [roleFilter, setRoleFilter] = useState<"todos" | AssociationRole>("todos");
 
   // Estado do painel "Adicionar Colaborador"
@@ -728,7 +732,9 @@ export function AssociationCollaboratorsPanel({
                   <th className="py-3 px-4">Vínculo / KYC</th>
                   <th className="py-3 px-4">Papel</th>
                   <th className="py-3 px-4">Desde</th>
-                  {perms.canManageCollaborators && <th className="py-3 px-4 text-right">Ações</th>}
+                  {(supportsKycDossier || perms.canManageCollaborators) && (
+                    <th className="py-3 px-4 text-right">Ações</th>
+                  )}
                 </tr>
               </thead>
               <tbody>
@@ -826,26 +832,40 @@ export function AssociationCollaboratorsPanel({
                       <td className="py-3 px-4 font-mono text-xs text-zinc-400">
                         {formatDatePtBr(row.created_at)}
                       </td>
-                      {perms.canManageCollaborators && (
+                      {(supportsKycDossier || perms.canManageCollaborators) && (
                         <td className="py-3 px-4 text-right">
-                          {canEditRow ? (
-                            <button
-                              type="button"
-                              disabled={isRowBusy}
-                              data-testid={`collab-remove-btn-${row.user_id}`}
-                              aria-label={`Remover ${row.nome}`}
-                              onClick={() => void handleRemove(row)}
-                              className="p-2 rounded-lg bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/30 text-rose-400 cursor-pointer disabled:opacity-50"
-                            >
-                              {isRowBusy ? (
-                                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                          <div className="inline-flex items-center justify-end gap-2">
+                            {supportsKycDossier && (
+                              <button
+                                type="button"
+                                data-testid={`collab-view-dossier-btn-${row.user_id}`}
+                                onClick={() => setViewingDossierRow(row)}
+                                className="px-2.5 py-1.5 rounded-lg bg-[#09090B] hover:bg-zinc-800 border border-zinc-700 hover:border-[#00E676]/50 text-xs font-bold text-[#00E676] inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+                              >
+                                <Eye className="w-3.5 h-3.5" />
+                                <span>Ver Ficha</span>
+                              </button>
+                            )}
+                            {perms.canManageCollaborators &&
+                              (canEditRow ? (
+                                <button
+                                  type="button"
+                                  disabled={isRowBusy}
+                                  data-testid={`collab-remove-btn-${row.user_id}`}
+                                  aria-label={`Remover ${row.nome}`}
+                                  onClick={() => void handleRemove(row)}
+                                  className="p-2 rounded-lg bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/30 text-rose-400 cursor-pointer disabled:opacity-50"
+                                >
+                                  {isRowBusy ? (
+                                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                  ) : (
+                                    <Trash2 className="w-3.5 h-3.5" />
+                                  )}
+                                </button>
                               ) : (
-                                <Trash2 className="w-3.5 h-3.5" />
-                              )}
-                            </button>
-                          ) : (
-                            <span className="text-[11px] text-zinc-500 font-mono">Protegido</span>
-                          )}
+                                <span className="text-[11px] text-zinc-500 font-mono">Protegido</span>
+                              ))}
+                          </div>
                         </td>
                       )}
                     </tr>
@@ -949,6 +969,50 @@ export function AssociationCollaboratorsPanel({
           </div>
         )}
       </div>
+
+      {/* Modal Fullscreen de Consulta Isolada por Categoria (SEM edição e SEM exportação) */}
+      {viewingDossierRow && supportsKycDossier && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          data-testid="collab-kyc-dossier-modal"
+          className="fixed inset-0 bg-black/85 backdrop-blur-sm flex items-center justify-center p-3 sm:p-6"
+          style={{ zIndex: 10050 }}
+          onClick={() => setViewingDossierRow(null)}
+        >
+          <div
+            className="w-full max-w-4xl max-h-[92dvh] rounded-3xl bg-[#09090B] border border-zinc-800 shadow-2xl flex flex-col overflow-hidden"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="px-5 py-4 bg-[#121215] border-b border-zinc-800 flex items-center justify-between gap-3 shrink-0">
+              <div className="min-w-0">
+                <h2 className="font-sans text-base font-bold text-white m-0 truncate">
+                  Ficha KYC — {viewingDossierRow.nome}
+                </h2>
+                <p className="text-xs text-zinc-400 m-0 mt-0.5">
+                  Categoria: {ASSOCIATION_CATEGORY_LABELS[categoria]} · Consulta isolada somente leitura
+                </p>
+              </div>
+              <button
+                type="button"
+                data-testid="collab-kyc-dossier-close-btn"
+                aria-label="Fechar ficha"
+                onClick={() => setViewingDossierRow(null)}
+                className="p-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-zinc-300 hover:text-white cursor-pointer shrink-0"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="flex-1 overflow-y-auto p-5">
+              <ProviderKycDossierView
+                userId={viewingDossierRow.user_id}
+                categoria={categoria as KycCategoryKey}
+                mode="category_readonly"
+              />
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

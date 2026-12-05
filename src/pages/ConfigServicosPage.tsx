@@ -185,8 +185,8 @@ const ConfigServicosPage = () => {
                   }
                   onClick={() =>
                     navigate(
-                      user.ambulanteKycStatus === "pending"
-                        ? "/app/prestador/ambulantes/kyc-pending"
+                      user.ambulanteKycStatus === "approved" || user.ambulanteKycStatus === "pending"
+                        ? "/app/config/servicos/ambulantes"
                         : "/app/prestador/ambulantes/onboarding",
                     )
                   }
@@ -234,9 +234,9 @@ const ConfigServicosPage = () => {
                 {(carroActive || user.carroKycStatus === "pending") && (
                   <SettingsRow
                     icon={Settings}
-                    label="Configurar Carro e CNH"
-                    subtitle="Editar placa, modelo, atributos e documentos"
-                    onClick={() => navigate("/app/prestador/carros/onboarding")}
+                    label="Configurar Carro, KYC e PDF"
+                    subtitle="Editar placa, modelo, documentos e exportar PDF único"
+                    onClick={() => navigate("/app/config/servicos/carros")}
                     isLast={true}
                   />
                 )}
@@ -292,9 +292,9 @@ const ConfigServicosPage = () => {
               {motoActive && (
                 <SettingsRow
                   icon={Settings}
-                  label="Configurar Veículo e CNH"
-                  subtitle="Editar placa, sexo e modalidade"
-                  onClick={() => navigate("/app/prestador/mototaxi/onboarding")}
+                  label="Configurar Veículo, KYC e PDF"
+                  subtitle="Editar placa, documentos e exportar PDF único"
+                  onClick={() => navigate("/app/config/servicos/mototaxi")}
                   isLast={true}
                 />
               )}

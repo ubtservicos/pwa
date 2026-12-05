@@ -34,7 +34,7 @@
         });
 
         window.addEventListener('load', () => {
-          navigator.serviceWorker.register('/sw.js?v=20261205_v18', { updateViaCache: 'none' })
+          navigator.serviceWorker.register('/sw.js?v=20261205_v19', { updateViaCache: 'none' })
             .then(reg => {
               try { reg.update(); } catch (e) {}
               document.addEventListener('visibilitychange', () => {

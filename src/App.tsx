@@ -58,6 +58,7 @@ import ConfigIndexPage from "./pages/ConfigIndexPage.tsx";
 import ConfigPerfilPage from "./pages/ConfigPerfilPage.tsx";
 import ConfigFinanceiroPage from "./pages/ConfigFinanceiroPage.tsx";
 import ConfigServicosPage from "./pages/ConfigServicosPage.tsx";
+import ConfigCategoriaKycPage from "./pages/ConfigCategoriaKycPage.tsx";
 import ConfigAcessibilidadePage from "./pages/ConfigAcessibilidadePage.tsx";
 import ConfigNotificacoesPage from "./pages/ConfigNotificacoesPage.tsx";
 import ConfigAjudaPage from "./pages/ConfigAjudaPage.tsx";
@@ -268,6 +269,7 @@ const App = () => (
                 <Route path="/app/config/financeiro" element={<ConfigFinanceiroPage />} />
                 <Route path="/app/config/privacidade" element={<ConfigPrivacidadePage />} />
                 <Route path="/app/config/servicos" element={<ConfigServicosPage />} />
+                <Route path="/app/config/servicos/:categoria" element={<ConfigCategoriaKycPage />} />
                 <Route path="/app/config/acessibilidade" element={<ConfigAcessibilidadePage />} />
                 <Route path="/app/config/notificacoes" element={<ConfigNotificacoesPage />} />
                 <Route path="/app/config/ajuda" element={<ConfigAjudaPage />} />

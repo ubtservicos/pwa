@@ -51,6 +51,11 @@ import { supabase } from "@/lib/supabase";
 import { getAppOrigin } from "@/lib/appUrl";
 import { buildReferralLink, normalizeReferralSlug } from "@/lib/referralLink";
 import { maskCPF, generateReferralSlug } from "@/utils/masks";
+import {
+  KYC_CATEGORY_LABELS,
+  type KycCategoryKey,
+} from "@/components/kyc/ProviderKycWizardModal";
+import { ProviderKycDossierView } from "@/components/kyc/ProviderKycDossierView";
 
 const MONTHS = [
   "Janeiro", "Fevereiro", "Março", "Abril", "Maio", "Junho",
@@ -148,6 +153,39 @@ export default function AdminClienteDetailPage() {
   const [showDeleteModal, setShowDeleteModal] = useState(false);
   const [showBlockModal, setShowBlockModal] = useState(false);
   const [showWhatsAppModal, setShowWhatsAppModal] = useState(false);
+
+  // Abas dinâmicas por categoria KYC (Release 2 v1.27.1)
+  const [kycCategoryTabs, setKycCategoryTabs] = useState<
+    Array<{ categoria: KycCategoryKey; kyc_status: string | null }>
+  >([]);
+  const [activeDossierTab, setActiveDossierTab] = useState<"geral" | KycCategoryKey>("geral");
+
+  useEffect(() => {
+    if (!id) return;
+    let cancelled = false;
+    (async () => {
+      try {
+        const { data, error } = await (supabase as any).rpc("admin_list_client_kyc_categories", {
+          p_user_id: id,
+        });
+        if (!cancelled && !error && Array.isArray(data)) {
+          setKycCategoryTabs(
+            data
+              .filter((r: any) => r?.categoria && KYC_CATEGORY_LABELS[r.categoria as KycCategoryKey])
+              .map((r: any) => ({
+                categoria: r.categoria as KycCategoryKey,
+                kyc_status: r.kyc_status ?? null,
+              })),
+          );
+        }
+      } catch {
+        // Fallback silencioso caso RPC não esteja mockada em testes legados
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [id]);
   const [showHistoryModal, setShowHistoryModal] = useState(false);
 
   const handleCopy = async (text: string, key: string, label = "Copiado!") => {
@@ -1031,7 +1069,65 @@ export default function AdminClienteDetailPage() {
         </Card>
       )}
 
-      {/* Grid das 5 Seções Cadastrais */}
+      {/* Barra de Abas Dinâmicas: Dados Gerais + Categorias KYC do Cliente */}
+      <div
+        data-testid="admin-cliente-kyc-tabs"
+        className="flex flex-wrap items-center gap-2 mb-6 pb-3 border-b border-zinc-800"
+      >
+        <button
+          type="button"
+          data-testid="admin-cliente-tab-geral"
+          onClick={() => setActiveDossierTab("geral")}
+          className={`px-4 py-2 rounded-xl text-xs font-bold border transition-colors cursor-pointer ${
+            activeDossierTab === "geral"
+              ? "bg-[#00E676] text-[#09090B] border-[#00E676]"
+              : "bg-[#121215] text-zinc-300 border-zinc-800 hover:border-zinc-600"
+          }`}
+        >
+          Dados Gerais
+        </button>
+
+        {kycCategoryTabs.map((tab) => {
+          const isActive = activeDossierTab === tab.categoria;
+          return (
+            <button
+              key={tab.categoria}
+              type="button"
+              data-testid={`admin-cliente-tab-${tab.categoria}`}
+              onClick={() => setActiveDossierTab(tab.categoria)}
+              className={`px-4 py-2 rounded-xl text-xs font-bold border inline-flex items-center gap-2 transition-colors cursor-pointer ${
+                isActive
+                  ? "bg-[#00E676] text-[#09090B] border-[#00E676]"
+                  : "bg-[#121215] text-zinc-300 border-zinc-800 hover:border-zinc-600"
+              }`}
+            >
+              <span>{KYC_CATEGORY_LABELS[tab.categoria]}</span>
+              <span
+                className={`w-2 h-2 rounded-full ${
+                  tab.kyc_status === "approved"
+                    ? isActive
+                      ? "bg-[#09090B]"
+                      : "bg-[#00E676]"
+                    : tab.kyc_status === "rejected"
+                      ? "bg-rose-400"
+                      : "bg-amber-400"
+                }`}
+              />
+            </button>
+          );
+        })}
+      </div>
+
+      {activeDossierTab !== "geral" && id ? (
+        <div className="mb-8">
+          <ProviderKycDossierView
+            userId={id}
+            categoria={activeDossierTab}
+            mode="admin_full_tab"
+          />
+        </div>
+      ) : (
+      /* Grid das 5 Seções Cadastrais */
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         {/* 1. IDENTIFICAÇÃO & PERFIL */}
         <Card style={sectionCardStyle}>
@@ -1628,6 +1724,7 @@ export default function AdminClienteDetailPage() {
           </Card>
         </div>
       </div>
+      )}
 
       {/* Modais de Ação */}
       <DeleteClientAlertModal
