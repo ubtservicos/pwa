@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render, screen, fireEvent } from "@testing-library/react";
+import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import fs from "node:fs";
 import path from "node:path";
@@ -87,9 +87,20 @@ function buildEmptyChain() {
   return chain;
 }
 
+let mockRegisteredCategories: Array<{ categoria: string; kyc_status: string }> = [
+  { categoria: "mototaxi", kyc_status: "approved" },
+  { categoria: "ambulantes", kyc_status: "pending" },
+];
+
 vi.mock("@/lib/supabase", () => ({
   supabase: {
     from: () => buildEmptyChain(),
+    rpc: vi.fn((fnName: string) => {
+      if (fnName === "admin_list_client_kyc_categories") {
+        return Promise.resolve({ data: mockRegisteredCategories, error: null });
+      }
+      return Promise.resolve({ data: [], error: null });
+    }),
     channel: () => ({
       on: () => ({ subscribe: () => ({}) }),
     }),
@@ -185,83 +196,70 @@ describe("v1.26.1 — Área do Prestador: espelhamento de Adegas, Casa & Reparos
     }
   });
 
-  it("3. ConfigServicosPage mantém ordem exata Ativos A→Z → Em breve A→Z em Produção e Homologação, sem Praia e com respiro seguro", () => {
-    mockIsProd = true;
+  it("3. ConfigServicosPage exibe EXCLUSIVAMENTE as categorias cadastradas do usuário em ordem alfabética sem sub-opções e navega direto para /app/config/servicos/:categoria", async () => {
+    mockRegisteredCategories = [
+      { categoria: "mototaxi", kyc_status: "approved" },
+      { categoria: "ambulantes", kyc_status: "pending" },
+    ];
     const { unmount } = render(
       <MemoryRouter>
         <ConfigServicosPage />
       </MemoryRouter>,
     );
 
-    const prodList = screen.getByTestId("config-servicos-list");
-    const prodOrder = Array.from(prodList.children).map((el) => el.getAttribute("data-testid"));
-    expect(prodOrder).toEqual([
+    const list = await screen.findByTestId("config-servicos-list");
+    const ids = Array.from(list.children).map((el) => el.getAttribute("data-testid"));
+    expect(ids).toEqual([
       "config-servico-item-ambulantes",
-      "config-servico-item-carros",
       "config-servico-item-mototaxi",
-      "config-servico-item-adegas",
-      "config-servico-item-beleza",
-      "config-servico-item-casa_reparos",
-      "config-servico-item-diaristas",
-      "config-servico-item-esportes_bem_estar",
     ]);
-    expect(screen.getByTestId("config-servico-item-diaristas").getAttribute("data-coming-soon")).toBe("true");
-    expect(prodList.textContent).not.toContain("Praia");
+
+    expect(list.textContent).not.toContain("Taxa de Entrega Individual");
+    expect(list.textContent).not.toContain("Cardápio & Estoque Diário");
+    expect(list.textContent).not.toContain("Carros");
+    expect(list.textContent).not.toContain("Côco & Cia");
+    expect(list.textContent).not.toContain("Em breve");
+
+    fireEvent.click(screen.getByTestId("config-servico-item-ambulantes"));
+    expect(mockNavigate).toHaveBeenCalledWith("/app/config/servicos/ambulantes");
     unmount();
 
-    mockIsProd = false;
+    // Empty state quando usuário não tem nenhuma categoria cadastrada
+    mockRegisteredCategories = [];
     render(
       <MemoryRouter>
         <ConfigServicosPage />
       </MemoryRouter>,
     );
-
-    const hmlList = screen.getByTestId("config-servicos-list");
-    const hmlOrder = Array.from(hmlList.children).map((el) => el.getAttribute("data-testid"));
-    expect(hmlOrder).toEqual([
-      "config-servico-item-ambulantes",
-      "config-servico-item-carros",
-      "config-servico-item-diaristas",
-      "config-servico-item-mototaxi",
-      "config-servico-item-adegas",
-      "config-servico-item-beleza",
-      "config-servico-item-casa_reparos",
-      "config-servico-item-esportes_bem_estar",
-    ]);
-    expect(screen.getByTestId("config-servico-item-diaristas").getAttribute("data-coming-soon")).toBe("false");
+    await waitFor(() => {
+      expect(screen.getByTestId("config-servicos-empty")).toBeTruthy();
+    });
+    fireEvent.click(screen.getByTestId("config-servicos-empty-cta"));
+    expect(mockNavigate).toHaveBeenCalledWith("/app/prestador/home");
   });
 
-  it("4. ConfigIndexPage na seção Categorias do Prestador espelha Ativos A→Z → Em breve A→Z e bloqueia clique das categorias Em breve", () => {
-    mockIsProd = true;
+  it("4. ConfigIndexPage na seção Categorias exibe EXCLUSIVAMENTE categorias cadastradas do usuário e navega direto para /app/config/servicos/:categoria", async () => {
+    mockRegisteredCategories = [
+      { categoria: "mototaxi", kyc_status: "approved" },
+      { categoria: "ambulantes", kyc_status: "approved" },
+    ];
     render(
       <MemoryRouter>
         <ConfigIndexPage />
       </MemoryRouter>,
     );
 
-    const expectedProdKeys = [
-      "ambulantes",
-      "carros",
-      "coco_cia",
-      "mototaxi",
-      "adegas",
-      "beleza",
-      "casa_reparos",
-      "diaristas",
-      "esportes_bem_estar",
-    ];
-    const nodes = expectedProdKeys.map((k) => screen.getByTestId(`config-index-cat-${k}`));
-    for (let i = 0; i < nodes.length - 1; i++) {
-      expect(
-        nodes[i].compareDocumentPosition(nodes[i + 1]) & Node.DOCUMENT_POSITION_FOLLOWING,
-      ).toBeTruthy();
-    }
+    const list = await screen.findByTestId("config-index-categories-list");
+    const ids = Array.from(list.children).map((el) => el.getAttribute("data-testid"));
+    expect(ids).toEqual([
+      "config-index-cat-ambulantes",
+      "config-index-cat-mototaxi",
+    ]);
+    expect(list.textContent).not.toContain("Carros");
+    expect(list.textContent).not.toContain("Côco & Cia");
+    expect(list.textContent).not.toContain("Em breve");
 
-    for (const k of ["adegas", "beleza", "casa_reparos", "diaristas", "esportes_bem_estar"]) {
-      const node = screen.getByTestId(`config-index-cat-${k}`);
-      expect(node.getAttribute("data-coming-soon")).toBe("true");
-      expect(node.getAttribute("aria-disabled")).toBe("true");
-      expect(node.textContent).toContain("Em breve");
-    }
+    fireEvent.click(screen.getByTestId("config-index-cat-mototaxi"));
+    expect(mockNavigate).toHaveBeenCalledWith("/app/config/servicos/mototaxi");
   });
 });

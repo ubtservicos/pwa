@@ -839,11 +839,12 @@ export function AssociationCollaboratorsPanel({
                               <button
                                 type="button"
                                 data-testid={`collab-view-dossier-btn-${row.user_id}`}
+                                aria-label="Ver Ficha"
+                                title="Ver Ficha"
                                 onClick={() => setViewingDossierRow(row)}
-                                className="px-2.5 py-1.5 rounded-lg bg-[#09090B] hover:bg-zinc-800 border border-zinc-700 hover:border-[#00E676]/50 text-xs font-bold text-[#00E676] inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+                                className="w-9 h-9 rounded-full bg-[#00E676]/10 hover:bg-[#00E676]/20 border border-[#00E676]/35 text-[#00E676] inline-flex items-center justify-center cursor-pointer transition-colors shrink-0"
                               >
-                                <Eye className="w-3.5 h-3.5" />
-                                <span>Ver Ficha</span>
+                                <Eye className="w-4 h-4" />
                               </button>
                             )}
                             {perms.canManageCollaborators &&
@@ -853,13 +854,14 @@ export function AssociationCollaboratorsPanel({
                                   disabled={isRowBusy}
                                   data-testid={`collab-remove-btn-${row.user_id}`}
                                   aria-label={`Remover ${row.nome}`}
+                                  title={`Remover ${row.nome}`}
                                   onClick={() => void handleRemove(row)}
-                                  className="p-2 rounded-lg bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/30 text-rose-400 cursor-pointer disabled:opacity-50"
+                                  className="w-9 h-9 rounded-full bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/30 text-rose-400 inline-flex items-center justify-center cursor-pointer disabled:opacity-50 transition-colors shrink-0"
                                 >
                                   {isRowBusy ? (
-                                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                    <Loader2 className="w-4 h-4 animate-spin" />
                                   ) : (
-                                    <Trash2 className="w-3.5 h-3.5" />
+                                    <Trash2 className="w-4 h-4" />
                                   )}
                                 </button>
                               ) : (

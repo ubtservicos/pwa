@@ -3,8 +3,8 @@ import { useNavigate, useParams } from "react-router-dom";
 import { ArrowLeft, Loader2, ShieldCheck } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
+import { CONFIG_CATEGORY_META } from "@/hooks/useMyRegisteredKycCategories";
 import {
-  KYC_CATEGORY_LABELS,
   ProviderKycWizardModal,
   type KycCategoryKey,
 } from "@/components/kyc/ProviderKycWizardModal";
@@ -82,20 +82,19 @@ export default function ConfigCategoriaKycPage() {
         <header className="flex items-center gap-3">
           <button
             type="button"
+            data-testid="config-categoria-kyc-back-btn"
             aria-label="Voltar"
-            onClick={() => navigate("/app/config/servicos")}
+            onClick={() => navigate("/app/config")}
             className="w-10 h-10 rounded-full bg-[#121215] border border-zinc-800 flex items-center justify-center text-white cursor-pointer shrink-0"
           >
             <ArrowLeft size={18} />
           </button>
-          <div>
-            <h1 className="font-sans text-lg font-bold text-white m-0">
-              Ficha KYC — {KYC_CATEGORY_LABELS[categoria]}
-            </h1>
-            <p className="text-xs text-zinc-400 m-0 mt-0.5">
-              Edite seus dados, atualize documentos ou exporte o dossiê completo em PDF único.
-            </p>
-          </div>
+          <h1
+            data-testid="config-categoria-kyc-title"
+            className="font-sans text-lg font-bold text-white m-0"
+          >
+            {CONFIG_CATEGORY_META[categoria].label}
+          </h1>
         </header>
 
         {loading ? (
@@ -121,7 +120,7 @@ export default function ConfigCategoriaKycPage() {
                 Cadastro KYC ainda não concluído
               </h2>
               <p className="text-xs text-zinc-400 m-0">
-                Finalize o cadastro guiado de {KYC_CATEGORY_LABELS[categoria]} para liberar a edição completa e exportação em PDF.
+                Finalize o cadastro guiado de {CONFIG_CATEGORY_META[categoria].label} para liberar a edição completa e exportação em PDF.
               </p>
             </div>
             <button

@@ -5,6 +5,7 @@ import fs from "node:fs";
 import path from "node:path";
 
 import { ProviderKycDossierView } from "@/components/kyc/ProviderKycDossierView";
+import ConfigCategoriaKycPage from "@/pages/ConfigCategoriaKycPage";
 import AdminClienteDetailPage from "@/pages/admin/AdminClienteDetailPage";
 import AssociationCollaboratorsPanel from "@/components/admin/AssociationCollaboratorsPanel";
 import {
@@ -36,6 +37,16 @@ vi.mock("@/hooks/useAccessContext", () => ({
 
 vi.mock("@/components/admin/AdminToast", () => ({
   useAdminToast: () => ({ show: vi.fn() }),
+}));
+
+vi.mock("@/hooks/useCurrentUser", () => ({
+  useCurrentUser: () => ({
+    uid: "user-duplo-1",
+    name: "Carlos Caiçara",
+    email: "carlos@ubt.app",
+    role: "prestador",
+    isLoading: false,
+  }),
 }));
 
 function makeChain(result: { data?: any; error?: any } = { data: null, error: null }) {
@@ -221,6 +232,21 @@ describe("v1.27.1 — Release 2 Pós-KYC: Dossiê Config Editável + Abas Admin 
     );
     expect(cfgPageSrc).toContain("pb-32");
     expect(cfgPageSrc).toContain("safe-area-inset-bottom");
+
+    // Valida ConfigCategoriaKycPage em página única limpa (sem menu superior Status KYC / Pessoal / Docs Condutor e sem banner Abrir Cadastro em Etapas)
+    const { container } = render(
+      <MemoryRouter initialEntries={["/app/config/servicos/ambulantes"]}>
+        <Routes>
+          <Route path="/app/config/servicos/:categoria" element={<ConfigCategoriaKycPage />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+    await waitFor(() => {
+      expect(screen.getByTestId("config-categoria-kyc-title").textContent).toBe("Ambulantes");
+    });
+    expect(container.textContent).not.toContain("Status KYC");
+    expect(container.textContent).not.toContain("Docs Condutor");
+    expect(container.textContent).not.toContain("Abrir Cadastro em Etapas");
   });
 
   it("2. /admin/clientes/:id renderiza abas dinâmicas por categoria cadastrada e exibe dossiê completo + Exportar PDF em mode='admin_full_tab'", async () => {
@@ -281,7 +307,13 @@ describe("v1.27.1 — Release 2 Pós-KYC: Dossiê Config Editável + Abas Admin 
       expect(screen.getByTestId("collab-view-dossier-btn-user-duplo-1")).toBeTruthy();
     });
 
-    fireEvent.click(screen.getByTestId("collab-view-dossier-btn-user-duplo-1"));
+    const eyeBtn = screen.getByTestId("collab-view-dossier-btn-user-duplo-1");
+    expect(eyeBtn.getAttribute("aria-label")).toBe("Ver Ficha");
+    expect(eyeBtn.getAttribute("title")).toBe("Ver Ficha");
+    expect(eyeBtn.className).toContain("rounded-full");
+    expect(eyeBtn.textContent?.trim()).toBe("");
+
+    fireEvent.click(eyeBtn);
 
     await waitFor(() => {
       expect(screen.getByTestId("kyc-dossier-view-category_readonly-ambulantes")).toBeTruthy();

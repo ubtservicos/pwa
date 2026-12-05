@@ -7,21 +7,14 @@ import {
   Bell,
   HelpCircle,
   LogOut,
-  Recycle,
-  Bike,
-  Car,
-  ShoppingBag,
-  Sparkles,
   Smartphone,
   Download,
-  Wine,
-  Scissors,
-  Wrench,
-  Dumbbell,
+  ChevronRight,
+  ArrowRight,
 } from "lucide-react";
 import { useTheme } from "@/hooks/useTheme";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
-import { isVerticalEnabled, sortVerticalItems } from "@/config/verticalFlags";
+import { useMyRegisteredKycCategories } from "@/hooks/useMyRegisteredKycCategories";
 import SettingsGroup from "@/components/settings/SettingsGroup";
 import SettingsRow from "@/components/settings/SettingsRow";
 import SectionHeader from "@/components/settings/SectionHeader";
@@ -38,6 +31,8 @@ const ConfigIndexPage = () => {
   const [deferredPrompt, setDeferredPrompt] = useState<any>(null);
   const [showInstallBtn, setShowInstallBtn] = useState(false);
   const [isIOS, setIsIOS] = useState(false);
+  const { categories: registeredCategories, loading: loadingCategories } =
+    useMyRegisteredKycCategories(user?.uid);
 
   useEffect(() => {
     const ios = /iPad|iPhone|iPod/.test(navigator.userAgent) && !(window as any).MSStream;
@@ -167,147 +162,64 @@ const ConfigIndexPage = () => {
         {isPrestadorUser && (
           <>
             <SectionHeader>Categorias</SectionHeader>
-            <SettingsGroup>
-              {(() => {
-                const diaristasEnabled = isVerticalEnabled("diaristas");
-                const ambulantesEnabled = isVerticalEnabled("ambulantes");
-                const carrosEnabled = isVerticalEnabled("carros");
-                const cocoEnabled = isVerticalEnabled("coco_cia");
-
-                const providerCategories = sortVerticalItems([
-                  {
-                    key: "ambulantes",
-                    label: "Ambulantes",
-                    icon: ShoppingBag,
-                    available: ambulantesEnabled,
-                    subtitle: ambulantesEnabled ? "Ficha KYC, documentos e PDF" : "Disponível em breve",
-                    onClick: () => navigate("/app/config/servicos/ambulantes"),
-                  },
-                  {
-                    key: "carros",
-                    label: "Carros",
-                    icon: Car,
-                    available: carrosEnabled,
-                    subtitle: carrosEnabled ? "Ficha KYC, veículo e PDF" : "Disponível em breve",
-                    onClick: () => navigate("/app/config/servicos/carros"),
-                  },
-                  {
-                    key: "coco_cia",
-                    label: "Côco & Cia",
-                    icon: Recycle,
-                    available: cocoEnabled,
-                    subtitle: cocoEnabled ? "Regiões, doações e equipe" : "Disponível em breve",
-                    onClick: () => navigate("/app/config/coco"),
-                  },
-                  {
-                    key: "diaristas",
-                    label: "Diaristas",
-                    icon: Sparkles,
-                    available: diaristasEnabled,
-                    subtitle: diaristasEnabled ? "Valores, kit e agenda de limpeza" : "Disponível em breve",
-                    onClick: () => {
-                      const has = (() => {
-                        try {
-                          return localStorage.getItem(`diarista_perfil_${user.uid}`) === "1";
-                        } catch {
-                          return false;
-                        }
-                      })();
-                      navigate(has ? "/app/prestador/diaristas/agenda" : "/app/prestador/diaristas/onboarding");
-                    },
-                  },
-                  {
-                    key: "mototaxi",
-                    label: "Mototaxi",
-                    icon: Bike,
-                    available: true,
-                    subtitle: "Documentos e status KYC",
-                    onClick: () => navigate("/app/prestador/mototaxi/config"),
-                  },
-                  {
-                    key: "adegas",
-                    label: "Adegas",
-                    icon: Wine,
-                    available: false,
-                    subtitle: "Disponível em breve",
-                    onClick: () => {},
-                  },
-                  {
-                    key: "beleza",
-                    label: "Beleza",
-                    icon: Scissors,
-                    available: false,
-                    subtitle: "Disponível em breve",
-                    onClick: () => {},
-                  },
-                  {
-                    key: "casa_reparos",
-                    label: "Casa & Reparos",
-                    icon: Wrench,
-                    available: false,
-                    subtitle: "Disponível em breve",
-                    onClick: () => {},
-                  },
-                  {
-                    key: "esportes_bem_estar",
-                    label: "Esportes & Bem-estar",
-                    icon: Dumbbell,
-                    available: false,
-                    subtitle: "Disponível em breve",
-                    onClick: () => {},
-                  },
-                ]);
-
-                return providerCategories.map((cat, idx) => {
-                  const isLast = idx === providerCategories.length - 1;
-                  if (!cat.available) {
-                    return (
-                      <div
-                        key={cat.key}
-                        data-testid={`config-index-cat-${cat.key}`}
-                        data-coming-soon="true"
-                        aria-disabled="true"
-                        style={{ opacity: 0.45, pointerEvents: "none", cursor: "not-allowed" }}
-                      >
-                        <SettingsRow
-                          icon={cat.icon}
-                          label={cat.label}
-                          subtitle={cat.subtitle}
-                          onClick={() => {}}
-                          rightElement={
-                            <span
-                              style={{
-                                fontFamily: "DM Sans",
-                                fontSize: 10,
-                                fontWeight: 600,
-                                color: "rgba(255,255,255,0.65)",
-                                background: "rgba(255,255,255,0.10)",
-                                padding: "3px 10px",
-                                borderRadius: 999,
-                              }}
-                            >
-                              Em breve
-                            </span>
-                          }
-                          isLast={isLast}
-                        />
-                      </div>
-                    );
-                  }
-                  return (
-                    <div key={cat.key} data-testid={`config-index-cat-${cat.key}`} data-coming-soon="false">
-                      <SettingsRow
-                        icon={cat.icon}
-                        label={cat.label}
-                        subtitle={cat.subtitle}
-                        onClick={cat.onClick}
-                        isLast={isLast}
-                      />
+            {loadingCategories ? (
+              <div className="rounded-2xl bg-[#121215] border border-zinc-800 p-4 text-xs text-zinc-400 mb-5">
+                Carregando suas categorias...
+              </div>
+            ) : registeredCategories.length === 0 ? (
+              <div
+                data-testid="config-index-categories-empty"
+                className="rounded-2xl bg-[#121215] border border-zinc-800 p-4 mb-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+              >
+                <p className="text-xs text-zinc-400 m-0 leading-relaxed">
+                  Nenhuma categoria profissional cadastrada ainda.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => navigate("/app/prestador/home")}
+                  className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#00E676] hover:bg-[#00d36b] text-[#09090B] border-0 text-xs font-extrabold cursor-pointer shrink-0"
+                >
+                  <span>Mais Oportunidades</span>
+                  <ArrowRight size={13} />
+                </button>
+              </div>
+            ) : (
+              <div
+                data-testid="config-index-categories-list"
+                className="flex flex-col gap-2.5 mb-5"
+              >
+                {registeredCategories.map(({ categoria, label, statusLabel, kyc_status, Icon }) => (
+                  <button
+                    key={categoria}
+                    type="button"
+                    data-testid={`config-index-cat-${categoria}`}
+                    onClick={() => navigate(`/app/config/servicos/${categoria}`)}
+                    className="w-full rounded-2xl bg-[#121215] hover:bg-[#18181B] border border-zinc-800 hover:border-[#00E676]/45 px-4 py-3.5 flex items-center gap-3 text-left cursor-pointer transition-colors"
+                  >
+                    <div className="w-10 h-10 rounded-xl bg-[#09090B] border border-[#00E676]/30 flex items-center justify-center text-[#00E676] shrink-0">
+                      <Icon size={18} />
                     </div>
-                  );
-                });
-              })()}
-            </SettingsGroup>
+                    <div className="flex-1 min-w-0">
+                      <span className="font-sans text-sm font-bold text-white block truncate">
+                        {label}
+                      </span>
+                      <span
+                        className={`text-[11px] block mt-0.5 ${
+                          kyc_status === "approved"
+                            ? "text-[#00E676]"
+                            : kyc_status === "rejected"
+                              ? "text-rose-400"
+                              : "text-amber-300"
+                        }`}
+                      >
+                        {statusLabel}
+                      </span>
+                    </div>
+                    <ChevronRight size={16} className="text-zinc-500 shrink-0" />
+                  </button>
+                ))}
+              </div>
+            )}
           </>
         )}
 
