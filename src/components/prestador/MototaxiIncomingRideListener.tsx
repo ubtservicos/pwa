@@ -1,10 +1,11 @@
 import React, { useState, useEffect, useCallback } from "react";
 import { useNavigate } from "react-router-dom";
-import { Bike, Package, MapPin, Navigation } from "lucide-react";
+import { Bike, Package, MapPin, Navigation, ShieldCheck } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import { formatBRL } from "@/utils/ride";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { useRealtimeChannel } from "@/hooks/useRealtimeChannel";
+import { isFemaleGenero, shouldProviderSeeRide } from "@/lib/genderRules";
 import { toast } from "sonner";
 
 export interface Chamado {
@@ -16,6 +17,8 @@ export interface Chamado {
   durationMin: number;
   price: number;
   createdAt?: string;
+  somenteMulheres?: boolean;
+  tomadorGenero?: string | null;
 }
 
 export const playChamadoSound = () => {
@@ -100,6 +103,8 @@ export const parseChamadoData = (c: any): Chamado | null => {
       durationMin: Number(c.duration_min || 0),
       price: Number(c.estimated_price || 0),
       createdAt: c.created_at || new Date().toISOString(),
+      somenteMulheres: Boolean(c.somente_mulheres),
+      tomadorGenero: c.tomador_genero ?? null,
     };
   } catch {
     return null;
@@ -224,13 +229,24 @@ export const ChamadoModal = ({
           className="mt-4 rounded-2xl"
           style={{ background: "var(--prestador-bg, #0B1B3E)", border: "1px solid var(--prestador-border, rgba(255,255,255,0.1))", padding: 18 }}
         >
-          <span
-            className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full font-sans text-[12px] font-semibold"
-            style={{ background: "rgba(13,184,126,0.15)", color: "#0DB87E" }}
-          >
-            {chamado.type === "entrega" ? <Package size={12} /> : <Bike size={12} />}
-            {chamado.type === "entrega" ? "Entrega" : "Carona"}
-          </span>
+          <div className="flex flex-wrap items-center gap-2">
+            <span
+              className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full font-sans text-[12px] font-semibold"
+              style={{ background: "rgba(13,184,126,0.15)", color: "#0DB87E" }}
+            >
+              {chamado.type === "entrega" ? <Package size={12} /> : <Bike size={12} />}
+              {chamado.type === "entrega" ? "Entrega" : "Carona"}
+            </span>
+            {chamado.somenteMulheres && (
+              <span
+                data-testid="chamado-women-only-badge"
+                className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full font-sans text-[11px] font-bold bg-[#00E676]/15 text-[#00E676] border border-[#00E676]/35"
+              >
+                <ShieldCheck size={11} />
+                De Mulher para Mulher
+              </span>
+            )}
+          </div>
 
           <div className="mt-3 flex items-start gap-2">
             <MapPin size={16} color="#0DB87E" className="mt-0.5 shrink-0" />
@@ -294,6 +310,8 @@ export const MototaxiIncomingRideListener = ({ isOnline }: { isOnline: boolean }
   const navigate = useNavigate();
   const user = useCurrentUser();
   const [chamado, setChamado] = useState<Chamado | null>(null);
+  const isFemaleDriver = isFemaleGenero(user.genero || user.sexo);
+  const atenderSomenteMulheres = Boolean(isFemaleDriver && user.motoAtenderSomenteMulheres);
 
   // Polling e Realtime
   useEffect(() => {
@@ -324,7 +342,10 @@ export const MototaxiIncomingRideListener = ({ isOnline }: { isOnline: boolean }
         }
 
         if (data && data.length > 0) {
-          const parsed = parseChamadoData(data[0]);
+          const eligible = data.find((row: any) =>
+            shouldProviderSeeRide(row, { isFemaleDriver, atenderSomenteMulheres }),
+          );
+          const parsed = eligible ? parseChamadoData(eligible) : null;
           if (parsed) {
             setChamado((prev) => {
               if (prev && prev.id === parsed.id) return prev;
@@ -367,7 +388,13 @@ export const MototaxiIncomingRideListener = ({ isOnline }: { isOnline: boolean }
       ? Date.now() - new Date(c.created_at).getTime() <= timeLimitMs
       : true;
 
-    if (c && isPending && isTargetPrestador && isRecent) {
+    if (
+      c &&
+      isPending &&
+      isTargetPrestador &&
+      isRecent &&
+      shouldProviderSeeRide(c, { isFemaleDriver, atenderSomenteMulheres })
+    ) {
       try {
         const parsed = parseChamadoData(c);
         if (parsed) {
@@ -380,7 +407,7 @@ export const MototaxiIncomingRideListener = ({ isOnline }: { isOnline: boolean }
     } else if (c && !isPending) {
       setChamado((prev) => (prev && prev.id === c.id ? null : prev));
     }
-  }, [isOnline, user.uid]);
+  }, [isOnline, user.uid, isFemaleDriver, atenderSomenteMulheres]);
 
   useRealtimeChannel(
     isOnline ? `public:mototaxi_corridas_listener_${user.uid || "online"}` : null,
@@ -406,7 +433,11 @@ export const MototaxiIncomingRideListener = ({ isOnline }: { isOnline: boolean }
       broadcastChan = supabase
         .channel("mototaxi_chamados_broadcast")
         .on("broadcast", { event: "new_chamado" }, ({ payload }) => {
-          if (payload && payload.id) {
+          if (
+            payload &&
+            payload.id &&
+            shouldProviderSeeRide(payload, { isFemaleDriver, atenderSomenteMulheres })
+          ) {
             const parsed = parseChamadoData(payload);
             if (parsed) {
               setChamado(parsed);

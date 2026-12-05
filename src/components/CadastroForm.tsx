@@ -290,6 +290,7 @@ export const cadastroFormSchema = z
     // Campos específicos PF
     nome: z.string().optional(),
     cpf: z.string().optional(),
+    genero: z.enum(["feminino", "masculino", "outro", "nao_informado", ""]).optional(),
 
     // Campos específicos PJ
     razao_social: z.string().optional(),
@@ -738,6 +739,7 @@ export function CadastroForm({
               cpf: isPF ? cleanCpf : cleanCpfResp,
               cnpj: isPF ? null : cleanCnpj,
               telefone: values.telefone.trim(),
+              genero: isPF && values.genero ? values.genero : undefined,
               role: userRole,
               perfil: perfilArray,
               padrinho_id: finalPadrinhoId || null,
@@ -790,6 +792,24 @@ export function CadastroForm({
             );
           } catch (userSyncErr) {
             console.warn("[CadastroForm] Sincronização não-bloqueante de usuarios:", userSyncErr);
+          }
+
+          if (isPF && values.genero) {
+            try {
+              await supabase
+                .from("profiles")
+                .upsert(
+                  {
+                    id: authenticatedUser.id,
+                    name: nomeFinal,
+                    genero: values.genero,
+                    updated_at: new Date().toISOString(),
+                  },
+                  { onConflict: "id" },
+                );
+            } catch (profErr) {
+              console.warn("[CadastroForm] Sincronização não-bloqueante de profiles.genero:", profErr);
+            }
           }
         }
       } catch (authCatchErr) {
@@ -1118,6 +1138,24 @@ export function CadastroForm({
                   {errors.cpf && (
                     <p className="text-[11px] text-red-400 font-sans mt-1">{errors.cpf.message}</p>
                   )}
+                </div>
+
+                {/* Gênero (opcional no cadastro PF) */}
+                <div id="field-genero" className="space-y-1.5">
+                  <label className="text-[11px] font-mono font-bold text-zinc-400 uppercase tracking-wider block">
+                    GÊNERO <span className="text-zinc-500 font-normal">(OPCIONAL)</span>
+                  </label>
+                  <select
+                    data-testid="cadastro-genero-select"
+                    aria-label="Gênero"
+                    {...register("genero")}
+                    className="w-full px-3.5 h-12 rounded-xl bg-zinc-950 border border-zinc-800 focus:border-[#00FF66] text-white text-sm focus:outline-none transition-colors font-sans"
+                  >
+                    <option value="">Prefiro não informar</option>
+                    <option value="feminino">Feminino</option>
+                    <option value="masculino">Masculino</option>
+                    <option value="outro">Outro</option>
+                  </select>
                 </div>
               </div>
             )}

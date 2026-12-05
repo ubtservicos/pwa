@@ -11,9 +11,12 @@ import {
   Layers,
   TrendingUp,
   Radio,
+  ShieldCheck,
 } from "lucide-react";
 import PrestadorMapLight from "@/components/prestador/PrestadorMapLight";
+import { Switch } from "@/components/ui/switch";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
+import { isFemaleGenero, shouldProviderSeeRide } from "@/lib/genderRules";
 import { formatBRL } from "@/utils/ride";
 import { supabase } from "@/lib/supabase";
 import { toast } from "sonner";
@@ -42,16 +45,27 @@ const ChamadoCarroModal = ({
   return (
     <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/85 backdrop-blur-md p-4 animate-in fade-in duration-200">
       <div className="w-full max-w-md rounded-3xl bg-zinc-900 border border-[#00FF66]/40 p-6 shadow-[0_0_40px_rgba(0,255,102,0.15)] animate-in slide-in-from-bottom-8 duration-300">
-        <div className="flex items-center justify-between mb-4">
+        <div className="flex items-center justify-between gap-2 mb-4 flex-wrap">
           <div className="flex items-center gap-2">
             <span className="w-3 h-3 rounded-full bg-[#00FF66] animate-ping" />
             <span className="text-xs font-black uppercase tracking-wider text-[#00FF66]">
               Novo Chamado de Carro!
             </span>
           </div>
-          <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-[#00FF66]/15 text-[#00FF66] border border-[#00FF66]/30 uppercase">
-            {chamado.type === "carona" ? "Passageiro" : "Entrega"}
-          </span>
+          <div className="flex items-center gap-1.5">
+            {chamado.somenteMulheres && (
+              <span
+                data-testid="chamado-women-only-badge"
+                className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-[#00E676]/15 text-[#00E676] border border-[#00E676]/40"
+              >
+                <ShieldCheck size={11} />
+                De Mulher para Mulher
+              </span>
+            )}
+            <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-[#00FF66]/15 text-[#00FF66] border border-[#00FF66]/30 uppercase">
+              {chamado.type === "carona" ? "Passageiro" : "Entrega"}
+            </span>
+          </div>
         </div>
 
         <div className="space-y-3 bg-zinc-950 border border-zinc-800 rounded-2xl p-4">
@@ -127,6 +141,8 @@ export default function PrestadorCarroOnline() {
 
   const [isOnline, setIsOnline] = useState(false);
   const [modalidade, setModalidade] = useState<Modalidade>("carona_entrega");
+  const [atenderSomenteMulheres, setAtenderSomenteMulheres] = useState(false);
+  const [savingWomenOnly, setSavingWomenOnly] = useState(false);
   const [cidade] = useState("Ubatuba, SP");
   const [myLocation, setMyLocation] = useState<{ lat: number; lng: number } | null>(UBATUBA);
   const [chamado, setChamado] = useState<Chamado | null>(null);
@@ -135,6 +151,7 @@ export default function PrestadorCarroOnline() {
   const [corridasHoje, setCorridasHoje] = useState(0);
   const [updatingGps, setUpdatingGps] = useState(false);
   const [carProfile, setCarProfile] = useState<any | null>(null);
+  const isFemaleDriver = isFemaleGenero(user.genero || user.sexo || carProfile?.gender);
 
   const watchIdRef = useRef<number | null>(null);
   const rejectedRideIdsRef = useRef<Set<string>>(new Set());
@@ -160,6 +177,9 @@ export default function PrestadorCarroOnline() {
           setCarProfile(carroPerfil);
           if (carroPerfil.modalidade) {
             setModalidade(carroPerfil.modalidade as Modalidade);
+          }
+          if (typeof carroPerfil.atender_somente_mulheres === "boolean") {
+            setAtenderSomenteMulheres(carroPerfil.atender_somente_mulheres);
           }
         }
 
@@ -313,6 +333,39 @@ export default function PrestadorCarroOnline() {
     }
   };
 
+  const handleToggleWomenOnly = async (nextVal: boolean) => {
+    if (!isFemaleDriver || !user.uid) return;
+    const prev = atenderSomenteMulheres;
+    setAtenderSomenteMulheres(nextVal);
+    setSavingWomenOnly(true);
+    try {
+      const { error } = await supabase
+        .from("prestador_carro")
+        .update({
+          atender_somente_mulheres: nextVal,
+          updated_at: new Date().toISOString(),
+        })
+        .eq("user_id", user.uid);
+
+      if (error) {
+        setAtenderSomenteMulheres(prev);
+        toast.error(error.message || "Não foi possível atualizar o modo De Mulher para Mulher.");
+        return;
+      }
+
+      toast.success(
+        nextVal
+          ? "Modo De Mulher para Mulher ativado: você atenderá exclusivamente passageiras mulheres."
+          : "Modo De Mulher para Mulher desativado: você voltará a receber todos os chamados.",
+      );
+    } catch (err: any) {
+      setAtenderSomenteMulheres(prev);
+      toast.error(err?.message || "Erro ao atualizar preferência.");
+    } finally {
+      setSavingWomenOnly(false);
+    }
+  };
+
   const handleRefreshGps = () => {
     if (!navigator.geolocation) {
       toast.error("Geolocalização não suportada no seu dispositivo.");
@@ -346,8 +399,20 @@ export default function PrestadorCarroOnline() {
         modalidade === "carona_entrega" ||
         (modalidade === "so_carona" && c?.type === "carona") ||
         (modalidade === "so_entrega" && c?.type === "entrega");
+      const matchesGenderRule = shouldProviderSeeRide(c || {}, {
+        isFemaleDriver,
+        atenderSomenteMulheres,
+      });
 
-      if (c && isPending && isTargetPrestador && isRecent && matchesModalidade && !rejectedRideIdsRef.current.has(c.id)) {
+      if (
+        c &&
+        isPending &&
+        isTargetPrestador &&
+        isRecent &&
+        matchesModalidade &&
+        matchesGenderRule &&
+        !rejectedRideIdsRef.current.has(c.id)
+      ) {
         const parsed = parseChamadoData(c);
         if (parsed) {
           setChamado(parsed);
@@ -357,7 +422,7 @@ export default function PrestadorCarroOnline() {
         setChamado((prev) => (prev && prev.id === c.id ? null : prev));
       }
     },
-    [user.uid, modalidade],
+    [user.uid, modalidade, isFemaleDriver, atenderSomenteMulheres],
   );
 
   useRealtimeChannel(
@@ -375,8 +440,12 @@ export default function PrestadorCarroOnline() {
             modalidade === "carona_entrega" ||
             (modalidade === "so_carona" && payload.type === "carona") ||
             (modalidade === "so_entrega" && payload.type === "entrega");
+          const matchesGenderRule = shouldProviderSeeRide(payload, {
+            isFemaleDriver,
+            atenderSomenteMulheres,
+          });
 
-          if (matchesModalidade) {
+          if (matchesModalidade && matchesGenderRule) {
             const originObj = typeof payload.origin === "string" ? JSON.parse(payload.origin) : payload.origin;
             const destObj = typeof payload.destination === "string" ? JSON.parse(payload.destination) : payload.destination;
             setChamado({
@@ -387,6 +456,8 @@ export default function PrestadorCarroOnline() {
               distanceKm: Number(payload.distance_km || 0),
               durationMin: Number(payload.duration_min || 0),
               price: Number(payload.estimated_price || 0),
+              somenteMulheres: Boolean(payload.somente_mulheres),
+              tomadorGenero: payload.tomador_genero ?? null,
             });
             playChamadoSound();
           }
@@ -397,7 +468,7 @@ export default function PrestadorCarroOnline() {
     return () => {
       supabase.removeChannel(broadcastChan);
     };
-  }, [isOnline, modalidade]);
+  }, [isOnline, modalidade, isFemaleDriver, atenderSomenteMulheres]);
 
   // Polling de segurança (4s)
   useEffect(() => {
@@ -416,7 +487,9 @@ export default function PrestadorCarroOnline() {
           .limit(10);
 
         if (error || cancelled) return;
-        const list = pendingRides || [];
+        const list = (pendingRides || []).filter((c: any) =>
+          shouldProviderSeeRide(c, { isFemaleDriver, atenderSomenteMulheres }),
+        );
         setFilaCount(list.length);
 
         if (chamado || list.length === 0) return;
@@ -452,7 +525,7 @@ export default function PrestadorCarroOnline() {
       cancelled = true;
       window.clearInterval(timer);
     };
-  }, [user.uid, isOnline, modalidade, chamado]);
+  }, [user.uid, isOnline, modalidade, chamado, isFemaleDriver, atenderSomenteMulheres]);
 
   // Aceite atômico gravando vehicle_snapshot atual do motorista
   const acceptCorrida = async () => {
@@ -632,6 +705,45 @@ export default function PrestadorCarroOnline() {
             })}
           </div>
         </section>
+
+        {/* Recurso exclusivo para prestadoras mulheres: De Mulher para Mulher */}
+        {isFemaleDriver && (
+          <section
+            data-testid="prestador-carro-women-only-card"
+            className={`rounded-2xl p-4 border flex items-center justify-between gap-3 transition-colors ${
+              atenderSomenteMulheres
+                ? "bg-[#00E676]/10 border-[#00E676]/45"
+                : "bg-[#121215] border-zinc-800"
+            }`}
+          >
+            <div className="flex items-start gap-3 min-w-0">
+              <div
+                className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 border ${
+                  atenderSomenteMulheres
+                    ? "bg-[#00E676]/15 border-[#00E676]/40 text-[#00E676]"
+                    : "bg-[#09090B] border-zinc-800 text-zinc-400"
+                }`}
+              >
+                <ShieldCheck size={18} />
+              </div>
+              <div className="min-w-0">
+                <p className="font-sans text-sm font-bold text-white m-0">
+                  De Mulher para Mulher
+                </p>
+                <p className="font-sans text-xs text-zinc-400 m-0 mt-0.5">
+                  Atender exclusivamente passageiras mulheres
+                </p>
+              </div>
+            </div>
+            <Switch
+              data-testid="prestador-carro-women-only-toggle"
+              aria-label="De Mulher para Mulher"
+              disabled={savingWomenOnly}
+              checked={atenderSomenteMulheres}
+              onCheckedChange={(checked) => void handleToggleWomenOnly(checked)}
+            />
+          </section>
+        )}
 
         <section className="bg-zinc-900 border border-zinc-800 rounded-2xl p-5 space-y-4 shadow-xl">
           <div className="flex items-center justify-between pb-3.5 border-b border-zinc-800">

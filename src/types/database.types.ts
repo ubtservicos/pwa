@@ -159,8 +159,11 @@ export interface RealUser {
   modalidade?: "carona_entrega" | "so_entrega" | "so_carona";
   cpf?: string;
   sexo?: "masculino" | "feminino" | string;
+  genero?: "feminino" | "masculino" | "outro" | "nao_informado" | null;
   kycStatus?: string;
+  motoAtenderSomenteMulheres?: boolean;
   carroKycStatus?: "approved" | "pending" | "none" | "rejected" | string;
+  carroAtenderSomenteMulheres?: boolean;
   carroPlate?: string | null;
   carroModalidade?: "carona_entrega" | "so_entrega" | "so_carona" | null;
   carroActive?: boolean;
@@ -247,5 +250,6 @@ export interface RideState {
   prestadorLocation: { lat: number; lng: number } | null;
   acceptedAt: number | null;
   paymentMethod: "pix" | "card" | null;
+  somenteMulheres?: boolean;
   messages: RideMessage[];
 }

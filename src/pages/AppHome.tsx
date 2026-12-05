@@ -8,8 +8,9 @@ import {
   ShoppingBag,
   Sparkles,
   Scissors,
-  Waves,
-  GraduationCap,
+  Wine,
+  Wrench,
+  Dumbbell,
   Recycle,
   Clock,
   ChevronRight,
@@ -39,9 +40,10 @@ const ALL_SERVICES: Array<ServiceItem & { vertical?: VerticalKey }> = [
   { label: "Ambulantes", Icon: ShoppingBag, to: "/app/ambulantes", available: true, vertical: "ambulantes" },
   { label: "Diaristas", Icon: Sparkles, to: "/app/diaristas", available: true, vertical: "diaristas" },
   { label: "Côco & Cia", Icon: Recycle, to: "/app/coco", available: true, vertical: "coco_cia" },
+  { label: "Adegas", Icon: Wine, available: false },
   { label: "Beleza", Icon: Scissors, available: false },
-  { label: "Praia", Icon: Waves, available: false },
-  // { label: "Aulas", Icon: GraduationCap, available: false },
+  { label: "Casa & Reparos", Icon: Wrench, available: false },
+  { label: "Esportes & Bem-estar", Icon: Dumbbell, available: false },
 ];
 
 export const getVisibleServices = (): ServiceItem[] =>

@@ -154,6 +154,14 @@ export default function AmbulantesCatalogoPage() {
   const [modalModoPreco, setModalModoPreco] = useState<MenuPriceMode>("adicional");
   const [savingModal, setSavingModal] = useState(false);
 
+  // Modal de confirmação "Voltar para configuração padrão" (escopo total ou da categoria aberta)
+  const [resetConfirmScope, setResetConfirmScope] = useState<
+    | { kind: "all" }
+    | { kind: "category"; categoriaSlug: string; categoriaNome: string }
+    | null
+  >(null);
+  const [resettingMenu, setResettingMenu] = useState(false);
+
   // Catálogo padrão e estoque diário (compatibilidade com estoque_ambulante)
   const [products, setProducts] = useState<ProdutoPadrao[]>([]);
   const [estoque, setEstoque] = useState<Record<string, ItemEstoque>>({});
@@ -695,6 +703,60 @@ export default function AmbulantesCatalogoPage() {
     showToast(`Preço atualizado para R$ ${parsed.toFixed(2).replace(".", ",")}`);
   };
 
+  // Reverte exclusivamente as personalizações do prestador logado (prestador_id = user.uid)
+  const handleConfirmResetMenu = async () => {
+    if (!resetConfirmScope || !user.uid) return;
+    setResettingMenu(true);
+    try {
+      if (resetConfirmScope.kind === "all") {
+        const { error: cfgErr } = await supabase
+          .from("prestador_ambulante_menu_config")
+          .delete()
+          .eq("prestador_id", user.uid);
+        if (cfgErr) throw cfgErr;
+
+        const { error: treeErr } = await supabase
+          .from("ambulante_menu_tree")
+          .delete()
+          .eq("prestador_id", user.uid);
+        if (treeErr) throw treeErr;
+
+        showToast("Seu cardápio foi restaurado para a configuração padrão oficial!");
+      } else {
+        const targetSlug = resetConfirmScope.categoriaSlug;
+        const categoryNodeIds = rawTreeNodes
+          .filter((n) => normalizeAmbulanteSlug(n.categoria_slug) === targetSlug)
+          .map((n) => n.id);
+
+        if (categoryNodeIds.length > 0) {
+          const { error: cfgErr } = await supabase
+            .from("prestador_ambulante_menu_config")
+            .delete()
+            .eq("prestador_id", user.uid)
+            .in("node_id", categoryNodeIds);
+          if (cfgErr) throw cfgErr;
+        }
+
+        const { error: treeErr } = await supabase
+          .from("ambulante_menu_tree")
+          .delete()
+          .eq("prestador_id", user.uid)
+          .eq("categoria_slug", targetSlug);
+        if (treeErr) throw treeErr;
+
+        showToast(`Categoria "${resetConfirmScope.categoriaNome}" restaurada para o padrão oficial!`);
+      }
+
+      setResetConfirmScope(null);
+      await loadAllData();
+    } catch (err: any) {
+      console.error("Erro ao restaurar cardápio padrão:", err);
+      showToast(err?.message || "Não foi possível restaurar o cardápio padrão.", "error");
+    } finally {
+      setResettingMenu(false);
+    }
+  };
+
   const totalItensCarrinho = useMemo(
     () =>
       Object.values(estoque).reduce(
@@ -879,6 +941,21 @@ export default function AmbulantesCatalogoPage() {
                 Nova Categoria
               </button>
             </div>
+
+            <div className="mt-4 pt-3 border-t border-zinc-800/80 flex items-center justify-between gap-2">
+              <span className="text-[11px] text-zinc-500">
+                Deseja recomeçar do catálogo oficial?
+              </span>
+              <button
+                type="button"
+                data-testid="menu-reset-default-all-btn"
+                onClick={() => setResetConfirmScope({ kind: "all" })}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#09090B] hover:bg-zinc-900 border border-zinc-800 hover:border-amber-500/40 text-zinc-300 hover:text-amber-300 text-[11px] font-semibold transition-colors cursor-pointer"
+              >
+                <RotateCcw size={12} />
+                Voltar para configuração padrão
+              </button>
+            </div>
           </div>
 
           {/* Lista de Categorias (Nível 1) */}
@@ -994,8 +1071,8 @@ export default function AmbulantesCatalogoPage() {
         /* NÍVEIS 2, 3 & 4: ITENS -> GRUPOS DE OPÇÕES -> OPÇÕES                  */
         /* ===================================================================== */
         <div className="max-w-2xl mx-auto px-4 pt-6">
-          {/* Topo limpo: apenas botão ← Categorias */}
-          <div className="flex items-center justify-between mb-4">
+          {/* Topo limpo: ← Categorias + botão discreto de restaurar esta categoria */}
+          <div className="flex items-center justify-between gap-2 mb-4">
             <button
               type="button"
               onClick={() => navigate("/app/prestador/ambulantes/cardapio")}
@@ -1003,6 +1080,22 @@ export default function AmbulantesCatalogoPage() {
             >
               <ArrowLeft size={14} />
               Categorias
+            </button>
+
+            <button
+              type="button"
+              data-testid="menu-reset-default-category-btn"
+              onClick={() =>
+                setResetConfirmScope({
+                  kind: "category",
+                  categoriaSlug: activeCategoryNode.categoriaSlug,
+                  categoriaNome: activeCategoryNode.nome,
+                })
+              }
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[11px] font-semibold text-zinc-400 hover:text-amber-300 bg-[#121215] border border-zinc-800 hover:border-amber-500/40 transition-colors cursor-pointer"
+            >
+              <RotateCcw size={12} />
+              Voltar para configuração padrão
             </button>
           </div>
 
@@ -1400,34 +1493,16 @@ export default function AmbulantesCatalogoPage() {
                       </div>
                     )}
 
-                    {/* Rodapé do Card do Item: + Novo Grupo de Opções / + Adicionar Opção */}
-                    <div className="mt-3 pt-2.5 border-t border-zinc-800/80 flex flex-wrap items-center justify-end gap-2">
-                      <button
-                        type="button"
-                        data-testid={`menu-add-group-${item.id}`}
-                        onClick={() =>
-                          openAddModal(
-                            "grupo",
-                            3,
-                            item.id,
-                            activeCategoryNode.categoriaSlug,
-                            item.nome,
-                            "adicional",
-                          )
-                        }
-                        className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[#18181B] hover:bg-zinc-800 border border-zinc-700 hover:border-[#00E676]/50 text-zinc-200 hover:text-white text-[11px] font-bold cursor-pointer transition-colors"
-                      >
-                        <ListChecks size={12} className="text-[#00E676]" />
-                        + Novo Grupo de Opções
-                      </button>
-
-                      {groups.length === 0 && (
+                    {/* Rodapé do Card do Item: + Novo Grupo de Opções / + Adicionar Opção + micro-ajuda */}
+                    <div className="mt-3 pt-2.5 border-t border-zinc-800/80 space-y-2">
+                      <div className="flex flex-wrap items-center justify-end gap-2">
                         <button
                           type="button"
-                          data-testid={`menu-add-option-${item.id}`}
+                          data-testid={`menu-add-group-${item.id}`}
+                          title="Agrupa escolhas com regra (ex.: 'Tamanho' obrigatório ou 'Adicionais' opcionais)."
                           onClick={() =>
                             openAddModal(
-                              "opcao",
+                              "grupo",
                               3,
                               item.id,
                               activeCategoryNode.categoriaSlug,
@@ -1435,12 +1510,42 @@ export default function AmbulantesCatalogoPage() {
                               "adicional",
                             )
                           }
-                          className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[#18181B] hover:bg-zinc-800 border border-zinc-700 hover:border-[#00E676]/50 text-[#00E676] text-[11px] font-bold cursor-pointer transition-colors"
+                          className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[#18181B] hover:bg-zinc-800 border border-zinc-700 hover:border-[#00E676]/50 text-zinc-200 hover:text-white text-[11px] font-bold cursor-pointer transition-colors"
                         >
-                          <Plus size={12} strokeWidth={2.5} />
-                          Adicionar Opção
+                          <ListChecks size={12} className="text-[#00E676]" />
+                          + Novo Grupo de Opções
                         </button>
-                      )}
+
+                        {groups.length === 0 && (
+                          <button
+                            type="button"
+                            data-testid={`menu-add-option-${item.id}`}
+                            title="Adiciona uma escolha direta ao item (ex.: 'Com queijo + R$ 3,00')."
+                            onClick={() =>
+                              openAddModal(
+                                "opcao",
+                                3,
+                                item.id,
+                                activeCategoryNode.categoriaSlug,
+                                item.nome,
+                                "adicional",
+                              )
+                            }
+                            className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[#18181B] hover:bg-zinc-800 border border-zinc-700 hover:border-[#00E676]/50 text-[#00E676] text-[11px] font-bold cursor-pointer transition-colors"
+                          >
+                            <Plus size={12} strokeWidth={2.5} />
+                            Adicionar Opção
+                          </button>
+                        )}
+                      </div>
+
+                      <p
+                        data-testid={`menu-item-options-microhelp-${item.id}`}
+                        className="text-[11px] text-zinc-500 leading-snug m-0"
+                      >
+                        <strong className="text-zinc-300">Grupo de Opções:</strong> Agrupa escolhas com regra (ex.: &lsquo;Tamanho&rsquo; obrigatório ou &lsquo;Adicionais&rsquo; opcionais).{" "}
+                        <strong className="text-zinc-300">Opção:</strong> Adiciona uma escolha direta ao item (ex.: &lsquo;Com queijo + R$ 3,00&rsquo;).
+                      </p>
                     </div>
                   </div>
                 );
@@ -1695,6 +1800,24 @@ export default function AmbulantesCatalogoPage() {
             </div>
 
             <div className="space-y-3">
+              {modalState.kind === "add" &&
+                (modalState.targetKind === "grupo" || modalState.targetKind === "opcao") && (
+                  <div
+                    data-testid="menu-modal-microhelp"
+                    className="rounded-xl px-3.5 py-2.5 bg-[#09090B] border border-[#00E676]/25 text-xs text-zinc-300 leading-relaxed"
+                  >
+                    {modalState.targetKind === "grupo" ? (
+                      <>
+                        <strong className="text-[#00E676]">Grupo de Opções:</strong> Agrupa escolhas com regra (ex.: &lsquo;Tamanho&rsquo; obrigatório ou &lsquo;Adicionais&rsquo; opcionais).
+                      </>
+                    ) : (
+                      <>
+                        <strong className="text-[#00E676]">Opção:</strong> Adiciona uma escolha direta ao item (ex.: &lsquo;Com queijo + R$ 3,00&rsquo;).
+                      </>
+                    )}
+                  </div>
+                )}
+
               <div>
                 <label className="block text-xs font-semibold text-zinc-300 mb-1">
                   Nome *
@@ -1817,6 +1940,83 @@ export default function AmbulantesCatalogoPage() {
               </button>
             </div>
           </form>
+        </div>
+      )}
+
+      {/* ===================================================================== */}
+      {/* MODAL DE CONFIRMAÇÃO: VOLTAR PARA CONFIGURAÇÃO PADRÃO (z-[10050])     */}
+      {/* ===================================================================== */}
+      {resetConfirmScope && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          data-testid="menu-reset-confirm-modal"
+          className="fixed inset-0 bg-black/80 backdrop-blur-sm flex items-end sm:items-center justify-center p-4"
+          style={{ zIndex: 10050 }}
+          onClick={() => !resettingMenu && setResetConfirmScope(null)}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-md rounded-3xl bg-[#121215] border border-amber-500/40 p-5 space-y-4 shadow-2xl"
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-center gap-2.5">
+                <div className="w-9 h-9 rounded-xl bg-amber-500/15 border border-amber-500/35 text-amber-300 flex items-center justify-center shrink-0">
+                  <RotateCcw size={17} />
+                </div>
+                <div>
+                  <span className="text-[10px] font-mono uppercase tracking-wider text-amber-300 font-bold">
+                    {resetConfirmScope.kind === "all"
+                      ? "Restaurar Todo o Cardápio"
+                      : `Restaurar Categoria · ${resetConfirmScope.categoriaNome}`}
+                  </span>
+                  <h2 className="font-sans text-base font-bold text-white m-0">
+                    Voltar para configuração padrão?
+                  </h2>
+                </div>
+              </div>
+              <button
+                type="button"
+                aria-label="Fechar confirmação"
+                disabled={resettingMenu}
+                onClick={() => setResetConfirmScope(null)}
+                className="w-8 h-8 rounded-full bg-[#09090B] border border-zinc-800 text-zinc-400 hover:text-white flex items-center justify-center cursor-pointer shrink-0"
+              >
+                <X size={15} />
+              </button>
+            </div>
+
+            <div className="space-y-2 text-xs text-zinc-300 leading-relaxed">
+              <p className="m-0">
+                {resetConfirmScope.kind === "all"
+                  ? "Todas as suas edições individuais de preço/nome, toggles personalizados e itens, grupos ou opções criados apenas no seu perfil serão revertidos para o catálogo padrão oficial do Admin."
+                  : `Todas as suas edições individuais, toggles e itens/grupos/opções criados apenas por você em "${resetConfirmScope.categoriaNome}" serão revertidos para o catálogo padrão oficial do Admin.`}
+              </p>
+              <p className="m-0 rounded-xl px-3 py-2 bg-[#09090B] border border-zinc-800 text-zinc-400">
+                Esta ação afeta <strong className="text-white">apenas o seu perfil</strong> e não altera o catálogo global nem outros prestadores.
+              </p>
+            </div>
+
+            <div className="flex items-center justify-end gap-2 pt-2">
+              <button
+                type="button"
+                disabled={resettingMenu}
+                onClick={() => setResetConfirmScope(null)}
+                className="px-4 py-2.5 rounded-xl bg-[#18181B] border border-zinc-700 text-zinc-300 text-xs font-bold cursor-pointer disabled:opacity-50"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                data-testid="menu-reset-confirm-btn"
+                disabled={resettingMenu}
+                onClick={() => void handleConfirmResetMenu()}
+                className="px-4 py-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-[#09090B] text-xs font-extrabold uppercase tracking-wider border-0 cursor-pointer disabled:opacity-50"
+              >
+                {resettingMenu ? "Restaurando..." : "Confirmar restauração"}
+              </button>
+            </div>
+          </div>
         </div>
       )}
 

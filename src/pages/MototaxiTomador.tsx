@@ -18,7 +18,10 @@ import {
   Smartphone,
   Copy,
   Check,
+  ShieldCheck,
 } from "lucide-react";
+import { Switch } from "@/components/ui/switch";
+import { isFemaleGenero } from "@/lib/genderRules";
 import MototaxiMap from "@/components/mototaxi/MototaxiMap";
 import SplitBreakdown from "@/components/mototaxi/SplitBreakdown";
 import QuickStatusMessages, { type QuickMessageItem } from "@/components/mototaxi/QuickStatusMessages";
@@ -92,6 +95,9 @@ const IdleSheet = ({
   destination, setDestination,
   distanceKm, durationMin,
   pricingConfig,
+  isFemaleUser,
+  womenOnly,
+  setWomenOnly,
   confirming,
   onConfirm,
 }: {
@@ -105,6 +111,9 @@ const IdleSheet = ({
   distanceKm: number;
   durationMin: number;
   pricingConfig: MototaxiPricingConfig;
+  isFemaleUser: boolean;
+  womenOnly: boolean;
+  setWomenOnly: (v: boolean) => void;
   confirming: boolean;
   onConfirm: (overrideDest?: { lat: number; lng: number; address: string }) => void | Promise<void>;
 }) => {
@@ -495,6 +504,39 @@ const IdleSheet = ({
         </div>
       )}
 
+      {/* Recurso exclusivo para passageiras mulheres: De Mulher para Mulher */}
+      {isFemaleUser && (
+        <div
+          data-testid="mototaxi-women-only-card"
+          className={`mt-3 rounded-xl px-3.5 py-3 border flex items-center justify-between gap-3 transition-colors ${
+            womenOnly
+              ? "bg-[#00E676]/10 border-[#00E676]/45"
+              : "bg-[#121215] border-zinc-800"
+          }`}
+        >
+          <div className="flex items-start gap-2.5 min-w-0">
+            <ShieldCheck
+              size={18}
+              className={womenOnly ? "text-[#00E676] shrink-0 mt-0.5" : "text-zinc-400 shrink-0 mt-0.5"}
+            />
+            <div className="min-w-0">
+              <p className="font-sans text-[13px] font-bold text-white m-0">
+                De Mulher para Mulher
+              </p>
+              <p className="font-sans text-[11px] text-zinc-400 m-0 mt-0.5">
+                Solicitar exclusivamente mototaxista mulher
+              </p>
+            </div>
+          </div>
+          <Switch
+            data-testid="mototaxi-women-only-toggle"
+            aria-label="De Mulher para Mulher"
+            checked={womenOnly}
+            onCheckedChange={setWomenOnly}
+          />
+        </div>
+      )}
+
       {/* Preview preço */}
       {origin && destination && quote && (
         <div
@@ -553,6 +595,7 @@ const SearchingSheet = ({
   origin,
   destination,
   type,
+  somenteMulheres,
   onCancel,
   onMatch,
 }: {
@@ -560,6 +603,7 @@ const SearchingSheet = ({
   origin: { address: string } | null;
   destination: { address: string } | null;
   type: RideType | null;
+  somenteMulheres?: boolean;
   onCancel: () => void;
   onMatch: () => void;
 }) => {
@@ -615,13 +659,24 @@ const SearchingSheet = ({
       )}
 
       <div className="mt-4 rounded-xl p-3.5" style={{ background: "rgba(255,255,255,0.04)" }}>
-        <span
-          className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full font-sans text-[11px] font-semibold"
-          style={{ background: "rgba(13,184,126,0.15)", color: "#0DB87E" }}
-        >
-          {type === "entrega" ? <Package size={12} /> : <Bike size={12} />}
-          {type === "entrega" ? "Entrega" : "Carona"}
-        </span>
+        <div className="flex flex-wrap items-center gap-2">
+          <span
+            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full font-sans text-[11px] font-semibold"
+            style={{ background: "rgba(13,184,126,0.15)", color: "#0DB87E" }}
+          >
+            {type === "entrega" ? <Package size={12} /> : <Bike size={12} />}
+            {type === "entrega" ? "Entrega" : "Carona"}
+          </span>
+          {somenteMulheres && (
+            <span
+              data-testid="ride-women-only-badge"
+              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full font-sans text-[11px] font-bold bg-[#00E676]/15 text-[#00E676] border border-[#00E676]/35"
+            >
+              <ShieldCheck size={11} />
+              De Mulher para Mulher
+            </span>
+          )}
+        </div>
         <p className="mt-2 font-sans text-[12px]" style={{ color: "rgba(255,255,255,0.6)" }}>
           De: <span className="text-white">{origin?.address || "—"}</span>
         </p>
@@ -1283,6 +1338,8 @@ const MototaxiTomadorPage = () => {
     DEFAULT_MOTOTAXI_PRICING_CONFIG,
   );
   const [confirmingOrder, setConfirmingOrder] = useState(false);
+  const [womenOnly, setWomenOnly] = useState(false);
+  const isFemaleUser = isFemaleGenero(user.genero || user.sexo);
   const [incomingMessage, setIncomingMessage] = useState<{ text: string; sender: string } | null>(null);
 
   useEffect(() => {
@@ -1860,6 +1917,7 @@ const MototaxiTomadorPage = () => {
         .eq("status", "searching")
         .is("prestador_id", null);
 
+      const effectiveWomenOnly = isFemaleUser && womenOnly;
       const newRide = {
         tomador_id: tomadorId,
         status: 'searching',
@@ -1877,7 +1935,8 @@ const MototaxiTomadorPage = () => {
         distance_km: finalDistanceKm,
         duration_min: finalDurationMin,
         estimated_price: finalEstimatedPrice,
-        payment_method: null
+        payment_method: null,
+        somente_mulheres: effectiveWomenOnly,
       };
 
       console.log('[AUDIT MototaxiTomador] Enviando INSERT em mototaxi_corridas:', newRide);
@@ -1923,6 +1982,8 @@ const MototaxiTomadorPage = () => {
                   distance_km: data.distance_km,
                   duration_min: data.duration_min,
                   estimated_price: data.estimated_price,
+                  somente_mulheres: Boolean(data.somente_mulheres ?? effectiveWomenOnly),
+                  tomador_genero: data.tomador_genero || (isFemaleUser ? "feminino" : "nao_informado"),
                 }
               });
             }
@@ -2091,6 +2152,9 @@ const MototaxiTomadorPage = () => {
           distanceKm={state.distanceKm}
           durationMin={state.durationMin}
           pricingConfig={pricingConfig}
+          isFemaleUser={isFemaleUser}
+          womenOnly={womenOnly}
+          setWomenOnly={setWomenOnly}
           confirming={confirmingOrder}
           onConfirm={handleConfirm}
         />
@@ -2102,6 +2166,7 @@ const MototaxiTomadorPage = () => {
           origin={state.origin}
           destination={state.destination}
           type={state.type}
+          somenteMulheres={Boolean(state.somenteMulheres ?? (isFemaleUser && womenOnly))}
           onCancel={handleCancel}
           onMatch={handleMatch}
         />

@@ -1,6 +1,6 @@
 import { useState, useEffect } from "react";
 import { useNavigate } from "react-router-dom";
-import { Bike, Car, Info, ShoppingBag, Sparkles, Scissors, Waves, GraduationCap, Settings, Truck } from "lucide-react";
+import { Bike, Car, Info, ShoppingBag, Sparkles, Scissors, Wine, Wrench, Dumbbell, Settings, Truck } from "lucide-react";
 import { useTheme } from "@/hooks/useTheme";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import PageHeader from "@/components/settings/PageHeader";
@@ -14,9 +14,10 @@ import { supabase } from "@/lib/supabase";
 import { isVerticalEnabled } from "@/config/verticalFlags";
 
 const FUTURE = [
+  { key: "adegas", label: "Adegas", icon: Wine },
   { key: "beleza", label: "Beleza", icon: Scissors },
-  { key: "surf", label: "Surf", icon: Waves },
-  { key: "aulas", label: "Aulas", icon: GraduationCap },
+  { key: "casa_reparos", label: "Casa & Reparos", icon: Wrench },
+  { key: "esportes_bem_estar", label: "Esportes & Bem-estar", icon: Dumbbell },
 ];
 
 const ConfigServicosPage = () => {

@@ -146,7 +146,13 @@ describe("v1.22.0 — Ambulantes em Produção, Ordenação Alfabética, 'O que 
     const soonLabels = visible.filter((s) => !s.available).map((s) => s.label);
 
     expect(activeLabels).toEqual(["Ambulantes", "Carros", "Côco & Cia", "Mototaxi"]);
-    expect(soonLabels).toEqual(["Beleza", "Diaristas", "Praia"]);
+    expect(soonLabels).toEqual([
+      "Adegas",
+      "Beleza",
+      "Casa & Reparos",
+      "Diaristas",
+      "Esportes & Bem-estar",
+    ]);
     expect(visible.map((s) => s.label)).toEqual([...activeLabels, ...soonLabels]);
   });
 

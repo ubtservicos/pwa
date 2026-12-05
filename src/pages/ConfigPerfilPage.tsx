@@ -34,6 +34,7 @@ import { buildReferralLink } from "@/lib/referralLink";
 import { BAIRROS_LIST, PRAIAS_LIST } from "@/constants/ubatubaLocations";
 import { useActivationStatus } from "@/hooks/useActivationStatus";
 import { PixKeyQuickModal } from "@/components/PixKeyQuickModal";
+import { GENERO_OPTIONS, normalizeGenero } from "@/lib/genderRules";
 
 const Field = ({
   label,
@@ -199,10 +200,14 @@ const ConfigPerfilPage = () => {
   const [showPraiasModal, setShowPraiasModal] = useState(false);
   const [searchPraia, setSearchPraia] = useState("");
 
+  const isGenderKycLocked =
+    user.kycStatus === "approved" || user.carroKycStatus === "approved";
+
   const initial = {
     nome: user.name,
     telefone: "",
     email: user.email || "",
+    genero: normalizeGenero(user.genero || user.sexo) || "",
     bairro_moradia: "",
     bairro_trabalho: "",
     praias_frequenta: "",
@@ -217,7 +222,7 @@ const ConfigPerfilPage = () => {
       try {
         const { data: profileData } = await supabase
           .from("profiles")
-          .select("name, phone, bairro_moradia, bairro_trabalho, praias_frequenta")
+          .select("name, phone, genero, bairro_moradia, bairro_trabalho, praias_frequenta")
           .eq("id", user.uid)
           .maybeSingle();
 
@@ -240,6 +245,15 @@ const ConfigPerfilPage = () => {
         const phoneVal = profileData?.phone || authUser?.user_metadata?.telefone || "";
         const nameVal = usuarioData?.nome || profileData?.name || authUser?.user_metadata?.full_name || user.name || "";
         const emailVal = authUser?.email || user.email || "";
+        const generoVal =
+          normalizeGenero(
+            profileData?.genero ||
+              user.genero ||
+              user.sexo ||
+              authUser?.user_metadata?.genero ||
+              authUser?.user_metadata?.sexo ||
+              null,
+          ) || "";
 
         const bairroMoradiaVal = profileData?.bairro_moradia || usuarioData?.bairro_moradia || "";
         const bairroTrabalhoVal = profileData?.bairro_trabalho || usuarioData?.bairro_trabalho || "";
@@ -249,6 +263,7 @@ const ConfigPerfilPage = () => {
           nome: nameVal,
           telefone: maskPhone(phoneVal),
           email: emailVal,
+          genero: generoVal,
           bairro_moradia: bairroMoradiaVal,
           bairro_trabalho: bairroTrabalhoVal,
           praias_frequenta: praiasVal,
@@ -406,17 +421,22 @@ const ConfigPerfilPage = () => {
       const { error: authErr } = await supabase.auth.updateUser(updateData);
       if (authErr) throw authErr;
 
-      // 1. Update tabela profiles
+      // 1. Update tabela profiles (respeitando bloqueio pós-KYC de gênero)
+      const profileUpdatePayload: Record<string, any> = {
+        name: form.nome,
+        phone: form.telefone.replace(/\D/g, ""),
+        bairro_moradia: form.bairro_moradia || null,
+        bairro_trabalho: form.bairro_trabalho || null,
+        praias_frequenta: form.praias_frequenta || null,
+        updated_at: new Date().toISOString(),
+      };
+      if (!isGenderKycLocked && form.genero) {
+        profileUpdatePayload.genero = form.genero;
+      }
+
       const { error: profErr } = await supabase
         .from("profiles")
-        .update({
-          name: form.nome,
-          phone: form.telefone.replace(/\D/g, ""),
-          bairro_moradia: form.bairro_moradia || null,
-          bairro_trabalho: form.bairro_trabalho || null,
-          praias_frequenta: form.praias_frequenta || null,
-          updated_at: new Date().toISOString(),
-        })
+        .update(profileUpdatePayload)
         .eq("id", user.uid);
       if (profErr) throw profErr;
 
@@ -587,6 +607,90 @@ const ConfigPerfilPage = () => {
             >
               Verificado ✓
             </span>
+          </div>
+
+          {/* Gênero (com trava anti-fraude pós-KYC para prestadores) */}
+          <div>
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 6 }}>
+              <label
+                style={{
+                  fontFamily: "DM Sans",
+                  fontSize: 12,
+                  fontWeight: 500,
+                  color: t.subtle,
+                }}
+              >
+                Gênero
+              </label>
+              {isGenderKycLocked && (
+                <span
+                  data-testid="config-perfil-genero-kyc-badge"
+                  style={{
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: 4,
+                    background: "rgba(0,230,118,0.12)",
+                    border: "1px solid rgba(0,230,118,0.35)",
+                    color: "#00E676",
+                    fontFamily: "DM Sans",
+                    fontSize: 10,
+                    fontWeight: 700,
+                    borderRadius: 999,
+                    padding: "2px 8px",
+                  }}
+                >
+                  Validado no KYC
+                </span>
+              )}
+            </div>
+            <div
+              style={{
+                display: "flex",
+                alignItems: "center",
+                gap: 10,
+                background: t.inputBg,
+                border: `1px solid ${t.inputBdr}`,
+                borderRadius: 12,
+                padding: "0 14px",
+                height: 48,
+                opacity: isGenderKycLocked ? 0.65 : 1,
+              }}
+            >
+              <User size={18} color={t.muted} style={{ flexShrink: 0 }} />
+              <select
+                data-testid="config-perfil-genero-select"
+                aria-label="Gênero"
+                disabled={isGenderKycLocked}
+                value={form.genero}
+                onChange={(e) => setForm({ ...form, genero: e.target.value })}
+                style={{
+                  flex: 1,
+                  background: "transparent",
+                  border: "none",
+                  outline: "none",
+                  color: form.genero ? t.text : t.muted,
+                  fontFamily: "DM Sans",
+                  fontSize: 14,
+                  cursor: isGenderKycLocked ? "not-allowed" : "pointer",
+                  appearance: "none",
+                }}
+              >
+                <option value="" style={{ background: t.bg, color: t.text }}>
+                  Selecione seu gênero...
+                </option>
+                {GENERO_OPTIONS.map((opt) => (
+                  <option key={opt.value} value={opt.value} style={{ background: t.bg, color: t.text }}>
+                    {opt.label}
+                  </option>
+                ))}
+              </select>
+              <ChevronDown size={18} color={t.muted} style={{ pointerEvents: "none" }} />
+            </div>
+            {isGenderKycLocked && (
+              <p style={{ fontFamily: "DM Sans", fontSize: 11, color: t.muted, margin: "6px 0 0" }}>
+                Gênero travado após aprovação do KYC. Para correção, solicite suporte administrativo.
+              </p>
+            )}
           </div>
 
           {/* Localização & Preferências */}

@@ -15,31 +15,23 @@ import {
   Sparkles,
   Layers,
   TrendingUp,
-  Radio
+  Radio,
+  ShieldCheck,
 } from "lucide-react";
 import PrestadorMapLight from "@/components/prestador/PrestadorMapLight";
+import { Switch } from "@/components/ui/switch";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
+import { isFemaleGenero, shouldProviderSeeRide } from "@/lib/genderRules";
 import { formatBRL } from "@/utils/ride";
 import { supabase } from "@/lib/supabase";
 import { toast } from "sonner";
 import { isLocationInUbatuba } from "@/services/GeofenceService";
 import { useRealtimeChannel } from "@/hooks/useRealtimeChannel";
-import { parseChamadoData } from "@/components/prestador/MototaxiIncomingRideListener";
+import { parseChamadoData, type Chamado } from "@/components/prestador/MototaxiIncomingRideListener";
 
 const UBATUBA = { lat: -23.4336, lng: -45.0838 };
 
 type Modalidade = "carona_entrega" | "so_entrega" | "so_carona";
-
-interface Chamado {
-  id: string;
-  type: "carona" | "entrega";
-  origin: string;
-  destination: string;
-  distanceKm: number;
-  durationMin: number;
-  price: number;
-  createdAt?: string;
-}
 
 const playChamadoSound = () => {
   try {
@@ -96,16 +88,27 @@ const ChamadoModal = ({
       <div
         className="w-full max-w-md rounded-3xl bg-zinc-900 border border-[#00FF66]/40 p-6 shadow-[0_0_40px_rgba(0,255,102,0.15)] animate-in slide-in-from-bottom-8 duration-300"
       >
-        <div className="flex items-center justify-between mb-4">
+        <div className="flex items-center justify-between gap-2 mb-4 flex-wrap">
           <div className="flex items-center gap-2">
             <span className="w-3 h-3 rounded-full bg-[#00FF66] animate-ping" />
             <span className="text-xs font-black uppercase tracking-wider text-[#00FF66]">
               Novo Chamado Disponível!
             </span>
           </div>
-          <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-[#00FF66]/15 text-[#00FF66] border border-[#00FF66]/30 uppercase">
-            {chamado.type === "carona" ? "Passageiro" : "Entrega"}
-          </span>
+          <div className="flex items-center gap-1.5">
+            {chamado.somenteMulheres && (
+              <span
+                data-testid="chamado-women-only-badge"
+                className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-[#00E676]/15 text-[#00E676] border border-[#00E676]/40"
+              >
+                <ShieldCheck size={11} />
+                De Mulher para Mulher
+              </span>
+            )}
+            <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-[#00FF66]/15 text-[#00FF66] border border-[#00FF66]/30 uppercase">
+              {chamado.type === "carona" ? "Passageiro" : "Entrega"}
+            </span>
+          </div>
         </div>
 
         <div className="space-y-3 bg-zinc-950 border border-zinc-800 rounded-2xl p-4">
@@ -166,6 +169,10 @@ export default function PrestadorMototaxiOnline() {
   // Estados principais
   const [isOnline, setIsOnline] = useState(false);
   const [modalidade, setModalidade] = useState<Modalidade>("carona_entrega");
+  const [driverGender, setDriverGender] = useState<string | null>(null);
+  const [atenderSomenteMulheres, setAtenderSomenteMulheres] = useState(false);
+  const [savingWomenOnly, setSavingWomenOnly] = useState(false);
+  const isFemaleDriver = isFemaleGenero(user.genero || user.sexo || driverGender);
   const [cidade, setCidade] = useState("Ubatuba, SP");
   const [myLocation, setMyLocation] = useState<{ lat: number; lng: number } | null>(UBATUBA);
   const [chamado, setChamado] = useState<Chamado | null>(null);
@@ -193,13 +200,19 @@ export default function PrestadorMototaxiOnline() {
         // 1. Carrega dados cadastrais do prestador_mototaxi
         const { data: motoPerfil } = await supabase
           .from("prestador_mototaxi")
-          .select("modalidade, is_online")
+          .select("modalidade, is_online, gender, atender_somente_mulheres")
           .eq("user_id", user.uid)
           .maybeSingle();
 
         if (motoPerfil) {
           if (motoPerfil.modalidade) {
             setModalidade(motoPerfil.modalidade as Modalidade);
+          }
+          if (motoPerfil.gender) {
+            setDriverGender(motoPerfil.gender);
+          }
+          if (typeof motoPerfil.atender_somente_mulheres === "boolean") {
+            setAtenderSomenteMulheres(motoPerfil.atender_somente_mulheres);
           }
         }
 
@@ -370,6 +383,38 @@ export default function PrestadorMototaxiOnline() {
     }
   };
 
+  // Alternar modo exclusivo "De Mulher para Mulher" (exclusivo para prestadoras mulheres)
+  const handleToggleWomenOnly = async (nextVal: boolean) => {
+    if (!isFemaleDriver || !user.uid) return;
+    const prev = atenderSomenteMulheres;
+    setAtenderSomenteMulheres(nextVal);
+    setSavingWomenOnly(true);
+    try {
+      const { error } = await supabase
+        .from("prestador_mototaxi")
+        .update({
+          atender_somente_mulheres: nextVal,
+          updated_at: new Date().toISOString(),
+        })
+        .eq("user_id", user.uid);
+      if (error) {
+        setAtenderSomenteMulheres(prev);
+        toast.error(error.message || "Não foi possível atualizar o modo De Mulher para Mulher.");
+        return;
+      }
+      toast.success(
+        nextVal
+          ? "Modo De Mulher para Mulher ativado: você atenderá exclusivamente passageiras mulheres."
+          : "Modo De Mulher para Mulher desativado: você voltará a receber todos os chamados.",
+      );
+    } catch (err: any) {
+      setAtenderSomenteMulheres(prev);
+      toast.error(err?.message || "Erro ao atualizar preferência.");
+    } finally {
+      setSavingWomenOnly(false);
+    }
+  };
+
   // Atualizar GPS
   const handleRefreshGps = () => {
     if (!navigator.geolocation) {
@@ -404,13 +449,17 @@ export default function PrestadorMototaxiOnline() {
       ? Date.now() - new Date(c.created_at).getTime() <= 60000
       : true;
 
-    // Filtra pela modalidade escolhida
+    // Filtra pela modalidade escolhida e regra "De Mulher para Mulher"
     const matchesModalidade =
       modalidade === "carona_entrega" ||
       (modalidade === "so_carona" && c?.type === "carona") ||
       (modalidade === "so_entrega" && c?.type === "entrega");
+    const matchesGenderRule = shouldProviderSeeRide(c || {}, {
+      isFemaleDriver,
+      atenderSomenteMulheres,
+    });
 
-    if (c && isPending && isTargetPrestador && isRecent && matchesModalidade) {
+    if (c && isPending && isTargetPrestador && isRecent && matchesModalidade && matchesGenderRule) {
       try {
         const parsed = parseChamadoData(c);
         if (parsed) {
@@ -423,7 +472,7 @@ export default function PrestadorMototaxiOnline() {
     } else if (c && !isPending) {
       setChamado((prev) => (prev && prev.id === c.id ? null : prev));
     }
-  }, [user.uid, modalidade]);
+  }, [user.uid, modalidade, isFemaleDriver, atenderSomenteMulheres]);
 
   useRealtimeChannel(
     `public:mototaxi_corridas_prestador_${user.uid || "online"}`,
@@ -441,8 +490,12 @@ export default function PrestadorMototaxiOnline() {
             modalidade === "carona_entrega" ||
             (modalidade === "so_carona" && payload.type === "carona") ||
             (modalidade === "so_entrega" && payload.type === "entrega");
+          const matchesGenderRule = shouldProviderSeeRide(payload, {
+            isFemaleDriver,
+            atenderSomenteMulheres,
+          });
 
-          if (matchesModalidade) {
+          if (matchesModalidade && matchesGenderRule) {
             const originObj = typeof payload.origin === "string" ? JSON.parse(payload.origin) : payload.origin;
             const destObj = typeof payload.destination === "string" ? JSON.parse(payload.destination) : payload.destination;
             setChamado({
@@ -452,7 +505,9 @@ export default function PrestadorMototaxiOnline() {
               destination: destObj?.address || (typeof destObj === "string" ? destObj : "Destino"),
               distanceKm: Number(payload.distance_km || 0),
               durationMin: Number(payload.duration_min || 0),
-              price: Number(payload.estimated_price || 0)
+              price: Number(payload.estimated_price || 0),
+              somenteMulheres: Boolean(payload.somente_mulheres),
+              tomadorGenero: payload.tomador_genero ?? null,
             });
             playChamadoSound();
           }
@@ -463,7 +518,7 @@ export default function PrestadorMototaxiOnline() {
     return () => {
       supabase.removeChannel(broadcastChan);
     };
-  }, [isOnline, modalidade]);
+  }, [isOnline, modalidade, isFemaleDriver, atenderSomenteMulheres]);
 
   // Polling de segurança (4s) para garantir recebimento de chamados em redes 4G/5G
   useEffect(() => {
@@ -482,7 +537,9 @@ export default function PrestadorMototaxiOnline() {
           .limit(10);
 
         if (error || cancelled) return;
-        const list = pendingRides || [];
+        const list = (pendingRides || []).filter((c: any) =>
+          shouldProviderSeeRide(c, { isFemaleDriver, atenderSomenteMulheres }),
+        );
         setFilaCount(list.length);
 
         if (chamado || list.length === 0) return;
@@ -518,7 +575,7 @@ export default function PrestadorMototaxiOnline() {
       cancelled = true;
       window.clearInterval(timer);
     };
-  }, [user.uid, isOnline, modalidade, chamado]);
+  }, [user.uid, isOnline, modalidade, chamado, isFemaleDriver, atenderSomenteMulheres]);
 
   // Aceitar Corrida (atômico: somente se ainda estiver searching e sem prestador)
   const acceptCorrida = async () => {
@@ -749,6 +806,45 @@ export default function PrestadorMototaxiOnline() {
             </button>
           </div>
         </section>
+
+        {/* Recurso exclusivo para prestadoras mulheres: De Mulher para Mulher */}
+        {isFemaleDriver && (
+          <section
+            data-testid="prestador-mototaxi-women-only-card"
+            className={`rounded-2xl p-4 border flex items-center justify-between gap-3 transition-colors ${
+              atenderSomenteMulheres
+                ? "bg-[#00E676]/10 border-[#00E676]/45"
+                : "bg-[#121215] border-zinc-800"
+            }`}
+          >
+            <div className="flex items-start gap-3 min-w-0">
+              <div
+                className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 border ${
+                  atenderSomenteMulheres
+                    ? "bg-[#00E676]/15 border-[#00E676]/40 text-[#00E676]"
+                    : "bg-[#09090B] border-zinc-800 text-zinc-400"
+                }`}
+              >
+                <ShieldCheck size={18} />
+              </div>
+              <div className="min-w-0">
+                <p className="font-sans text-sm font-bold text-white m-0">
+                  De Mulher para Mulher
+                </p>
+                <p className="font-sans text-xs text-zinc-400 m-0 mt-0.5">
+                  Atender exclusivamente passageiras mulheres
+                </p>
+              </div>
+            </div>
+            <Switch
+              data-testid="prestador-mototaxi-women-only-toggle"
+              aria-label="De Mulher para Mulher"
+              disabled={savingWomenOnly}
+              checked={atenderSomenteMulheres}
+              onCheckedChange={(checked) => void handleToggleWomenOnly(checked)}
+            />
+          </section>
+        )}
 
         {/* ========================================================================= */}
         {/* BLOCO INFERIOR: CONTROLE REALTIME OPERACIONAL                             */}

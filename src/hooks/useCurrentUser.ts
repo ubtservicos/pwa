@@ -1,6 +1,7 @@
 import { useState, useEffect } from "react";
 import { supabase } from "@/lib/supabase";
 import { RealUser, RealUserRole } from "@/types/database.types";
+import { normalizeGenero } from "@/lib/genderRules";
 
 export const useCurrentUser = (): RealUser => {
   const [user, setUser] = useState<RealUser>({
@@ -66,7 +67,7 @@ export const useCurrentUser = (): RealUser => {
 
           const { data: mData } = await supabase
             .from("prestador_mototaxi")
-            .select("kyc_status, modalidade, plate, cpf, gender")
+            .select("kyc_status, modalidade, plate, cpf, gender, atender_somente_mulheres")
             .eq("user_id", resolvedUid)
             .maybeSingle();
           mototaxiData = mData;
@@ -77,7 +78,7 @@ export const useCurrentUser = (): RealUser => {
         } else {
           const { data: cData } = await supabase
             .from("prestador_carro")
-            .select("kyc_status, modalidade, plate, cpf, gender")
+            .select("kyc_status, modalidade, plate, cpf, gender, atender_somente_mulheres")
             .eq("user_id", resolvedUid)
             .maybeSingle();
           carroData = cData;
@@ -164,13 +165,41 @@ export const useCurrentUser = (): RealUser => {
         const resolvedDiaristaKycStatus: "approved" | "pending" | "none" | "rejected" =
           diaristaData?.kyc_status ? (diaristaData.kyc_status as any) : "none";
 
+        // Busca profiles.genero como SSOT de gênero do usuário (com fallback seguro)
+        let profileGenero: string | null = null;
+        try {
+          const { data: profRow } = await supabase
+            .from("profiles")
+            .select("genero")
+            .eq("id", resolvedUid)
+            .maybeSingle();
+          if (profRow?.genero) {
+            profileGenero = profRow.genero;
+          }
+        } catch {
+          profileGenero = null;
+        }
+
+        const resolvedGenero = normalizeGenero(
+          profileGenero ||
+            mototaxiData?.gender ||
+            carroData?.gender ||
+            diaristaData?.sexo ||
+            diaristaData?.gender ||
+            authUser.user_metadata?.genero ||
+            authUser.user_metadata?.sexo ||
+            null,
+        );
+
         setUser({
           uid: resolvedUid,
           name: dbUser?.nome || authUser.user_metadata?.full_name || authUser.email?.split('@')[0] || "Usuário",
           email: authUser.email,
           role: authUser.email === "ubt.servicos@gmail.com" ? "admin" : ((dbUser?.role as RealUserRole) || "tomador"),
           kycStatus: resolvedKycStatus,
+          motoAtenderSomenteMulheres: Boolean(mototaxiData?.atender_somente_mulheres),
           carroKycStatus: resolvedCarroKycStatus,
+          carroAtenderSomenteMulheres: Boolean(carroData?.atender_somente_mulheres),
           ambulanteKycStatus: resolvedAmbulanteKycStatus,
           ambulanteDeliveryFee: Number(ambulanteData?.delivery_fee ?? 0) || 0,
           ambulanteActive: resolvedAmbulanteKycStatus === "approved",
@@ -181,7 +210,8 @@ export const useCurrentUser = (): RealUser => {
           carroModalidade: carroData?.modalidade || null,
           carroPlate: carroData?.plate || null,
           cpf: mototaxiData?.cpf || carroData?.cpf || ambulanteData?.cpf || diaristaData?.cpf || dbUser?.cpf || authUser.user_metadata?.cpf || null,
-          sexo: mototaxiData?.gender || carroData?.gender || diaristaData?.sexo || diaristaData?.gender || authUser.user_metadata?.sexo || null,
+          sexo: resolvedGenero || mototaxiData?.gender || carroData?.gender || diaristaData?.sexo || diaristaData?.gender || authUser.user_metadata?.sexo || null,
+          genero: resolvedGenero,
           status: userStatus,
           mototaxiActive: authUser.user_metadata?.mototaxi_active !== false,
           carroActive: authUser.user_metadata?.carro_active !== false,
