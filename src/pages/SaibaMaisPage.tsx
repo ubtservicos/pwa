@@ -120,6 +120,14 @@ const PROTAGONISTS: Array<{
   vertical: VerticalKey;
 }> = [
   {
+    title: "Adegas",
+    phrase: "Bebidas, gelos e conveniência com entrega ou retirada em Ubatuba.",
+    desc: "Adegas locais verificadas no mapa com cardápio próprio, aviso transparente de frete e pagamento seguro via PIX ou Cartão pelo Mercado Pago.",
+    image: "https://images.unsplash.com/photo-1510812431401-41d2bd2722f3?w=900",
+    align: "right",
+    vertical: "adegas",
+  },
+  {
     title: "Mototaxistas",
     phrase: "Mobilidade rápida e integrada ao comércio e bairros.",
     desc: "O transporte local ganha rotas seguras e controle total das chamadas pelo celular, reduzindo tarifas e impulsionando a eficiência urbana.",

@@ -113,9 +113,9 @@ describe("v1.28.0 — Release 1 Vertical Adegas: Seed Canônico, Admin /admin/ad
     expect(sqlSrc).toContain("Gelo de Coco");
     expect(sqlSrc).toContain("NOTIFY pgrst, 'reload schema'");
 
-    // Adegas continua bloqueada como 'Em breve' no App público durante a Release 1
+    // Desde v1.28.1 (Release 2), Adegas está oficialmente ativa no App público apontando para /app/adegas
     const appHomeSrc = fs.readFileSync(path.resolve(process.cwd(), "src/pages/AppHome.tsx"), "utf8");
-    expect(appHomeSrc).toContain('{ label: "Adegas", Icon: Wine, available: false }');
+    expect(appHomeSrc).toContain('{ label: "Adegas", Icon: Wine, to: "/app/adegas", available: true, vertical: "adegas" }');
   });
 
   it("2. AdminAdegasProdutosPage exibe Preço Sugerido e Média dos Prestadores lado a lado, permite CRUD global e respeita Modo Somente Leitura", async () => {

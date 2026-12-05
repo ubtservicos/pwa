@@ -3,7 +3,7 @@ import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 
 type MpEnvironment = "sandbox" | "production";
 type PaymentRoute = "seller_oauth_split" | "platform_fallback";
-type ServiceType = "mototaxi" | "carro" | "diarista" | "ambulante";
+type ServiceType = "mototaxi" | "carro" | "diarista" | "ambulante" | "adega";
 type RideServiceType = "mototaxi" | "carro";
 
 const RIDE_TABLE_BY_SERVICE: Record<RideServiceType, "mototaxi_corridas" | "carro_corridas"> = {
@@ -513,6 +513,7 @@ function normalizeServiceType(value: unknown): ServiceType {
   if (service === "carro" || service === "carros") return "carro";
   if (service === "diarista" || service === "services") return "diarista";
   if (service === "ambulante" || service === "delivery") return "ambulante";
+  if (service === "adega" || service === "adegas") return "adega";
   throw new HttpError(400, "invalid_service_type", "service_type não suportado.");
 }
 
@@ -1670,6 +1671,7 @@ async function handlePayment(req: Request, body: Record<string, any>, customerId
     "create_carro_pix_charge",
     "create_ambulante_pix_charge",
     "create_diarista_pix_charge",
+    "create_adega_pix_charge",
     "create_ride_pix_charge",
   ].includes(action);
   const requestedAmount = validateAmount(body.base_amount ?? body.baseAmount ?? body.transaction_amount ?? body.amount);
@@ -1681,7 +1683,9 @@ async function handlePayment(req: Request, body: Record<string, any>, customerId
         ? (body.service_type ?? body.serviceType ?? "ambulante")
         : action === "create_diarista_pix_charge"
           ? (body.service_type ?? body.serviceType ?? "diarista")
-          : (body.service_type ?? body.serviceType);
+          : action === "create_adega_pix_charge"
+            ? (body.service_type ?? body.serviceType ?? "adega")
+            : (body.service_type ?? body.serviceType ?? body.order_type ?? body.orderType);
   const serviceType = normalizeServiceType(inferredServiceType);
   const rideTable = isRideServiceType(serviceType) ? RIDE_TABLE_BY_SERVICE[serviceType] : null;
   const serviceId = assertUuid(
@@ -1689,9 +1693,9 @@ async function handlePayment(req: Request, body: Record<string, any>, customerId
     "service_id",
   );
   const providerIdRaw = optionalUuid(body.provider_id ?? body.providerId, "provider_id");
-  let providerId = serviceType === "ambulante" && providerIdRaw
+  let providerId = (serviceType === "ambulante" || serviceType === "adega") && providerIdRaw
     ? providerIdRaw
-    : serviceType === "ambulante"
+    : (serviceType === "ambulante" || serviceType === "adega")
       ? ""
       : assertUuid(body.provider_id ?? body.providerId, "provider_id");
   const paymentAttempt = resolvePaymentAttemptId(body);
@@ -1708,7 +1712,9 @@ async function handlePayment(req: Request, body: Record<string, any>, customerId
         ? `Pedido UBT Ambulantes ${shortRideId}`
         : serviceType === "diarista"
           ? `Diária UBT Diaristas ${shortRideId}`
-          : `Serviço UBT ${serviceType}`;
+          : serviceType === "adega"
+            ? `Pedido UBT Adegas ${shortRideId}`
+            : `Serviço UBT ${serviceType}`;
   const description = String(body.description || defaultDescription).trim().slice(0, 250);
   const paymentMethodId = String(body.payment_method_id || (body.card_token ? "master" : "pix")).trim().toLowerCase();
   const explicitPaymentMethod = String(body.payment_method || "").trim().toLowerCase();
@@ -1877,6 +1883,65 @@ async function handlePayment(req: Request, body: Record<string, any>, customerId
         payer_last_name: payerLastParts.join(" ") || "UBT",
         payer_identification: payerCpf.length === 11 ? { type: "CPF", number: payerCpf } : undefined,
       };
+    }
+  } else if (serviceType === "adega") {
+    const { data: adegaPedido, error: adegaErr } = await adminClient()
+      .from("adega_pedidos")
+      .select("id, tomador_id, prestador_id, status, payment_status, subtotal, taxa_entrega, total, modalidade, pix_copy_paste, mp_payment_id")
+      .eq("id", serviceId)
+      .maybeSingle();
+    if (adegaErr) {
+      throw new HttpError(503, "order_lookup_failed", "Não foi possível validar o pedido de Adega antes da cobrança.");
+    }
+    if (!adegaPedido) {
+      throw new HttpError(404, "order_not_found", "Pedido de Adega não encontrado.");
+    }
+
+    const isOrderCustomer = Boolean(adegaPedido.tomador_id) && adegaPedido.tomador_id === customerId;
+    if (!isOrderCustomer) {
+      throw new HttpError(403, "customer_not_assigned", "Somente o cliente titular do pedido de Adega pode realizar este pagamento.");
+    }
+
+    if (!providerId && adegaPedido.prestador_id) {
+      providerId = assertUuid(adegaPedido.prestador_id, "provider_id");
+    } else if (!providerId) {
+      throw new HttpError(400, "missing_provider_id", "O pedido de Adega não possui prestador vinculado.");
+    }
+    if (adegaPedido.prestador_id && providerId !== adegaPedido.prestador_id) {
+      throw new HttpError(403, "provider_mismatch", "O prestador informado não corresponde à adega do pedido.");
+    }
+
+    if (providerInitiatedRidePix && paymentMethodId !== "pix") {
+      throw new HttpError(400, "invalid_provider_pix_charge", "A cobrança via create_adega_pix_charge aceita apenas Pix.");
+    }
+
+    const { data: existingApproved } = await adminClient()
+      .from("pagamentos_split")
+      .select("id, transaction_id, gateway_payment_id, total_amount, base_amount, provider_amount, payment_method")
+      .eq("service_type", "adega")
+      .eq("service_id", serviceId)
+      .in("status", ["approved", "paid", "confirmed", "captured"])
+      .maybeSingle();
+
+    if (adegaPedido.payment_status === "paid" || existingApproved) {
+      const settledMethod = String(existingApproved?.payment_method || normalizedMethodCategory || "pix");
+      return json(req, {
+        success: true,
+        already_paid: true,
+        status: "approved",
+        payment_id: existingApproved?.gateway_payment_id || adegaPedido.mp_payment_id || null,
+        transaction_id: existingApproved?.transaction_id || null,
+        payment: {
+          id: existingApproved?.gateway_payment_id || adegaPedido.mp_payment_id || null,
+          status: "approved",
+          payment_method_id: settledMethod,
+          transaction_amount: Number(existingApproved?.total_amount ?? adegaPedido.total ?? 0),
+        },
+      }, 200);
+    }
+
+    if (adegaPedido.status === "cancelled") {
+      throw new HttpError(409, "order_cancelled", "Pedidos cancelados não podem ser pagos.");
     }
   } else if (serviceType === "ambulante") {
     const { data: pedido, error: pedidoError } = await adminClient()
@@ -2409,6 +2474,40 @@ async function handlePayment(req: Request, body: Record<string, any>, customerId
     if (error) console.error("[payment-gateway] diarista_agendamentos status update failed", error.message);
   }
 
+  if (serviceType === "adega" && mpStatus === "approved") {
+    const paidNowIso = new Date().toISOString();
+    const { data: currentOrder } = await adminClient()
+      .from("adega_pedidos")
+      .select("status")
+      .eq("id", serviceId)
+      .maybeSingle();
+    const nextStatus = currentOrder?.status === "pending" ? "confirmed" : currentOrder?.status || "confirmed";
+    const { error } = await adminClient().from("adega_pedidos").update({
+      status: nextStatus,
+      payment_status: "paid",
+      payment_method: normalizedMethodCategory,
+      mp_payment_id: String(mpResult.data.id),
+      updated_at: paidNowIso,
+    }).eq("id", serviceId);
+    if (error) console.error("[payment-gateway] adega_pedidos status update failed", error.message);
+  }
+
+  if (serviceType === "adega" && normalizedMethodCategory === "pix") {
+    const pixCopyPasteAdega = String(mpResult.data?.point_of_interaction?.transaction_data?.qr_code || "").trim();
+    if (pixCopyPasteAdega) {
+      const { error: adegaPixErr } = await adminClient()
+        .from("adega_pedidos")
+        .update({
+          payment_method: "pix",
+          pix_copy_paste: pixCopyPasteAdega,
+          mp_payment_id: String(mpResult.data.id),
+          updated_at: new Date().toISOString(),
+        })
+        .eq("id", serviceId);
+      if (adegaPixErr) console.error("[payment-gateway] adega_pedidos pix persist failed", adegaPixErr.message);
+    }
+  }
+
   const txData = mpResult.data?.point_of_interaction?.transaction_data;
   const targetPixTable = rideTable ||
     (serviceType === "ambulante"
@@ -2522,18 +2621,23 @@ async function handleCheckRidePixStatus(
         ? "ambulante"
         : action === "check_diarista_pix_status"
           ? "diarista"
-          : "mototaxi");
+          : action === "check_adega_pix_status"
+            ? "adega"
+            : "mototaxi");
   const normalizedService = normalizeServiceType(rawServiceType);
   const isAmbulante = normalizedService === "ambulante";
   const isDiarista = normalizedService === "diarista";
-  if (!isRideServiceType(normalizedService) && !isAmbulante && !isDiarista) {
-    throw new HttpError(400, "invalid_service_type", "Verificação de Pix suporta apenas mototaxi, carro, ambulante ou diarista.");
+  const isAdega = normalizedService === "adega";
+  if (!isRideServiceType(normalizedService) && !isAmbulante && !isDiarista && !isAdega) {
+    throw new HttpError(400, "invalid_service_type", "Verificação de Pix suporta apenas mototaxi, carro, ambulante, diarista ou adega.");
   }
   const rideTable = isAmbulante
     ? "pedidos"
     : isDiarista
       ? "diarista_agendamentos"
-      : RIDE_TABLE_BY_SERVICE[normalizedService];
+      : isAdega
+        ? "adega_pedidos"
+        : RIDE_TABLE_BY_SERVICE[normalizedService];
   const serviceId = assertUuid(
     body.service_id ?? body.serviceId ?? body.ride_id ?? body.pedido_id ?? body.agendamento_id,
     "service_id",
@@ -2543,7 +2647,9 @@ async function handleCheckRidePixStatus(
     ? "id, tomador_id, prestador_id, status, total, pix_payment_id, pix_transaction_id, pix_charge_status"
     : isDiarista
       ? "id, tomador_id, diarista_id, status, valor_total, pix_payment_id, pix_transaction_id, pix_charge_status"
-      : "id, tomador_id, prestador_id, status, final_price, estimated_price, pix_payment_id, pix_transaction_id, pix_charge_status";
+      : isAdega
+        ? "id, tomador_id, prestador_id, status, payment_status, total, mp_payment_id"
+        : "id, tomador_id, prestador_id, status, final_price, estimated_price, pix_payment_id, pix_transaction_id, pix_charge_status";
 
   const { data: ride, error: rideErr } = await adminClient()
     .from(rideTable)
@@ -2589,11 +2695,11 @@ async function handleCheckRidePixStatus(
     throw new HttpError(403, "forbidden", "Você não tem permissão para consultar o pagamento deste serviço.");
   }
 
-  if (ride.status === "paid") {
-    return json(req, { success: true, status: "approved", paid: true, ride_status: "paid" }, 200);
+  if (ride.status === "paid" || (isAdega && ride.payment_status === "paid")) {
+    return json(req, { success: true, status: "approved", paid: true, ride_status: isAdega ? ride.status : "paid" }, 200);
   }
 
-  const paymentId = String(ride.pix_payment_id || body.payment_id || "").trim();
+  const paymentId = String(ride.pix_payment_id || ride.mp_payment_id || body.payment_id || "").trim();
   if (!paymentId) {
     return json(req, { success: true, status: ride.pix_charge_status || "pending", paid: false, ride_status: ride.status }, 200);
   }
@@ -2657,6 +2763,17 @@ async function handleCheckRidePixStatus(
           payment_method: "pix",
           pix_charge_status: "approved",
           paid_at: nowIso,
+          updated_at: nowIso,
+        })
+        .eq("id", ride.id);
+    } else if (isAdega) {
+      await adminClient()
+        .from("adega_pedidos")
+        .update({
+          status: ride.status === "pending" ? "confirmed" : ride.status,
+          payment_status: "paid",
+          payment_method: "pix",
+          mp_payment_id: paymentId,
           updated_at: nowIso,
         })
         .eq("id", ride.id);
@@ -2755,10 +2872,10 @@ serve(async (req: Request): Promise<Response> => {
     if (["delete_saved_card", "wallet_delete_card"].includes(action)) {
       return await handleDeleteSavedCard(req, body, userId);
     }
-    if (["check_mototaxi_pix_status", "check_carro_pix_status", "check_ambulante_pix_status", "check_diarista_pix_status", "check_ride_pix_status", "verify_pix_payment"].includes(action)) {
+    if (["check_mototaxi_pix_status", "check_carro_pix_status", "check_ambulante_pix_status", "check_diarista_pix_status", "check_adega_pix_status", "check_ride_pix_status", "verify_pix_payment"].includes(action)) {
       return await handleCheckRidePixStatus(req, body, userId);
     }
-    if (["create_payment_intent", "checkout", "create_mototaxi_pix_charge", "create_carro_pix_charge", "create_ambulante_pix_charge", "create_diarista_pix_charge", "create_ride_pix_charge"].includes(action)) {
+    if (["create_payment_intent", "checkout", "create_mototaxi_pix_charge", "create_carro_pix_charge", "create_ambulante_pix_charge", "create_diarista_pix_charge", "create_adega_pix_charge", "create_ride_pix_charge"].includes(action)) {
       return await handlePayment(req, body, userId);
     }
     throw new HttpError(400, "unknown_action", `Ação não reconhecida: ${action}`);

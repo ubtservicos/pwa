@@ -10,7 +10,7 @@
  *   VITE_ENABLE_AMBULANTES=true
  */
 
-export type VerticalKey = "mototaxi" | "carros" | "diaristas" | "ambulantes" | "coco_cia";
+export type VerticalKey = "mototaxi" | "carros" | "diaristas" | "ambulantes" | "coco_cia" | "adegas";
 
 /**
  * Controle temporário de exibição do botão público de login ("FAZER LOGIN" / "Entrar")
@@ -105,6 +105,7 @@ const OVERRIDE_ENV_MAP: Record<VerticalKey, string> = {
   diaristas: "VITE_ENABLE_DIARISTAS",
   ambulantes: "VITE_ENABLE_AMBULANTES",
   coco_cia: "VITE_ENABLE_COCO_CIA",
+  adegas: "VITE_ENABLE_ADEGAS",
 };
 
 /**
@@ -172,5 +173,6 @@ export function getVerticalFlags(ctx?: VerticalEnvContext): Record<VerticalKey, 
     diaristas: isVerticalEnabled("diaristas", ctx),
     ambulantes: isVerticalEnabled("ambulantes", ctx),
     coco_cia: isVerticalEnabled("coco_cia", ctx),
+    adegas: isVerticalEnabled("adegas", ctx),
   };
 }

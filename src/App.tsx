@@ -106,6 +106,10 @@ import AdminVerticalScaffoldDashboardPage from "./pages/admin/AdminVerticalScaff
 import AdminAdegasProdutosPage from "./pages/admin/AdminAdegasProdutosPage.tsx";
 import PrestadorAdegaOnlinePage from "./pages/PrestadorAdegaOnlinePage.tsx";
 import PrestadorAdegaCardapioPage from "./pages/PrestadorAdegaCardapioPage.tsx";
+import AdegasDiscoveryPage from "./pages/AdegasDiscoveryPage.tsx";
+import AdegaCatalogPage from "./pages/AdegaCatalogPage.tsx";
+import AdegaCarrinhoPage from "./pages/AdegaCarrinhoPage.tsx";
+import AdegaPedidoPage from "./pages/AdegaPedidoPage.tsx";
 import AdminSorteioTrabPage from "./pages/admin/AdminSorteioTrabPage.tsx";
 import AdminSorteioConsPage from "./pages/admin/AdminSorteioConsPage.tsx";
 import AdminPaymentsPage from "./pages/admin/AdminPaymentsPage.tsx";
@@ -266,6 +270,10 @@ const App = () => (
                 <Route path="/app/prestador/diaristas/onboarding" element={<VerticalRouteGuard vertical="diaristas" redirectTo="/app/home"><ProviderActivationGate verticalName="Diaristas" returnTo="/app/prestador/diaristas/onboarding"><DiaristaOnboardingPage /></ProviderActivationGate></VerticalRouteGuard>} />
                 <Route path="/app/prestador/diaristas/kyc-pending" element={<VerticalRouteGuard vertical="diaristas" redirectTo="/app/home"><PrestadorKycPending /></VerticalRouteGuard>} />
                 <Route path="/app/prestador/diaristas/agenda" element={<VerticalRouteGuard vertical="diaristas" redirectTo="/app/home"><ProviderActivationGate verticalName="Diaristas" returnTo="/app/prestador/diaristas/agenda"><DiaristaAgendaPage /></ProviderActivationGate></VerticalRouteGuard>} />
+                <Route path="/app/adegas" element={<VerticalRouteGuard vertical="adegas" redirectTo="/app/home"><AdegasDiscoveryPage /></VerticalRouteGuard>} />
+                <Route path="/app/adegas/carrinho" element={<VerticalRouteGuard vertical="adegas" redirectTo="/app/home"><AdegaCarrinhoPage /></VerticalRouteGuard>} />
+                <Route path="/app/adegas/pedido/:id" element={<VerticalRouteGuard vertical="adegas" redirectTo="/app/home"><AdegaPedidoPage /></VerticalRouteGuard>} />
+                <Route path="/app/adegas/:prestadorId" element={<VerticalRouteGuard vertical="adegas" redirectTo="/app/home"><AdegaCatalogPage /></VerticalRouteGuard>} />
                 <Route path="/app/prestador/adegas/online" element={<ProviderActivationGate verticalName="Adegas" returnTo="/app/prestador/adegas/online" kycCategory="adegas"><PrestadorAdegaOnlinePage /></ProviderActivationGate>} />
                 <Route path="/app/prestador/adegas/cardapio" element={<ProviderActivationGate verticalName="Adegas" returnTo="/app/prestador/adegas/cardapio" kycCategory="adegas"><PrestadorAdegaCardapioPage /></ProviderActivationGate>} />
                 <Route path="/app/prestador/diaristas/servico/:id" element={<VerticalRouteGuard vertical="diaristas" redirectTo="/app/home"><DiaristaGerenciarPage /></VerticalRouteGuard>} />
@@ -353,7 +361,7 @@ const App = () => (
               <Route path="/admin/ambulantes/associacao" element={adminGuard(<AdminAmbulantesAssociacaoPage />, ["operator", "admin", "super_admin", "superadmin", "associacao", "associacao_lider"], undefined, "ambulante")} />
               <Route path="/admin/ambulantes/colaboradores" element={adminGuard(<AssociationCollaboratorsPanel categoria="ambulantes" title="Colaboradores — Associação de Ambulantes" />, ["operator", "admin", "super_admin", "superadmin", "associacao", "associacao_lider"], undefined, "ambulante")} />
               <Route path="/admin/adegas" element={<Navigate to="/admin/adegas/dashboard" replace />} />
-              <Route path="/admin/adegas/dashboard" element={adminGuard(<AdminVerticalScaffoldDashboardPage categoria="adegas" title="Adegas" subtitle="Estrutura operacional e gestão de prestadores da vertical Adegas em Ubatuba." providerTable="prestador_adega" collaboratorsPath="/admin/adegas/colaboradores" />, ["operator", "admin", "super_admin", "superadmin", "associacao", "associacao_lider"], undefined, "adegas")} />
+              <Route path="/admin/adegas/dashboard" element={adminGuard(<AdminVerticalScaffoldDashboardPage categoria="adegas" title="Adegas" subtitle="Operação oficial e gestão de prestadores da vertical Adegas em Ubatuba." providerTable="prestador_adega" collaboratorsPath="/admin/adegas/colaboradores" isLiveInApp ordersTable="adega_pedidos" />, ["operator", "admin", "super_admin", "superadmin", "associacao", "associacao_lider"], undefined, "adegas")} />
               <Route path="/admin/adegas/produtos" element={adminGuard(<AdminAdegasProdutosPage />, ["operator", "admin", "super_admin", "superadmin", "associacao", "associacao_lider"], undefined, "adegas")} />
               <Route path="/admin/adegas/colaboradores" element={adminGuard(<AssociationCollaboratorsPanel categoria="adegas" title="Colaboradores — Adegas" />, ["operator", "admin", "super_admin", "superadmin", "associacao", "associacao_lider"], undefined, "adegas")} />
               <Route path="/admin/casa-reparos" element={<Navigate to="/admin/casa-reparos/dashboard" replace />} />

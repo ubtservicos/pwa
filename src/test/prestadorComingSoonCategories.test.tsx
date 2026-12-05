@@ -124,7 +124,7 @@ describe("v1.26.1 — Área do Prestador: espelhamento de Adegas, Casa & Reparos
     localStorage.setItem("ubt_active_area", "prestador");
   });
 
-  it("1. PrestadorHome em Produção exibe Ativos A→Z seguidos de Em breve A→Z (Adegas, Beleza, Casa & Reparos, Diaristas, Esportes & Bem-estar) bloqueados sem navegação e sem Praia", () => {
+  it("1. PrestadorHome em Produção exibe Ativos A→Z (incluindo Adegas) seguidos de Em breve A→Z (Beleza, Casa & Reparos, Diaristas, Esportes & Bem-estar) bloqueados sem navegação e sem Praia", () => {
     mockIsProd = true;
     render(
       <MemoryRouter>
@@ -136,10 +136,10 @@ describe("v1.26.1 — Área do Prestador: espelhamento de Adegas, Casa & Reparos
     const titles = Array.from(list.querySelectorAll("h3")).map((el) => el.textContent?.trim());
 
     expect(titles).toEqual([
+      "Adegas",
       "Ambulantes",
       "Carros",
       "Mototaxi",
-      "Adegas",
       "Beleza",
       "Casa & Reparos",
       "Diaristas",
@@ -147,7 +147,11 @@ describe("v1.26.1 — Área do Prestador: espelhamento de Adegas, Casa & Reparos
     ]);
     expect(titles).not.toContain("Praia");
 
-    for (const key of ["adegas", "beleza", "casa_reparos", "diaristas", "esportes_bem_estar"]) {
+    const adegasBtn = screen.getByTestId("prestador-opportunity-adegas") as HTMLButtonElement;
+    expect(adegasBtn.disabled).toBe(false);
+    expect(adegasBtn.getAttribute("data-coming-soon")).toBe("false");
+
+    for (const key of ["beleza", "casa_reparos", "diaristas", "esportes_bem_estar"]) {
       const btn = screen.getByTestId(`prestador-opportunity-${key}`) as HTMLButtonElement;
       expect(btn.disabled).toBe(true);
       expect(btn.getAttribute("aria-disabled")).toBe("true");
@@ -164,7 +168,7 @@ describe("v1.26.1 — Área do Prestador: espelhamento de Adegas, Casa & Reparos
     expect(src).toContain("safe-area-inset-bottom");
   });
 
-  it("2. PrestadorHome em Homologação exibe Diaristas no bloco Ativos A→Z e mantém Adegas, Beleza, Casa & Reparos e Esportes & Bem-estar em Em breve A→Z", () => {
+  it("2. PrestadorHome em Homologação exibe Adegas e Diaristas no bloco Ativos A→Z e mantém Beleza, Casa & Reparos e Esportes & Bem-estar em Em breve A→Z", () => {
     mockIsProd = false;
     render(
       <MemoryRouter>
@@ -176,11 +180,11 @@ describe("v1.26.1 — Área do Prestador: espelhamento de Adegas, Casa & Reparos
     const titles = Array.from(list.querySelectorAll("h3")).map((el) => el.textContent?.trim());
 
     expect(titles).toEqual([
+      "Adegas",
       "Ambulantes",
       "Carros",
       "Diaristas",
       "Mototaxi",
-      "Adegas",
       "Beleza",
       "Casa & Reparos",
       "Esportes & Bem-estar",
@@ -188,8 +192,10 @@ describe("v1.26.1 — Área do Prestador: espelhamento de Adegas, Casa & Reparos
 
     const diaristasBtn = screen.getByTestId("prestador-opportunity-diaristas") as HTMLButtonElement;
     expect(diaristasBtn.disabled).toBe(false);
+    const adegasBtn = screen.getByTestId("prestador-opportunity-adegas") as HTMLButtonElement;
+    expect(adegasBtn.disabled).toBe(false);
 
-    for (const key of ["adegas", "beleza", "casa_reparos", "esportes_bem_estar"]) {
+    for (const key of ["beleza", "casa_reparos", "esportes_bem_estar"]) {
       const btn = screen.getByTestId(`prestador-opportunity-${key}`) as HTMLButtonElement;
       expect(btn.disabled).toBe(true);
       expect(btn.getAttribute("data-coming-soon")).toBe("true");

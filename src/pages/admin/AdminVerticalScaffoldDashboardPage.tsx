@@ -30,6 +30,8 @@ export interface AdminVerticalScaffoldDashboardProps {
   subtitle: string;
   providerTable: NewVerticalProviderTable;
   collaboratorsPath: string;
+  isLiveInApp?: boolean;
+  ordersTable?: "adega_pedidos";
 }
 
 interface VerticalKpis {
@@ -38,6 +40,7 @@ interface VerticalKpis {
   pendingKyc: number;
   activeMembers: number;
   linkedAssociations: number;
+  totalOrders: number;
 }
 
 const INITIAL_KPIS: VerticalKpis = {
@@ -46,6 +49,7 @@ const INITIAL_KPIS: VerticalKpis = {
   pendingKyc: 0,
   activeMembers: 0,
   linkedAssociations: 0,
+  totalOrders: 0,
 };
 
 function getCategoryIcon(categoria: NewVerticalCategory) {
@@ -60,6 +64,8 @@ export default function AdminVerticalScaffoldDashboardPage({
   subtitle,
   providerTable,
   collaboratorsPath,
+  isLiveInApp = false,
+  ordersTable,
 }: AdminVerticalScaffoldDashboardProps) {
   const navigate = useNavigate();
   const perms = useAssociationPermissions(categoria as AssociationCategory);
@@ -74,7 +80,7 @@ export default function AdminVerticalScaffoldDashboardPage({
     setLoading(true);
     setErrorMsg(null);
     try {
-      const [providersRes, membershipsRes, associationsRes] = await Promise.all([
+      const [providersRes, membershipsRes, associationsRes, ordersRes] = await Promise.all([
         supabase.from(providerTable).select("id, kyc_status, ativo"),
         supabase
           .from("association_memberships")
@@ -82,6 +88,9 @@ export default function AdminVerticalScaffoldDashboardPage({
           .eq("categoria", categoria)
           .eq("is_active", true),
         supabase.from("associations").select("id, categoria").eq("categoria", categoria),
+        ordersTable
+          ? supabase.from(ordersTable).select("id")
+          : Promise.resolve({ data: [], error: null }),
       ]);
 
       if (providersRes.error) {
@@ -91,6 +100,7 @@ export default function AdminVerticalScaffoldDashboardPage({
       const providerRows = Array.isArray(providersRes.data) ? providersRes.data : [];
       const memberRows = Array.isArray(membershipsRes.data) ? membershipsRes.data : [];
       const assocRows = Array.isArray(associationsRes.data) ? associationsRes.data : [];
+      const orderRows = Array.isArray(ordersRes.data) ? ordersRes.data : [];
 
       const approvedKyc = providerRows.filter(
         (r: any) => String(r?.kyc_status || "").toLowerCase() === "approved",
@@ -105,6 +115,7 @@ export default function AdminVerticalScaffoldDashboardPage({
         pendingKyc,
         activeMembers: memberRows.length,
         linkedAssociations: assocRows.length,
+        totalOrders: orderRows.length,
       });
       setLastUpdated(new Date().toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" }));
     } catch (err: any) {
@@ -113,7 +124,7 @@ export default function AdminVerticalScaffoldDashboardPage({
     } finally {
       setLoading(false);
     }
-  }, [providerTable, categoria]);
+  }, [providerTable, categoria, ordersTable]);
 
   useEffect(() => {
     void loadKpis();
@@ -133,12 +144,21 @@ export default function AdminVerticalScaffoldDashboardPage({
           <div>
             <div className="flex flex-wrap items-center gap-2">
               <h1 className="font-sans text-xl font-bold text-white m-0">{title}</h1>
-              <span
-                data-testid={`vertical-soon-badge-${categoria}`}
-                className="px-2.5 py-0.5 rounded-full text-[10px] font-extrabold uppercase tracking-wider bg-amber-500/15 text-amber-300 border border-amber-500/35"
-              >
-                EM BREVE NO APP
-              </span>
+              {isLiveInApp ? (
+                <span
+                  data-testid={`vertical-live-badge-${categoria}`}
+                  className="px-2.5 py-0.5 rounded-full text-[10px] font-extrabold uppercase tracking-wider bg-[#00E676]/15 text-[#00E676] border border-[#00E676]/35"
+                >
+                  ATIVA NO APP
+                </span>
+              ) : (
+                <span
+                  data-testid={`vertical-soon-badge-${categoria}`}
+                  className="px-2.5 py-0.5 rounded-full text-[10px] font-extrabold uppercase tracking-wider bg-amber-500/15 text-amber-300 border border-amber-500/35"
+                >
+                  EM BREVE NO APP
+                </span>
+              )}
               {perms.isReadOnlyCollaborator && (
                 <span
                   data-testid={`vertical-readonly-badge-${categoria}`}
@@ -304,13 +324,30 @@ export default function AdminVerticalScaffoldDashboardPage({
           </div>
 
           <div className="rounded-xl bg-[#09090B] border border-zinc-800 p-4 space-y-1.5">
-            <div className="flex items-center gap-2 text-xs font-bold text-white">
-              <Lock size={14} className="text-amber-300" />
-              <span>Bloqueio no App Público</span>
-            </div>
-            <p className="text-xs text-zinc-400 m-0 leading-relaxed">
-              Mantida como <strong className="text-amber-300">Em breve</strong> na vitrine do App público até a ativação oficial da vertical.
-            </p>
+            {isLiveInApp ? (
+              <>
+                <div className="flex items-center gap-2 text-xs font-bold text-white">
+                  <CheckCircle2 size={14} className="text-[#00E676]" />
+                  <span>Ativa no App Público</span>
+                </div>
+                <p className="text-xs text-zinc-400 m-0 leading-relaxed">
+                  Operação oficial liberada em Produção e Homologação
+                  {ordersTable
+                    ? ` · ${loading ? "—" : kpis.totalOrders} ${kpis.totalOrders === 1 ? "pedido registrado" : "pedidos registrados"} em ${ordersTable}.`
+                    : "."}
+                </p>
+              </>
+            ) : (
+              <>
+                <div className="flex items-center gap-2 text-xs font-bold text-white">
+                  <Lock size={14} className="text-amber-300" />
+                  <span>Bloqueio no App Público</span>
+                </div>
+                <p className="text-xs text-zinc-400 m-0 leading-relaxed">
+                  Mantida como <strong className="text-amber-300">Em breve</strong> na vitrine do App público até a ativação oficial da vertical.
+                </p>
+              </>
+            )}
           </div>
         </div>
 

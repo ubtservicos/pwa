@@ -156,7 +156,8 @@ const PrestadorHome = () => {
     carro: false,
     ambulante: false,
     diarista: false,
-    coco: false
+    coco: false,
+    adega: false,
   });
 
   const [registeredServices, setRegisteredServices] = useState<{
@@ -165,6 +166,7 @@ const PrestadorHome = () => {
     ambulante: boolean;
     diarista: boolean;
     coco: boolean;
+    adega: boolean;
     loaded: boolean;
   }>({
     mototaxi: false,
@@ -172,8 +174,10 @@ const PrestadorHome = () => {
     ambulante: false,
     diarista: false,
     coco: false,
+    adega: false,
     loaded: false,
   });
+  const [adegaKycStatus, setAdegaKycStatus] = useState<string | null>(null);
 
   const hasMototaxi = !!registeredServices.mototaxi;
   const isMototaxiPending = user.kycStatus === "pending";
@@ -182,10 +186,13 @@ const PrestadorHome = () => {
   const isCarroPending = user.carroKycStatus === "pending";
   const ambulantesEnabled = isVerticalEnabled("ambulantes");
   const diaristasEnabled = isVerticalEnabled("diaristas");
+  const adegasEnabled = isVerticalEnabled("adegas");
   const hasAmbulante = ambulantesEnabled && !!registeredServices.ambulante;
   const isAmbulantePending = user.ambulanteKycStatus === "pending";
   const hasDiarista = diaristasEnabled && !!registeredServices.diarista;
   const isDiaristaPending = user.diaristaKycStatus === "pending";
+  const hasAdega = adegasEnabled && !!registeredServices.adega;
+  const isAdegaPending = adegaKycStatus === "pending";
   const hasCoco = !!registeredServices.coco;
 
   const [pedidosAmbulante, setPedidosAmbulante] = useState<any[]>([]);
@@ -205,7 +212,8 @@ const PrestadorHome = () => {
           { data: ambData },
           { data: ambPerfil },
           { data: diaData },
-          { data: cocoColab }
+          { data: cocoColab },
+          { data: adegaPerfil }
         ] = await Promise.all([
           supabase.from("mototaxi_sessoes").select("is_online").eq("prestador_id", user.uid).maybeSingle(),
           supabase.from("prestador_mototaxi").select("user_id, kyc_status").eq("user_id", user.uid).maybeSingle(),
@@ -220,13 +228,16 @@ const PrestadorHome = () => {
             .eq("user_id", user.uid)
             .eq("is_ativo", true)
             .eq("status_aprovacao", "aprovado")
-            .maybeSingle()
+            .maybeSingle(),
+          supabase.from("prestador_adega").select("user_id, kyc_status, online").eq("user_id", user.uid).maybeSingle()
         ]);
 
         const hasMoto = !!motoPerfil || !!motoData || user.role === "mototaxista" || user.role === "mototaxi" || user.kycStatus === "approved" || localStorage.getItem(`moto_session_${user.uid}`) === "1";
         const hasCar = Boolean(carroPerfil?.kyc_status === "approved" || carroData || user.carroKycStatus === "approved");
         const hasAmb = Boolean(ambPerfil?.kyc_status === "approved" || user.ambulanteKycStatus === "approved");
         const hasDia = Boolean(diaData?.kyc_status === "approved" || user.diaristaKycStatus === "approved");
+        const hasAdg = Boolean(adegaPerfil?.kyc_status === "approved");
+        setAdegaKycStatus(adegaPerfil?.kyc_status ?? null);
         // Botão Côco & Cia só aparece para usuários efetivamente cadastrados e ativos em coco_colaboradores
         const hasCc = Boolean(cocoColab);
 
@@ -253,6 +264,7 @@ const PrestadorHome = () => {
           ambulante: hasAmb,
           diarista: hasDia,
           coco: hasCc,
+          adega: hasAdg,
           loaded: true,
         });
 
@@ -262,6 +274,7 @@ const PrestadorHome = () => {
           carro: !!carroData?.is_online,
           ambulante: !!ambData?.is_online,
           diarista: !!diaData?.is_online,
+          adega: !!adegaPerfil?.online,
         }));
       } catch (err) {
         console.error("Erro ao sincronizar status dos serviços do prestador:", err);
@@ -426,6 +439,12 @@ const PrestadorHome = () => {
         const { error } = await supabase
           .from('diarista_perfis')
           .update({ is_online: nextStatus })
+          .eq('user_id', user.uid);
+        if (error) throw error;
+      } else if (key === 'adega') {
+        const { error } = await supabase
+          .from('prestador_adega')
+          .update({ online: nextStatus, updated_at: new Date().toISOString() })
           .eq('user_id', user.uid);
         if (error) throw error;
       }
@@ -609,6 +628,14 @@ const PrestadorHome = () => {
         <div className="flex flex-col gap-3" data-testid="prestador-active-services-list">
           {sortVerticalItems(
             [
+              hasAdega && {
+                key: "adega",
+                label: "Adegas",
+                subtitle: "Bebidas, entrega e retirada",
+                Icon: Wine,
+                to: "/app/prestador/adegas/online",
+                available: true,
+              },
               hasAmbulante && {
                 key: "ambulante",
                 label: "Ambulantes",
@@ -685,7 +712,7 @@ const PrestadorHome = () => {
             </div>
           ))}
 
-          {registeredServices.loaded && !registeredServices.mototaxi && !hasCarro && !hasAmbulante && !hasDiarista && !registeredServices.coco && (
+          {registeredServices.loaded && !registeredServices.mototaxi && !hasCarro && !hasAmbulante && !hasDiarista && !hasAdega && !registeredServices.coco && (
             <div className="text-center py-6">
               <p className="font-sans text-[14px]" style={{ color: theme.muted }}>Você ainda não configurou nenhum serviço.</p>
             </div>
@@ -783,6 +810,14 @@ const PrestadorHome = () => {
               </div>
             )}
             
+            {/* Adega Placeholder */}
+            {activeServices.adega && (
+              <div className="rounded-2xl p-4 shadow-sm text-center" style={{ background: theme.surface, border: `1px solid ${theme.border}` }}>
+                <Wine size={28} className="mx-auto mb-2 opacity-50" style={{ color: theme.muted }} />
+                <p className="font-sans text-[13px]" style={{ color: theme.subtle }}>Adega aberta! Aguardando novos pedidos...</p>
+              </div>
+            )}
+
             {/* Coco Placeholder */}
             {activeServices.coco && (
               <div className="rounded-2xl p-4 shadow-sm text-center" style={{ background: theme.surface, border: `1px solid ${theme.border}` }}>
@@ -846,14 +881,14 @@ const PrestadorHome = () => {
                   ? "/app/prestador/mototaxi/kyc-pending"
                   : "/app/prestador/mototaxi/onboarding",
               },
-              {
+              !hasAdega && {
                 key: "adegas",
                 label: "Adegas",
                 Icon: Wine,
-                available: false,
-                isPending: false,
-                subtitle: "Disponível em breve",
-                to: null,
+                available: adegasEnabled,
+                isPending: isAdegaPending,
+                subtitle: "Configurar adega e cardápio",
+                to: "/app/prestador/adegas/online",
               },
               {
                 key: "beleza",

@@ -136,9 +136,9 @@ describe("v1.26.0 — Estruturação DB + Painel Admin das 3 novas categorias (A
       expect(appTsxSrc).toContain(routePath);
     }
 
-    // Garante que AppHome mantém as 3 categorias como "Em breve" no App público
+    // Garante que AppHome ativa Adegas (v1.28.1) e mantém Casa & Reparos e Esportes & Bem-estar como "Em breve"
     const appHomeSrc = fs.readFileSync(path.resolve(process.cwd(), "src/pages/AppHome.tsx"), "utf8");
-    expect(appHomeSrc).toContain('{ label: "Adegas", Icon: Wine, available: false }');
+    expect(appHomeSrc).toContain('{ label: "Adegas", Icon: Wine, to: "/app/adegas", available: true, vertical: "adegas" }');
     expect(appHomeSrc).toContain('{ label: "Casa & Reparos", Icon: Wrench, available: false }');
     expect(appHomeSrc).toContain('{ label: "Esportes & Bem-estar", Icon: Dumbbell, available: false }');
   });

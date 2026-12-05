@@ -6,7 +6,7 @@ const ALL_LANDING_SERVICES: Array<{ label: string; img: string; vertical?: Verti
   { label: "Carros", img: "https://images.unsplash.com/photo-1549317661-bd32c8ce0db2?w=600", vertical: "carros" },
   { label: "Diaristas", img: "https://images.unsplash.com/photo-1581578731548-c64695cc6952?w=400", vertical: "diaristas" },
   { label: "Mototaxi", img: "/mototaxi_pop.png", vertical: "mototaxi" },
-  { label: "Adegas", img: "https://images.unsplash.com/photo-1510812431401-41d2bd2722f3?w=600" },
+  { label: "Adegas", img: "https://images.unsplash.com/photo-1510812431401-41d2bd2722f3?w=600", vertical: "adegas" },
   { label: "Beleza", img: "https://images.unsplash.com/photo-1522335789203-aabd1fc54bc9?w=600" },
   { label: "Casa & Reparos", img: "https://images.unsplash.com/photo-1581578731548-c64695cc6952?w=600" },
   { label: "Esportes & Bem-estar", img: "https://images.unsplash.com/photo-1517836357463-d25dfeac3438?w=600" },

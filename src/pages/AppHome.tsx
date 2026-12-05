@@ -40,7 +40,7 @@ const ALL_SERVICES: Array<ServiceItem & { vertical?: VerticalKey }> = [
   { label: "Ambulantes", Icon: ShoppingBag, to: "/app/ambulantes", available: true, vertical: "ambulantes" },
   { label: "Diaristas", Icon: Sparkles, to: "/app/diaristas", available: true, vertical: "diaristas" },
   { label: "Côco & Cia", Icon: Recycle, to: "/app/coco", available: true, vertical: "coco_cia" },
-  { label: "Adegas", Icon: Wine, available: false },
+  { label: "Adegas", Icon: Wine, to: "/app/adegas", available: true, vertical: "adegas" },
   { label: "Beleza", Icon: Scissors, available: false },
   { label: "Casa & Reparos", Icon: Wrench, available: false },
   { label: "Esportes & Bem-estar", Icon: Dumbbell, available: false },
@@ -111,7 +111,8 @@ const AppHome = () => {
         const ambulantesActive = isVerticalEnabled("ambulantes");
         const diaristasActive = isVerticalEnabled("diaristas");
         const cocoActive = isVerticalEnabled("coco_cia");
-        const [pedidosRes, carrosRes, diaristasRes, cocoRes] = await Promise.all([
+        const adegasActive = isVerticalEnabled("adegas");
+        const [pedidosRes, carrosRes, diaristasRes, cocoRes, adegasRes] = await Promise.all([
           ambulantesActive
             ? supabase
                 .from("pedidos")
@@ -143,6 +144,15 @@ const AppHome = () => {
                 .select("id, status, address, material, horario_previsto, created_at")
                 .eq("tomador_id", user.uid)
                 .eq("status", "aguardando")
+                .order("created_at", { ascending: false })
+                .limit(5)
+            : Promise.resolve({ data: [], error: null }),
+          adegasActive
+            ? supabase
+                .from("adega_pedidos")
+                .select("id, modalidade, status, total, created_at, prestador_id, endereco_entrega")
+                .eq("tomador_id", user.uid)
+                .in("status", ["pending", "confirmed", "preparing", "out_for_delivery", "ready_for_pickup"])
                 .order("created_at", { ascending: false })
                 .limit(5)
             : Promise.resolve({ data: [], error: null }),
@@ -196,6 +206,19 @@ const AppHome = () => {
               total: 0,
               created_at: pt.created_at || new Date().toISOString(),
               delivery_address: [pt.address, pt.horario_previsto].filter(Boolean).join(" · ") || undefined,
+            });
+          }
+        }
+        if (!adegasRes.error && Array.isArray(adegasRes.data)) {
+          for (const ad of adegasRes.data as any[]) {
+            merged.push({
+              id: ad.id,
+              modalidade: "adega",
+              status: ad.status || "pending",
+              total: Number(ad.total || 0),
+              created_at: ad.created_at || new Date().toISOString(),
+              prestador_id: ad.prestador_id,
+              delivery_address: ad.endereco_entrega || (ad.modalidade === "retirada" ? "Retirada no balcão" : undefined),
             });
           }
         }
@@ -590,6 +613,8 @@ const AppHome = () => {
                   ? "Diarista"
                   : order.modalidade === "ambulante"
                   ? "Ambulante"
+                  : order.modalidade === "adega"
+                  ? "Adega"
                   : order.modalidade === "coco"
                   ? "Côco & Cia"
                   : "Serviço";
@@ -601,6 +626,8 @@ const AppHome = () => {
                   ? Car
                   : order.modalidade === "diarista"
                   ? Sparkles
+                  : order.modalidade === "adega"
+                  ? Wine
                   : order.modalidade === "coco"
                   ? Recycle
                   : ShoppingBag;
@@ -675,11 +702,13 @@ const AppHome = () => {
                           ? "/app/carros"
                           : order.modalidade === "ambulante"
                             ? `/app/ambulantes/pedido/${order.id}`
-                            : order.modalidade === "diarista"
-                              ? `/app/diaristas/agendamento/${order.id}`
-                              : order.modalidade
-                                ? `/app/${order.modalidade}`
-                                : "/app/home",
+                            : order.modalidade === "adega"
+                              ? `/app/adegas/pedido/${order.id}`
+                              : order.modalidade === "diarista"
+                                ? `/app/diaristas/agendamento/${order.id}`
+                                : order.modalidade
+                                  ? `/app/${order.modalidade}`
+                                  : "/app/home",
                       )
                     }
                     style={{
