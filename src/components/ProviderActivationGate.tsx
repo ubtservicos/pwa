@@ -1,24 +1,46 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { ArrowLeft, ArrowRight, FileCheck2, Link2, ShieldAlert } from "lucide-react";
 import { useActivationStatus } from "@/hooks/useActivationStatus";
 import { MercadoPagoConnectModal } from "@/components/MercadoPagoConnectModal";
+import {
+  ProviderKycWizardModal,
+  type KycCategoryKey,
+} from "@/components/kyc/ProviderKycWizardModal";
+import {
+  readKycWizardResume,
+  clearKycWizardResume,
+} from "@/components/financeiro/MercadoPagoConnectBox";
 
 export interface ProviderActivationGateProps {
   children: React.ReactNode;
   returnTo?: string;
   verticalName?: string;
+  kycCategory?: KycCategoryKey;
 }
 
 export function ProviderActivationGate({
   children,
   returnTo,
   verticalName = "esta categoria",
+  kycCategory,
 }: ProviderActivationGateProps) {
   const navigate = useNavigate();
   const location = useLocation();
   const { status, loading, step2Done, step3MpDone } = useActivationStatus();
   const [mpModalOpen, setMpModalOpen] = useState(false);
+  const [wizardOpen, setWizardOpen] = useState(false);
+  const [wizardInitialStep, setWizardInitialStep] = useState(1);
+
+  useEffect(() => {
+    if (!kycCategory) return;
+    const resume = readKycWizardResume();
+    if (resume && resume.category === kycCategory) {
+      setWizardInitialStep(resume.step || 2);
+      setWizardOpen(true);
+      clearKycWizardResume();
+    }
+  }, [kycCategory]);
 
   // Enquanto carrega ou quando não há status retornado (ex.: sessão ausente/fallback), não bloqueia indevidamente
   if (loading) {
@@ -112,6 +134,20 @@ export function ProviderActivationGate({
         onClose={() => setMpModalOpen(false)}
         returnTo={effectiveReturnTo}
       />
+
+      {kycCategory && (
+        <ProviderKycWizardModal
+          isOpen={wizardOpen}
+          category={kycCategory}
+          initialStep={wizardInitialStep}
+          returnPath={effectiveReturnTo}
+          onClose={() => setWizardOpen(false)}
+          onComplete={() => {
+            setWizardOpen(false);
+            navigate(effectiveReturnTo, { replace: true });
+          }}
+        />
+      )}
     </div>
   );
 }

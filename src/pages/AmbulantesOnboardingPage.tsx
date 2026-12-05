@@ -20,27 +20,12 @@ import Toast from "@/components/auth/Toast";
 import { useSimpleToast } from "@/hooks/useToast2";
 import { useKycVault } from "@/hooks/useKycVault";
 import { KycReusedDocBadge } from "@/components/KycReusedDocBadge";
-
-const PRAIAS_UBATUBA = [
-  "Praia Grande",
-  "Praia do Tenório",
-  "Praia Vermelha do Centro",
-  "Itaguá",
-  "Perequê-Açu",
-  "Toninhas",
-  "Enseada",
-  "Lázaro",
-  "Sununga",
-  "Domingas Dias",
-  "Praia Dura",
-  "Maranduba",
-  "Lagoinha",
-  "Itamambuca",
-  "Félix",
-  "Prumirim",
-  "Centro / Calçadão",
-  "Outra região de Ubatuba",
-];
+import { ProviderKycWizardModal } from "@/components/kyc/ProviderKycWizardModal";
+import {
+  readKycWizardResume,
+  clearKycWizardResume,
+} from "@/components/financeiro/MercadoPagoConnectBox";
+import { PRAIAS_UBATUBA } from "@/lib/ubatubaLocations";
 
 const TIPOS_ESTRUTURA = [
   { value: "", label: "Selecione (opcional)" },
@@ -88,6 +73,17 @@ export default function AmbulantesOnboardingPage() {
   const [possuiVigilancia, setPossuiVigilancia] = useState(false);
   const [vigilanciaPhotoUrl, setVigilanciaPhotoUrl] = useState("");
   const [tipoEstrutura, setTipoEstrutura] = useState("");
+  const [wizardOpen, setWizardOpen] = useState(false);
+  const [wizardInitialStep, setWizardInitialStep] = useState(1);
+
+  useEffect(() => {
+    const resume = readKycWizardResume();
+    if (resume && resume.category === "ambulantes") {
+      setWizardInitialStep(resume.step || 2);
+      setWizardOpen(true);
+      clearKycWizardResume();
+    }
+  }, []);
   const [estruturaPhotoUrl, setEstruturaPhotoUrl] = useState("");
   const [meiCnpj, setMeiCnpj] = useState("");
 
@@ -356,6 +352,40 @@ export default function AmbulantesOnboardingPage() {
       </header>
 
       <main className="max-w-xl mx-auto px-4 pt-5">
+        <div className="mb-4 rounded-2xl bg-[#121215] border border-[#00E676]/35 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <p className="text-xs font-bold text-[#00E676] uppercase tracking-wider m-0">
+              Novo Cadastro Guiado
+            </p>
+            <p className="text-xs text-zinc-300 m-0 mt-0.5">
+              Preencha seu cadastro passo a passo em 6 etapas rápidas (Mercado Pago + Documentos + Estrutura).
+            </p>
+          </div>
+          <button
+            type="button"
+            data-testid="open-ambulantes-kyc-wizard"
+            onClick={() => {
+              setWizardInitialStep(1);
+              setWizardOpen(true);
+            }}
+            className="px-4 py-2.5 rounded-xl bg-[#00E676] hover:bg-[#00d36b] text-[#09090B] border-0 text-xs font-extrabold cursor-pointer shrink-0"
+          >
+            Abrir Cadastro em Etapas
+          </button>
+        </div>
+
+        <ProviderKycWizardModal
+          isOpen={wizardOpen}
+          category="ambulantes"
+          initialStep={wizardInitialStep}
+          returnPath="/app/prestador/ambulantes/onboarding"
+          onClose={() => setWizardOpen(false)}
+          onComplete={() => {
+            setWizardOpen(false);
+            navigate("/app/prestador/ambulantes/kyc-pending");
+          }}
+        />
+
         <form onSubmit={handleSubmit} className="space-y-5">
           {/* SEÇÃO 1: IDENTIFICAÇÃO & DADOS BANCÁRIOS (OBRIGATÓRIOS) */}
           <section className="bg-[#18181B] border border-[#27272A] rounded-2xl p-4 space-y-3.5">

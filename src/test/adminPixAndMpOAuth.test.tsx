@@ -133,12 +133,17 @@ describe("Admin Seção 4 (PIX & Mercado Pago) + OAuth Contract (v1.8.8)", () =>
   it("monta URL de autorização OAuth do Mercado Pago Brasil com client_id, platform_id=mp, response_type=code e redirect_uri", () => {
     const gateway = readFileSync(resolve(process.cwd(), "supabase/functions/payment-gateway/index.ts"), "utf-8");
     const configFin = readFileSync(resolve(process.cwd(), "src/pages/ConfigFinanceiroPage.tsx"), "utf-8");
+    const mpBox = readFileSync(
+      resolve(process.cwd(), "src/components/financeiro/MercadoPagoConnectBox.tsx"),
+      "utf-8",
+    );
 
     expect(gateway).toContain("https://auth.mercadopago.com.br/authorization?");
     expect(gateway).toContain('response_type: "code"');
     expect(gateway).toContain('platform_id: "mp"');
     expect(gateway).toContain("resolveCanonicalUsuarioId");
     expect(configFin).toContain('searchParams.get("error")');
-    expect(configFin).toContain("não pode ser a mesma conta administradora da UBT");
+    expect(configFin).toContain("MercadoPagoConnectBox");
+    expect(mpBox).toContain("não pode ser a mesma conta administradora da UBT");
   });
 });

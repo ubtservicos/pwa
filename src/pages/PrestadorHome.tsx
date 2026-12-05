@@ -25,6 +25,14 @@ import MototaxiIncomingRideListener from "@/components/prestador/MototaxiIncomin
 import CarroIncomingRideListener from "@/components/prestador/CarroIncomingRideListener";
 import { ActivationNextStepCard } from "@/components/ActivationNextStepCard";
 import { AreaSwitcherDropdown } from "@/components/AreaSwitcherDropdown";
+import {
+  ProviderKycWizardModal,
+  type KycCategoryKey,
+} from "@/components/kyc/ProviderKycWizardModal";
+import {
+  readKycWizardResume,
+  clearKycWizardResume,
+} from "@/components/financeiro/MercadoPagoConnectBox";
 
 import { useTheme } from "@/hooks/useTheme";
 
@@ -33,6 +41,18 @@ const PrestadorHome = () => {
   const user = useCurrentUser();
   const theme = useTheme();
   const [showOnboarding, setShowOnboarding] = useState(false);
+  const [kycWizardCategory, setKycWizardCategory] = useState<KycCategoryKey | null>(null);
+  const [kycWizardInitialStep, setKycWizardInitialStep] = useState<number>(1);
+
+  // Retomada automática do Wizard KYC após callback OAuth do Mercado Pago
+  useEffect(() => {
+    const resume = readKycWizardResume();
+    if (resume && resume.returnPath === "/app/prestador/home") {
+      setKycWizardCategory(resume.category as KycCategoryKey);
+      setKycWizardInitialStep(resume.step || 2);
+      clearKycWizardResume();
+    }
+  }, []);
 
   useEffect(() => {
     const isTourCompleted =
@@ -880,9 +900,17 @@ const PrestadorHome = () => {
               disabled={!available}
               aria-disabled={!available}
               onClick={() => {
-                if (available && to) {
-                  handleServiceNavigate(to);
+                if (!available) return;
+                if (activeRule && activeRule.blockRequests) {
+                  handleServiceNavigate(to || "/app/prestador/home");
+                  return;
                 }
+                if (isPending && to) {
+                  handleServiceNavigate(to);
+                  return;
+                }
+                setKycWizardInitialStep(1);
+                setKycWizardCategory(key as KycCategoryKey);
               }}
               className="flex items-center w-full bg-transparent border-2 border-dashed rounded-[20px] p-4 text-left transition-colors"
               style={{
@@ -949,6 +977,30 @@ const PrestadorHome = () => {
           50% { opacity: 0.5; transform: scale(0.85); }
         }
       `}</style>
+
+      {kycWizardCategory && (
+        <ProviderKycWizardModal
+          isOpen
+          category={kycWizardCategory}
+          initialStep={kycWizardInitialStep}
+          returnPath="/app/prestador/home"
+          onClose={() => setKycWizardCategory(null)}
+          onComplete={(completedCat) => {
+            setKycWizardCategory(null);
+            const destMap: Record<KycCategoryKey, string> = {
+              mototaxi: "/app/prestador/mototaxi/kyc-pending",
+              carros: "/app/prestador/carros/kyc-pending",
+              ambulantes: "/app/prestador/ambulantes/kyc-pending",
+              diaristas: "/app/prestador/diaristas/kyc-pending",
+              beleza: "/app/prestador/home",
+              esportes_bem_estar: "/app/prestador/home",
+              casa_reparos: "/app/prestador/home",
+              adegas: "/app/prestador/home",
+            };
+            navigate(destMap[completedCat] || "/app/prestador/home");
+          }}
+        />
+      )}
 
       {showOnboarding && (
         <GuidedOnboarding

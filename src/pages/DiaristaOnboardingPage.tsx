@@ -24,32 +24,12 @@ import { supabase } from "@/lib/supabase";
 import { toast } from "sonner";
 import { useKycVault } from "@/hooks/useKycVault";
 import { KycReusedDocBadge } from "@/components/KycReusedDocBadge";
-
-const BAIRROS_UBATUBA = [
-  "Centro",
-  "Itaguá",
-  "Tenório",
-  "Praia Grande",
-  "Toninhas",
-  "Enseada",
-  "Perequê-Mirim",
-  "Lázaro",
-  "Domingas Dias",
-  "Maranduba",
-  "Lagoinha",
-  "Praia Dura",
-  "Estufa I",
-  "Estufa II",
-  "Ipiranguinha",
-  "Perequê-Açu",
-  "Taquaral",
-  "Sumidouro",
-  "Itamambuca",
-  "Félix",
-  "Prumirim",
-  "Ubatumirim",
-  "Picinguaba",
-].sort();
+import { ProviderKycWizardModal } from "@/components/kyc/ProviderKycWizardModal";
+import {
+  readKycWizardResume,
+  clearKycWizardResume,
+} from "@/components/financeiro/MercadoPagoConnectBox";
+import { BAIRROS_UBATUBA } from "@/lib/ubatubaLocations";
 
 const DIAS = ["seg", "ter", "qua", "qui", "sex", "sab", "dom"] as const;
 const DIA_LBL: Record<(typeof DIAS)[number], string> = {
@@ -92,6 +72,17 @@ const DiaristaOnboardingPage = () => {
   const user = useCurrentUser();
   const { vault } = useKycVault();
   const [activeTab, setActiveTab] = useState<TabKey>("Dados & KYC");
+  const [wizardOpen, setWizardOpen] = useState(false);
+  const [wizardInitialStep, setWizardInitialStep] = useState(1);
+
+  useEffect(() => {
+    const resume = readKycWizardResume();
+    if (resume && resume.category === "diaristas") {
+      setWizardInitialStep(resume.step || 2);
+      setWizardOpen(true);
+      clearKycWizardResume();
+    }
+  }, []);
 
   // Mandatory KYC & profile fields
   const [nome, setNome] = useState("");
@@ -581,6 +572,40 @@ const DiaristaOnboardingPage = () => {
           </p>
         </div>
       </header>
+
+      <div className="mb-4 rounded-2xl bg-[#121215] border border-[#00E676]/35 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div>
+          <p className="text-xs font-bold text-[#00E676] uppercase tracking-wider m-0">
+            Novo Cadastro Guiado
+          </p>
+          <p className="text-xs text-zinc-300 m-0 mt-0.5">
+            Conclua seu KYC passo a passo em 4 etapas rápidas (Mercado Pago + Documentos).
+          </p>
+        </div>
+        <button
+          type="button"
+          data-testid="open-diaristas-kyc-wizard"
+          onClick={() => {
+            setWizardInitialStep(1);
+            setWizardOpen(true);
+          }}
+          className="px-4 py-2.5 rounded-xl bg-[#00E676] hover:bg-[#00d36b] text-[#09090B] border-0 text-xs font-extrabold cursor-pointer shrink-0"
+        >
+          Abrir Cadastro em Etapas
+        </button>
+      </div>
+
+      <ProviderKycWizardModal
+        isOpen={wizardOpen}
+        category="diaristas"
+        initialStep={wizardInitialStep}
+        returnPath="/app/prestador/diaristas/onboarding"
+        onClose={() => setWizardOpen(false)}
+        onComplete={() => {
+          setWizardOpen(false);
+          navigate("/app/prestador/diaristas/kyc-pending");
+        }}
+      />
 
       <div style={{ display: "flex", gap: 8, overflowX: "auto", paddingBottom: 16, marginBottom: 12, scrollbarWidth: "none" }}>
         {TABS.map((t) => (

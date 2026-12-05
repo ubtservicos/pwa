@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef } from "react";
 import { useNavigate } from "react-router-dom";
 import { supabase } from "@/lib/supabase";
-import { Key, Trash2, Plus, Users, CreditCard, Shield, CheckCircle2, Unlink, ExternalLink, RefreshCw } from "lucide-react";
+import { Key, Trash2, Plus, Users, CreditCard, Shield } from "lucide-react";
 import { useTheme } from "@/hooks/useTheme";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import PageHeader from "@/components/settings/PageHeader";
@@ -14,6 +14,11 @@ import {
   MercadoPagoConnectModal,
   MP_RETURN_TO_STORAGE_KEY,
 } from "@/components/MercadoPagoConnectModal";
+import {
+  MercadoPagoConnectBox,
+  readKycWizardResume,
+  type MpAccountData,
+} from "@/components/financeiro/MercadoPagoConnectBox";
 import { clearActivationStatusCache } from "@/hooks/useActivationStatus";
 import {
   maskCPF,
@@ -58,13 +63,6 @@ function mapPixLabelToDbTipo(label: PixKeyLabel): string {
     default:
       return "cpf";
   }
-}
-
-interface MpAccountData {
-  status: string;
-  connected_at?: string;
-  mercado_pago_user_id?: string;
-  ambiente?: string;
 }
 
 const ConfigFinanceiroPage = () => {
@@ -276,9 +274,10 @@ const ConfigFinanceiroPage = () => {
       // Clear query params from browser URL without reloading
       window.history.replaceState({}, document.title, window.location.pathname);
 
-      // Se o fluxo veio da Trilha de Ativação (ex.: /app/home), devolve o usuário à tela de origem
+      // Se o fluxo veio do Wizard KYC ou da Trilha de Ativação, devolve o usuário à tela de origem
       try {
-        const returnTo = sessionStorage.getItem(MP_RETURN_TO_STORAGE_KEY);
+        const wizardResume = readKycWizardResume();
+        const returnTo = sessionStorage.getItem(MP_RETURN_TO_STORAGE_KEY) || wizardResume?.returnPath || null;
         if (returnTo && returnTo.startsWith("/") && !returnTo.startsWith("//") && returnTo !== "/app/config/financeiro") {
           sessionStorage.removeItem(MP_RETURN_TO_STORAGE_KEY);
           setTimeout(() => {
@@ -331,14 +330,9 @@ const ConfigFinanceiroPage = () => {
     }
   };
 
-  // Disconnect Mercado Pago
+  // Disconnect Mercado Pago (confirmação gerenciada no componente MercadoPagoConnectBox)
   const handleDisconnectMercadoPago = async () => {
     if (!user?.uid) return;
-    const confirmed = window.confirm(
-      "Deseja realmente desvincular sua conta do Mercado Pago? Os repasses automáticos de corridas serão pausados até nova conexão."
-    );
-    if (!confirmed) return;
-
     setIsConnectingMp(true);
     try {
       const { error } = await supabase
@@ -532,198 +526,17 @@ const ConfigFinanceiroPage = () => {
         {showPrestadorFinance && (
           <div style={{ marginBottom: 28 }}>
             <SectionHeader>RECEBIMENTOS & MERCADO PAGO</SectionHeader>
-
-            {loadingMp ? (
-              <div style={{ padding: 24, textAlign: "center", color: t.subtle, fontFamily: "DM Sans" }}>
-                Verificando vinculação da conta...
-              </div>
-            ) : mpAccount?.status === "CONNECTED" ? (
-              <SettingsGroup>
-                <div style={{ padding: "18px 20px" }}>
-                  <div style={{ display: "flex", alignItems: "center", gap: 14 }}>
-                    <div
-                      style={{
-                        width: 44,
-                        height: 44,
-                        borderRadius: 12,
-                        background: "rgba(13,184,126,0.15)",
-                        border: "1px solid rgba(13,184,126,0.30)",
-                        display: "flex",
-                        alignItems: "center",
-                        justifyContent: "center",
-                        flexShrink: 0,
-                      }}
-                    >
-                      <CheckCircle2 size={22} color="#0DB87E" />
-                    </div>
-
-                    <div style={{ flex: 1, minWidth: 0 }}>
-                      <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", marginBottom: 4 }}>
-                        <span style={{ fontFamily: "Syne", fontSize: 15, fontWeight: 700, color: t.text }}>
-                          Mercado Pago Conectado
-                        </span>
-                        <span
-                          style={{
-                            fontFamily: "DM Sans",
-                            fontSize: 10,
-                            fontWeight: 700,
-                            color: "#0DB87E",
-                            background: "rgba(13,184,126,0.12)",
-                            padding: "2px 8px",
-                            borderRadius: 999,
-                            textTransform: "uppercase",
-                          }}
-                        >
-                          {mpAccount.ambiente === "production" ? "Ativo (Produção)" : "Ativo (Homologação)"}
-                        </span>
-                      </div>
-                      <p style={{ fontFamily: "DM Sans", fontSize: 12, color: t.subtle, margin: 0 }}>
-                        {mpAccount.mercado_pago_user_id
-                          ? `ID Vendedor: ${mpAccount.mercado_pago_user_id}`
-                          : "Sua conta está pronta para receber o split de 90% das corridas."}
-                      </p>
-                    </div>
-                  </div>
-
-                  <div
-                    style={{
-                      marginTop: 14,
-                      paddingTop: 14,
-                      borderTop: `1px solid ${t.border}`,
-                      display: "flex",
-                      alignItems: "center",
-                      justifyContent: "space-between",
-                    }}
-                  >
-                    <span style={{ fontFamily: "DM Sans", fontSize: 12, color: t.muted }}>
-                      Conectado em: {mpAccount.connected_at ? new Date(mpAccount.connected_at).toLocaleDateString("pt-BR") : "Recente"}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={handleDisconnectMercadoPago}
-                      disabled={isConnectingMp}
-                      style={{
-                        background: "transparent",
-                        border: "none",
-                        color: "rgba(232,64,64,0.85)",
-                        fontFamily: "DM Sans",
-                        fontSize: 12,
-                        fontWeight: 600,
-                        cursor: "pointer",
-                        display: "flex",
-                        alignItems: "center",
-                        gap: 4,
-                        padding: "4px 8px",
-                      }}
-                    >
-                      <Unlink size={13} />
-                      Desvincular
-                    </button>
-                  </div>
-                </div>
-              </SettingsGroup>
-            ) : (
-              <div
-                style={{
-                  background: "rgba(13,184,126,0.04)",
-                  border: "1px solid rgba(13,184,126,0.20)",
-                  borderRadius: 16,
-                  padding: 20,
-                  display: "flex",
-                  flexDirection: "column",
-                  gap: 14,
-                }}
-              >
-                <div style={{ display: "flex", gap: 12, alignItems: "flex-start" }}>
-                  <div
-                    style={{
-                      width: 40,
-                      height: 40,
-                      borderRadius: 10,
-                      background: "rgba(13,184,126,0.12)",
-                      display: "flex",
-                      alignItems: "center",
-                      justifyContent: "center",
-                      flexShrink: 0,
-                    }}
-                  >
-                    <CreditCard size={20} color="#0DB87E" />
-                  </div>
-                  <div>
-                    <h3 style={{ fontFamily: "Syne", fontSize: 15, fontWeight: 700, color: t.text, margin: "0 0 4px 0" }}>
-                      Receba seus pagamentos na hora
-                    </h3>
-                    <p style={{ fontFamily: "DM Sans", fontSize: 13, color: t.subtle, margin: 0, lineHeight: 1.4 }}>
-                      Vincule sua conta do Mercado Pago para receber automaticamente o valor de 90% das corridas e serviços direto no seu saldo.
-                    </p>
-                    <p
-                      style={{
-                        fontFamily: "DM Sans",
-                        fontSize: 11.5,
-                        color: "#FBBF24",
-                        margin: "8px 0 0 0",
-                        lineHeight: 1.4,
-                      }}
-                    >
-                      ⚠️ Conecte sua conta pessoal ou comercial do Mercado Pago (não pode ser a mesma conta administradora da UBT).
-                    </p>
-                  </div>
-                </div>
-
-                {mpOAuthError && (
-                  <div
-                    style={{
-                      padding: "10px 12px",
-                      borderRadius: 10,
-                      background: "rgba(232,64,64,0.10)",
-                      border: "1px solid rgba(232,64,64,0.35)",
-                      color: "#FCA5A5",
-                      fontFamily: "DM Sans",
-                      fontSize: 12,
-                      lineHeight: 1.4,
-                    }}
-                  >
-                    {mpOAuthError}
-                  </div>
-                )}
-
-                <button
-                  type="button"
-                  onClick={() => setShowMpConnectModal(true)}
-                  disabled={isConnectingMp}
-                  style={{
-                    width: "100%",
-                    padding: "14px",
-                    borderRadius: 12,
-                    background: "#0DB87E",
-                    color: "#FFF",
-                    border: "none",
-                    fontFamily: "DM Sans",
-                    fontSize: 15,
-                    fontWeight: 700,
-                    cursor: isConnectingMp ? "not-allowed" : "pointer",
-                    display: "flex",
-                    alignItems: "center",
-                    justifyContent: "center",
-                    gap: 8,
-                    boxShadow: "0 4px 14px rgba(13,184,126,0.30)",
-                    opacity: isConnectingMp ? 0.7 : 1,
-                  }}
-                >
-                  {isConnectingMp ? (
-                    <>
-                      <RefreshCw size={18} className="animate-spin" />
-                      Iniciando conexão...
-                    </>
-                  ) : (
-                    <>
-                      <ExternalLink size={18} />
-                      Conectar Mercado Pago
-                    </>
-                  )}
-                </button>
-              </div>
-            )}
+            <MercadoPagoConnectBox
+              userId={user?.uid}
+              account={mpAccount}
+              loading={loadingMp}
+              connecting={isConnectingMp}
+              errorMsg={mpOAuthError}
+              returnTo="/app/config/financeiro"
+              onConnectClick={() => setShowMpConnectModal(true)}
+              onDisconnect={handleDisconnectMercadoPago}
+              allowDisconnect
+            />
           </div>
         )}
 

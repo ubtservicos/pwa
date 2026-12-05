@@ -27,6 +27,11 @@ import { supabase } from "@/lib/supabase";
 import { toast } from "sonner";
 import { useKycVault } from "@/hooks/useKycVault";
 import { KycReusedDocBadge } from "@/components/KycReusedDocBadge";
+import { ProviderKycWizardModal } from "@/components/kyc/ProviderKycWizardModal";
+import {
+  readKycWizardResume,
+  clearKycWizardResume,
+} from "@/components/financeiro/MercadoPagoConnectBox";
 
 const maskPlate = (v: string) =>
   v
@@ -145,6 +150,17 @@ const PrestadorCarroOnboarding = () => {
   const [activeTab, setActiveTab] = useState("Status KYC");
 
   const [existingKyc, setExistingKyc] = useState<any | null>(null);
+  const [wizardOpen, setWizardOpen] = useState(false);
+  const [wizardInitialStep, setWizardInitialStep] = useState(1);
+
+  useEffect(() => {
+    const resume = readKycWizardResume();
+    if (resume && resume.category === "carros") {
+      setWizardInitialStep(resume.step || 2);
+      setWizardOpen(true);
+      clearKycWizardResume();
+    }
+  }, []);
 
   // Obrigatórios — Pessoal
   const [cpf, setCpf] = useState("");
@@ -520,6 +536,40 @@ const PrestadorCarroOnboarding = () => {
       </div>
 
       <div className="mt-4">
+        <div className="mb-4 rounded-2xl bg-[#121215] border border-[#00E676]/35 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <p className="text-xs font-bold text-[#00E676] uppercase tracking-wider m-0">
+              Novo Cadastro Guiado
+            </p>
+            <p className="text-xs text-zinc-300 m-0 mt-0.5">
+              Conclua seu KYC passo a passo em 6 etapas rápidas (Mercado Pago + CNH + Carro).
+            </p>
+          </div>
+          <button
+            type="button"
+            data-testid="open-carros-kyc-wizard"
+            onClick={() => {
+              setWizardInitialStep(1);
+              setWizardOpen(true);
+            }}
+            className="px-4 py-2.5 rounded-xl bg-[#00E676] hover:bg-[#00d36b] text-[#09090B] border-0 text-xs font-extrabold cursor-pointer shrink-0"
+          >
+            Abrir Cadastro em Etapas
+          </button>
+        </div>
+
+        <ProviderKycWizardModal
+          isOpen={wizardOpen}
+          category="carros"
+          initialStep={wizardInitialStep}
+          returnPath="/app/prestador/carros/onboarding"
+          onClose={() => setWizardOpen(false)}
+          onComplete={() => {
+            setWizardOpen(false);
+            navigate("/app/prestador/carros/kyc-pending");
+          }}
+        />
+
         {formError && (
           <div className="mb-4 rounded-2xl border border-red-500/40 bg-red-500/10 p-4 flex items-start gap-3">
             <AlertCircle size={18} className="text-red-400 shrink-0 mt-0.5" />
