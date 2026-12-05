@@ -1,0 +1,671 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import { useNavigate, useParams } from "react-router-dom";
+import {
+  ArrowLeft,
+  Check,
+  CheckCircle2,
+  Copy,
+  CreditCard,
+  Loader2,
+  MapPin,
+  Package,
+  Pizza,
+  QrCode,
+  Store,
+  Truck,
+  XCircle,
+} from "lucide-react";
+import { supabase } from "@/lib/supabase";
+import { PIZZA_TAMANHOS, formatBrl } from "@/lib/pizzasCatalog";
+import { formatPizzaStoreAddress } from "@/lib/pizzaCart";
+import CheckoutUniversal from "@/components/Payment/CheckoutUniversal";
+import { CheckoutPriceTransparencyCard } from "@/components/Payment/CheckoutPriceTransparencyCard";
+import { useCheckoutFeeConfig } from "@/hooks/useCheckoutFeeConfig";
+import { calculateCheckoutBreakdown, formatFeePercentBR } from "@/lib/checkoutPricing";
+
+type PizzaOrderStatus =
+  | "pending"
+  | "confirmed"
+  | "preparing"
+  | "out_for_delivery"
+  | "ready_for_pickup"
+  | "completed"
+  | "cancelled";
+
+interface PizzaPedidoItemRow {
+  id: string;
+  tipo_item: "pizza" | "bebida";
+  tamanho: string | null;
+  is_meio_a_meio: boolean;
+  sabor_1_nome: string;
+  sabor_2_nome: string | null;
+  borda_nome: string | null;
+  quantidade: number;
+  preco_unitario: number;
+  subtotal: number;
+}
+
+interface PizzaPedidoRow {
+  id: string;
+  tomador_id: string;
+  prestador_id: string;
+  modalidade: "entrega" | "retirada";
+  endereco_entrega: string | null;
+  observacoes: string | null;
+  subtotal: number;
+  taxa_entrega: number;
+  total: number;
+  status: PizzaOrderStatus;
+  payment_status: string;
+  payment_method: string | null;
+  pix_copy_paste: string | null;
+  mp_payment_id: string | null;
+  created_at: string;
+  pizza_pedido_itens?: PizzaPedidoItemRow[];
+}
+
+interface PizzaStoreInfo {
+  nome_fantasia: string;
+  rua?: string | null;
+  numero?: string | null;
+  bairro?: string | null;
+  cidade?: string | null;
+}
+
+const DELIVERY_STEPS: Array<{ key: PizzaOrderStatus; label: string }> = [
+  { key: "pending", label: "Criado" },
+  { key: "confirmed", label: "Pago / Confirmado" },
+  { key: "preparing", label: "No Forno" },
+  { key: "out_for_delivery", label: "Saiu p/ Entrega" },
+  { key: "completed", label: "Concluído" },
+];
+
+const PICKUP_STEPS: Array<{ key: PizzaOrderStatus; label: string }> = [
+  { key: "pending", label: "Criado" },
+  { key: "confirmed", label: "Pago / Confirmado" },
+  { key: "preparing", label: "No Forno" },
+  { key: "ready_for_pickup", label: "Pronto p/ Retirada" },
+  { key: "completed", label: "Concluído" },
+];
+
+export default function PizzaPedidoPage() {
+  const { id } = useParams<{ id: string }>();
+  const navigate = useNavigate();
+  const { creditCardFeePercent } = useCheckoutFeeConfig();
+
+  const [pedido, setPedido] = useState<PizzaPedidoRow | null>(null);
+  const [store, setStore] = useState<PizzaStoreInfo | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [toastMsg, setToastMsg] = useState<string | null>(null);
+
+  const [payTab, setPayTab] = useState<"pix" | "card">("pix");
+  const [pixLoading, setPixLoading] = useState(false);
+  const [pixData, setPixData] = useState<{
+    qr_code?: string;
+    qr_code_base64?: string;
+    payment_id?: string | number;
+  } | null>(null);
+  const [copiedPix, setCopiedPix] = useState(false);
+
+  const [showCancelModal, setShowCancelModal] = useState(false);
+  const [cancelling, setCancelling] = useState(false);
+
+  const pollPixRef = useRef<number | null>(null);
+
+  const showTempToast = (msg: string) => {
+    setToastMsg(msg);
+    window.setTimeout(() => setToastMsg(null), 4000);
+  };
+
+  const fetchPedido = useCallback(async () => {
+    if (!id) return;
+    try {
+      const { data, error } = await supabase
+        .from("pizza_pedidos")
+        .select(
+          "id, tomador_id, prestador_id, modalidade, endereco_entrega, observacoes, subtotal, taxa_entrega, total, status, payment_status, payment_method, pix_copy_paste, mp_payment_id, created_at, pizza_pedido_itens(id, tipo_item, tamanho, is_meio_a_meio, sabor_1_nome, sabor_2_nome, borda_nome, quantidade, preco_unitario, subtotal)",
+        )
+        .eq("id", id)
+        .maybeSingle();
+
+      if (error) throw error;
+      if (!data) {
+        setErrorMsg("Pedido de pizza não encontrado.");
+        setPedido(null);
+        return;
+      }
+
+      const row = data as unknown as PizzaPedidoRow;
+      setPedido(row);
+
+      if (row.pix_copy_paste || row.mp_payment_id) {
+        setPixData((prev) => ({
+          qr_code: row.pix_copy_paste || prev?.qr_code,
+          qr_code_base64: prev?.qr_code_base64,
+          payment_id: row.mp_payment_id || prev?.payment_id,
+        }));
+      }
+
+      if (row.prestador_id) {
+        const { data: st } = await supabase
+          .from("prestador_pizza")
+          .select("nome_fantasia, rua, numero, bairro, cidade")
+          .eq("user_id", row.prestador_id)
+          .maybeSingle();
+        if (st) setStore(st as PizzaStoreInfo);
+      }
+    } catch (err: any) {
+      setErrorMsg(err?.message || "Erro ao carregar dados do pedido.");
+    } finally {
+      setLoading(false);
+    }
+  }, [id]);
+
+  useEffect(() => {
+    void fetchPedido();
+  }, [fetchPedido]);
+
+  useEffect(() => {
+    if (!id) return;
+    const channel = supabase
+      .channel(`pizza-pedido-tomador-${id}`)
+      .on(
+        "postgres_changes",
+        { event: "UPDATE", schema: "public", table: "pizza_pedidos", filter: `id=eq.${id}` },
+        (payload) => {
+          const updated = payload.new as Partial<PizzaPedidoRow>;
+          if (!updated) return;
+          setPedido((prev) => (prev ? { ...prev, ...updated } : prev));
+        },
+      )
+      .subscribe();
+
+    const fallbackPoll = window.setInterval(() => void fetchPedido(), 8000);
+    return () => {
+      window.clearInterval(fallbackPoll);
+      supabase.removeChannel(channel);
+    };
+  }, [id, fetchPedido]);
+
+  useEffect(() => {
+    if (pollPixRef.current) {
+      window.clearInterval(pollPixRef.current);
+      pollPixRef.current = null;
+    }
+
+    const canPoll =
+      Boolean(id) &&
+      Boolean(pixData?.payment_id || pedido?.mp_payment_id) &&
+      pedido &&
+      pedido.payment_status !== "paid" &&
+      pedido.status !== "cancelled";
+
+    if (!canPoll) return;
+
+    pollPixRef.current = window.setInterval(async () => {
+      try {
+        const { data } = await supabase.functions.invoke("payment-gateway", {
+          body: { action: "check_pizza_pix_status", pedido_id: id },
+        });
+        if (data?.status === "approved" || data?.payment_status === "paid") {
+          setPedido((prev) =>
+            prev
+              ? {
+                  ...prev,
+                  payment_status: "paid",
+                  payment_method: "pix",
+                  status: prev.status === "pending" ? "confirmed" : prev.status,
+                }
+              : prev,
+          );
+          showTempToast("Pagamento PIX confirmado!");
+        }
+      } catch {
+        // Retry silencioso
+      }
+    }, 4000);
+
+    return () => {
+      if (pollPixRef.current) {
+        window.clearInterval(pollPixRef.current);
+        pollPixRef.current = null;
+      }
+    };
+  }, [id, pixData?.payment_id, pedido]);
+
+  const handleGeneratePix = async () => {
+    if (!pedido) return;
+    setPixLoading(true);
+    setErrorMsg(null);
+    try {
+      const { data, error } = await supabase.functions.invoke("payment-gateway", {
+        body: { action: "create_pizza_pix_charge", pedido_id: pedido.id },
+      });
+      if (error) throw error;
+      if (data?.error) throw new Error(data.error);
+
+      if (data?.already_paid) {
+        setPedido((prev) =>
+          prev
+            ? {
+                ...prev,
+                payment_status: "paid",
+                status: prev.status === "pending" ? "confirmed" : prev.status,
+              }
+            : prev,
+        );
+        showTempToast("Pedido já está pago!");
+        return;
+      }
+
+      setPixData({
+        qr_code: data?.qr_code || data?.pix?.qr_code,
+        qr_code_base64: data?.qr_code_base64 || data?.pix?.qr_code_base64,
+        payment_id: data?.payment_id,
+      });
+      showTempToast("QR Code PIX gerado! Efetue o pagamento no seu banco.");
+    } catch (err: any) {
+      setErrorMsg(err?.message || "Erro ao gerar cobrança PIX no Mercado Pago.");
+    } finally {
+      setPixLoading(false);
+    }
+  };
+
+  const handleCopyPix = async () => {
+    const code = pixData?.qr_code || pedido?.pix_copy_paste;
+    if (!code) return;
+    try {
+      await navigator.clipboard.writeText(code);
+      setCopiedPix(true);
+      window.setTimeout(() => setCopiedPix(false), 2500);
+    } catch {
+      showTempToast("Copie o código PIX manualmente.");
+    }
+  };
+
+  const handleConfirmCancel = async () => {
+    if (!pedido) return;
+    setCancelling(true);
+    try {
+      const { error } = await supabase
+        .from("pizza_pedidos")
+        .update({ status: "cancelled", updated_at: new Date().toISOString() })
+        .eq("id", pedido.id);
+      if (error) throw error;
+      setPedido((prev) => (prev ? { ...prev, status: "cancelled" } : prev));
+      setShowCancelModal(false);
+      showTempToast("Pedido cancelado.");
+    } catch (err: any) {
+      setErrorMsg(err?.message || "Não foi possível cancelar o pedido.");
+    } finally {
+      setCancelling(false);
+    }
+  };
+
+  if (loading) {
+    return (
+      <div className="min-h-dvh bg-[#09090B] text-white flex items-center justify-center gap-2 text-sm text-zinc-400">
+        <Loader2 size={18} className="animate-spin text-[#00E676]" />
+        <span>Carregando pedido...</span>
+      </div>
+    );
+  }
+
+  if (!pedido) {
+    return (
+      <div className="min-h-dvh bg-[#09090B] text-white px-5 pt-10 text-center space-y-4">
+        <p className="text-sm text-rose-300">{errorMsg || "Pedido não encontrado."}</p>
+        <button
+          type="button"
+          onClick={() => navigate("/app/pizzas")}
+          className="px-5 py-2.5 rounded-xl bg-[#00E676] text-[#09090B] font-extrabold text-xs border-0 cursor-pointer"
+        >
+          Voltar para Pizzas
+        </button>
+      </div>
+    );
+  }
+
+  const isPaid = pedido.payment_status === "paid";
+  const isCancelled = pedido.status === "cancelled";
+  const steps = pedido.modalidade === "entrega" ? DELIVERY_STEPS : PICKUP_STEPS;
+  const activeStepIdx = steps.findIndex((s) => s.key === pedido.status);
+  const baseTotal = Number(pedido.total || 0);
+  const cardBreakdown = calculateCheckoutBreakdown(baseTotal, "card", creditCardFeePercent);
+
+  return (
+    <div
+      data-testid="pizza-pedido-page"
+      className="min-h-dvh overflow-y-auto bg-[#09090B] text-white font-sans px-5 pt-5 pb-32 pb-[calc(8rem+env(safe-area-inset-bottom))]"
+    >
+      <div className="max-w-xl mx-auto space-y-5">
+        <header className="flex items-center justify-between gap-3">
+          <div className="flex items-center gap-3 min-w-0">
+            <button
+              type="button"
+              aria-label="Voltar"
+              onClick={() => navigate("/app/pizzas")}
+              className="w-10 h-10 rounded-full bg-[#121215] border border-zinc-800 flex items-center justify-center text-white cursor-pointer shrink-0"
+            >
+              <ArrowLeft size={18} />
+            </button>
+            <div className="min-w-0">
+              <div className="flex items-center gap-1.5">
+                <Pizza size={15} className="text-[#00E676] shrink-0" />
+                <h1 className="font-sans text-lg font-bold text-white m-0 truncate">
+                  {store?.nome_fantasia || "Pedido Pizzaria"}
+                </h1>
+              </div>
+              <p className="text-xs font-mono text-zinc-400 m-0">
+                Pedido #{pedido.id.slice(0, 8).toUpperCase()}
+              </p>
+            </div>
+          </div>
+
+          <span
+            data-testid="pizza-payment-status-badge"
+            className={`px-3 py-1 rounded-full text-[11px] font-bold uppercase shrink-0 border ${
+              isCancelled
+                ? "bg-rose-500/15 border-rose-500/40 text-rose-300"
+                : isPaid
+                ? "bg-[#00E676]/15 border-[#00E676]/40 text-[#00E676]"
+                : "bg-amber-500/15 border-amber-500/40 text-amber-300"
+            }`}
+          >
+            {isCancelled ? "Cancelado" : isPaid ? "Pago" : "Aguardando pagamento"}
+          </span>
+        </header>
+
+        {toastMsg && (
+          <div className="rounded-xl px-4 py-2.5 bg-[#00E676]/15 border border-[#00E676]/40 text-xs font-semibold text-[#00E676]">
+            {toastMsg}
+          </div>
+        )}
+
+        {errorMsg && (
+          <div className="rounded-xl px-4 py-3 bg-rose-500/10 border border-rose-500/35 text-xs text-rose-200">
+            {errorMsg}
+          </div>
+        )}
+
+        {/* Timeline */}
+        <section className="rounded-2xl bg-[#121215] border border-zinc-800 p-4 space-y-3">
+          <div className="flex items-center justify-between">
+            <h2 className="text-sm font-bold text-white m-0 flex items-center gap-1.5">
+              <Package size={15} className="text-[#00E676]" />
+              <span>Acompanhamento em tempo real</span>
+            </h2>
+            <span className="text-[11px] text-zinc-400 inline-flex items-center gap-1">
+              {pedido.modalidade === "entrega" ? <Truck size={12} /> : <Store size={12} />}
+              {pedido.modalidade === "entrega" ? "Entrega" : "Retirada no balcão"}
+            </span>
+          </div>
+
+          {isCancelled ? (
+            <div className="rounded-xl p-3 bg-rose-500/10 border border-rose-500/30 flex items-center gap-2 text-xs text-rose-200">
+              <XCircle size={16} />
+              <span>Este pedido foi cancelado.</span>
+            </div>
+          ) : (
+            <div className="grid grid-cols-5 gap-1.5 pt-1">
+              {steps.map((step, idx) => {
+                const done = activeStepIdx >= idx;
+                return (
+                  <div key={step.key} className="flex flex-col items-center text-center gap-1.5">
+                    <div
+                      className={`w-full h-1.5 rounded-full ${
+                        done ? "bg-[#00E676]" : "bg-zinc-800"
+                      }`}
+                    />
+                    <span
+                      className={`text-[10px] leading-tight font-semibold ${
+                        done ? "text-white" : "text-zinc-500"
+                      }`}
+                    >
+                      {step.label}
+                    </span>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+
+          {pedido.modalidade === "entrega" && pedido.endereco_entrega ? (
+            <p className="text-xs text-zinc-300 m-0 pt-2 border-t border-zinc-800/80 flex items-start gap-1.5">
+              <MapPin size={14} className="text-[#00E676] shrink-0 mt-0.5" />
+              <span>{pedido.endereco_entrega}</span>
+            </p>
+          ) : store ? (
+            <p className="text-xs text-zinc-300 m-0 pt-2 border-t border-zinc-800/80 flex items-start gap-1.5">
+              <Store size={14} className="text-[#00E676] shrink-0 mt-0.5" />
+              <span>Retirada em: {formatPizzaStoreAddress(store)}</span>
+            </p>
+          ) : null}
+        </section>
+
+        {/* Checkout Unificado Mercado Pago */}
+        {!isPaid && !isCancelled && (
+          <section
+            data-testid="pizza-payment-checkout"
+            className="rounded-2xl bg-[#121215] border border-[#00E676]/35 p-4 space-y-4"
+          >
+            <div className="flex items-center justify-between">
+              <h2 className="text-sm font-bold text-white m-0">Pagamento Mercado Pago</h2>
+              <span className="text-[11px] font-mono text-zinc-400">PIX ou Cartão</span>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2 p-1 rounded-xl bg-[#09090B] border border-zinc-800">
+              <button
+                type="button"
+                data-testid="pizza-pay-tab-pix"
+                onClick={() => setPayTab("pix")}
+                className={`py-2.5 rounded-lg text-xs font-extrabold border-0 inline-flex items-center justify-center gap-1.5 cursor-pointer ${
+                  payTab === "pix"
+                    ? "bg-[#00E676] text-[#09090B]"
+                    : "bg-transparent text-zinc-400 hover:text-white"
+                }`}
+              >
+                <QrCode size={14} />
+                <span>PIX (Sem acréscimo)</span>
+              </button>
+              <button
+                type="button"
+                data-testid="pizza-pay-tab-card"
+                onClick={() => setPayTab("card")}
+                className={`py-2.5 rounded-lg text-xs font-extrabold border-0 inline-flex items-center justify-center gap-1.5 cursor-pointer ${
+                  payTab === "card"
+                    ? "bg-[#00E676] text-[#09090B]"
+                    : "bg-transparent text-zinc-400 hover:text-white"
+                }`}
+              >
+                <CreditCard size={14} />
+                <span>Cartão (+{formatFeePercentBR(creditCardFeePercent)})</span>
+              </button>
+            </div>
+
+            <CheckoutPriceTransparencyCard
+              baseAmount={baseTotal}
+              selectedMethod={payTab}
+              creditCardFeePercent={creditCardFeePercent}
+            />
+
+            {payTab === "pix" ? (
+              <div data-testid="pizza-pix-panel" className="space-y-3">
+                {pixData?.qr_code ? (
+                  <div className="rounded-xl bg-[#09090B] border border-zinc-800 p-4 space-y-3 text-center">
+                    {pixData.qr_code_base64 && (
+                      <img
+                        src={`data:image/png;base64,${pixData.qr_code_base64}`}
+                        alt="QR Code PIX Mercado Pago"
+                        className="w-48 h-48 mx-auto rounded-xl bg-white p-2"
+                      />
+                    )}
+                    <p className="text-xs text-zinc-400 m-0">
+                      Copie o código PIX abaixo e pague no aplicativo do seu banco:
+                    </p>
+                    <div className="rounded-lg bg-[#121215] border border-zinc-800 p-2.5 text-[11px] font-mono text-zinc-300 break-all text-left">
+                      {pixData.qr_code}
+                    </div>
+                    <button
+                      type="button"
+                      data-testid="pizza-copy-pix-btn"
+                      onClick={() => void handleCopyPix()}
+                      className="w-full py-3 rounded-xl bg-[#00E676] text-[#09090B] border-0 text-xs font-extrabold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                    >
+                      {copiedPix ? <Check size={15} /> : <Copy size={15} />}
+                      <span>{copiedPix ? "Código PIX copiado!" : "Copiar código PIX"}</span>
+                    </button>
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    data-testid="pizza-generate-pix-btn"
+                    disabled={pixLoading}
+                    onClick={() => void handleGeneratePix()}
+                    className="w-full py-3.5 rounded-xl bg-[#00E676] hover:bg-[#00d36b] disabled:opacity-50 text-[#09090B] border-0 text-sm font-extrabold inline-flex items-center justify-center gap-2 cursor-pointer"
+                  >
+                    {pixLoading ? <Loader2 size={16} className="animate-spin" /> : <QrCode size={16} />}
+                    <span>
+                      {pixLoading ? "Gerando PIX..." : `Gerar PIX de ${formatBrl(baseTotal)}`}
+                    </span>
+                  </button>
+                )}
+              </div>
+            ) : (
+              <div data-testid="pizza-card-panel">
+                <CheckoutUniversal
+                  serviceType="pizza"
+                  serviceId={pedido.id}
+                  providerId={pedido.prestador_id}
+                  providerName={store?.nome_fantasia || "Pizzaria UBT"}
+                  amount={baseTotal}
+                  creditCardFeePercent={creditCardFeePercent}
+                  metadata={{
+                    modalidade: pedido.modalidade,
+                    taxa_entrega: pedido.taxa_entrega,
+                    card_total_charged: cardBreakdown.chargedAmount,
+                  }}
+                  onSuccess={() => {
+                    setPedido((prev) =>
+                      prev
+                        ? {
+                            ...prev,
+                            payment_status: "paid",
+                            payment_method: "credit_card",
+                            status: prev.status === "pending" ? "confirmed" : prev.status,
+                          }
+                        : prev,
+                    );
+                    showTempToast("Pagamento no cartão aprovado!");
+                  }}
+                  onError={(msg) => setErrorMsg(msg)}
+                />
+              </div>
+            )}
+          </section>
+        )}
+
+        {isPaid && !isCancelled && (
+          <div className="rounded-2xl bg-[#00E676]/10 border border-[#00E676]/35 p-4 flex items-center gap-3">
+            <CheckCircle2 size={22} className="text-[#00E676] shrink-0" />
+            <div>
+              <p className="text-sm font-bold text-white m-0">Pagamento confirmado!</p>
+              <p className="text-xs text-zinc-300 m-0">
+                A pizzaria já recebeu seu pedido e iniciou o preparo no forno.
+              </p>
+            </div>
+          </div>
+        )}
+
+        {/* Resumo do Pedido */}
+        <section className="rounded-2xl bg-[#121215] border border-zinc-800 p-4 space-y-3">
+          <h2 className="text-sm font-bold text-white m-0">Resumo do Pedido</h2>
+          <div className="space-y-2">
+            {(pedido.pizza_pedido_itens || []).map((item) => {
+              const sizeLabel =
+                PIZZA_TAMANHOS.find((t) => t.key === item.tamanho)?.label || item.tamanho || "";
+              const label =
+                item.tipo_item === "pizza"
+                  ? item.is_meio_a_meio && item.sabor_2_nome
+                    ? `Pizza ${sizeLabel} · ½ ${item.sabor_1_nome} + ½ ${item.sabor_2_nome}`
+                    : `Pizza ${sizeLabel} · ${item.sabor_1_nome}`
+                  : item.sabor_1_nome;
+              return (
+                <div key={item.id} className="flex items-start justify-between gap-2 text-xs text-zinc-200">
+                  <div>
+                    <span className="font-semibold">
+                      {item.quantidade}x {label}
+                    </span>
+                    {item.borda_nome && (
+                      <span className="block text-[11px] text-zinc-400">
+                        Borda: {item.borda_nome}
+                      </span>
+                    )}
+                  </div>
+                  <span className="font-mono font-semibold shrink-0">{formatBrl(item.subtotal)}</span>
+                </div>
+              );
+            })}
+          </div>
+
+          <div className="pt-3 border-t border-zinc-800 space-y-1.5 text-xs">
+            <div className="flex justify-between text-zinc-400">
+              <span>Subtotal</span>
+              <span className="font-mono text-zinc-200">{formatBrl(pedido.subtotal)}</span>
+            </div>
+            <div className="flex justify-between text-zinc-400">
+              <span>Preço do frete</span>
+              <span className="font-mono text-amber-300">{formatBrl(pedido.taxa_entrega)}</span>
+            </div>
+            <div className="flex justify-between text-sm font-extrabold text-white pt-1">
+              <span>Total</span>
+              <span className="font-mono text-[#00E676]">{formatBrl(pedido.total)}</span>
+            </div>
+          </div>
+        </section>
+
+        {!isPaid && !isCancelled && pedido.status === "pending" && (
+          <button
+            type="button"
+            onClick={() => setShowCancelModal(true)}
+            className="w-full py-3 rounded-xl bg-transparent border border-rose-500/35 text-rose-300 text-xs font-bold cursor-pointer"
+          >
+            Cancelar pedido
+          </button>
+        )}
+      </div>
+
+      {/* Modal customizado de cancelamento */}
+      {showCancelModal && (
+        <div className="fixed inset-0 z-[10100] bg-black/80 flex items-center justify-center p-5">
+          <div className="w-full max-w-sm rounded-2xl bg-[#121215] border border-zinc-800 p-5 space-y-4">
+            <h3 className="text-base font-bold text-white m-0">Cancelar este pedido?</h3>
+            <p className="text-xs text-zinc-400 m-0 leading-relaxed">
+              Esta ação cancelará o pedido pendente na pizzaria. Você poderá montar uma nova pizza
+              quando quiser.
+            </p>
+            <div className="flex items-center gap-2 pt-1">
+              <button
+                type="button"
+                disabled={cancelling}
+                onClick={() => setShowCancelModal(false)}
+                className="flex-1 py-2.5 rounded-xl bg-zinc-800 text-white border-0 text-xs font-bold cursor-pointer"
+              >
+                Manter pedido
+              </button>
+              <button
+                type="button"
+                disabled={cancelling}
+                onClick={() => void handleConfirmCancel()}
+                className="flex-1 py-2.5 rounded-xl bg-rose-600 text-white border-0 text-xs font-extrabold cursor-pointer"
+              >
+                {cancelling ? "Cancelando..." : "Sim, cancelar"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

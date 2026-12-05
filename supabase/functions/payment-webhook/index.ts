@@ -436,6 +436,26 @@ async function orchestrateApprovedPayment(mpPayment: MercadoPagoPaymentDetail): 
     if (adegaError) {
       throw new Error(`adega_pedidos update failed for ${split.service_id}: ${adegaError.message}`);
     }
+  } else if (String(split.service_type || "").toLowerCase() === "pizza") {
+    const paidTimestamp = date_approved ?? new Date().toISOString();
+    const { data: currentPizzaOrder } = await supabaseAdmin
+      .from("pizza_pedidos")
+      .select("status")
+      .eq("id", split.service_id)
+      .maybeSingle();
+    const nextPizzaStatus =
+      currentPizzaOrder?.status === "pending" ? "confirmed" : (currentPizzaOrder?.status || "confirmed");
+    const { error: pizzaError } = await supabaseAdmin
+      .from("pizza_pedidos")
+      .update({
+        status: nextPizzaStatus,
+        payment_status: "paid",
+        updated_at: paidTimestamp,
+      })
+      .eq("id", split.service_id);
+    if (pizzaError) {
+      throw new Error(`pizza_pedidos update failed for ${split.service_id}: ${pizzaError.message}`);
+    }
   } else if (String(split.service_type || "").toLowerCase() === "diarista") {
     const paidTimestamp = date_approved ?? new Date().toISOString();
     const { error: bookingError } = await supabaseAdmin

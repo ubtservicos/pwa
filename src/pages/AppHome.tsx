@@ -9,6 +9,7 @@ import {
   Sparkles,
   Scissors,
   Wine,
+  Pizza,
   Wrench,
   Dumbbell,
   Recycle,
@@ -41,6 +42,7 @@ const ALL_SERVICES: Array<ServiceItem & { vertical?: VerticalKey }> = [
   { label: "Diaristas", Icon: Sparkles, to: "/app/diaristas", available: true, vertical: "diaristas" },
   { label: "Côco & Cia", Icon: Recycle, to: "/app/coco", available: true, vertical: "coco_cia" },
   { label: "Adegas", Icon: Wine, to: "/app/adegas", available: true, vertical: "adegas" },
+  { label: "Pizzas", Icon: Pizza, to: "/app/pizzas", available: true, vertical: "pizzas" },
   { label: "Beleza", Icon: Scissors, available: false },
   { label: "Casa & Reparos", Icon: Wrench, available: false },
   { label: "Esportes & Bem-estar", Icon: Dumbbell, available: false },
@@ -112,7 +114,8 @@ const AppHome = () => {
         const diaristasActive = isVerticalEnabled("diaristas");
         const cocoActive = isVerticalEnabled("coco_cia");
         const adegasActive = isVerticalEnabled("adegas");
-        const [pedidosRes, carrosRes, diaristasRes, cocoRes, adegasRes] = await Promise.all([
+        const pizzasActive = isVerticalEnabled("pizzas");
+        const [pedidosRes, carrosRes, diaristasRes, cocoRes, adegasRes, pizzasRes] = await Promise.all([
           ambulantesActive
             ? supabase
                 .from("pedidos")
@@ -150,6 +153,15 @@ const AppHome = () => {
           adegasActive
             ? supabase
                 .from("adega_pedidos")
+                .select("id, modalidade, status, total, created_at, prestador_id, endereco_entrega")
+                .eq("tomador_id", user.uid)
+                .in("status", ["pending", "confirmed", "preparing", "out_for_delivery", "ready_for_pickup"])
+                .order("created_at", { ascending: false })
+                .limit(5)
+            : Promise.resolve({ data: [], error: null }),
+          pizzasActive
+            ? supabase
+                .from("pizza_pedidos")
                 .select("id, modalidade, status, total, created_at, prestador_id, endereco_entrega")
                 .eq("tomador_id", user.uid)
                 .in("status", ["pending", "confirmed", "preparing", "out_for_delivery", "ready_for_pickup"])
@@ -219,6 +231,19 @@ const AppHome = () => {
               created_at: ad.created_at || new Date().toISOString(),
               prestador_id: ad.prestador_id,
               delivery_address: ad.endereco_entrega || (ad.modalidade === "retirada" ? "Retirada no balcão" : undefined),
+            });
+          }
+        }
+        if (!pizzasRes.error && Array.isArray(pizzasRes.data)) {
+          for (const pz of pizzasRes.data as any[]) {
+            merged.push({
+              id: pz.id,
+              modalidade: "pizza",
+              status: pz.status || "pending",
+              total: Number(pz.total || 0),
+              created_at: pz.created_at || new Date().toISOString(),
+              prestador_id: pz.prestador_id,
+              delivery_address: pz.endereco_entrega || (pz.modalidade === "retirada" ? "Retirada no balcão" : undefined),
             });
           }
         }
@@ -615,6 +640,8 @@ const AppHome = () => {
                   ? "Ambulante"
                   : order.modalidade === "adega"
                   ? "Adega"
+                  : order.modalidade === "pizza"
+                  ? "Pizza"
                   : order.modalidade === "coco"
                   ? "Côco & Cia"
                   : "Serviço";
@@ -628,6 +655,8 @@ const AppHome = () => {
                   ? Sparkles
                   : order.modalidade === "adega"
                   ? Wine
+                  : order.modalidade === "pizza"
+                  ? Pizza
                   : order.modalidade === "coco"
                   ? Recycle
                   : ShoppingBag;
@@ -704,7 +733,9 @@ const AppHome = () => {
                             ? `/app/ambulantes/pedido/${order.id}`
                             : order.modalidade === "adega"
                               ? `/app/adegas/pedido/${order.id}`
-                              : order.modalidade === "diarista"
+                              : order.modalidade === "pizza"
+                                ? `/app/pizzas/pedido/${order.id}`
+                                : order.modalidade === "diarista"
                                 ? `/app/diaristas/agendamento/${order.id}`
                                 : order.modalidade
                                   ? `/app/${order.modalidade}`

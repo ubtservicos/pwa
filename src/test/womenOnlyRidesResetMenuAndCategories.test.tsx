@@ -431,6 +431,7 @@ describe("v1.25.0 — Reset de Cardápio Padrão + Micro-UX Grupo/Opção + De M
       "Carros",
       "Côco & Cia",
       "Mototaxi",
+      "Pizzas",
     ]);
     expect(prodList.filter((s) => !s.available).map((s) => s.label)).toEqual([
       "Beleza",
@@ -450,6 +451,7 @@ describe("v1.25.0 — Reset de Cardápio Padrão + Micro-UX Grupo/Opção + De M
       "Côco & Cia",
       "Diaristas",
       "Mototaxi",
+      "Pizzas",
     ]);
     expect(hmlList.filter((s) => !s.available).map((s) => s.label)).toEqual([
       "Beleza",

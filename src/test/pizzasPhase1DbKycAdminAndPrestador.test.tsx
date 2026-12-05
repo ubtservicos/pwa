@@ -478,8 +478,8 @@ describe("v1.29.0 — Release 1 Vertical Pizzas: Regras Meio a Meio, Filtros, Se
       "/admin/pizzas/colaboradores",
     ]);
 
-    // Invariante Release 1: pizzas ainda não exposta como ativa no App público do Tomador
+    // Desde v1.29.1 (Release 2), Pizzas está oficialmente ativa no App público do Tomador
     const appHomeSrc = fs.readFileSync(path.resolve(process.cwd(), "src/pages/AppHome.tsx"), "utf8");
-    expect(appHomeSrc).not.toContain('to: "/app/pizzas"');
+    expect(appHomeSrc).toContain('to: "/app/pizzas"');
   });
 });

@@ -516,7 +516,7 @@ const Sidebar = ({
         {renderCategory("ambulantes", "Ambulantes", ShoppingBag, ambulantesItems)}
         {renderCategory("coleta_seletiva", "Coleta Seletiva", Recycle, coletaItems)}
         {renderCategory("adegas", "Adegas", Wine, adegasItems)}
-        {renderCategory("pizzas", "Pizzas", Pizza, pizzasItems, "Em breve")}
+        {renderCategory("pizzas", "Pizzas", Pizza, pizzasItems)}
         {renderCategory("casa_reparos", "Casa & Reparos", Wrench, casaReparosItems, "Em breve")}
         {renderCategory("esportes_bem_estar", "Esportes & Bem-estar", Dumbbell, esportesItems, "Em breve")}
         {renderCategory("wiki", "Wiki", BookOpen, wikiItems)}

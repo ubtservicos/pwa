@@ -128,6 +128,14 @@ const PROTAGONISTS: Array<{
     vertical: "adegas",
   },
   {
+    title: "Pizzas",
+    phrase: "Pizzarias locais de Ubatuba com sabores inteiros ou meio a meio no app.",
+    desc: "Filtre por preço, ingrediente principal ou ordem alfabética, monte pizzas inteiras ou meio a meio com transparência total e pague via PIX ou Cartão pelo Mercado Pago.",
+    image: "https://images.unsplash.com/photo-1513104890138-7c749659a591?w=900",
+    align: "left",
+    vertical: "pizzas",
+  },
+  {
     title: "Mototaxistas",
     phrase: "Mobilidade rápida e integrada ao comércio e bairros.",
     desc: "O transporte local ganha rotas seguras e controle total das chamadas pelo celular, reduzindo tarifas e impulsionando a eficiência urbana.",

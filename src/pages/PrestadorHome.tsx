@@ -11,6 +11,7 @@ import {
   Sparkles,
   Wallet,
   Wine,
+  Pizza,
   Wrench,
   MapPin,
   CheckCircle,
@@ -158,6 +159,7 @@ const PrestadorHome = () => {
     diarista: false,
     coco: false,
     adega: false,
+    pizza: false,
   });
 
   const [registeredServices, setRegisteredServices] = useState<{
@@ -167,6 +169,7 @@ const PrestadorHome = () => {
     diarista: boolean;
     coco: boolean;
     adega: boolean;
+    pizza: boolean;
     loaded: boolean;
   }>({
     mototaxi: false,
@@ -175,9 +178,11 @@ const PrestadorHome = () => {
     diarista: false,
     coco: false,
     adega: false,
+    pizza: false,
     loaded: false,
   });
   const [adegaKycStatus, setAdegaKycStatus] = useState<string | null>(null);
+  const [pizzaKycStatus, setPizzaKycStatus] = useState<string | null>(null);
 
   const hasMototaxi = !!registeredServices.mototaxi;
   const isMototaxiPending = user.kycStatus === "pending";
@@ -187,12 +192,15 @@ const PrestadorHome = () => {
   const ambulantesEnabled = isVerticalEnabled("ambulantes");
   const diaristasEnabled = isVerticalEnabled("diaristas");
   const adegasEnabled = isVerticalEnabled("adegas");
+  const pizzasEnabled = isVerticalEnabled("pizzas");
   const hasAmbulante = ambulantesEnabled && !!registeredServices.ambulante;
   const isAmbulantePending = user.ambulanteKycStatus === "pending";
   const hasDiarista = diaristasEnabled && !!registeredServices.diarista;
   const isDiaristaPending = user.diaristaKycStatus === "pending";
   const hasAdega = adegasEnabled && !!registeredServices.adega;
   const isAdegaPending = adegaKycStatus === "pending";
+  const hasPizza = pizzasEnabled && !!registeredServices.pizza;
+  const isPizzaPending = pizzaKycStatus === "pending";
   const hasCoco = !!registeredServices.coco;
 
   const [pedidosAmbulante, setPedidosAmbulante] = useState<any[]>([]);
@@ -213,7 +221,8 @@ const PrestadorHome = () => {
           { data: ambPerfil },
           { data: diaData },
           { data: cocoColab },
-          { data: adegaPerfil }
+          { data: adegaPerfil },
+          { data: pizzaPerfil }
         ] = await Promise.all([
           supabase.from("mototaxi_sessoes").select("is_online").eq("prestador_id", user.uid).maybeSingle(),
           supabase.from("prestador_mototaxi").select("user_id, kyc_status").eq("user_id", user.uid).maybeSingle(),
@@ -229,7 +238,8 @@ const PrestadorHome = () => {
             .eq("is_ativo", true)
             .eq("status_aprovacao", "aprovado")
             .maybeSingle(),
-          supabase.from("prestador_adega").select("user_id, kyc_status, online").eq("user_id", user.uid).maybeSingle()
+          supabase.from("prestador_adega").select("user_id, kyc_status, online").eq("user_id", user.uid).maybeSingle(),
+          supabase.from("prestador_pizza").select("user_id, kyc_status, online").eq("user_id", user.uid).maybeSingle()
         ]);
 
         const hasMoto = !!motoPerfil || !!motoData || user.role === "mototaxista" || user.role === "mototaxi" || user.kycStatus === "approved" || localStorage.getItem(`moto_session_${user.uid}`) === "1";
@@ -237,7 +247,9 @@ const PrestadorHome = () => {
         const hasAmb = Boolean(ambPerfil?.kyc_status === "approved" || user.ambulanteKycStatus === "approved");
         const hasDia = Boolean(diaData?.kyc_status === "approved" || user.diaristaKycStatus === "approved");
         const hasAdg = Boolean(adegaPerfil?.kyc_status === "approved");
+        const hasPiz = Boolean(pizzaPerfil?.kyc_status === "approved");
         setAdegaKycStatus(adegaPerfil?.kyc_status ?? null);
+        setPizzaKycStatus(pizzaPerfil?.kyc_status ?? null);
         // Botão Côco & Cia só aparece para usuários efetivamente cadastrados e ativos em coco_colaboradores
         const hasCc = Boolean(cocoColab);
 
@@ -265,6 +277,7 @@ const PrestadorHome = () => {
           diarista: hasDia,
           coco: hasCc,
           adega: hasAdg,
+          pizza: hasPiz,
           loaded: true,
         });
 
@@ -275,6 +288,7 @@ const PrestadorHome = () => {
           ambulante: !!ambData?.is_online,
           diarista: !!diaData?.is_online,
           adega: !!adegaPerfil?.online,
+          pizza: !!pizzaPerfil?.online,
         }));
       } catch (err) {
         console.error("Erro ao sincronizar status dos serviços do prestador:", err);
@@ -444,6 +458,12 @@ const PrestadorHome = () => {
       } else if (key === 'adega') {
         const { error } = await supabase
           .from('prestador_adega')
+          .update({ online: nextStatus, updated_at: new Date().toISOString() })
+          .eq('user_id', user.uid);
+        if (error) throw error;
+      } else if (key === 'pizza') {
+        const { error } = await supabase
+          .from('prestador_pizza')
           .update({ online: nextStatus, updated_at: new Date().toISOString() })
           .eq('user_id', user.uid);
         if (error) throw error;
@@ -676,6 +696,14 @@ const PrestadorHome = () => {
                 to: "/app/prestador/mototaxi/online",
                 available: true,
               },
+              hasPizza && {
+                key: "pizza",
+                label: "Pizzas",
+                subtitle: "Pizzaria, entrega e retirada",
+                Icon: Pizza,
+                to: "/app/prestador/pizzas/online",
+                available: true,
+              },
             ].filter(Boolean) as Array<{
               key: string;
               label: string;
@@ -712,7 +740,7 @@ const PrestadorHome = () => {
             </div>
           ))}
 
-          {registeredServices.loaded && !registeredServices.mototaxi && !hasCarro && !hasAmbulante && !hasDiarista && !hasAdega && !registeredServices.coco && (
+          {registeredServices.loaded && !registeredServices.mototaxi && !hasCarro && !hasAmbulante && !hasDiarista && !hasAdega && !hasPizza && !registeredServices.coco && (
             <div className="text-center py-6">
               <p className="font-sans text-[14px]" style={{ color: theme.muted }}>Você ainda não configurou nenhum serviço.</p>
             </div>
@@ -818,6 +846,14 @@ const PrestadorHome = () => {
               </div>
             )}
 
+            {/* Pizza Placeholder */}
+            {activeServices.pizza && (
+              <div className="rounded-2xl p-4 shadow-sm text-center" style={{ background: theme.surface, border: `1px solid ${theme.border}` }}>
+                <Pizza size={28} className="mx-auto mb-2 opacity-50" style={{ color: theme.muted }} />
+                <p className="font-sans text-[13px]" style={{ color: theme.subtle }}>Pizzaria aberta! Aguardando novos pedidos...</p>
+              </div>
+            )}
+
             {/* Coco Placeholder */}
             {activeServices.coco && (
               <div className="rounded-2xl p-4 shadow-sm text-center" style={{ background: theme.surface, border: `1px solid ${theme.border}` }}>
@@ -889,6 +925,15 @@ const PrestadorHome = () => {
                 isPending: isAdegaPending,
                 subtitle: "Configurar adega e cardápio",
                 to: "/app/prestador/adegas/online",
+              },
+              !hasPizza && {
+                key: "pizzas",
+                label: "Pizzas",
+                Icon: Pizza,
+                available: pizzasEnabled,
+                isPending: isPizzaPending,
+                subtitle: "Configurar pizzaria e cardápio",
+                to: "/app/prestador/pizzas/online",
               },
               {
                 key: "beleza",

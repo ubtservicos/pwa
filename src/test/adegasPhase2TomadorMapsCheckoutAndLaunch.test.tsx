@@ -496,6 +496,7 @@ describe("v1.28.1 — Release 2 & Lançamento Oficial de Adegas (Tomador + Googl
       "Carros",
       "Côco & Cia",
       "Mototaxi",
+      "Pizzas",
     ]);
     expect(prodServices.filter((s) => !s.available).map((s) => s.label)).toEqual([
       "Beleza",

@@ -113,6 +113,10 @@ import AdegasDiscoveryPage from "./pages/AdegasDiscoveryPage.tsx";
 import AdegaCatalogPage from "./pages/AdegaCatalogPage.tsx";
 import AdegaCarrinhoPage from "./pages/AdegaCarrinhoPage.tsx";
 import AdegaPedidoPage from "./pages/AdegaPedidoPage.tsx";
+import PizzasDiscoveryPage from "./pages/PizzasDiscoveryPage.tsx";
+import PizzaCatalogPage from "./pages/PizzaCatalogPage.tsx";
+import PizzaCarrinhoPage from "./pages/PizzaCarrinhoPage.tsx";
+import PizzaPedidoPage from "./pages/PizzaPedidoPage.tsx";
 import AdminSorteioTrabPage from "./pages/admin/AdminSorteioTrabPage.tsx";
 import AdminSorteioConsPage from "./pages/admin/AdminSorteioConsPage.tsx";
 import AdminPaymentsPage from "./pages/admin/AdminPaymentsPage.tsx";
@@ -280,6 +284,10 @@ const App = () => (
                 <Route path="/app/adegas/:prestadorId" element={<VerticalRouteGuard vertical="adegas" redirectTo="/app/home"><AdegaCatalogPage /></VerticalRouteGuard>} />
                 <Route path="/app/prestador/adegas/online" element={<ProviderActivationGate verticalName="Adegas" returnTo="/app/prestador/adegas/online" kycCategory="adegas"><PrestadorAdegaOnlinePage /></ProviderActivationGate>} />
                 <Route path="/app/prestador/adegas/cardapio" element={<ProviderActivationGate verticalName="Adegas" returnTo="/app/prestador/adegas/cardapio" kycCategory="adegas"><PrestadorAdegaCardapioPage /></ProviderActivationGate>} />
+                <Route path="/app/pizzas" element={<VerticalRouteGuard vertical="pizzas" redirectTo="/app/home"><PizzasDiscoveryPage /></VerticalRouteGuard>} />
+                <Route path="/app/pizzas/carrinho" element={<VerticalRouteGuard vertical="pizzas" redirectTo="/app/home"><PizzaCarrinhoPage /></VerticalRouteGuard>} />
+                <Route path="/app/pizzas/pedido/:id" element={<VerticalRouteGuard vertical="pizzas" redirectTo="/app/home"><PizzaPedidoPage /></VerticalRouteGuard>} />
+                <Route path="/app/pizzas/:prestadorId" element={<VerticalRouteGuard vertical="pizzas" redirectTo="/app/home"><PizzaCatalogPage /></VerticalRouteGuard>} />
                 <Route path="/app/prestador/pizzas/online" element={<ProviderActivationGate verticalName="Pizzas" returnTo="/app/prestador/pizzas/online" kycCategory="pizzas"><PrestadorPizzaOnlinePage /></ProviderActivationGate>} />
                 <Route path="/app/prestador/pizzas/cardapio" element={<ProviderActivationGate verticalName="Pizzas" returnTo="/app/prestador/pizzas/cardapio" kycCategory="pizzas"><PrestadorPizzaCardapioPage /></ProviderActivationGate>} />
                 <Route path="/app/prestador/diaristas/servico/:id" element={<VerticalRouteGuard vertical="diaristas" redirectTo="/app/home"><DiaristaGerenciarPage /></VerticalRouteGuard>} />
@@ -371,7 +379,7 @@ const App = () => (
               <Route path="/admin/adegas/produtos" element={adminGuard(<AdminAdegasProdutosPage />, ["operator", "admin", "super_admin", "superadmin", "associacao", "associacao_lider"], undefined, "adegas")} />
               <Route path="/admin/adegas/colaboradores" element={adminGuard(<AssociationCollaboratorsPanel categoria="adegas" title="Colaboradores — Adegas" />, ["operator", "admin", "super_admin", "superadmin", "associacao", "associacao_lider"], undefined, "adegas")} />
               <Route path="/admin/pizzas" element={<Navigate to="/admin/pizzas/dashboard" replace />} />
-              <Route path="/admin/pizzas/dashboard" element={adminGuard(<AdminVerticalScaffoldDashboardPage categoria="pizzas" title="Pizzas" subtitle="Estrutura operacional e gestão de pizzarias em Ubatuba." providerTable="prestador_pizza" collaboratorsPath="/admin/pizzas/colaboradores" ordersTable="pizza_pedidos" />, ["operator", "admin", "super_admin", "superadmin", "associacao", "associacao_lider"], undefined, "pizzas")} />
+              <Route path="/admin/pizzas/dashboard" element={adminGuard(<AdminVerticalScaffoldDashboardPage categoria="pizzas" title="Pizzas" subtitle="Operação oficial e gestão de pizzarias em Ubatuba." providerTable="prestador_pizza" collaboratorsPath="/admin/pizzas/colaboradores" isLiveInApp ordersTable="pizza_pedidos" />, ["operator", "admin", "super_admin", "superadmin", "associacao", "associacao_lider"], undefined, "pizzas")} />
               <Route path="/admin/pizzas/produtos" element={adminGuard(<AdminPizzasProdutosPage />, ["operator", "admin", "super_admin", "superadmin", "associacao", "associacao_lider"], undefined, "pizzas")} />
               <Route path="/admin/pizzas/colaboradores" element={adminGuard(<AssociationCollaboratorsPanel categoria="pizzas" title="Colaboradores — Pizzas" />, ["operator", "admin", "super_admin", "superadmin", "associacao", "associacao_lider"], undefined, "pizzas")} />
               <Route path="/admin/casa-reparos" element={<Navigate to="/admin/casa-reparos/dashboard" replace />} />
