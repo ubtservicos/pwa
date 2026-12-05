@@ -46,7 +46,7 @@ const ALL_SERVICES: Array<ServiceItem & { vertical?: VerticalKey }> = [
   { label: "Côco & Cia", Icon: Recycle, to: "/app/coco", available: true, vertical: "coco_cia", socialImpact: true },
   { label: "Adegas", Icon: Wine, to: "/app/adegas", available: true, vertical: "adegas" },
   { label: "Pizzas", Icon: Pizza, to: "/app/pizzas", available: true, vertical: "pizzas" },
-  { label: "Arte & Cultura", Icon: Palette, available: false, vertical: "arte_cultura", socialImpact: true },
+  { label: "Arte & Cultura", Icon: Palette, to: "/app/arte-cultura", available: true, vertical: "arte_cultura", socialImpact: true },
   { label: "Beleza", Icon: Scissors, available: false },
   { label: "Casa & Reparos", Icon: Wrench, available: false },
   { label: "Esportes & Bem-estar", Icon: Dumbbell, available: false },
@@ -553,18 +553,6 @@ const AppHome = () => {
                 >
                   {label}
                 </span>
-                {socialImpact && (
-                  <span
-                    data-testid={`social-impact-badge-${cardSlug}`}
-                    className="px-1.5 py-0.5 rounded-full font-sans text-[8.5px] font-bold leading-tight text-center"
-                    style={{
-                      background: "rgba(9,9,11,0.14)",
-                      color: "#09090B",
-                    }}
-                  >
-                    Responsabilidade Social
-                  </span>
-                )}
               </button>
             );
           })}

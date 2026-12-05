@@ -172,6 +172,7 @@ const PrestadorHome = () => {
     coco: boolean;
     adega: boolean;
     pizza: boolean;
+    arteCultura: boolean;
     loaded: boolean;
   }>({
     mototaxi: false,
@@ -181,10 +182,12 @@ const PrestadorHome = () => {
     coco: false,
     adega: false,
     pizza: false,
+    arteCultura: false,
     loaded: false,
   });
   const [adegaKycStatus, setAdegaKycStatus] = useState<string | null>(null);
   const [pizzaKycStatus, setPizzaKycStatus] = useState<string | null>(null);
+  const [arteCulturaKycStatus, setArteCulturaKycStatus] = useState<string | null>(null);
 
   const hasMototaxi = !!registeredServices.mototaxi;
   const isMototaxiPending = user.kycStatus === "pending";
@@ -195,6 +198,7 @@ const PrestadorHome = () => {
   const diaristasEnabled = isVerticalEnabled("diaristas");
   const adegasEnabled = isVerticalEnabled("adegas");
   const pizzasEnabled = isVerticalEnabled("pizzas");
+  const arteCulturaEnabled = isVerticalEnabled("arte_cultura");
   const hasAmbulante = ambulantesEnabled && !!registeredServices.ambulante;
   const isAmbulantePending = user.ambulanteKycStatus === "pending";
   const hasDiarista = diaristasEnabled && !!registeredServices.diarista;
@@ -203,6 +207,8 @@ const PrestadorHome = () => {
   const isAdegaPending = adegaKycStatus === "pending";
   const hasPizza = pizzasEnabled && !!registeredServices.pizza;
   const isPizzaPending = pizzaKycStatus === "pending";
+  const hasArteCultura = arteCulturaEnabled && !!registeredServices.arteCultura;
+  const isArteCulturaPending = arteCulturaKycStatus === "pending";
   const hasCoco = !!registeredServices.coco;
 
   const [pedidosAmbulante, setPedidosAmbulante] = useState<any[]>([]);
@@ -224,7 +230,8 @@ const PrestadorHome = () => {
           { data: diaData },
           { data: cocoColab },
           { data: adegaPerfil },
-          { data: pizzaPerfil }
+          { data: pizzaPerfil },
+          { data: artePerfil }
         ] = await Promise.all([
           supabase.from("mototaxi_sessoes").select("is_online").eq("prestador_id", user.uid).maybeSingle(),
           supabase.from("prestador_mototaxi").select("user_id, kyc_status").eq("user_id", user.uid).maybeSingle(),
@@ -241,7 +248,8 @@ const PrestadorHome = () => {
             .eq("status_aprovacao", "aprovado")
             .maybeSingle(),
           supabase.from("prestador_adega").select("user_id, kyc_status, online").eq("user_id", user.uid).maybeSingle(),
-          supabase.from("prestador_pizza").select("user_id, kyc_status, online").eq("user_id", user.uid).maybeSingle()
+          supabase.from("prestador_pizza").select("user_id, kyc_status, online").eq("user_id", user.uid).maybeSingle(),
+          supabase.from("arte_cultura_organizacoes").select("user_id, kyc_status").eq("user_id", user.uid).maybeSingle()
         ]);
 
         const hasMoto = !!motoPerfil || !!motoData || user.role === "mototaxista" || user.role === "mototaxi" || user.kycStatus === "approved" || localStorage.getItem(`moto_session_${user.uid}`) === "1";
@@ -250,8 +258,10 @@ const PrestadorHome = () => {
         const hasDia = Boolean(diaData?.kyc_status === "approved" || user.diaristaKycStatus === "approved");
         const hasAdg = Boolean(adegaPerfil?.kyc_status === "approved");
         const hasPiz = Boolean(pizzaPerfil?.kyc_status === "approved");
+        const hasArte = Boolean(artePerfil?.kyc_status === "approved");
         setAdegaKycStatus(adegaPerfil?.kyc_status ?? null);
         setPizzaKycStatus(pizzaPerfil?.kyc_status ?? null);
+        setArteCulturaKycStatus(artePerfil?.kyc_status ?? null);
         // Botão Côco & Cia só aparece para usuários efetivamente cadastrados e ativos em coco_colaboradores
         const hasCc = Boolean(cocoColab);
 
@@ -280,6 +290,7 @@ const PrestadorHome = () => {
           coco: hasCc,
           adega: hasAdg,
           pizza: hasPiz,
+          arteCultura: hasArte,
           loaded: true,
         });
 
@@ -666,6 +677,15 @@ const PrestadorHome = () => {
                 to: "/app/prestador/ambulantes/online",
                 available: true,
               },
+              hasArteCultura && {
+                key: "arte_cultura",
+                label: "Arte & Cultura",
+                subtitle: "Gerenciar meus eventos culturais",
+                Icon: Palette,
+                to: "/app/prestador/arte-cultura/eventos",
+                available: true,
+                hideToggle: true,
+              },
               hasCarro && {
                 key: "carro",
                 label: "Carros",
@@ -713,8 +733,9 @@ const PrestadorHome = () => {
               Icon: typeof Bike;
               to: string;
               available: boolean;
+              hideToggle?: boolean;
             }>,
-          ).map(({ key, label, subtitle, Icon, to }) => (
+          ).map(({ key, label, subtitle, Icon, to, hideToggle }) => (
             <div
               key={key}
               data-testid={`prestador-active-card-${key}`}
@@ -728,21 +749,32 @@ const PrestadorHome = () => {
                 <h3 className="font-display text-[16px] font-bold" style={{ color: theme.text }}>{label}</h3>
                 <p className="font-sans text-[13px]" style={{ color: theme.subtle, marginTop: 2 }}>{subtitle}</p>
               </div>
-              <button
-                type="button"
-                onClick={(e) => toggleService(e, key)}
-                className="w-[52px] h-[28px] rounded-full relative transition-colors"
-                style={{ background: activeServices[key] ? "#0DB87E" : theme.border }}
-              >
-                <span
-                  className="block w-6 h-6 bg-white rounded-full absolute top-[2px] transition-transform"
-                  style={{ transform: activeServices[key] ? "translateX(24px)" : "translateX(2px)", boxShadow: "0 2px 4px rgba(0,0,0,0.2)" }}
-                />
-              </button>
+              {hideToggle ? (
+                <button
+                  type="button"
+                  onClick={() => handleServiceNavigate(to)}
+                  aria-label={`Abrir ${label}`}
+                  className="p-2 rounded-xl bg-transparent border-0 cursor-pointer"
+                >
+                  <ChevronRight size={20} color="#0DB87E" />
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={(e) => toggleService(e, key)}
+                  className="w-[52px] h-[28px] rounded-full relative transition-colors"
+                  style={{ background: activeServices[key] ? "#0DB87E" : theme.border }}
+                >
+                  <span
+                    className="block w-6 h-6 bg-white rounded-full absolute top-[2px] transition-transform"
+                    style={{ transform: activeServices[key] ? "translateX(24px)" : "translateX(2px)", boxShadow: "0 2px 4px rgba(0,0,0,0.2)" }}
+                  />
+                </button>
+              )}
             </div>
           ))}
 
-          {registeredServices.loaded && !registeredServices.mototaxi && !hasCarro && !hasAmbulante && !hasDiarista && !hasAdega && !hasPizza && !registeredServices.coco && (
+          {registeredServices.loaded && !registeredServices.mototaxi && !hasCarro && !hasAmbulante && !hasDiarista && !hasAdega && !hasPizza && !hasArteCultura && !registeredServices.coco && (
             <div className="text-center py-6">
               <p className="font-sans text-[14px]" style={{ color: theme.muted }}>Você ainda não configurou nenhum serviço.</p>
             </div>
@@ -937,14 +969,14 @@ const PrestadorHome = () => {
                 subtitle: "Configurar pizzaria e cardápio",
                 to: "/app/prestador/pizzas/online",
               },
-              {
+              !hasArteCultura && {
                 key: "arte_cultura",
                 label: "Arte & Cultura",
                 Icon: Palette,
-                available: false,
-                isPending: false,
-                subtitle: "Disponível em breve · Responsabilidade Social",
-                to: null,
+                available: arteCulturaEnabled,
+                isPending: isArteCulturaPending,
+                subtitle: "Divulgar eventos culturais (gratuito)",
+                to: "/app/prestador/arte-cultura/eventos",
               },
               {
                 key: "beleza",
@@ -1097,6 +1129,7 @@ const PrestadorHome = () => {
               casa_reparos: "/app/prestador/home",
               adegas: "/app/prestador/home",
               pizzas: "/app/prestador/home",
+              arte_cultura: "/app/prestador/arte-cultura/eventos",
             };
             navigate(destMap[completedCat] || "/app/prestador/home");
           }}

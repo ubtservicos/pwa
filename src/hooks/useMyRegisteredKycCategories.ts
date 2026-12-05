@@ -3,6 +3,7 @@ import {
   Bike,
   Car,
   Dumbbell,
+  Palette,
   Pizza,
   Scissors,
   ShoppingBag,
@@ -28,6 +29,7 @@ export const CONFIG_CATEGORY_META: Record<
 > = {
   adegas: { label: "Adegas", Icon: Wine, table: "prestador_adega" },
   ambulantes: { label: "Ambulantes", Icon: ShoppingBag, table: "prestador_ambulante" },
+  arte_cultura: { label: "Arte & Cultura", Icon: Palette, table: "arte_cultura_organizacoes" },
   beleza: { label: "Beleza", Icon: Scissors, table: "prestador_beleza" },
   carros: { label: "Carros", Icon: Car, table: "prestador_carro" },
   casa_reparos: { label: "Casa & Reparos", Icon: Wrench, table: "prestador_casa_reparos" },

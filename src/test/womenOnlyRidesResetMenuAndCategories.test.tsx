@@ -422,19 +422,19 @@ describe("v1.25.0 — Reset de Cardápio Padrão + Micro-UX Grupo/Opção + De M
   });
 
   it("4. Categorias Profissionais: remove 'Praia', adiciona 'Adegas', 'Casa & Reparos' e 'Esportes & Bem-estar' em ordem alfabética exata (Produção e Homologação) + contrato SQL v1.25.0", () => {
-    // Produção (diaristas = false, adegas = true desde v1.28.1)
-    vi.spyOn(verticalFlags, "isVerticalEnabled").mockImplementation((v) => v !== "diaristas");
+    // Produção (diaristas = false, adegas/pizzas/arte_cultura = true)
+    vi.spyOn(verticalFlags, "isVerticalEnabled").mockImplementation((v) => v !== "diaristas" && v !== "pets");
     const prodList = getVisibleServices();
     expect(prodList.filter((s) => s.available).map((s) => s.label)).toEqual([
       "Adegas",
       "Ambulantes",
+      "Arte & Cultura",
       "Carros",
       "Côco & Cia",
       "Mototaxi",
       "Pizzas",
     ]);
     expect(prodList.filter((s) => !s.available).map((s) => s.label)).toEqual([
-      "Arte & Cultura",
       "Beleza",
       "Casa & Reparos",
       "Diaristas",
@@ -445,12 +445,13 @@ describe("v1.25.0 — Reset de Cardápio Padrão + Micro-UX Grupo/Opção + De M
 
     // Homologação (todas ativas exceto futuras)
     vi.spyOn(verticalFlags, "isVerticalEnabled").mockImplementation(
-      (v) => v !== "arte_cultura" && v !== "pets",
+      (v) => v !== "pets",
     );
     const hmlList = getVisibleServices();
     expect(hmlList.filter((s) => s.available).map((s) => s.label)).toEqual([
       "Adegas",
       "Ambulantes",
+      "Arte & Cultura",
       "Carros",
       "Côco & Cia",
       "Diaristas",
@@ -458,7 +459,6 @@ describe("v1.25.0 — Reset de Cardápio Padrão + Micro-UX Grupo/Opção + De M
       "Pizzas",
     ]);
     expect(hmlList.filter((s) => !s.available).map((s) => s.label)).toEqual([
-      "Arte & Cultura",
       "Beleza",
       "Casa & Reparos",
       "Esportes & Bem-estar",

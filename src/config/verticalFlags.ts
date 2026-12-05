@@ -139,7 +139,7 @@ export function isVerticalEnabled(
   if (rawOverride === "true" || rawOverride === "1") return true;
   if (rawOverride === "false" || rawOverride === "0") return false;
 
-  if (vertical === "arte_cultura" || vertical === "pets") {
+  if (vertical === "pets") {
     return false;
   }
 

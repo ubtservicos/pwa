@@ -1302,3 +1302,22 @@ Na **Fase 3**, o motor financeiro e o webhook de liquidação consultarão `publ
     - Registradas **Arte & Cultura** (`Palette`, `socialImpact: true`) e **Pets** (`PawPrint`) como **`Em breve`** em Produção e Homologação, mantendo ordenação alfabética Ativos A→Z → Em breve A→Z.
     - Aplicada inversão de cores na Home do App (`AppHome.tsx`) para **Côco & Cia** e **Arte & Cultura**: fundo verde bets `#00E676`, caixa do ícone `#09090B` com ícone `#00E676`, tipografia escura `#09090B` e micro-selo **`Responsabilidade Social`**, contrastando imediatamente com todos os cards comerciais escuros.
   - **4. SW v25, Validação & Release (`v1.30.0-admin-sidebar-dividers-arte-cultura-pets-and-social-contrast`):** Service Worker atualizado para `ubt-v25-prod-20261205` (`/sw.js?v=20261205_v25`); nova suíte `src/test/adminSidebarAndSocialVerticals.test.tsx` (`4/4` PASS) e atualização das suítes de grids; `npx tsc --noEmit`, `npx vitest run --maxWorkers=4`, `npm run build` e varredura de segredos verdes; promovido via fast-forward `main` → `prod`.
+
+
+---
+
+### v1.31.0 — Ativação Oficial de Arte & Cultura (Cadastro Leve Antifraude 3 Etapas sem Mercado Pago, Painel de Eventos, Agenda Pública UBTMap) & Cards Sociais Limpos (`v1.31.0-arte-cultura-launch-light-kyc-events-and-clean-social-cards`)
+- **Home do App (`AppHome.tsx`):** removida completamente a label `"Responsabilidade Social"` dos cards de **Côco & Cia** e **Arte & Cultura**, preservando intacto o contraste invertido (`#00E676` fundo/borda + `#09090B` caixa de ícone e tipografia, `data-social-impact="true"`).
+- **Banco de Dados (`20261205090000_arte_cultura_light_kyc_and_events.sql` — HML & PROD):**
+  - `public.arte_cultura_organizacoes`: `cnpj_responsavel` tornado opcional (`DROP NOT NULL`), adicionados `tipo_atuacao`, `segmento_cultural`, `link_rede_social`, `titular_pix_doacao`, `declaracao_veracidade_aceita` e `declaracao_veracidade_em`;
+  - `public.arte_cultura_eventos`: tabela de eventos culturais com RLS antifraude exigindo `kyc_status = 'approved'` na organização vinculada para publicar/editar/excluir;
+  - `public.arte_cultura_denuncias`: tabela de denúncias comunitárias antifraude com RLS (`reporter_id = auth.uid()` e moderação admin);
+  - RPC pública `public.list_published_arte_cultura_eventos()` (sem expor documentos KYC privados) e atualização de `admin_get_provider_category_kyc_dossier()`.
+- **KYC Leve de 3 Etapas sem Mercado Pago (`ProviderKycWizardModal.tsx`, `ProviderKycDossierView.tsx`, `kycPdfExport.ts`, `useMyRegisteredKycCategories.ts`, `ConfigCategoriaKycPage.tsx`):**
+  - 3 etapas exclusivas para `arte_cultura` (Responsável + Documentos, Troupe/Coletivo/Entidade com prova social obrigatória e CNPJ opcional, Apoio Direto opcional + Declaração de Veracidade) — zero etapa/box do Mercado Pago.
+- **Painel da Troupe & Agenda Pública (`PrestadorArteCulturaEventosPage.tsx`, `ArteCulturaDiscoveryPage.tsx`):**
+  - Gestão completa de eventos em `/app/prestador/arte-cultura/eventos` (Criar, Editar, Pausar/Reativar, Cancelar com modal próprio, GPS via `GpsAddressNumberModal`);
+  - Agenda cultural pública em `/app/arte-cultura` com Lista/Mapa (`UBTMap` + `AdvancedMarker`), filtros de período/segmento/busca, modal de apoio 100% direto fora da UBT (cópia de chave Pix, titular, CNPJ verificado, aviso *"Nenhum valor passa pela UBT"*, zero checkout Mercado Pago) e denúncia comunitária.
+- **Ativação Oficial (PROD & HML) & Admin (`verticalFlags.ts`, `PrestadorHome.tsx`, `SaibaMaisPage.tsx`, `AdminLayout.tsx`, `AdminVerticalScaffoldDashboardPage.tsx`):**
+  - `arte_cultura` ativa em Produção e Homologação (`pets` mantida como `"Em breve"`); removido badge `"Em breve"` de Arte & Cultura na sidebar do Admin; Dashboard `/admin/arte-cultura/dashboard` com badge `ATIVA NO APP`, contadores reais de Troupes, Eventos publicados e Denúncias em aberto.
+- **Service Worker & Testes:** SW atualizado para `v26` (`ubt-v26-prod-20261205`) e nova suíte `src/test/arteCulturaLaunchAndLightKyc.test.tsx`.

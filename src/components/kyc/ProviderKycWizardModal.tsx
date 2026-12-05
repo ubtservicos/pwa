@@ -33,6 +33,14 @@ import {
 } from "@/components/financeiro/MercadoPagoConnectBox";
 import { GpsAddressNumberModal } from "@/components/shared/GpsAddressNumberModal";
 import { useGeolocation } from "@/hooks/useGeolocation";
+import {
+  ARTE_CULTURA_DECLARACAO_VERACIDADE,
+  ARTE_CULTURA_NO_INTERMEDIATION_NOTICE,
+  ARTE_CULTURA_SEGMENTOS,
+  ARTE_CULTURA_TIPOS_ATUACAO,
+  type ArteCulturaSegmento,
+  type ArteCulturaTipoAtuacao,
+} from "@/lib/arteCultura";
 
 export type KycCategoryKey =
   | "mototaxi"
@@ -43,7 +51,8 @@ export type KycCategoryKey =
   | "esportes_bem_estar"
   | "casa_reparos"
   | "adegas"
-  | "pizzas";
+  | "pizzas"
+  | "arte_cultura";
 
 export type DocTipoKey = "rg" | "cnh" | "passaporte" | "rne";
 
@@ -63,6 +72,7 @@ export const KYC_CATEGORY_LABELS: Record<KycCategoryKey, string> = {
   casa_reparos: "Casa & Reparos",
   adegas: "Adegas",
   pizzas: "Pizzas",
+  arte_cultura: "Arte & Cultura",
 };
 
 const COMMON_STEPS: KycWizardStepMeta[] = [
@@ -72,6 +82,13 @@ const COMMON_STEPS: KycWizardStepMeta[] = [
 ];
 
 export function getKycWizardSteps(category: KycCategoryKey): KycWizardStepMeta[] {
+  if (category === "arte_cultura") {
+    return [
+      { id: "arte_responsavel", title: "Identificação do Responsável", shortTitle: "Responsável" },
+      { id: "arte_troupe", title: "Dados da Troupe / Coletivo", shortTitle: "Troupe" },
+      { id: "arte_apoio", title: "Apoio Direto & Declaração", shortTitle: "Declaração" },
+    ];
+  }
   if (category === "mototaxi" || category === "carros") {
     return [
       ...COMMON_STEPS,
@@ -311,6 +328,18 @@ export function ProviderKycWizardModal({
   const [bairrosAtendidos, setBairrosAtendidos] = useState<string[]>([]);
   const [deliveryVehicleChoice, setDeliveryVehicleChoice] = useState<"sim" | "nao" | null>(null);
   const [veiculosEntrega, setVeiculosEntrega] = useState<string[]>([]);
+
+  // Arte & Cultura — Cadastro Leve Antifraude (3 etapas, zero Mercado Pago)
+  const [arteNomeEntidade, setArteNomeEntidade] = useState("");
+  const [arteTipoAtuacao, setArteTipoAtuacao] = useState<ArteCulturaTipoAtuacao>("coletivo");
+  const [arteSegmento, setArteSegmento] = useState<ArteCulturaSegmento>("musica");
+  const [arteDescricao, setArteDescricao] = useState("");
+  const [arteLinkRedeSocial, setArteLinkRedeSocial] = useState("");
+  const [arteCnpj, setArteCnpj] = useState("");
+  const [arteCnpjDocUrl, setArteCnpjDocUrl] = useState("");
+  const [arteChavePix, setArteChavePix] = useState("");
+  const [arteTitularPix, setArteTitularPix] = useState("");
+  const [arteDeclaracaoAceita, setArteDeclaracaoAceita] = useState(false);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -563,6 +592,45 @@ export function ProviderKycWizardModal({
           return "Selecione Moto e/ou Carro para entregas.";
         }
         return null;
+      case "arte_responsavel": {
+        if (fullName.trim().length < 3) return "Informe o nome completo do responsável.";
+        const cpfDigits = cpf.replace(/\D/g, "");
+        if (!isValidCPF(cpfDigits)) return "Informe um CPF válido com 11 dígitos.";
+        if (!email.trim() || !email.includes("@")) return "Informe um e-mail válido.";
+        if (!dataNascimento) return "Informe sua data de nascimento.";
+        if (!docFrenteUrl || !docVersoUrl || !selfieDocUrl) {
+          return "Envie a frente, o verso e a selfie segurando o documento oficial.";
+        }
+        return null;
+      }
+      case "arte_troupe": {
+        if (arteNomeEntidade.trim().length < 2) {
+          return "Informe o nome da troupe, coletivo, artista ou entidade.";
+        }
+        if (arteDescricao.trim().length < 10) {
+          return "Descreva brevemente a atuação cultural (mínimo de 10 caracteres).";
+        }
+        if (arteLinkRedeSocial.trim().length < 3) {
+          return "Informe um link público de rede social ou portfólio (prova social antifraude).";
+        }
+        const cnpjDigits = arteCnpj.replace(/\D/g, "");
+        if (arteTipoAtuacao === "entidade_cnpj" && cnpjDigits.length !== 14) {
+          return "Para Entidade / MEI com CNPJ, informe um CNPJ válido com 14 dígitos.";
+        }
+        if (cnpjDigits.length > 0 && cnpjDigits.length !== 14) {
+          return "Se preencher o CNPJ opcional, informe os 14 dígitos completos.";
+        }
+        return null;
+      }
+      case "arte_apoio": {
+        if (arteChavePix.trim().length > 0 && arteTitularPix.trim().length < 3) {
+          return "Informe o nome do titular da chave Pix para transparência ao doador.";
+        }
+        if (!arteDeclaracaoAceita) {
+          return "É obrigatório aceitar a Declaração de Veracidade para concluir o cadastro.";
+        }
+        return null;
+      }
       default:
         return null;
     }
@@ -608,7 +676,7 @@ export function ProviderKycWizardModal({
     }
     setErrorMsg(null);
 
-    if (currentStepMeta.id === "personal_data") {
+    if (currentStepMeta.id === "personal_data" || currentStepMeta.id === "arte_responsavel") {
       setSavingStep(true);
       try {
         await persistPersonalData();
@@ -781,6 +849,33 @@ export function ProviderKycWizardModal({
           { onConflict: "user_id" },
         );
         if (error) throw error;
+      } else if (category === "arte_cultura") {
+        const cleanCnpj = arteCnpj.replace(/\D/g, "");
+        const { error } = await supabase.from("arte_cultura_organizacoes").upsert(
+          {
+            user_id: uid,
+            nome_evento_ou_entidade: arteNomeEntidade.trim(),
+            tipo_atuacao: arteTipoAtuacao,
+            segmento_cultural: arteSegmento,
+            descricao: arteDescricao.trim(),
+            link_rede_social: arteLinkRedeSocial.trim(),
+            cnpj_responsavel: cleanCnpj ? arteCnpj.trim() : null,
+            cnpj_doc_url: arteCnpjDocUrl || null,
+            chave_pix_doacao: arteChavePix.trim() || null,
+            titular_pix_doacao: arteChavePix.trim() ? arteTitularPix.trim() : null,
+            declaracao_veracidade_aceita: true,
+            declaracao_veracidade_em: new Date().toISOString(),
+            doc_tipo: docTipo,
+            doc_frente_url: docFrenteUrl,
+            doc_verso_url: docVersoUrl,
+            selfie_doc_url: selfieDocUrl,
+            kyc_status: "pending",
+            ativo: false,
+            updated_at: new Date().toISOString(),
+          },
+          { onConflict: "user_id" },
+        );
+        if (error) throw error;
       } else {
         // beleza, esportes_bem_estar, casa_reparos
         const tableMap: Record<"beleza" | "esportes_bem_estar" | "casa_reparos", string> = {
@@ -895,6 +990,288 @@ export function ProviderKycWizardModal({
                 className="rounded-xl px-3.5 py-2.5 bg-rose-500/10 border border-rose-500/35 text-xs text-rose-200 leading-relaxed"
               >
                 {errorMsg}
+              </div>
+            )}
+
+            {/* ARTE & CULTURA — ETAPA 1: IDENTIFICAÇÃO DO RESPONSÁVEL (ANTIFRAUDE, ZERO MERCADO PAGO) */}
+            {currentStepMeta.id === "arte_responsavel" && (
+              <div data-testid="kyc-step-arte-responsavel" className="space-y-4">
+                <div
+                  data-testid="kyc-arte-no-mp-notice"
+                  className="rounded-2xl bg-[#00E676]/10 border border-[#00E676]/40 p-4 space-y-1.5"
+                >
+                  <p className="text-xs font-extrabold uppercase tracking-wider text-[#00E676] m-0">
+                    Cadastro Leve · 100% Gratuito
+                  </p>
+                  <p className="text-xs text-zinc-100 leading-relaxed m-0">
+                    {ARTE_CULTURA_NO_INTERMEDIATION_NOTICE}
+                  </p>
+                </div>
+
+                <label className="block space-y-1">
+                  <span className="text-xs font-bold text-zinc-300">Nome completo do responsável *</span>
+                  <input
+                    data-testid="kyc-arte-input-fullname"
+                    type="text"
+                    value={fullName}
+                    onChange={(e) => setFullName(e.target.value)}
+                    placeholder="Seu nome completo"
+                    className="w-full px-3.5 py-2.5 rounded-xl bg-[#121215] border border-zinc-800 focus:border-[#00E676] text-sm text-white outline-none"
+                  />
+                </label>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <label className="block space-y-1">
+                    <span className="text-xs font-bold text-zinc-300">CPF *</span>
+                    <input
+                      data-testid="kyc-arte-input-cpf"
+                      type="text"
+                      inputMode="numeric"
+                      value={cpf}
+                      onChange={(e) => setCpf(maskCPF(e.target.value))}
+                      placeholder="000.000.000-00"
+                      className="w-full px-3.5 py-2.5 rounded-xl bg-[#121215] border border-zinc-800 focus:border-[#00E676] text-sm text-white outline-none"
+                    />
+                  </label>
+
+                  <label className="block space-y-1">
+                    <span className="text-xs font-bold text-zinc-300">Data de Nascimento *</span>
+                    <input
+                      data-testid="kyc-arte-input-birthdate"
+                      type="date"
+                      value={dataNascimento}
+                      onChange={(e) => setDataNascimento(e.target.value)}
+                      className="w-full px-3.5 py-2.5 rounded-xl bg-[#121215] border border-zinc-800 focus:border-[#00E676] text-sm text-white outline-none"
+                    />
+                  </label>
+                </div>
+
+                <label className="block space-y-1">
+                  <span className="text-xs font-bold text-zinc-300">E-mail *</span>
+                  <input
+                    data-testid="kyc-arte-input-email"
+                    type="email"
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    placeholder="voce@email.com"
+                    className="w-full px-3.5 py-2.5 rounded-xl bg-[#121215] border border-zinc-800 focus:border-[#00E676] text-sm text-white outline-none"
+                  />
+                </label>
+
+                <div className="space-y-2 pt-1">
+                  <span className="text-xs font-bold text-zinc-300 block">
+                    Documento oficial de identificação *
+                  </span>
+                  <div className="grid grid-cols-4 gap-2">
+                    {DOC_TIPO_OPTIONS.map((opt) => (
+                      <button
+                        key={opt.value}
+                        type="button"
+                        data-testid={`kyc-arte-doc-tipo-${opt.value}`}
+                        onClick={() => setDocTipo(opt.value)}
+                        className={`py-2 px-2 rounded-xl text-xs font-bold border cursor-pointer transition-colors ${
+                          docTipo === opt.value
+                            ? "bg-[#00E676] text-[#09090B] border-[#00E676]"
+                            : "bg-[#121215] text-zinc-300 border-zinc-800 hover:border-zinc-600"
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="space-y-2.5">
+                  <KycUploadSlot
+                    testId="kyc-upload-arte-doc-frente"
+                    label={`${docTipo.toUpperCase()} — Frente *`}
+                    valueUrl={docFrenteUrl}
+                    uploading={uploadingField === "doc_frente"}
+                    onSelectFile={(f) => void handleUploadFile("doc_frente", f, setDocFrenteUrl)}
+                  />
+                  <KycUploadSlot
+                    testId="kyc-upload-arte-doc-verso"
+                    label={`${docTipo.toUpperCase()} — Verso *`}
+                    valueUrl={docVersoUrl}
+                    uploading={uploadingField === "doc_verso"}
+                    onSelectFile={(f) => void handleUploadFile("doc_verso", f, setDocVersoUrl)}
+                  />
+                  <KycUploadSlot
+                    testId="kyc-upload-arte-selfie-doc"
+                    label={`Selfie segurando o ${docTipo.toUpperCase()} *`}
+                    hint="Garante segurança antifraude para o público de Ubatuba"
+                    valueUrl={selfieDocUrl}
+                    uploading={uploadingField === "selfie_doc"}
+                    onSelectFile={(f) => void handleUploadFile("selfie_doc", f, setSelfieDocUrl)}
+                  />
+                </div>
+              </div>
+            )}
+
+            {/* ARTE & CULTURA — ETAPA 2: DADOS DA TROUPE / COLETIVO / ENTIDADE */}
+            {currentStepMeta.id === "arte_troupe" && (
+              <div data-testid="kyc-step-arte-troupe" className="space-y-3.5">
+                <label className="block space-y-1">
+                  <span className="text-xs font-bold text-zinc-300">
+                    Nome da Troupe / Coletivo / Artista / Entidade *
+                  </span>
+                  <input
+                    data-testid="kyc-arte-input-nome-entidade"
+                    type="text"
+                    value={arteNomeEntidade}
+                    onChange={(e) => setArteNomeEntidade(e.target.value)}
+                    placeholder="Ex.: Coletivo Fandango Caiçara"
+                    className="w-full px-3.5 py-2.5 rounded-xl bg-[#121215] border border-zinc-800 focus:border-[#00E676] text-sm text-white outline-none"
+                  />
+                </label>
+
+                <div className="space-y-1.5">
+                  <span className="text-xs font-bold text-zinc-300 block">Tipo de atuação *</span>
+                  <div className="grid grid-cols-1 gap-2">
+                    {ARTE_CULTURA_TIPOS_ATUACAO.map((opt) => (
+                      <button
+                        key={opt.value}
+                        type="button"
+                        data-testid={`kyc-arte-tipo-${opt.value}`}
+                        onClick={() => setArteTipoAtuacao(opt.value)}
+                        className={`w-full rounded-xl p-3 border text-left cursor-pointer transition-colors ${
+                          arteTipoAtuacao === opt.value
+                            ? "bg-[#00E676]/15 border-[#00E676] text-white"
+                            : "bg-[#121215] border-zinc-800 text-zinc-300 hover:border-zinc-600"
+                        }`}
+                      >
+                        <p className="text-xs font-bold m-0 text-white">{opt.label}</p>
+                        <p className="text-[11px] text-zinc-400 m-0 mt-0.5">{opt.desc}</p>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <label className="block space-y-1">
+                  <span className="text-xs font-bold text-zinc-300">Segmento Cultural *</span>
+                  <select
+                    data-testid="kyc-arte-select-segmento"
+                    value={arteSegmento}
+                    onChange={(e) => setArteSegmento(e.target.value as ArteCulturaSegmento)}
+                    className="w-full px-3.5 py-2.5 rounded-xl bg-[#121215] border border-zinc-800 focus:border-[#00E676] text-sm text-white outline-none"
+                  >
+                    {ARTE_CULTURA_SEGMENTOS.map((seg) => (
+                      <option key={seg.value} value={seg.value}>
+                        {seg.label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+
+                <label className="block space-y-1">
+                  <span className="text-xs font-bold text-zinc-300">Descrição curta *</span>
+                  <textarea
+                    data-testid="kyc-arte-input-descricao"
+                    rows={3}
+                    value={arteDescricao}
+                    onChange={(e) => setArteDescricao(e.target.value)}
+                    placeholder="Conte rapidamente o trabalho artístico ou cultural realizado em Ubatuba..."
+                    className="w-full px-3.5 py-2.5 rounded-xl bg-[#121215] border border-zinc-800 focus:border-[#00E676] text-sm text-white outline-none resize-none"
+                  />
+                </label>
+
+                <label className="block space-y-1">
+                  <span className="text-xs font-bold text-zinc-300">
+                    Link público de rede social ou portfólio * (prova social antifraude)
+                  </span>
+                  <input
+                    data-testid="kyc-arte-input-social-link"
+                    type="text"
+                    value={arteLinkRedeSocial}
+                    onChange={(e) => setArteLinkRedeSocial(e.target.value)}
+                    placeholder="Ex.: @coletivocaicara ou https://instagram.com/..."
+                    className="w-full px-3.5 py-2.5 rounded-xl bg-[#121215] border border-zinc-800 focus:border-[#00E676] text-sm text-white outline-none"
+                  />
+                </label>
+
+                <div className="rounded-2xl bg-[#121215] border border-zinc-800 p-3.5 space-y-3">
+                  <label className="block space-y-1">
+                    <span className="text-xs font-bold text-zinc-300">
+                      CNPJ {arteTipoAtuacao === "entidade_cnpj" ? "*" : "(Opcional — libera selo CNPJ Verificado)"}
+                    </span>
+                    <input
+                      data-testid="kyc-arte-input-cnpj"
+                      type="text"
+                      inputMode="numeric"
+                      value={arteCnpj}
+                      onChange={(e) => setArteCnpj(maskCNPJ(e.target.value))}
+                      placeholder="00.000.000/0000-00"
+                      className="w-full px-3.5 py-2.5 rounded-xl bg-[#09090B] border border-zinc-800 focus:border-[#00E676] text-sm text-white outline-none"
+                    />
+                  </label>
+
+                  {arteCnpj.replace(/\D/g, "").length > 0 && (
+                    <KycUploadSlot
+                      testId="kyc-upload-arte-cnpj-doc"
+                      label="Cartão CNPJ (opcional)"
+                      hint="Envie para exibir o selo CNPJ Verificado nos seus eventos"
+                      valueUrl={arteCnpjDocUrl}
+                      uploading={uploadingField === "cnpj_doc"}
+                      onSelectFile={(f) => void handleUploadFile("cnpj_doc", f, setArteCnpjDocUrl)}
+                    />
+                  )}
+                </div>
+              </div>
+            )}
+
+            {/* ARTE & CULTURA — ETAPA 3: APOIO DIRETO (OPCIONAL) & DECLARAÇÃO DE VERACIDADE */}
+            {currentStepMeta.id === "arte_apoio" && (
+              <div data-testid="kyc-step-arte-apoio" className="space-y-4">
+                <div className="rounded-2xl bg-[#121215] border border-zinc-800 p-4 space-y-1.5">
+                  <p className="text-xs font-bold text-[#00E676] m-0">
+                    Apoio Direto Fora da UBT (Opcional)
+                  </p>
+                  <p className="text-xs text-zinc-300 leading-relaxed m-0">
+                    Se desejar receber contribuições espontâneas do público diretamente no app do banco do doador, informe sua chave Pix e o nome exato do titular. <strong className="text-white">Nenhum valor passa pela UBT.</strong>
+                  </p>
+                </div>
+
+                <label className="block space-y-1">
+                  <span className="text-xs font-bold text-zinc-300">Chave Pix direta (opcional)</span>
+                  <input
+                    data-testid="kyc-arte-input-pix"
+                    type="text"
+                    value={arteChavePix}
+                    onChange={(e) => setArteChavePix(e.target.value)}
+                    placeholder="CPF, CNPJ, e-mail, telefone ou chave aleatória"
+                    className="w-full px-3.5 py-2.5 rounded-xl bg-[#121215] border border-zinc-800 focus:border-[#00E676] text-sm text-white outline-none"
+                  />
+                </label>
+
+                <label className="block space-y-1">
+                  <span className="text-xs font-bold text-zinc-300">
+                    Nome do Titular da Chave Pix {arteChavePix.trim() ? "*" : "(obrigatório se preencher Pix)"}
+                  </span>
+                  <input
+                    data-testid="kyc-arte-input-titular-pix"
+                    type="text"
+                    value={arteTitularPix}
+                    onChange={(e) => setArteTitularPix(e.target.value)}
+                    placeholder="Nome exato que aparece no banco do doador"
+                    className="w-full px-3.5 py-2.5 rounded-xl bg-[#121215] border border-zinc-800 focus:border-[#00E676] text-sm text-white outline-none"
+                  />
+                </label>
+
+                <label
+                  data-testid="kyc-arte-declaracao-label"
+                  className="flex items-start gap-3 rounded-2xl bg-[#121215] border border-zinc-700 p-4 cursor-pointer"
+                >
+                  <input
+                    data-testid="kyc-arte-declaracao-checkbox"
+                    type="checkbox"
+                    checked={arteDeclaracaoAceita}
+                    onChange={(e) => setArteDeclaracaoAceita(e.target.checked)}
+                    className="mt-0.5 accent-[#00E676] w-4 h-4 shrink-0"
+                  />
+                  <span className="text-xs text-zinc-200 leading-relaxed">
+                    {ARTE_CULTURA_DECLARACAO_VERACIDADE}
+                  </span>
+                </label>
               </div>
             )}
 

@@ -549,7 +549,7 @@ const Sidebar = ({
           }> = [
             { id: "adegas", title: "Adegas", Icon: Wine, items: adegasItems },
             { id: "ambulantes", title: "Ambulantes", Icon: ShoppingBag, items: ambulantesItems },
-            { id: "arte_cultura", title: "Arte & Cultura", Icon: Palette, items: arteCulturaItems, badge: "Em breve" },
+            { id: "arte_cultura", title: "Arte & Cultura", Icon: Palette, items: arteCulturaItems },
             { id: "carros", title: "Carros", Icon: Car, items: carrosItems },
             { id: "casa_reparos", title: "Casa & Reparos", Icon: Wrench, items: casaReparosItems, badge: "Em breve" },
             { id: "coleta_seletiva", title: "Coleta Seletiva", Icon: Recycle, items: coletaItems },

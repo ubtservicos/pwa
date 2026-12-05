@@ -2,10 +2,12 @@ import { useCallback, useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import {
   Building2,
+  Calendar,
   CheckCircle2,
   Clock,
   Database,
   Dumbbell,
+  Flag,
   RefreshCw,
   ShieldCheck,
   Users,
@@ -56,6 +58,8 @@ interface VerticalKpis {
   linkedAssociations: number;
   totalOrders: number;
   totalDonated: number;
+  publishedEvents: number;
+  openReports: number;
 }
 
 const INITIAL_KPIS: VerticalKpis = {
@@ -66,6 +70,8 @@ const INITIAL_KPIS: VerticalKpis = {
   linkedAssociations: 0,
   totalOrders: 0,
   totalDonated: 0,
+  publishedEvents: 0,
+  openReports: 0,
 };
 
 function getCategoryIcon(categoria: NewVerticalCategory) {
@@ -100,7 +106,7 @@ export default function AdminVerticalScaffoldDashboardPage({
     setLoading(true);
     setErrorMsg(null);
     try {
-      const [providersRes, membershipsRes, associationsRes, ordersRes] = await Promise.all([
+      const [providersRes, membershipsRes, associationsRes, ordersRes, arteEventsRes, arteReportsRes] = await Promise.all([
         supabase.from(providerTable).select("id, kyc_status, ativo"),
         supabase
           .from("association_memberships")
@@ -113,6 +119,12 @@ export default function AdminVerticalScaffoldDashboardPage({
           : ordersTable
           ? supabase.from(ordersTable).select("id")
           : Promise.resolve({ data: [], error: null }),
+        categoria === "arte_cultura"
+          ? supabase.from("arte_cultura_eventos").select("id, status")
+          : Promise.resolve({ data: [], error: null }),
+        categoria === "arte_cultura"
+          ? supabase.from("arte_cultura_denuncias").select("id, status")
+          : Promise.resolve({ data: [], error: null }),
       ]);
 
       if (providersRes.error) {
@@ -123,6 +135,8 @@ export default function AdminVerticalScaffoldDashboardPage({
       const memberRows = Array.isArray(membershipsRes.data) ? membershipsRes.data : [];
       const assocRows = Array.isArray(associationsRes.data) ? associationsRes.data : [];
       const orderRows = Array.isArray(ordersRes.data) ? ordersRes.data : [];
+      const eventRows = Array.isArray(arteEventsRes.data) ? arteEventsRes.data : [];
+      const reportRows = Array.isArray(arteReportsRes.data) ? arteReportsRes.data : [];
 
       const approvedKyc = providerRows.filter(
         (r: any) => String(r?.kyc_status || "").toLowerCase() === "approved",
@@ -138,6 +152,13 @@ export default function AdminVerticalScaffoldDashboardPage({
               .reduce((acc: number, r: any) => acc + Number(r?.valor_doacao || 0), 0)
           : 0;
 
+      const publishedEvents = eventRows.filter(
+        (r: any) => String(r?.status || "").toLowerCase() === "published",
+      ).length;
+      const openReports = reportRows.filter(
+        (r: any) => String(r?.status || "").toLowerCase() === "open",
+      ).length;
+
       setKpis({
         totalProviders: providerRows.length,
         approvedKyc,
@@ -146,6 +167,8 @@ export default function AdminVerticalScaffoldDashboardPage({
         linkedAssociations: assocRows.length,
         totalOrders: orderRows.length,
         totalDonated,
+        publishedEvents,
+        openReports,
       });
       setLastUpdated(new Date().toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" }));
     } catch (err: any) {
@@ -195,7 +218,7 @@ export default function AdminVerticalScaffoldDashboardPage({
                   className="px-2.5 py-0.5 rounded-full text-[10px] font-extrabold uppercase tracking-wider bg-[#00E676] text-[#09090B] inline-flex items-center gap-1"
                 >
                   <HeartHandshake size={11} />
-                  Responsabilidade Social · 0% Taxa UBT
+                  Zero intermediação financeira UBT · 0% Taxa
                 </span>
               )}
               {perms.isReadOnlyCollaborator && (
@@ -255,7 +278,7 @@ export default function AdminVerticalScaffoldDashboardPage({
         >
           <div>
             <p className="text-[11px] font-bold uppercase tracking-wider text-zinc-400 m-0">
-              Total de Prestadores
+              {categoria === "arte_cultura" ? "Troupes Cadastradas" : "Total de Prestadores"}
             </p>
             <p className="text-3xl font-extrabold text-white mt-1.5 mb-0 font-mono">
               {loading ? "—" : kpis.totalProviders}
@@ -326,6 +349,47 @@ export default function AdminVerticalScaffoldDashboardPage({
         </div>
       </div>
 
+      {/* KPIs Específicos de Arte & Cultura (Eventos Publicados & Denúncias Antifraude) */}
+      {categoria === "arte_cultura" && (
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div
+            data-testid="kpi-published-events-arte_cultura"
+            className="rounded-2xl bg-[#121215] border border-zinc-800 p-5 flex items-center justify-between"
+          >
+            <div>
+              <p className="text-[11px] font-bold uppercase tracking-wider text-zinc-400 m-0">
+                Eventos Publicados
+              </p>
+              <p className="text-3xl font-extrabold text-[#00E676] mt-1.5 mb-0 font-mono">
+                {loading ? "—" : kpis.publishedEvents}
+              </p>
+              <p className="text-[11px] text-zinc-500 mt-1 m-0">arte_cultura_eventos (status published)</p>
+            </div>
+            <div className="w-11 h-11 rounded-xl bg-[#09090B] border border-[#00E676]/25 flex items-center justify-center text-[#00E676]">
+              <Calendar size={20} />
+            </div>
+          </div>
+
+          <div
+            data-testid="kpi-open-reports-arte_cultura"
+            className="rounded-2xl bg-[#121215] border border-zinc-800 p-5 flex items-center justify-between"
+          >
+            <div>
+              <p className="text-[11px] font-bold uppercase tracking-wider text-zinc-400 m-0">
+                Denúncias em Aberto
+              </p>
+              <p className="text-3xl font-extrabold text-rose-400 mt-1.5 mb-0 font-mono">
+                {loading ? "—" : kpis.openReports}
+              </p>
+              <p className="text-[11px] text-zinc-500 mt-1 m-0">arte_cultura_denuncias (status open)</p>
+            </div>
+            <div className="w-11 h-11 rounded-xl bg-[#09090B] border border-rose-500/25 flex items-center justify-center text-rose-400">
+              <Flag size={20} />
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Painel de Prontidão Operacional */}
       <div className="rounded-2xl bg-[#121215] border border-zinc-800 p-5 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-800 pb-3">
@@ -363,7 +427,21 @@ export default function AdminVerticalScaffoldDashboardPage({
           </div>
 
           <div className="rounded-xl bg-[#09090B] border border-zinc-800 p-4 space-y-1.5">
-            {isLiveInApp ? (
+            {isLiveInApp && categoria === "arte_cultura" ? (
+              <>
+                <div className="flex items-center gap-2 text-xs font-bold text-[#00E676]">
+                  <HeartHandshake size={14} className="text-[#00E676]" />
+                  <span>Ativa no App · Zero intermediação financeira UBT</span>
+                </div>
+                <p className="text-xs text-zinc-400 m-0 leading-relaxed">
+                  Agenda cultural pública liberada em Produção e Homologação sem checkout nem cobrança UBT ·{" "}
+                  <strong className="text-[#00E676] font-mono">{loading ? "—" : kpis.publishedEvents}</strong>{" "}
+                  evento(s) publicado(s) ·{" "}
+                  <strong className="text-rose-300 font-mono">{loading ? "—" : kpis.openReports}</strong>{" "}
+                  denúncia(s) em aberto.
+                </p>
+              </>
+            ) : isLiveInApp ? (
               <>
                 <div className="flex items-center gap-2 text-xs font-bold text-white">
                   <CheckCircle2 size={14} className="text-[#00E676]" />

@@ -488,18 +488,18 @@ describe("v1.28.1 — Release 2 & Lançamento Oficial de Adegas (Tomador + Googl
     expect(verticalFlags.isVerticalEnabled("ambulantes", prodCtx)).toBe(true);
     expect(verticalFlags.isVerticalEnabled("diaristas", prodCtx)).toBe(false);
 
-    vi.spyOn(verticalFlags, "isVerticalEnabled").mockImplementation((v) => v !== "diaristas");
+    vi.spyOn(verticalFlags, "isVerticalEnabled").mockImplementation((v) => v !== "diaristas" && v !== "pets");
     const prodServices = getVisibleServices();
     expect(prodServices.filter((s) => s.available).map((s) => s.label)).toEqual([
       "Adegas",
       "Ambulantes",
+      "Arte & Cultura",
       "Carros",
       "Côco & Cia",
       "Mototaxi",
       "Pizzas",
     ]);
     expect(prodServices.filter((s) => !s.available).map((s) => s.label)).toEqual([
-      "Arte & Cultura",
       "Beleza",
       "Casa & Reparos",
       "Diaristas",

@@ -4,6 +4,7 @@ import {
   KYC_CATEGORY_LABELS,
   type KycCategoryKey,
 } from "@/components/kyc/ProviderKycWizardModal";
+import { getSegmentoLabel, getTipoAtuacaoLabel } from "@/lib/arteCultura";
 
 export interface KycDossierPersonalData {
   nome?: string | null;
@@ -103,6 +104,21 @@ export function getCategoryDossierAttachments(
       },
     ];
   }
+  if (categoria === "arte_cultura") {
+    const items: KycAttachmentDescriptor[] = [
+      { key: "doc_frente_url", label: "Documento do Responsável — Frente", url: cat.doc_frente_url || null },
+      { key: "doc_verso_url", label: "Documento do Responsável — Verso", url: cat.doc_verso_url || null },
+      { key: "selfie_doc_url", label: "Selfie segurando Documento", url: cat.selfie_doc_url || null },
+    ];
+    if (cat.cnpj_doc_url || cat.cnpj_responsavel) {
+      items.push({
+        key: "cnpj_doc_url",
+        label: "Cartão CNPJ (opcional)",
+        url: cat.cnpj_doc_url || null,
+      });
+    }
+    return items;
+  }
   // ambulantes, diaristas, beleza, esportes_bem_estar, casa_reparos
   const base: KycAttachmentDescriptor[] = [
     { key: "doc_frente_url", label: "Documento — Frente", url: cat.doc_frente_url || null },
@@ -186,6 +202,23 @@ export function getCategoryDossierFields(
       { label: "Inscrição Estadual", value: cat.inscricao_estadual || "—" },
       { label: "Bairros Atendidos", value: bairros },
       { label: "Veículo para Entregas", value: veiculos },
+    ];
+  }
+  if (categoria === "arte_cultura") {
+    return [
+      { label: "Troupe / Coletivo / Entidade", value: cat.nome_evento_ou_entidade || "—" },
+      { label: "Tipo de Atuação", value: getTipoAtuacaoLabel(cat.tipo_atuacao) },
+      { label: "Segmento Cultural", value: getSegmentoLabel(cat.segmento_cultural) },
+      { label: "Descrição", value: cat.descricao || "—" },
+      { label: "Rede Social / Portfólio", value: cat.link_rede_social || "—" },
+      { label: "CNPJ (Opcional)", value: cat.cnpj_responsavel || "Não informado (sem CNPJ)" },
+      { label: "Chave Pix Direta (Fora da UBT)", value: cat.chave_pix_doacao || "Não informada" },
+      { label: "Titular da Chave Pix", value: cat.titular_pix_doacao || "—" },
+      {
+        label: "Declaração de Veracidade",
+        value: cat.declaracao_veracidade_aceita ? "Aceita" : "Pendente",
+      },
+      { label: "Documento Apresentado", value: String(cat.doc_tipo || "rg").toUpperCase() },
     ];
   }
   // diaristas, beleza, esportes_bem_estar, casa_reparos
@@ -280,20 +313,29 @@ export async function exportKycDossierToSinglePdf(
     y += rowHeight;
   };
 
-  // Bloco 1: Dados Pessoais & Mercado Pago
-  drawSectionHeader("1. DADOS PESSOAIS & MERCADO PAGO");
+  // Bloco 1: Dados Pessoais (& Mercado Pago para verticais comerciais)
+  const isZeroFinancialIntermediation = dossier.categoria === "arte_cultura";
+  drawSectionHeader(
+    isZeroFinancialIntermediation
+      ? "1. DADOS PESSOAIS (ZERO INTERMEDIACAO FINANCEIRA)"
+      : "1. DADOS PESSOAIS & MERCADO PAGO",
+  );
   const dp = dossier.dados_pessoais || {};
   drawFieldRow("Nome Completo", dp.nome || "—");
   drawFieldRow("CPF", dp.cpf ? maskCPF(String(dp.cpf)) : "—");
   drawFieldRow("E-mail", dp.email || "—");
   drawFieldRow("Data de Nascimento", dp.data_nascimento ? String(dp.data_nascimento).slice(0, 10) : "—");
   drawFieldRow("Sexo", formatGenderLabel(dp.genero));
-  drawFieldRow(
-    "Conta Mercado Pago",
-    dossier.mercado_pago?.connected
-      ? `Vinculada (${dossier.mercado_pago.ambiente === "production" ? "Producao" : "Homologacao"}${dossier.mercado_pago.mercado_pago_user_id ? ` · ID ${dossier.mercado_pago.mercado_pago_user_id}` : ""})`
-      : "Nao vinculada",
-  );
+  if (!isZeroFinancialIntermediation) {
+    drawFieldRow(
+      "Conta Mercado Pago",
+      dossier.mercado_pago?.connected
+        ? `Vinculada (${dossier.mercado_pago.ambiente === "production" ? "Producao" : "Homologacao"}${dossier.mercado_pago.mercado_pago_user_id ? ` · ID ${dossier.mercado_pago.mercado_pago_user_id}` : ""})`
+        : "Nao vinculada",
+    );
+  } else {
+    drawFieldRow("Modelo Financeiro", "100% gratuito e sem intermediacao pela UBT");
+  }
   y += 3;
 
   // Bloco 2: Dados Específicos da Categoria

@@ -117,6 +117,8 @@ import PizzasDiscoveryPage from "./pages/PizzasDiscoveryPage.tsx";
 import PizzaCatalogPage from "./pages/PizzaCatalogPage.tsx";
 import PizzaCarrinhoPage from "./pages/PizzaCarrinhoPage.tsx";
 import PizzaPedidoPage from "./pages/PizzaPedidoPage.tsx";
+import ArteCulturaDiscoveryPage from "./pages/ArteCulturaDiscoveryPage.tsx";
+import PrestadorArteCulturaEventosPage from "./pages/prestador/PrestadorArteCulturaEventosPage.tsx";
 import AdminSorteioTrabPage from "./pages/admin/AdminSorteioTrabPage.tsx";
 import AdminSorteioConsPage from "./pages/admin/AdminSorteioConsPage.tsx";
 import AdminPaymentsPage from "./pages/admin/AdminPaymentsPage.tsx";
@@ -292,6 +294,8 @@ const App = () => (
                 <Route path="/app/pizzas/:prestadorId" element={<VerticalRouteGuard vertical="pizzas" redirectTo="/app/home"><PizzaCatalogPage /></VerticalRouteGuard>} />
                 <Route path="/app/prestador/pizzas/online" element={<ProviderActivationGate verticalName="Pizzas" returnTo="/app/prestador/pizzas/online" kycCategory="pizzas"><PrestadorPizzaOnlinePage /></ProviderActivationGate>} />
                 <Route path="/app/prestador/pizzas/cardapio" element={<ProviderActivationGate verticalName="Pizzas" returnTo="/app/prestador/pizzas/cardapio" kycCategory="pizzas"><PrestadorPizzaCardapioPage /></ProviderActivationGate>} />
+                <Route path="/app/arte-cultura" element={<VerticalRouteGuard vertical="arte_cultura" redirectTo="/app/home"><ArteCulturaDiscoveryPage /></VerticalRouteGuard>} />
+                <Route path="/app/prestador/arte-cultura/eventos" element={<VerticalRouteGuard vertical="arte_cultura" redirectTo="/app/home"><PrestadorArteCulturaEventosPage /></VerticalRouteGuard>} />
                 <Route path="/app/prestador/diaristas/servico/:id" element={<VerticalRouteGuard vertical="diaristas" redirectTo="/app/home"><DiaristaGerenciarPage /></VerticalRouteGuard>} />
                 <Route path="/app/config" element={<ConfigIndexPage />} />
                 <Route path="/app/config/perfil" element={<ConfigPerfilPage />} />
@@ -385,7 +389,7 @@ const App = () => (
               <Route path="/admin/pizzas/produtos" element={adminGuard(<AdminPizzasProdutosPage />, ["operator", "admin", "super_admin", "superadmin", "associacao", "associacao_lider"], undefined, "pizzas")} />
               <Route path="/admin/pizzas/colaboradores" element={adminGuard(<AssociationCollaboratorsPanel categoria="pizzas" title="Colaboradores — Pizzas" />, ["operator", "admin", "super_admin", "superadmin", "associacao", "associacao_lider"], undefined, "pizzas")} />
               <Route path="/admin/arte-cultura" element={<Navigate to="/admin/arte-cultura/dashboard" replace />} />
-              <Route path="/admin/arte-cultura/dashboard" element={adminGuard(<AdminVerticalScaffoldDashboardPage categoria="arte_cultura" title="Arte & Cultura" subtitle="Vertical de responsabilidade social (0% taxa UBT · doação direta ao CNPJ do evento cultural ou de arte)." providerTable="arte_cultura_organizacoes" collaboratorsPath="/admin/arte-cultura/colaboradores" isSocialNonProfit ordersTable="arte_cultura_doacoes" />, ["operator", "admin", "super_admin", "superadmin", "associacao", "associacao_lider"], undefined, "arte_cultura")} />
+              <Route path="/admin/arte-cultura/dashboard" element={adminGuard(<AdminVerticalScaffoldDashboardPage categoria="arte_cultura" title="Arte & Cultura" subtitle="Agenda cultural aberta de Ubatuba · Zero intermediação financeira UBT (apoio 100% direto fora da plataforma)." providerTable="arte_cultura_organizacoes" collaboratorsPath="/admin/arte-cultura/colaboradores" isLiveInApp isSocialNonProfit />, ["operator", "admin", "super_admin", "superadmin", "associacao", "associacao_lider"], undefined, "arte_cultura")} />
               <Route path="/admin/arte-cultura/colaboradores" element={adminGuard(<AssociationCollaboratorsPanel categoria="arte_cultura" title="Colaboradores — Arte & Cultura" />, ["operator", "admin", "super_admin", "superadmin", "associacao", "associacao_lider"], undefined, "arte_cultura")} />
               <Route path="/admin/pets" element={<Navigate to="/admin/pets/dashboard" replace />} />
               <Route path="/admin/pets/dashboard" element={adminGuard(<AdminVerticalScaffoldDashboardPage categoria="pets" title="Pets" subtitle="Estrutura operacional e gestão de prestadores da vertical Pets em Ubatuba." providerTable="prestador_pet" collaboratorsPath="/admin/pets/colaboradores" />, ["operator", "admin", "super_admin", "superadmin", "associacao", "associacao_lider"], undefined, "pets")} />

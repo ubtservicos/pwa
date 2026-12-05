@@ -136,6 +136,14 @@ const PROTAGONISTS: Array<{
     vertical: "pizzas",
   },
   {
+    title: "Arte & Cultura",
+    phrase: "Agenda cultural aberta de Ubatuba, 100% gratuita e sem intermediação financeira.",
+    desc: "Coletivos, artistas e entidades culturais locais divulgam shows, oficinas, teatro e cultura popular no mapa da cidade, com apoio direto fora da UBT e zero taxa da plataforma.",
+    image: "https://images.unsplash.com/photo-1513364776144-60967b0f800f?w=900",
+    align: "right",
+    vertical: "arte_cultura",
+  },
+  {
     title: "Mototaxistas",
     phrase: "Mobilidade rápida e integrada ao comércio e bairros.",
     desc: "O transporte local ganha rotas seguras e controle total das chamadas pelo celular, reduzindo tarifas e impulsionando a eficiência urbana.",

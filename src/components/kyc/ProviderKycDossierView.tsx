@@ -35,6 +35,13 @@ import {
   getCategoryDossierFields,
   type KycDossierPayload,
 } from "@/lib/kycPdfExport";
+import {
+  ARTE_CULTURA_NO_INTERMEDIATION_NOTICE,
+  ARTE_CULTURA_SEGMENTOS,
+  ARTE_CULTURA_TIPOS_ATUACAO,
+  type ArteCulturaSegmento,
+  type ArteCulturaTipoAtuacao,
+} from "@/lib/arteCultura";
 
 export type ProviderKycDossierMode = "self_edit" | "admin_full_tab" | "category_readonly";
 
@@ -103,6 +110,16 @@ export function ProviderKycDossierView({
   const [possuiVeiculoEntrega, setPossuiVeiculoEntrega] = useState(false);
   const [veiculosEntrega, setVeiculosEntrega] = useState<string[]>([]);
 
+  // Campos editáveis de Arte & Cultura (zero Mercado Pago)
+  const [arteNomeEntidade, setArteNomeEntidade] = useState("");
+  const [arteTipoAtuacao, setArteTipoAtuacao] = useState<ArteCulturaTipoAtuacao>("coletivo");
+  const [arteSegmento, setArteSegmento] = useState<ArteCulturaSegmento>("musica");
+  const [arteDescricao, setArteDescricao] = useState("");
+  const [arteLinkRedeSocial, setArteLinkRedeSocial] = useState("");
+  const [arteCnpj, setArteCnpj] = useState("");
+  const [arteChavePix, setArteChavePix] = useState("");
+  const [arteTitularPix, setArteTitularPix] = useState("");
+
   // URLs editáveis em self_edit
   const [docUrls, setDocUrls] = useState<Record<string, string>>({});
   const fileInputRefs = useRef<Record<string, HTMLInputElement | null>>({});
@@ -143,6 +160,15 @@ export function ProviderKycDossierView({
     setBairrosAtendidos(Array.isArray(cat.bairros_atendidos) ? cat.bairros_atendidos : []);
     setPossuiVeiculoEntrega(Boolean(cat.possui_veiculo_entrega));
     setVeiculosEntrega(Array.isArray(cat.veiculos_entrega) ? cat.veiculos_entrega : []);
+
+    setArteNomeEntidade(cat.nome_evento_ou_entidade || "");
+    setArteTipoAtuacao((cat.tipo_atuacao as ArteCulturaTipoAtuacao) || "coletivo");
+    setArteSegmento((cat.segmento_cultural as ArteCulturaSegmento) || "musica");
+    setArteDescricao(cat.descricao || "");
+    setArteLinkRedeSocial(cat.link_rede_social || "");
+    setArteCnpj(cat.cnpj_responsavel || "");
+    setArteChavePix(cat.chave_pix_doacao || "");
+    setArteTitularPix(cat.titular_pix_doacao || "");
 
     const nextUrls: Record<string, string> = {};
     for (const att of getCategoryDossierAttachments(d.categoria, cat)) {
@@ -369,6 +395,33 @@ export function ProviderKycDossierView({
           })
           .eq("user_id", userId);
         if (error) throw error;
+      } else if (categoria === "arte_cultura") {
+        if (arteChavePix.trim().length > 0 && arteTitularPix.trim().length < 3) {
+          setErrorMsg("Informe o nome do titular da chave Pix para transparência ao doador.");
+          setSaving(false);
+          return;
+        }
+        const cleanCnpj = arteCnpj.replace(/\D/g, "");
+        const { error } = await supabase
+          .from("arte_cultura_organizacoes")
+          .update({
+            nome_evento_ou_entidade: arteNomeEntidade.trim(),
+            tipo_atuacao: arteTipoAtuacao,
+            segmento_cultural: arteSegmento,
+            descricao: arteDescricao.trim(),
+            link_rede_social: arteLinkRedeSocial.trim(),
+            cnpj_responsavel: cleanCnpj ? arteCnpj.trim() : null,
+            chave_pix_doacao: arteChavePix.trim() || null,
+            titular_pix_doacao: arteChavePix.trim() ? arteTitularPix.trim() : null,
+            doc_tipo: docTipo,
+            ...(docUrls.doc_frente_url ? { doc_frente_url: docUrls.doc_frente_url } : {}),
+            ...(docUrls.doc_verso_url ? { doc_verso_url: docUrls.doc_verso_url } : {}),
+            ...(docUrls.selfie_doc_url ? { selfie_doc_url: docUrls.selfie_doc_url } : {}),
+            ...(docUrls.cnpj_doc_url ? { cnpj_doc_url: docUrls.cnpj_doc_url } : {}),
+            updated_at: new Date().toISOString(),
+          })
+          .eq("user_id", userId);
+        if (error) throw error;
       } else {
         const tblMap: Record<"diaristas" | "beleza" | "esportes_bem_estar" | "casa_reparos", string> = {
           diaristas: "diarista_perfis",
@@ -512,10 +565,12 @@ export function ProviderKycDossierView({
         </div>
       )}
 
-      {/* Bloco 1: Dados Pessoais & Mercado Pago */}
+      {/* Bloco 1: Dados Pessoais (& Mercado Pago para verticais comerciais) */}
       <div className="rounded-2xl bg-[#121215] border border-zinc-800 p-5 space-y-4">
         <h3 className="font-sans text-sm font-bold text-white m-0 border-b border-zinc-800 pb-2.5">
-          1. Dados Pessoais &amp; Mercado Pago
+          {categoria === "arte_cultura"
+            ? "1. Dados Pessoais (Zero intermediação financeira)"
+            : "1. Dados Pessoais & Mercado Pago"}
         </h3>
 
         {isSelfEdit ? (
@@ -580,13 +635,22 @@ export function ProviderKycDossierView({
               </select>
             </div>
 
-            <div className="pt-2">
-              <MercadoPagoConnectBox
-                userId={userId}
-                returnTo={`/app/config/servicos/${categoria}`}
-                allowDisconnect={false}
-              />
-            </div>
+            {categoria === "arte_cultura" ? (
+              <div
+                data-testid="dossier-arte-zero-mp-notice"
+                className="rounded-xl bg-[#00E676]/10 border border-[#00E676]/30 p-3 text-xs text-zinc-200"
+              >
+                {ARTE_CULTURA_NO_INTERMEDIATION_NOTICE}
+              </div>
+            ) : (
+              <div className="pt-2">
+                <MercadoPagoConnectBox
+                  userId={userId}
+                  returnTo={`/app/config/servicos/${categoria}`}
+                  allowDisconnect={false}
+                />
+              </div>
+            )}
           </div>
         ) : (
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 text-xs">
@@ -620,16 +684,25 @@ export function ProviderKycDossierView({
                 {formatGenderLabel(dossier.dados_pessoais?.genero)}
               </strong>
             </div>
-            <div className="rounded-xl bg-[#09090B] border border-zinc-800 p-3">
-              <span className="text-zinc-500 block">Mercado Pago</span>
-              <strong
-                className={`mt-0.5 block ${
-                  dossier.mercado_pago?.connected ? "text-[#00E676]" : "text-amber-300"
-                }`}
-              >
-                {dossier.mercado_pago?.connected ? "Conta vinculada" : "Não vinculada"}
-              </strong>
-            </div>
+            {categoria !== "arte_cultura" ? (
+              <div className="rounded-xl bg-[#09090B] border border-zinc-800 p-3">
+                <span className="text-zinc-500 block">Mercado Pago</span>
+                <strong
+                  className={`mt-0.5 block ${
+                    dossier.mercado_pago?.connected ? "text-[#00E676]" : "text-amber-300"
+                  }`}
+                >
+                  {dossier.mercado_pago?.connected ? "Conta vinculada" : "Não vinculada"}
+                </strong>
+              </div>
+            ) : (
+              <div className="rounded-xl bg-[#09090B] border border-[#00E676]/30 p-3">
+                <span className="text-zinc-500 block">Intermediação Financeira</span>
+                <strong className="mt-0.5 block text-[#00E676]">
+                  Isento · Nenhum valor passa pela UBT
+                </strong>
+              </div>
+            )}
           </div>
         )}
       </div>
@@ -865,6 +938,104 @@ export function ProviderKycDossierView({
                       <span className="truncate">{b}</span>
                     </label>
                   ))}
+                </div>
+              </>
+            )}
+
+            {categoria === "arte_cultura" && (
+              <>
+                <label className="block space-y-1">
+                  <span className="text-xs font-bold text-zinc-300">Nome da Troupe / Coletivo / Entidade</span>
+                  <input
+                    data-testid="dossier-edit-arte-nome"
+                    type="text"
+                    value={arteNomeEntidade}
+                    onChange={(e) => setArteNomeEntidade(e.target.value)}
+                    className="w-full px-3.5 py-2.5 rounded-xl bg-[#09090B] border border-zinc-800 text-sm text-white outline-none"
+                  />
+                </label>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <label className="block space-y-1">
+                    <span className="text-xs font-bold text-zinc-300">Tipo de Atuação</span>
+                    <select
+                      value={arteTipoAtuacao}
+                      onChange={(e) => setArteTipoAtuacao(e.target.value as ArteCulturaTipoAtuacao)}
+                      className="w-full px-3.5 py-2.5 rounded-xl bg-[#09090B] border border-zinc-800 text-sm text-white outline-none"
+                    >
+                      {ARTE_CULTURA_TIPOS_ATUACAO.map((t) => (
+                        <option key={t.value} value={t.value}>
+                          {t.label}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+
+                  <label className="block space-y-1">
+                    <span className="text-xs font-bold text-zinc-300">Segmento Cultural</span>
+                    <select
+                      value={arteSegmento}
+                      onChange={(e) => setArteSegmento(e.target.value as ArteCulturaSegmento)}
+                      className="w-full px-3.5 py-2.5 rounded-xl bg-[#09090B] border border-zinc-800 text-sm text-white outline-none"
+                    >
+                      {ARTE_CULTURA_SEGMENTOS.map((s) => (
+                        <option key={s.value} value={s.value}>
+                          {s.label}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                </div>
+
+                <label className="block space-y-1">
+                  <span className="text-xs font-bold text-zinc-300">Descrição</span>
+                  <textarea
+                    rows={3}
+                    value={arteDescricao}
+                    onChange={(e) => setArteDescricao(e.target.value)}
+                    className="w-full px-3.5 py-2.5 rounded-xl bg-[#09090B] border border-zinc-800 text-sm text-white outline-none resize-none"
+                  />
+                </label>
+
+                <label className="block space-y-1">
+                  <span className="text-xs font-bold text-zinc-300">Link de Rede Social / Portfólio</span>
+                  <input
+                    type="text"
+                    value={arteLinkRedeSocial}
+                    onChange={(e) => setArteLinkRedeSocial(e.target.value)}
+                    className="w-full px-3.5 py-2.5 rounded-xl bg-[#09090B] border border-zinc-800 text-sm text-white outline-none"
+                  />
+                </label>
+
+                <label className="block space-y-1">
+                  <span className="text-xs font-bold text-zinc-300">CNPJ (Opcional)</span>
+                  <input
+                    type="text"
+                    value={arteCnpj}
+                    onChange={(e) => setArteCnpj(maskCNPJ(e.target.value))}
+                    className="w-full px-3.5 py-2.5 rounded-xl bg-[#09090B] border border-zinc-800 text-sm font-mono text-white outline-none"
+                  />
+                </label>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <label className="block space-y-1">
+                    <span className="text-xs font-bold text-zinc-300">Chave Pix Direta (Fora da UBT)</span>
+                    <input
+                      type="text"
+                      value={arteChavePix}
+                      onChange={(e) => setArteChavePix(e.target.value)}
+                      className="w-full px-3.5 py-2.5 rounded-xl bg-[#09090B] border border-zinc-800 text-sm text-white outline-none"
+                    />
+                  </label>
+                  <label className="block space-y-1">
+                    <span className="text-xs font-bold text-zinc-300">Titular da Chave Pix</span>
+                    <input
+                      type="text"
+                      value={arteTitularPix}
+                      onChange={(e) => setArteTitularPix(e.target.value)}
+                      className="w-full px-3.5 py-2.5 rounded-xl bg-[#09090B] border border-zinc-800 text-sm text-white outline-none"
+                    />
+                  </label>
                 </div>
               </>
             )}

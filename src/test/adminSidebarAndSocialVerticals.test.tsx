@@ -149,11 +149,11 @@ describe("v1.30.0 — Sidebar Admin com Divisores + 11 Categorias A→Z + Arte &
       "Pizzas",
     ]);
 
-    // Badge 'Em breve' presente APENAS nas 4 futuras: Arte & Cultura, Casa & Reparos, Esportes & Bem-estar e Pets
-    for (const id of ["arte_cultura", "casa_reparos", "esportes_bem_estar", "pets"]) {
+    // Badge 'Em breve' presente APENAS nas 3 futuras: Casa & Reparos, Esportes & Bem-estar e Pets (Arte & Cultura ativada na v1.31.0)
+    for (const id of ["casa_reparos", "esportes_bem_estar", "pets"]) {
       expect(screen.getByTestId(`admin-nav-badge-${id}`).textContent?.trim()).toBe("Em breve");
     }
-    for (const id of ["adegas", "ambulantes", "carros", "coleta_seletiva", "diaristas", "mototaxi", "pizzas"]) {
+    for (const id of ["adegas", "ambulantes", "arte_cultura", "carros", "coleta_seletiva", "diaristas", "mototaxi", "pizzas"]) {
       expect(screen.queryByTestId(`admin-nav-badge-${id}`)).toBeNull();
     }
 
@@ -173,7 +173,7 @@ describe("v1.30.0 — Sidebar Admin com Divisores + 11 Categorias A→Z + Arte &
     expect(getAssociationCategoryRoute("pets")).toBe("/admin/pets/dashboard");
   });
 
-  it("2. AppHome aplica contraste invertido (verde bets #00E676 + escuro #09090B + selo Responsabilidade Social) em Côco & Cia e Arte & Cultura e preserva ordem alfabética exata em PROD e HML", () => {
+  it("2. AppHome aplica contraste invertido (verde bets #00E676 + escuro #09090B, sem label 'Responsabilidade Social') em Côco & Cia e Arte & Cultura e preserva ordem alfabética exata em PROD e HML", () => {
     const prodCtx = {
       hostname: "ubtservicos.vercel.app",
       supabaseUrl: "https://bfqidoduceusbqlnrsol.supabase.co",
@@ -185,26 +185,26 @@ describe("v1.30.0 — Sidebar Admin com Divisores + 11 Categorias A→Z + Arte &
       envOverrides: {},
     };
 
-    expect(verticalFlags.isVerticalEnabled("arte_cultura", prodCtx)).toBe(false);
-    expect(verticalFlags.isVerticalEnabled("arte_cultura", hmlCtx)).toBe(false);
+    expect(verticalFlags.isVerticalEnabled("arte_cultura", prodCtx)).toBe(true);
+    expect(verticalFlags.isVerticalEnabled("arte_cultura", hmlCtx)).toBe(true);
     expect(verticalFlags.isVerticalEnabled("pets", prodCtx)).toBe(false);
     expect(verticalFlags.isVerticalEnabled("pets", hmlCtx)).toBe(false);
 
-    // Ordem Produção
+    // Ordem Produção (v1.31.0: Arte & Cultura ativa)
     vi.spyOn(verticalFlags, "isVerticalEnabled").mockImplementation(
-      (v) => v !== "diaristas" && v !== "arte_cultura" && v !== "pets",
+      (v) => v !== "diaristas" && v !== "pets",
     );
     const prodServices = getVisibleServices();
     expect(prodServices.filter((s) => s.available).map((s) => s.label)).toEqual([
       "Adegas",
       "Ambulantes",
+      "Arte & Cultura",
       "Carros",
       "Côco & Cia",
       "Mototaxi",
       "Pizzas",
     ]);
     expect(prodServices.filter((s) => !s.available).map((s) => s.label)).toEqual([
-      "Arte & Cultura",
       "Beleza",
       "Casa & Reparos",
       "Diaristas",
@@ -223,20 +223,15 @@ describe("v1.30.0 — Sidebar Admin com Divisores + 11 Categorias A→Z + Arte &
     const adegasCard = screen.getByTestId("app-service-card-adegas") as HTMLButtonElement;
     const petsCard = screen.getByTestId("app-service-card-pets") as HTMLButtonElement;
 
-    // Inversão de cores nos 2 cards de Responsabilidade Social
+    // Inversão de cores nos 2 cards sociais, SEM texto 'Responsabilidade Social' na visão App
     expect(cocoCard.getAttribute("data-social-impact")).toBe("true");
     expect(cocoCard.style.background).toBe("rgb(0, 230, 118)");
     expect(cocoCard.disabled).toBe(false);
-    expect(screen.getByTestId("social-impact-badge-coco-cia").textContent).toContain(
-      "Responsabilidade Social",
-    );
 
     expect(arteCard.getAttribute("data-social-impact")).toBe("true");
     expect(arteCard.style.background).toBe("rgb(0, 230, 118)");
-    expect(arteCard.disabled).toBe(true);
-    expect(screen.getByTestId("social-impact-badge-arte-cultura").textContent).toContain(
-      "Responsabilidade Social",
-    );
+    expect(arteCard.disabled).toBe(false);
+    expect(document.body.textContent).not.toContain("Responsabilidade Social");
 
     // Cards comerciais mantêm fundo escuro (não verde bets)
     expect(adegasCard.getAttribute("data-social-impact")).toBe("false");
@@ -245,9 +240,9 @@ describe("v1.30.0 — Sidebar Admin com Divisores + 11 Categorias A→Z + Arte &
     expect(petsCard.disabled).toBe(true);
   });
 
-  it("3. PrestadorHome espelha Arte & Cultura e Pets bloqueadas como 'Em breve' em Mais Oportunidades", () => {
+  it("3. PrestadorHome exibe Arte & Cultura ativa em Mais Oportunidades e mantém Pets bloqueada como 'Em breve'", () => {
     vi.spyOn(verticalFlags, "isVerticalEnabled").mockImplementation(
-      (v) => v !== "diaristas" && v !== "arte_cultura" && v !== "pets",
+      (v) => v !== "diaristas" && v !== "pets",
     );
 
     render(
@@ -258,19 +253,22 @@ describe("v1.30.0 — Sidebar Admin com Divisores + 11 Categorias A→Z + Arte &
 
     const arteBtn = screen.getByTestId("prestador-opportunity-arte_cultura") as HTMLButtonElement;
     const petsBtn = screen.getByTestId("prestador-opportunity-pets") as HTMLButtonElement;
-    expect(arteBtn.disabled).toBe(true);
-    expect(arteBtn.getAttribute("data-coming-soon")).toBe("true");
+    expect(arteBtn.disabled).toBe(false);
+    expect(arteBtn.getAttribute("data-coming-soon")).toBe("false");
     expect(petsBtn.disabled).toBe(true);
     expect(petsBtn.getAttribute("data-coming-soon")).toBe("true");
   });
 
-  it("4. AdminVerticalScaffoldDashboardPage para Arte & Cultura exibe destaque Responsabilidade Social · 0% Taxa UBT e total real doado em arte_cultura_doacoes + contrato SQL v1.30.0", async () => {
+  it("4. AdminVerticalScaffoldDashboardPage para Arte & Cultura exibe destaque Zero intermediação financeira UBT, eventos publicados, denúncias e contrato SQL v1.30.0", async () => {
     mockFrom.mockImplementation((table: string) => {
-      if (table === "arte_cultura_doacoes") {
+      if (table === "arte_cultura_eventos") {
         return makeChain([
-          { id: "d1", valor_doacao: 100, payment_status: "paid" },
-          { id: "d2", valor_doacao: 50, payment_status: "paid" },
+          { id: "e1", status: "published" },
+          { id: "e2", status: "published" },
         ]);
+      }
+      if (table === "arte_cultura_denuncias") {
+        return makeChain([{ id: "r1", status: "open" }]);
       }
       return makeChain([]);
     });
@@ -280,19 +278,20 @@ describe("v1.30.0 — Sidebar Admin com Divisores + 11 Categorias A→Z + Arte &
         <AdminVerticalScaffoldDashboardPage
           categoria="arte_cultura"
           title="Arte & Cultura"
-          subtitle="Vertical social 0% taxa"
+          subtitle="Agenda cultural aberta"
           providerTable="arte_cultura_organizacoes"
           collaboratorsPath="/admin/arte-cultura/colaboradores"
+          isLiveInApp
           isSocialNonProfit
-          ordersTable="arte_cultura_doacoes"
         />
       </MemoryRouter>,
     );
 
     expect(await screen.findByTestId("vertical-social-badge-arte_cultura")).toBeTruthy();
-    expect(screen.getByTestId("vertical-soon-badge-arte_cultura").textContent).toContain("EM BREVE NO APP");
+    expect(screen.getByTestId("vertical-live-badge-arte_cultura").textContent).toContain("ATIVA NO APP");
     await waitFor(() => {
-      expect(document.body.textContent).toContain("R$ 150,00");
+      expect(screen.getByTestId("kpi-published-events-arte_cultura").textContent).toContain("2");
+      expect(screen.getByTestId("kpi-open-reports-arte_cultura").textContent).toContain("1");
     });
 
     const sqlSrc = fs.readFileSync(
