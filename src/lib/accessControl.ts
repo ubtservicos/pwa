@@ -27,6 +27,9 @@ export const ASSOCIATION_CATEGORIES = [
   "ambulantes",
   "diaristas",
   "coleta_seletiva",
+  "adegas",
+  "casa_reparos",
+  "esportes_bem_estar",
 ] as const;
 
 export type AssociationCategory = (typeof ASSOCIATION_CATEGORIES)[number];
@@ -43,7 +46,10 @@ export type AdminGroupId =
   | "mototaxi"
   | "carros"
   | "ambulantes"
-  | "coleta_seletiva";
+  | "coleta_seletiva"
+  | "adegas"
+  | "casa_reparos"
+  | "esportes_bem_estar";
 
 export interface AssociationMembership {
   membership_id: string;
@@ -111,6 +117,9 @@ export const ASSOCIATION_CATEGORY_LABELS: Record<AssociationCategory, string> = 
   ambulantes: "Ambulantes",
   diaristas: "Diaristas",
   coleta_seletiva: "Coleta Seletiva",
+  adegas: "Adegas",
+  casa_reparos: "Casa & Reparos",
+  esportes_bem_estar: "Esportes & Bem-estar",
 };
 
 export function normalizeGlobalRole(raw?: string | null): GlobalRole {
@@ -137,6 +146,20 @@ export function normalizeAssociationCategory(raw?: string | null): AssociationCa
   if (clean === "carro" || clean === "carros") return "carros";
   if (clean === "ambulante" || clean === "ambulantes") return "ambulantes";
   if (clean === "diarista" || clean === "diaristas") return "diaristas";
+  if (clean === "adega" || clean === "adegas") return "adegas";
+  if (["casa_reparos", "casa-reparos", "casa e reparos", "casa & reparos"].includes(clean)) {
+    return "casa_reparos";
+  }
+  if (
+    [
+      "esportes_bem_estar",
+      "esportes-bem-estar",
+      "esportes e bem-estar",
+      "esportes & bem-estar",
+    ].includes(clean)
+  ) {
+    return "esportes_bem_estar";
+  }
   return "mototaxi";
 }
 
@@ -164,6 +187,12 @@ export function getAssociationCategoryRoute(categoria: string): string {
       return "/admin/ambulantes/dashboard";
     case "diaristas":
       return "/admin/diaristas/dashboard";
+    case "adegas":
+      return "/admin/adegas/dashboard";
+    case "casa_reparos":
+      return "/admin/casa-reparos/dashboard";
+    case "esportes_bem_estar":
+      return "/admin/esportes-bem-estar/dashboard";
     case "mototaxi":
     default:
       return "/admin/mototaxistas/dashboard";
@@ -183,6 +212,9 @@ export function getCategoryFromAdminPath(pathname: string): AssociationCategory 
   if (pathname.startsWith("/admin/carros")) return "carros";
   if (pathname.startsWith("/admin/ambulantes")) return "ambulantes";
   if (pathname.startsWith("/admin/diaristas")) return "diaristas";
+  if (pathname.startsWith("/admin/adegas")) return "adegas";
+  if (pathname.startsWith("/admin/casa-reparos")) return "casa_reparos";
+  if (pathname.startsWith("/admin/esportes-bem-estar")) return "esportes_bem_estar";
   return null;
 }
 
@@ -348,7 +380,10 @@ export function canSeeAdminGroup(
     case "mototaxi":
     case "carros":
     case "ambulantes":
-    case "coleta_seletiva": {
+    case "coleta_seletiva":
+    case "adegas":
+    case "casa_reparos":
+    case "esportes_bem_estar": {
       if (r === "super_admin" || r === "admin" || r === "operator") return true;
       return ctx.memberships.some((m) => m.categoria === groupId && m.role !== "prestador");
     }

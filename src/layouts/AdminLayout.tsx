@@ -38,6 +38,9 @@ import {
   ShoppingBag,
   Utensils,
   ClipboardCheck,
+  Wine,
+  Wrench,
+  Dumbbell,
 } from "lucide-react";
 import { AdminToastProvider } from "@/components/admin/AdminToast";
 import { supabase } from "@/lib/supabase";
@@ -93,6 +96,21 @@ export const AMBULANTES_NAV_ITEMS = [
   { icon: Utensils, label: "Produtos & Catálogo", path: "/admin/ambulantes/produtos" },
   { icon: Building2, label: "Associação", path: "/admin/ambulantes/associacao" },
   { icon: Users, label: "Colaboradores", path: "/admin/ambulantes/colaboradores" },
+];
+
+export const ADEGAS_NAV_ITEMS = [
+  { icon: LayoutDashboard, label: "Dashboard", path: "/admin/adegas/dashboard" },
+  { icon: Users, label: "Colaboradores", path: "/admin/adegas/colaboradores" },
+];
+
+export const CASA_REPAROS_NAV_ITEMS = [
+  { icon: LayoutDashboard, label: "Dashboard", path: "/admin/casa-reparos/dashboard" },
+  { icon: Users, label: "Colaboradores", path: "/admin/casa-reparos/colaboradores" },
+];
+
+export const ESPORTES_BEM_ESTAR_NAV_ITEMS = [
+  { icon: LayoutDashboard, label: "Dashboard", path: "/admin/esportes-bem-estar/dashboard" },
+  { icon: Users, label: "Colaboradores", path: "/admin/esportes-bem-estar/colaboradores" },
 ];
 
 export const NAV_ITEMS = [
@@ -195,6 +213,18 @@ const sectionTitle = (path: string) => {
     const match = COCO_NAV_ITEMS.find((n) => n.path === path);
     return match ? `Coleta Seletiva › ${match.label}` : "Coleta Seletiva";
   }
+  if (path.startsWith("/admin/adegas")) {
+    const match = ADEGAS_NAV_ITEMS.find((n) => n.path === path);
+    return match ? `Adegas › ${match.label}` : "Adegas";
+  }
+  if (path.startsWith("/admin/casa-reparos")) {
+    const match = CASA_REPAROS_NAV_ITEMS.find((n) => n.path === path);
+    return match ? `Casa & Reparos › ${match.label}` : "Casa & Reparos";
+  }
+  if (path.startsWith("/admin/esportes-bem-estar")) {
+    const match = ESPORTES_BEM_ESTAR_NAV_ITEMS.find((n) => n.path === path);
+    return match ? `Esportes & Bem-estar › ${match.label}` : "Esportes & Bem-estar";
+  }
   const all = [
     ...NAV_ITEMS,
     ...COCO_NAV_ITEMS,
@@ -202,6 +232,9 @@ const sectionTitle = (path: string) => {
     ...MOTOTAXI_NAV_ITEMS,
     ...CARROS_NAV_ITEMS,
     ...AMBULANTES_NAV_ITEMS,
+    ...ADEGAS_NAV_ITEMS,
+    ...CASA_REPAROS_NAV_ITEMS,
+    ...ESPORTES_BEM_ESTAR_NAV_ITEMS,
   ];
   return all.find((n) => n.path === path)?.label ?? "Painel";
 };
@@ -249,7 +282,15 @@ const Sidebar = ({
   };
 
   const filterCategoryGroup = (
-    groupId: "diaristas" | "mototaxi" | "carros" | "ambulantes" | "coleta_seletiva",
+    groupId:
+      | "diaristas"
+      | "mototaxi"
+      | "carros"
+      | "ambulantes"
+      | "coleta_seletiva"
+      | "adegas"
+      | "casa_reparos"
+      | "esportes_bem_estar",
     items: { icon: any; label: string; path: string }[],
     verticalFlag?: "diaristas" | "carros" | "ambulantes" | "coco_cia",
   ) => {
@@ -271,6 +312,9 @@ const Sidebar = ({
   const carrosItems = filterCategoryGroup("carros", CARROS_NAV_ITEMS, "carros");
   const ambulantesItems = filterCategoryGroup("ambulantes", AMBULANTES_NAV_ITEMS, "ambulantes");
   const coletaItems = filterCategoryGroup("coleta_seletiva", COCO_NAV_ITEMS, "coco_cia");
+  const adegasItems = filterCategoryGroup("adegas", ADEGAS_NAV_ITEMS);
+  const casaReparosItems = filterCategoryGroup("casa_reparos", CASA_REPAROS_NAV_ITEMS);
+  const esportesItems = filterCategoryGroup("esportes_bem_estar", ESPORTES_BEM_ESTAR_NAV_ITEMS);
 
   // Todos os grupos do menu lateral iniciam 100% recolhidos de primeira (o usuário expande ao clicar)
   const [expanded, setExpanded] = useState<Record<AdminGroupId, boolean>>({
@@ -286,6 +330,9 @@ const Sidebar = ({
     carros: false,
     ambulantes: false,
     coleta_seletiva: false,
+    adegas: false,
+    casa_reparos: false,
+    esportes_bem_estar: false,
   });
 
   const toggleCategory = (id: AdminGroupId) => {
@@ -297,6 +344,7 @@ const Sidebar = ({
     title: string,
     Icon: any,
     items: { icon: any; label: string; path: string }[],
+    badge?: string,
   ) => {
     if (items.length === 0) return null;
     const isExpanded = expanded[id];
@@ -328,9 +376,29 @@ const Sidebar = ({
             transition: "background 150ms",
           }}
         >
-          <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-            <Icon size={16} color="rgba(255,255,255,0.50)" />
-            <span style={{ fontSize: 13 }}>{title}</span>
+          <div style={{ display: "flex", alignItems: "center", gap: 8, minWidth: 0 }}>
+            <Icon size={16} color="rgba(255,255,255,0.50)" style={{ flexShrink: 0 }} />
+            <span style={{ fontSize: 13, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+              {title}
+            </span>
+            {badge && (
+              <span
+                data-testid={`admin-nav-badge-${id}`}
+                style={{
+                  fontSize: 9,
+                  fontWeight: 700,
+                  padding: "1px 6px",
+                  borderRadius: 999,
+                  background: "rgba(245,158,11,0.14)",
+                  border: "1px solid rgba(245,158,11,0.35)",
+                  color: "#FCD34D",
+                  whiteSpace: "nowrap",
+                  flexShrink: 0,
+                }}
+              >
+                {badge}
+              </span>
+            )}
           </div>
           <span
             style={{
@@ -431,6 +499,9 @@ const Sidebar = ({
         {renderCategory("carros", "Carros", Car, carrosItems)}
         {renderCategory("ambulantes", "Ambulantes", ShoppingBag, ambulantesItems)}
         {renderCategory("coleta_seletiva", "Coleta Seletiva", Recycle, coletaItems)}
+        {renderCategory("adegas", "Adegas", Wine, adegasItems, "Em breve")}
+        {renderCategory("casa_reparos", "Casa & Reparos", Wrench, casaReparosItems, "Em breve")}
+        {renderCategory("esportes_bem_estar", "Esportes & Bem-estar", Dumbbell, esportesItems, "Em breve")}
         {renderCategory("wiki", "Wiki", BookOpen, wikiItems)}
       </nav>
 

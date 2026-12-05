@@ -101,6 +101,7 @@ import AdminCarrosAssociacaoPage from "./pages/admin/AdminCarrosAssociacaoPage.t
 import AdminAmbulantesDashboardPage from "./pages/admin/AdminAmbulantesDashboardPage.tsx";
 import AdminAmbulantesProdutosPage from "./pages/admin/AdminAmbulantesProdutosPage.tsx";
 import AdminAmbulantesAssociacaoPage from "./pages/admin/AdminAmbulantesAssociacaoPage.tsx";
+import AdminVerticalScaffoldDashboardPage from "./pages/admin/AdminVerticalScaffoldDashboardPage.tsx";
 import AdminSorteioTrabPage from "./pages/admin/AdminSorteioTrabPage.tsx";
 import AdminSorteioConsPage from "./pages/admin/AdminSorteioConsPage.tsx";
 import AdminPaymentsPage from "./pages/admin/AdminPaymentsPage.tsx";
@@ -148,7 +149,14 @@ const adminGuard = (
   el: React.ReactNode,
   allowedRoles?: string[],
   permission?: string,
-  associationCategory?: "mototaxi" | "carro" | "ambulante" | "diarista",
+  associationCategory?:
+    | "mototaxi"
+    | "carro"
+    | "ambulante"
+    | "diarista"
+    | "adegas"
+    | "casa_reparos"
+    | "esportes_bem_estar",
 ) => (
   <AdminRoute
     allowedRoles={allowedRoles}
@@ -337,6 +345,15 @@ const App = () => (
               <Route path="/admin/ambulantes/cardapios" element={adminGuard(<AdminAmbulantesProdutosPage />, ["operator", "admin", "super_admin", "superadmin", "associacao", "associacao_lider"], undefined, "ambulante")} />
               <Route path="/admin/ambulantes/associacao" element={adminGuard(<AdminAmbulantesAssociacaoPage />, ["operator", "admin", "super_admin", "superadmin", "associacao", "associacao_lider"], undefined, "ambulante")} />
               <Route path="/admin/ambulantes/colaboradores" element={adminGuard(<AssociationCollaboratorsPanel categoria="ambulantes" title="Colaboradores — Associação de Ambulantes" />, ["operator", "admin", "super_admin", "superadmin", "associacao", "associacao_lider"], undefined, "ambulante")} />
+              <Route path="/admin/adegas" element={<Navigate to="/admin/adegas/dashboard" replace />} />
+              <Route path="/admin/adegas/dashboard" element={adminGuard(<AdminVerticalScaffoldDashboardPage categoria="adegas" title="Adegas" subtitle="Estrutura operacional e gestão de prestadores da vertical Adegas em Ubatuba." providerTable="prestador_adega" collaboratorsPath="/admin/adegas/colaboradores" />, ["operator", "admin", "super_admin", "superadmin", "associacao", "associacao_lider"], undefined, "adegas")} />
+              <Route path="/admin/adegas/colaboradores" element={adminGuard(<AssociationCollaboratorsPanel categoria="adegas" title="Colaboradores — Adegas" />, ["operator", "admin", "super_admin", "superadmin", "associacao", "associacao_lider"], undefined, "adegas")} />
+              <Route path="/admin/casa-reparos" element={<Navigate to="/admin/casa-reparos/dashboard" replace />} />
+              <Route path="/admin/casa-reparos/dashboard" element={adminGuard(<AdminVerticalScaffoldDashboardPage categoria="casa_reparos" title="Casa & Reparos" subtitle="Estrutura operacional e gestão de prestadores da vertical Casa & Reparos em Ubatuba." providerTable="prestador_casa_reparos" collaboratorsPath="/admin/casa-reparos/colaboradores" />, ["operator", "admin", "super_admin", "superadmin", "associacao", "associacao_lider"], undefined, "casa_reparos")} />
+              <Route path="/admin/casa-reparos/colaboradores" element={adminGuard(<AssociationCollaboratorsPanel categoria="casa_reparos" title="Colaboradores — Casa & Reparos" />, ["operator", "admin", "super_admin", "superadmin", "associacao", "associacao_lider"], undefined, "casa_reparos")} />
+              <Route path="/admin/esportes-bem-estar" element={<Navigate to="/admin/esportes-bem-estar/dashboard" replace />} />
+              <Route path="/admin/esportes-bem-estar/dashboard" element={adminGuard(<AdminVerticalScaffoldDashboardPage categoria="esportes_bem_estar" title="Esportes & Bem-estar" subtitle="Estrutura operacional e gestão de prestadores da vertical Esportes & Bem-estar em Ubatuba." providerTable="prestador_esportes_bem_estar" collaboratorsPath="/admin/esportes-bem-estar/colaboradores" />, ["operator", "admin", "super_admin", "superadmin", "associacao", "associacao_lider"], undefined, "esportes_bem_estar")} />
+              <Route path="/admin/esportes-bem-estar/colaboradores" element={adminGuard(<AssociationCollaboratorsPanel categoria="esportes_bem_estar" title="Colaboradores — Esportes & Bem-estar" />, ["operator", "admin", "super_admin", "superadmin", "associacao", "associacao_lider"], undefined, "esportes_bem_estar")} />
               <Route path="/admin/associacao/dashboard" element={<LegacyAssociacaoRedirect />} />
               <Route path="/admin/mensageria" element={adminGuard(<AdminMensageriaPage />, ["admin", "super_admin", "superadmin"])} />
               <Route path="/app/admin/aprovacoes" element={adminGuard(<AdminAprovacoesPage />, ["admin", "super_admin"])} />

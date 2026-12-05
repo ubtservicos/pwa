@@ -20,7 +20,18 @@ interface AdminRouteProps {
   children: React.ReactNode;
   allowedRoles?: string[];
   permission?: string;
-  associationCategory?: "mototaxi" | "carro" | "carros" | "ambulante" | "ambulantes" | "diarista" | "diaristas" | "coleta_seletiva";
+  associationCategory?:
+    | "mototaxi"
+    | "carro"
+    | "carros"
+    | "ambulante"
+    | "ambulantes"
+    | "diarista"
+    | "diaristas"
+    | "coleta_seletiva"
+    | "adegas"
+    | "casa_reparos"
+    | "esportes_bem_estar";
 }
 
 export const AdminRoute = ({
