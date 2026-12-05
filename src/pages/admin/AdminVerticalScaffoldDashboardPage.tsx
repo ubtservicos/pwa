@@ -11,6 +11,7 @@ import {
   Users,
   Wine,
   Wrench,
+  Pizza,
   ArrowRight,
   Lock,
 } from "lucide-react";
@@ -18,9 +19,10 @@ import { supabase } from "@/lib/supabase";
 import { useAssociationPermissions } from "@/hooks/useAssociationPermissions";
 import type { AssociationCategory } from "@/lib/accessControl";
 
-export type NewVerticalCategory = "adegas" | "casa_reparos" | "esportes_bem_estar";
+export type NewVerticalCategory = "adegas" | "pizzas" | "casa_reparos" | "esportes_bem_estar";
 export type NewVerticalProviderTable =
   | "prestador_adega"
+  | "prestador_pizza"
   | "prestador_casa_reparos"
   | "prestador_esportes_bem_estar";
 
@@ -31,7 +33,7 @@ export interface AdminVerticalScaffoldDashboardProps {
   providerTable: NewVerticalProviderTable;
   collaboratorsPath: string;
   isLiveInApp?: boolean;
-  ordersTable?: "adega_pedidos";
+  ordersTable?: "adega_pedidos" | "pizza_pedidos";
 }
 
 interface VerticalKpis {
@@ -54,6 +56,7 @@ const INITIAL_KPIS: VerticalKpis = {
 
 function getCategoryIcon(categoria: NewVerticalCategory) {
   if (categoria === "adegas") return Wine;
+  if (categoria === "pizzas") return Pizza;
   if (categoria === "casa_reparos") return Wrench;
   return Dumbbell;
 }

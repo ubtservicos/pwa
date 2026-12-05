@@ -347,9 +347,10 @@ export function ProviderKycDossierView({
           p_tipo_estrutura_outro: tipoEstrutura === "outro" ? tipoEstruturaOutro.trim() : null,
         });
         if (error) throw error;
-      } else if (categoria === "adegas") {
+      } else if (categoria === "adegas" || categoria === "pizzas") {
+        const physicalTable = categoria === "pizzas" ? "prestador_pizza" : "prestador_adega";
         const { error } = await supabase
-          .from("prestador_adega")
+          .from(physicalTable)
           .update({
             doc_tipo: docTipo,
             cep: cep.trim(),
@@ -806,7 +807,7 @@ export function ProviderKycDossierView({
               </>
             )}
 
-            {categoria === "adegas" && (
+            {(categoria === "adegas" || categoria === "pizzas") && (
               <>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <label className="block space-y-1">

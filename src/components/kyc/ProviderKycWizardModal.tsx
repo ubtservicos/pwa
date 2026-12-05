@@ -42,7 +42,8 @@ export type KycCategoryKey =
   | "beleza"
   | "esportes_bem_estar"
   | "casa_reparos"
-  | "adegas";
+  | "adegas"
+  | "pizzas";
 
 export type DocTipoKey = "rg" | "cnh" | "passaporte" | "rne";
 
@@ -61,6 +62,7 @@ export const KYC_CATEGORY_LABELS: Record<KycCategoryKey, string> = {
   esportes_bem_estar: "Esportes & Bem-estar",
   casa_reparos: "Casa & Reparos",
   adegas: "Adegas",
+  pizzas: "Pizzas",
 };
 
 const COMMON_STEPS: KycWizardStepMeta[] = [
@@ -86,7 +88,7 @@ export function getKycWizardSteps(category: KycCategoryKey): KycWizardStepMeta[]
       { id: "amb_structure", title: "Estrutura", shortTitle: "Estrutura" },
     ];
   }
-  if (category === "adegas") {
+  if (category === "adegas" || category === "pizzas") {
     return [
       ...COMMON_STEPS,
       { id: "id_docs", title: "Documentos Pessoais", shortTitle: "Docs Pessoais" },
@@ -749,8 +751,9 @@ export function ProviderKycWizardModal({
           { onConflict: "user_id" },
         );
         if (error) throw error;
-      } else if (category === "adegas") {
-        const { error } = await supabase.from("prestador_adega").upsert(
+      } else if (category === "adegas" || category === "pizzas") {
+        const physicalTable = category === "pizzas" ? "prestador_pizza" : "prestador_adega";
+        const { error } = await supabase.from(physicalTable).upsert(
           {
             user_id: uid,
             nome_fantasia: fullName.trim(),

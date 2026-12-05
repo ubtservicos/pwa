@@ -3,6 +3,7 @@ import {
   Bike,
   Car,
   Dumbbell,
+  Pizza,
   Scissors,
   ShoppingBag,
   Sparkles,
@@ -37,6 +38,7 @@ export const CONFIG_CATEGORY_META: Record<
     table: "prestador_esportes_bem_estar",
   },
   mototaxi: { label: "Mototaxi", Icon: Bike, table: "prestador_mototaxi" },
+  pizzas: { label: "Pizzas", Icon: Pizza, table: "prestador_pizza" },
 };
 
 export function formatConfigKycStatus(status?: string | null): string {

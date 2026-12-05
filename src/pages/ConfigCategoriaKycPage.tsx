@@ -24,6 +24,7 @@ function normalizeRouteCategory(raw?: string): KycCategoryKey {
   if (c === "esportes_bem_estar") return "esportes_bem_estar";
   if (c === "casa_reparos") return "casa_reparos";
   if (c === "adegas" || c === "adega") return "adegas";
+  if (c === "pizzas" || c === "pizza" || c === "pizzarias" || c === "pizzaria") return "pizzas";
   return "mototaxi";
 }
 

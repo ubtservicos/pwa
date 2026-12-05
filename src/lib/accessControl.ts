@@ -28,6 +28,7 @@ export const ASSOCIATION_CATEGORIES = [
   "diaristas",
   "coleta_seletiva",
   "adegas",
+  "pizzas",
   "casa_reparos",
   "esportes_bem_estar",
 ] as const;
@@ -48,6 +49,7 @@ export type AdminGroupId =
   | "ambulantes"
   | "coleta_seletiva"
   | "adegas"
+  | "pizzas"
   | "casa_reparos"
   | "esportes_bem_estar";
 
@@ -118,6 +120,7 @@ export const ASSOCIATION_CATEGORY_LABELS: Record<AssociationCategory, string> = 
   diaristas: "Diaristas",
   coleta_seletiva: "Coleta Seletiva",
   adegas: "Adegas",
+  pizzas: "Pizzas",
   casa_reparos: "Casa & Reparos",
   esportes_bem_estar: "Esportes & Bem-estar",
 };
@@ -147,6 +150,7 @@ export function normalizeAssociationCategory(raw?: string | null): AssociationCa
   if (clean === "ambulante" || clean === "ambulantes") return "ambulantes";
   if (clean === "diarista" || clean === "diaristas") return "diaristas";
   if (clean === "adega" || clean === "adegas") return "adegas";
+  if (["pizza", "pizzas", "pizzaria", "pizzarias"].includes(clean)) return "pizzas";
   if (["casa_reparos", "casa-reparos", "casa e reparos", "casa & reparos"].includes(clean)) {
     return "casa_reparos";
   }
@@ -189,6 +193,8 @@ export function getAssociationCategoryRoute(categoria: string): string {
       return "/admin/diaristas/dashboard";
     case "adegas":
       return "/admin/adegas/dashboard";
+    case "pizzas":
+      return "/admin/pizzas/dashboard";
     case "casa_reparos":
       return "/admin/casa-reparos/dashboard";
     case "esportes_bem_estar":
@@ -213,6 +219,7 @@ export function getCategoryFromAdminPath(pathname: string): AssociationCategory 
   if (pathname.startsWith("/admin/ambulantes")) return "ambulantes";
   if (pathname.startsWith("/admin/diaristas")) return "diaristas";
   if (pathname.startsWith("/admin/adegas")) return "adegas";
+  if (pathname.startsWith("/admin/pizzas")) return "pizzas";
   if (pathname.startsWith("/admin/casa-reparos")) return "casa_reparos";
   if (pathname.startsWith("/admin/esportes-bem-estar")) return "esportes_bem_estar";
   return null;
@@ -382,6 +389,7 @@ export function canSeeAdminGroup(
     case "ambulantes":
     case "coleta_seletiva":
     case "adegas":
+    case "pizzas":
     case "casa_reparos":
     case "esportes_bem_estar": {
       if (r === "super_admin" || r === "admin" || r === "operator") return true;

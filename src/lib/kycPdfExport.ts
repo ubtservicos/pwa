@@ -85,7 +85,7 @@ export function getCategoryDossierAttachments(
       },
     ];
   }
-  if (categoria === "adegas") {
+  if (categoria === "adegas" || categoria === "pizzas") {
     return [
       { key: "doc_frente_url", label: "Documento Pessoal — Frente", url: cat.doc_frente_url || null },
       { key: "doc_verso_url", label: "Documento Pessoal — Verso", url: cat.doc_verso_url || null },
@@ -167,7 +167,7 @@ export function getCategoryDossierFields(
       { label: "Tipo de Estrutura", value: estruturaFinal },
     ];
   }
-  if (categoria === "adegas") {
+  if (categoria === "adegas" || categoria === "pizzas") {
     const endereco = [cat.rua, cat.numero, cat.bairro, cat.cidade, cat.estado, cat.cep]
       .filter(Boolean)
       .join(", ");

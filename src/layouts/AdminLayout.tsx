@@ -41,6 +41,7 @@ import {
   Wine,
   Wrench,
   Dumbbell,
+  Pizza,
 } from "lucide-react";
 import { AdminToastProvider } from "@/components/admin/AdminToast";
 import { supabase } from "@/lib/supabase";
@@ -102,6 +103,12 @@ export const ADEGAS_NAV_ITEMS = [
   { icon: LayoutDashboard, label: "Dashboard", path: "/admin/adegas/dashboard" },
   { icon: Utensils, label: "Produtos & Cardápio", path: "/admin/adegas/produtos" },
   { icon: Users, label: "Colaboradores", path: "/admin/adegas/colaboradores" },
+];
+
+export const PIZZAS_NAV_ITEMS = [
+  { icon: LayoutDashboard, label: "Dashboard", path: "/admin/pizzas/dashboard" },
+  { icon: Utensils, label: "Produtos & Cardápio", path: "/admin/pizzas/produtos" },
+  { icon: Users, label: "Colaboradores", path: "/admin/pizzas/colaboradores" },
 ];
 
 export const CASA_REPAROS_NAV_ITEMS = [
@@ -218,6 +225,10 @@ const sectionTitle = (path: string) => {
     const match = ADEGAS_NAV_ITEMS.find((n) => n.path === path);
     return match ? `Adegas › ${match.label}` : "Adegas";
   }
+  if (path.startsWith("/admin/pizzas")) {
+    const match = PIZZAS_NAV_ITEMS.find((n) => n.path === path);
+    return match ? `Pizzas › ${match.label}` : "Pizzas";
+  }
   if (path.startsWith("/admin/casa-reparos")) {
     const match = CASA_REPAROS_NAV_ITEMS.find((n) => n.path === path);
     return match ? `Casa & Reparos › ${match.label}` : "Casa & Reparos";
@@ -234,6 +245,7 @@ const sectionTitle = (path: string) => {
     ...CARROS_NAV_ITEMS,
     ...AMBULANTES_NAV_ITEMS,
     ...ADEGAS_NAV_ITEMS,
+    ...PIZZAS_NAV_ITEMS,
     ...CASA_REPAROS_NAV_ITEMS,
     ...ESPORTES_BEM_ESTAR_NAV_ITEMS,
   ];
@@ -290,6 +302,7 @@ const Sidebar = ({
       | "ambulantes"
       | "coleta_seletiva"
       | "adegas"
+      | "pizzas"
       | "casa_reparos"
       | "esportes_bem_estar",
     items: { icon: any; label: string; path: string }[],
@@ -314,6 +327,7 @@ const Sidebar = ({
   const ambulantesItems = filterCategoryGroup("ambulantes", AMBULANTES_NAV_ITEMS, "ambulantes");
   const coletaItems = filterCategoryGroup("coleta_seletiva", COCO_NAV_ITEMS, "coco_cia");
   const adegasItems = filterCategoryGroup("adegas", ADEGAS_NAV_ITEMS);
+  const pizzasItems = filterCategoryGroup("pizzas", PIZZAS_NAV_ITEMS);
   const casaReparosItems = filterCategoryGroup("casa_reparos", CASA_REPAROS_NAV_ITEMS);
   const esportesItems = filterCategoryGroup("esportes_bem_estar", ESPORTES_BEM_ESTAR_NAV_ITEMS);
 
@@ -332,6 +346,7 @@ const Sidebar = ({
     ambulantes: false,
     coleta_seletiva: false,
     adegas: false,
+    pizzas: false,
     casa_reparos: false,
     esportes_bem_estar: false,
   });
@@ -501,6 +516,7 @@ const Sidebar = ({
         {renderCategory("ambulantes", "Ambulantes", ShoppingBag, ambulantesItems)}
         {renderCategory("coleta_seletiva", "Coleta Seletiva", Recycle, coletaItems)}
         {renderCategory("adegas", "Adegas", Wine, adegasItems)}
+        {renderCategory("pizzas", "Pizzas", Pizza, pizzasItems, "Em breve")}
         {renderCategory("casa_reparos", "Casa & Reparos", Wrench, casaReparosItems, "Em breve")}
         {renderCategory("esportes_bem_estar", "Esportes & Bem-estar", Dumbbell, esportesItems, "Em breve")}
         {renderCategory("wiki", "Wiki", BookOpen, wikiItems)}

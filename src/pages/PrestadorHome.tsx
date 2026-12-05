@@ -1031,6 +1031,7 @@ const PrestadorHome = () => {
               esportes_bem_estar: "/app/prestador/home",
               casa_reparos: "/app/prestador/home",
               adegas: "/app/prestador/home",
+              pizzas: "/app/prestador/home",
             };
             navigate(destMap[completedCat] || "/app/prestador/home");
           }}
