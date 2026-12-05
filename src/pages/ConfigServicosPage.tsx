@@ -11,7 +11,7 @@ import BottomSheet from "@/components/settings/BottomSheet";
 import Toast from "@/components/auth/Toast";
 import { useSimpleToast } from "@/hooks/useToast2";
 import { supabase } from "@/lib/supabase";
-import { isVerticalEnabled } from "@/config/verticalFlags";
+import { isVerticalEnabled, sortVerticalItems } from "@/config/verticalFlags";
 
 const FUTURE = [
   { key: "adegas", label: "Adegas", icon: Wine },
@@ -134,9 +134,20 @@ const ConfigServicosPage = () => {
     }
   };
 
+  const ambulantesEnabled = isVerticalEnabled("ambulantes");
+  const carrosEnabled = isVerticalEnabled("carros");
+  const diaristasEnabled = isVerticalEnabled("diaristas");
+
+  const comingSoonItems = sortVerticalItems([
+    ...(!ambulantesEnabled ? [{ key: "ambulantes", label: "Ambulantes", icon: ShoppingBag, available: false }] : []),
+    ...(!carrosEnabled ? [{ key: "carros", label: "Carros", icon: Car, available: false }] : []),
+    ...(!diaristasEnabled ? [{ key: "diaristas", label: "Diaristas", icon: Sparkles, available: false }] : []),
+    ...FUTURE.map((item) => ({ ...item, available: false })),
+  ]);
+
   return (
     <div style={{ background: t.bg, minHeight: "100svh" }}>
-      <div style={{ padding: "8px 24px 80px" }}>
+      <div className="px-6 pt-2 pb-32 pb-[calc(8rem+env(safe-area-inset-bottom))]">
         <PageHeader title="Serviços que Presto" onBack={() => navigate("/app/config")} />
 
         <div
@@ -157,159 +168,175 @@ const ConfigServicosPage = () => {
           </p>
         </div>
 
-        <SettingsGroup>
-          <SettingsToggle
-            icon={Bike}
-            label="Mototaxi"
-            subtitle={motoActive ? "Ativo · KYC aprovado ✓" : "Toque para configurar"}
-            value={motoActive}
-            onChange={handleMotoToggle}
-            isLast={!motoActive}
-          />
-          {motoActive && (
-            <SettingsRow
-              icon={Settings}
-              label="Configurar Veículo e CNH"
-              subtitle="Editar placa, sexo e modalidade"
-              onClick={() => navigate("/app/prestador/mototaxi/onboarding")}
-              isLast={true}
-            />
+        {/* 1º bloco: Serviços Ativos em ordem alfabética (A → Z): Ambulantes, Carros, Diaristas (HML), Mototaxi */}
+        <div data-testid="config-servicos-list">
+          {ambulantesEnabled && (
+            <div data-testid="config-servico-item-ambulantes" data-coming-soon="false">
+              <SettingsGroup>
+                <SettingsRow
+                  icon={ShoppingBag}
+                  label="Ambulantes"
+                  subtitle={
+                    user.ambulanteKycStatus === "approved"
+                      ? "KYC aprovado · Documentação e selos"
+                      : user.ambulanteKycStatus === "pending"
+                        ? "Documentação em análise ⏳"
+                        : "Enviar KYC, alvará e selos de praia"
+                  }
+                  onClick={() =>
+                    navigate(
+                      user.ambulanteKycStatus === "pending"
+                        ? "/app/prestador/ambulantes/kyc-pending"
+                        : "/app/prestador/ambulantes/onboarding",
+                    )
+                  }
+                />
+                {user.ambulanteKycStatus === "approved" && (
+                  <SettingsRow
+                    icon={Truck}
+                    label="Taxa de Entrega Individual"
+                    subtitle={
+                      Number(user.ambulanteDeliveryFee || 0) <= 0
+                        ? "Entrega grátis (R$ 0,00) · Toque para editar"
+                        : `R$ ${Number(user.ambulanteDeliveryFee || 0).toFixed(2).replace(".", ",")} por entrega · Toque para editar`
+                    }
+                    onClick={() => setShowFeeModal(true)}
+                  />
+                )}
+                <SettingsRow
+                  icon={ShoppingBag}
+                  label="Cardápio & Estoque Diário"
+                  subtitle="Definir quantidades do carrinho na praia"
+                  onClick={() => navigate("/app/prestador/ambulantes/cardapio")}
+                  isLast
+                />
+              </SettingsGroup>
+            </div>
           )}
-        </SettingsGroup>
 
-        {isVerticalEnabled("carros") && (
-          <SettingsGroup>
-            <SettingsToggle
-              icon={Car}
-              label="Carros"
-              subtitle={
-                carroActive
-                  ? "Ativo · KYC aprovado ✓"
-                  : user.carroKycStatus === "pending"
-                    ? "Documentação em análise"
-                    : "Toque para configurar"
-              }
-              value={carroActive}
-              onChange={handleCarroToggle}
-              isLast={!carroActive && user.carroKycStatus !== "pending"}
-            />
-            {(carroActive || user.carroKycStatus === "pending") && (
-              <SettingsRow
-                icon={Settings}
-                label="Configurar Carro e CNH"
-                subtitle="Editar placa, modelo, atributos e documentos"
-                onClick={() => navigate("/app/prestador/carros/onboarding")}
-                isLast={true}
-              />
-            )}
-          </SettingsGroup>
-        )}
+          {carrosEnabled && (
+            <div data-testid="config-servico-item-carros" data-coming-soon="false">
+              <SettingsGroup>
+                <SettingsToggle
+                  icon={Car}
+                  label="Carros"
+                  subtitle={
+                    carroActive
+                      ? "Ativo · KYC aprovado ✓"
+                      : user.carroKycStatus === "pending"
+                        ? "Documentação em análise"
+                        : "Toque para configurar"
+                  }
+                  value={carroActive}
+                  onChange={handleCarroToggle}
+                  isLast={!carroActive && user.carroKycStatus !== "pending"}
+                />
+                {(carroActive || user.carroKycStatus === "pending") && (
+                  <SettingsRow
+                    icon={Settings}
+                    label="Configurar Carro e CNH"
+                    subtitle="Editar placa, modelo, atributos e documentos"
+                    onClick={() => navigate("/app/prestador/carros/onboarding")}
+                    isLast={true}
+                  />
+                )}
+              </SettingsGroup>
+            </div>
+          )}
 
-        {isVerticalEnabled("ambulantes") && (
-          <SettingsGroup>
-            <SettingsRow
-              icon={ShoppingBag}
-              label="Ambulantes"
-              subtitle={
-                user.ambulanteKycStatus === "approved"
-                  ? "KYC aprovado · Documentação e selos"
-                  : user.ambulanteKycStatus === "pending"
-                    ? "Documentação em análise ⏳"
-                    : "Enviar KYC, alvará e selos de praia"
-              }
-              onClick={() =>
-                navigate(
-                  user.ambulanteKycStatus === "pending"
-                    ? "/app/prestador/ambulantes/kyc-pending"
-                    : "/app/prestador/ambulantes/onboarding",
-                )
-              }
-            />
-            {user.ambulanteKycStatus === "approved" && (
-              <SettingsRow
-                icon={Truck}
-                label="Taxa de Entrega Individual"
-                subtitle={
-                  Number(user.ambulanteDeliveryFee || 0) <= 0
-                    ? "Entrega grátis (R$ 0,00) · Toque para editar"
-                    : `R$ ${Number(user.ambulanteDeliveryFee || 0).toFixed(2).replace(".", ",")} por entrega · Toque para editar`
-                }
-                onClick={() => setShowFeeModal(true)}
-              />
-            )}
-            <SettingsRow
-              icon={ShoppingBag}
-              label="Cardápio & Estoque Diário"
-              subtitle="Definir quantidades do carrinho na praia"
-              onClick={() => navigate("/app/prestador/ambulantes/cardapio")}
-              isLast
-            />
-          </SettingsGroup>
-        )}
+          {diaristasEnabled && (
+            <div data-testid="config-servico-item-diaristas" data-coming-soon="false">
+              <SettingsGroup>
+                <SettingsRow
+                  icon={Sparkles}
+                  label="Diaristas"
+                  subtitle={
+                    user.diaristaKycStatus === "approved"
+                      ? "KYC aprovado · Agenda de serviços de limpeza"
+                      : user.diaristaKycStatus === "pending"
+                        ? "Documentação em análise ⏳"
+                        : "Enviar KYC, valores e agenda"
+                  }
+                  onClick={() =>
+                    navigate(
+                      user.diaristaKycStatus === "approved"
+                        ? "/app/prestador/diaristas/agenda"
+                        : user.diaristaKycStatus === "pending"
+                          ? "/app/prestador/diaristas/kyc-pending"
+                          : "/app/prestador/diaristas/onboarding",
+                    )
+                  }
+                  isLast={false}
+                />
+                <SettingsRow
+                  icon={Settings}
+                  label="Configurar KYC, Valores e Kit"
+                  subtitle="Ajuste seus documentos, selos, preços por m² e disponibilidade"
+                  onClick={() => navigate("/app/prestador/diaristas/onboarding")}
+                  isLast={true}
+                />
+              </SettingsGroup>
+            </div>
+          )}
 
-        {isVerticalEnabled("diaristas") && (
-          <SettingsGroup>
-            <SettingsRow
-              icon={Sparkles}
-              label="Diaristas"
-              subtitle={
-                user.diaristaKycStatus === "approved"
-                  ? "KYC aprovado · Agenda de serviços de limpeza"
-                  : user.diaristaKycStatus === "pending"
-                    ? "Documentação em análise ⏳"
-                    : "Enviar KYC, valores e agenda"
-              }
-              onClick={() =>
-                navigate(
-                  user.diaristaKycStatus === "approved"
-                    ? "/app/prestador/diaristas/agenda"
-                    : user.diaristaKycStatus === "pending"
-                      ? "/app/prestador/diaristas/kyc-pending"
-                      : "/app/prestador/diaristas/onboarding",
-                )
-              }
-              isLast={false}
-            />
-            <SettingsRow
-              icon={Settings}
-              label="Configurar KYC, Valores e Kit"
-              subtitle="Ajuste seus documentos, selos, preços por m² e disponibilidade"
-              onClick={() => navigate("/app/prestador/diaristas/onboarding")}
-              isLast={true}
-            />
-          </SettingsGroup>
-        )}
-
-        {[...FUTURE]
-          .sort((a, b) => a.label.localeCompare(b.label, "pt-BR", { sensitivity: "base" }))
-          .map(({ key, label, icon: Icon }) => (
-          <div key={key} style={{ opacity: 0.5, pointerEvents: "none" }}>
+          <div data-testid="config-servico-item-mototaxi" data-coming-soon="false">
             <SettingsGroup>
-              <SettingsRow
-                icon={Icon}
-                label={label}
-                subtitle="Em breve"
-                onClick={() => {}}
-                rightElement={
-                  <span
-                    style={{
-                      fontFamily: "DM Sans",
-                      fontSize: 10,
-                      fontWeight: 600,
-                      color: t.muted,
-                      background: t.border,
-                      padding: "3px 10px",
-                      borderRadius: 999,
-                    }}
-                  >
-                    Em breve
-                  </span>
-                }
-                isLast
+              <SettingsToggle
+                icon={Bike}
+                label="Mototaxi"
+                subtitle={motoActive ? "Ativo · KYC aprovado ✓" : "Toque para configurar"}
+                value={motoActive}
+                onChange={handleMotoToggle}
+                isLast={!motoActive}
               />
+              {motoActive && (
+                <SettingsRow
+                  icon={Settings}
+                  label="Configurar Veículo e CNH"
+                  subtitle="Editar placa, sexo e modalidade"
+                  onClick={() => navigate("/app/prestador/mototaxi/onboarding")}
+                  isLast={true}
+                />
+              )}
             </SettingsGroup>
           </div>
-        ))}
+
+          {/* 2º bloco: Categorias "Em breve" em ordem alfabética (A → Z) */}
+          {comingSoonItems.map(({ key, label, icon: Icon }) => (
+            <div
+              key={key}
+              data-testid={`config-servico-item-${key}`}
+              data-coming-soon="true"
+              aria-disabled="true"
+              style={{ opacity: 0.45, pointerEvents: "none", cursor: "not-allowed" }}
+            >
+              <SettingsGroup>
+                <SettingsRow
+                  icon={Icon}
+                  label={label}
+                  subtitle="Disponível em breve"
+                  onClick={() => {}}
+                  rightElement={
+                    <span
+                      style={{
+                        fontFamily: "DM Sans",
+                        fontSize: 10,
+                        fontWeight: 600,
+                        color: "rgba(255,255,255,0.65)",
+                        background: "rgba(255,255,255,0.10)",
+                        padding: "3px 10px",
+                        borderRadius: 999,
+                      }}
+                    >
+                      Em breve
+                    </span>
+                  }
+                  isLast
+                />
+              </SettingsGroup>
+            </div>
+          ))}
+        </div>
       </div>
 
       <BottomSheet open={showDesativar} onClose={() => setShowDesativar(false)}>

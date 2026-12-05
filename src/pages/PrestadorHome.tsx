@@ -1,9 +1,24 @@
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { Bike, Car, ChevronRight, Recycle, ShoppingBag, Sparkles, Wallet, MapPin, CheckCircle, AlertTriangle } from "lucide-react";
+import {
+  Bike,
+  Car,
+  ChevronRight,
+  Dumbbell,
+  Recycle,
+  Scissors,
+  ShoppingBag,
+  Sparkles,
+  Wallet,
+  Wine,
+  Wrench,
+  MapPin,
+  CheckCircle,
+  AlertTriangle,
+} from "lucide-react";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { supabase } from "@/lib/supabase";
-import { isVerticalEnabled } from "@/config/verticalFlags";
+import { isVerticalEnabled, sortVerticalItems } from "@/config/verticalFlags";
 import { getStatusRules, STATUS_THEMES } from "@/lib/statusRules";
 import GuidedOnboarding from "@/components/app/GuidedOnboarding";
 import MototaxiIncomingRideListener from "@/components/prestador/MototaxiIncomingRideListener";
@@ -440,8 +455,8 @@ const PrestadorHome = () => {
 
   return (
     <div
-      className="min-h-[100svh] overflow-y-auto text-zinc-100"
-      style={{ background: theme.bg, padding: "24px", paddingBottom: "100px" }}
+      className="min-h-dvh overflow-y-auto px-6 pt-6 pb-32 pb-[calc(8rem+env(safe-area-inset-bottom))] text-zinc-100"
+      style={{ background: theme.bg }}
     >
       <MototaxiIncomingRideListener isOnline={activeServices.mototaxi} />
       <CarroIncomingRideListener isOnline={activeServices.carro} />
@@ -571,139 +586,86 @@ const PrestadorHome = () => {
         <h2 className="font-display text-[16px] font-bold" style={{ color: theme.text, marginBottom: 12 }}>
           Meus Serviços Ativos
         </h2>
-        <div className="flex flex-col gap-3">
-          
-          {registeredServices.mototaxi && (
+        <div className="flex flex-col gap-3" data-testid="prestador-active-services-list">
+          {sortVerticalItems(
+            [
+              hasAmbulante && {
+                key: "ambulante",
+                label: "Ambulantes",
+                subtitle: "Vendas de produtos",
+                Icon: ShoppingBag,
+                to: "/app/prestador/ambulantes/online",
+                available: true,
+              },
+              hasCarro && {
+                key: "carro",
+                label: "Carros",
+                subtitle: "Corridas e Entregas de Carro",
+                Icon: Car,
+                to: "/app/prestador/carros/online",
+                available: true,
+              },
+              isVerticalEnabled("coco_cia") && registeredServices.coco && {
+                key: "coco",
+                label: "Côco & Cia",
+                subtitle: "Coleta e Reciclagem",
+                Icon: Recycle,
+                to: "/app/prestador/coco/online",
+                available: true,
+              },
+              hasDiarista && {
+                key: "diarista",
+                label: "Diaristas",
+                subtitle: "Limpeza e Faxina",
+                Icon: Sparkles,
+                to: "/app/prestador/diaristas/agenda",
+                available: true,
+              },
+              registeredServices.mototaxi && {
+                key: "mototaxi",
+                label: "Mototaxi",
+                subtitle: "Corridas e Entregas",
+                Icon: Bike,
+                to: "/app/prestador/mototaxi/online",
+                available: true,
+              },
+            ].filter(Boolean) as Array<{
+              key: string;
+              label: string;
+              subtitle: string;
+              Icon: typeof Bike;
+              to: string;
+              available: boolean;
+            }>,
+          ).map(({ key, label, subtitle, Icon, to }) => (
             <div
+              key={key}
+              data-testid={`prestador-active-card-${key}`}
               className="flex items-center w-full rounded-[20px] p-4 text-left"
               style={{ background: theme.surface, border: `1px solid ${theme.border}` }}
             >
               <div className="w-12 h-12 rounded-2xl flex items-center justify-center flex-shrink-0" style={{ background: "rgba(13,184,126,0.15)" }}>
-                <Bike size={24} color="#0DB87E" />
+                <Icon size={24} color="#0DB87E" />
               </div>
-              <div className="ml-4 flex-1 cursor-pointer" onClick={() => handleServiceNavigate("/app/prestador/mototaxi/online")}>
-                <h3 className="font-display text-[16px] font-bold" style={{ color: theme.text }}>Mototaxi</h3>
-                <p className="font-sans text-[13px]" style={{ color: theme.subtle, marginTop: 2 }}>Corridas e Entregas</p>
-              </div>
-              <button
-                type="button"
-                onClick={(e) => toggleService(e, 'mototaxi')}
-                className="w-[52px] h-[28px] rounded-full relative transition-colors"
-                style={{ background: activeServices.mototaxi ? "#0DB87E" : theme.border }}
-              >
-                <span
-                  className="block w-6 h-6 bg-white rounded-full absolute top-[2px] transition-transform"
-                  style={{ transform: activeServices.mototaxi ? "translateX(24px)" : "translateX(2px)", boxShadow: "0 2px 4px rgba(0,0,0,0.2)" }}
-                />
-              </button>
-            </div>
-          )}
-
-          {hasCarro && (
-            <div
-              className="flex items-center w-full rounded-[20px] p-4 text-left"
-              style={{ background: theme.surface, border: `1px solid ${theme.border}` }}
-            >
-              <div className="w-12 h-12 rounded-2xl flex items-center justify-center flex-shrink-0" style={{ background: "rgba(13,184,126,0.15)" }}>
-                <Car size={24} color="#0DB87E" />
-              </div>
-              <div className="ml-4 flex-1 cursor-pointer" onClick={() => handleServiceNavigate("/app/prestador/carros/online")}>
-                <h3 className="font-display text-[16px] font-bold" style={{ color: theme.text }}>Carros</h3>
-                <p className="font-sans text-[13px]" style={{ color: theme.subtle, marginTop: 2 }}>Corridas e Entregas de Carro</p>
+              <div className="ml-4 flex-1 cursor-pointer" onClick={() => handleServiceNavigate(to)}>
+                <h3 className="font-display text-[16px] font-bold" style={{ color: theme.text }}>{label}</h3>
+                <p className="font-sans text-[13px]" style={{ color: theme.subtle, marginTop: 2 }}>{subtitle}</p>
               </div>
               <button
                 type="button"
-                onClick={(e) => toggleService(e, 'carro')}
+                onClick={(e) => toggleService(e, key)}
                 className="w-[52px] h-[28px] rounded-full relative transition-colors"
-                style={{ background: activeServices.carro ? "#0DB87E" : theme.border }}
+                style={{ background: activeServices[key] ? "#0DB87E" : theme.border }}
               >
                 <span
                   className="block w-6 h-6 bg-white rounded-full absolute top-[2px] transition-transform"
-                  style={{ transform: activeServices.carro ? "translateX(24px)" : "translateX(2px)", boxShadow: "0 2px 4px rgba(0,0,0,0.2)" }}
+                  style={{ transform: activeServices[key] ? "translateX(24px)" : "translateX(2px)", boxShadow: "0 2px 4px rgba(0,0,0,0.2)" }}
                 />
               </button>
             </div>
-          )}
+          ))}
 
-          {hasAmbulante && (
-            <div
-              className="flex items-center w-full rounded-[20px] p-4 text-left"
-              style={{ background: theme.surface, border: `1px solid ${theme.border}` }}
-            >
-              <div className="w-12 h-12 rounded-2xl flex items-center justify-center flex-shrink-0" style={{ background: "rgba(13,184,126,0.15)" }}>
-                <ShoppingBag size={24} color="#0DB87E" />
-              </div>
-              <div className="ml-4 flex-1 cursor-pointer" onClick={() => handleServiceNavigate("/app/prestador/ambulantes/online")}>
-                <h3 className="font-display text-[16px] font-bold" style={{ color: theme.text }}>Ambulante</h3>
-                <p className="font-sans text-[13px]" style={{ color: theme.subtle, marginTop: 2 }}>Vendas de produtos</p>
-              </div>
-              <button
-                type="button"
-                onClick={(e) => toggleService(e, 'ambulante')}
-                className="w-[52px] h-[28px] rounded-full relative transition-colors"
-                style={{ background: activeServices.ambulante ? "#0DB87E" : theme.border }}
-              >
-                <span
-                  className="block w-6 h-6 bg-white rounded-full absolute top-[2px] transition-transform"
-                  style={{ transform: activeServices.ambulante ? "translateX(24px)" : "translateX(2px)", boxShadow: "0 2px 4px rgba(0,0,0,0.2)" }}
-                />
-              </button>
-            </div>
-          )}
-
-          {hasDiarista && (
-            <div
-              className="flex items-center w-full rounded-[20px] p-4 text-left"
-              style={{ background: theme.surface, border: `1px solid ${theme.border}` }}
-            >
-              <div className="w-12 h-12 rounded-2xl flex items-center justify-center flex-shrink-0" style={{ background: "rgba(13,184,126,0.15)" }}>
-                <Sparkles size={24} color="#0DB87E" />
-              </div>
-              <div className="ml-4 flex-1 cursor-pointer" onClick={() => handleServiceNavigate("/app/prestador/diaristas/agenda")}>
-                <h3 className="font-display text-[16px] font-bold" style={{ color: theme.text }}>Diarista</h3>
-                <p className="font-sans text-[13px]" style={{ color: theme.subtle, marginTop: 2 }}>Limpeza e Faxina</p>
-              </div>
-              <button
-                type="button"
-                onClick={(e) => toggleService(e, 'diarista')}
-                className="w-[52px] h-[28px] rounded-full relative transition-colors"
-                style={{ background: activeServices.diarista ? "#0DB87E" : theme.border }}
-              >
-                <span
-                  className="block w-6 h-6 bg-white rounded-full absolute top-[2px] transition-transform"
-                  style={{ transform: activeServices.diarista ? "translateX(24px)" : "translateX(2px)", boxShadow: "0 2px 4px rgba(0,0,0,0.2)" }}
-                />
-              </button>
-            </div>
-          )}
-
-          {isVerticalEnabled("coco_cia") && registeredServices.coco && (
-            <div
-              className="flex items-center w-full rounded-[20px] p-4 text-left"
-              style={{ background: theme.surface, border: `1px solid ${theme.border}` }}
-            >
-              <div className="w-12 h-12 rounded-2xl flex items-center justify-center flex-shrink-0" style={{ background: "rgba(13,184,126,0.15)" }}>
-                <Recycle size={24} color="#0DB87E" />
-              </div>
-              <div className="ml-4 flex-1 cursor-pointer" onClick={() => handleServiceNavigate("/app/prestador/coco/online")}>
-                <h3 className="font-display text-[16px] font-bold" style={{ color: theme.text }}>Côco & Cia</h3>
-                <p className="font-sans text-[13px]" style={{ color: theme.subtle, marginTop: 2 }}>Coleta e Reciclagem</p>
-              </div>
-              <button
-                type="button"
-                onClick={(e) => toggleService(e, 'coco')}
-                className="w-[52px] h-[28px] rounded-full relative transition-colors"
-                style={{ background: activeServices.coco ? "#0DB87E" : theme.border }}
-              >
-                <span
-                  className="block w-6 h-6 bg-white rounded-full absolute top-[2px] transition-transform"
-                  style={{ transform: activeServices.coco ? "translateX(24px)" : "translateX(2px)", boxShadow: "0 2px 4px rgba(0,0,0,0.2)" }}
-                />
-              </button>
-            </div>
-          )}
-
-          {registeredServices.loaded && !registeredServices.mototaxi && !hasCarro && !registeredServices.ambulante && !registeredServices.diarista && !registeredServices.coco && (
+          {registeredServices.loaded && !registeredServices.mototaxi && !hasCarro && !hasAmbulante && !hasDiarista && !registeredServices.coco && (
             <div className="text-center py-6">
               <p className="font-sans text-[14px]" style={{ color: theme.muted }}>Você ainda não configurou nenhum serviço.</p>
             </div>
@@ -817,104 +779,138 @@ const PrestadorHome = () => {
         <h2 className="font-display text-[14px] font-bold" style={{ color: theme.muted, marginBottom: 12, textTransform: "uppercase", letterSpacing: "1px" }}>
           Mais Oportunidades
         </h2>
-        <div className="flex flex-col gap-3">
-          {!hasMototaxi && (
+        <div className="flex flex-col gap-3" data-testid="prestador-opportunities-list">
+          {sortVerticalItems(
+            [
+              !hasAmbulante && {
+                key: "ambulantes",
+                label: "Ambulantes",
+                Icon: ShoppingBag,
+                available: ambulantesEnabled,
+                isPending: isAmbulantePending,
+                subtitle: "Configurar vendas",
+                to: isAmbulantePending
+                  ? "/app/prestador/ambulantes/kyc-pending"
+                  : "/app/prestador/ambulantes/onboarding",
+              },
+              !hasCarro && {
+                key: "carros",
+                label: "Carros",
+                Icon: Car,
+                available: carrosEnabled,
+                isPending: isCarroPending,
+                subtitle: "Configurar serviço",
+                to: isCarroPending
+                  ? "/app/prestador/carros/kyc-pending"
+                  : "/app/prestador/carros/onboarding",
+              },
+              !hasDiarista && {
+                key: "diaristas",
+                label: "Diaristas",
+                Icon: Sparkles,
+                available: diaristasEnabled,
+                isPending: isDiaristaPending,
+                subtitle: "Configurar agenda e KYC",
+                to: isDiaristaPending
+                  ? "/app/prestador/diaristas/kyc-pending"
+                  : "/app/prestador/diaristas/onboarding",
+              },
+              !hasMototaxi && {
+                key: "mototaxi",
+                label: "Mototaxi",
+                Icon: Bike,
+                available: true,
+                isPending: isMototaxiPending,
+                subtitle: "Configurar serviço",
+                to: isMototaxiPending
+                  ? "/app/prestador/mototaxi/kyc-pending"
+                  : "/app/prestador/mototaxi/onboarding",
+              },
+              {
+                key: "adegas",
+                label: "Adegas",
+                Icon: Wine,
+                available: false,
+                isPending: false,
+                subtitle: "Disponível em breve",
+                to: null,
+              },
+              {
+                key: "beleza",
+                label: "Beleza",
+                Icon: Scissors,
+                available: false,
+                isPending: false,
+                subtitle: "Disponível em breve",
+                to: null,
+              },
+              {
+                key: "casa_reparos",
+                label: "Casa & Reparos",
+                Icon: Wrench,
+                available: false,
+                isPending: false,
+                subtitle: "Disponível em breve",
+                to: null,
+              },
+              {
+                key: "esportes_bem_estar",
+                label: "Esportes & Bem-estar",
+                Icon: Dumbbell,
+                available: false,
+                isPending: false,
+                subtitle: "Disponível em breve",
+                to: null,
+              },
+            ].filter(Boolean) as Array<{
+              key: string;
+              label: string;
+              Icon: typeof Bike;
+              available: boolean;
+              isPending: boolean;
+              subtitle: string;
+              to: string | null;
+            }>,
+          ).map(({ key, label, Icon, available, isPending, subtitle, to }) => (
             <button
+              key={key}
               type="button"
-              onClick={() => handleServiceNavigate(isMototaxiPending ? "/app/prestador/mototaxi/kyc-pending" : "/app/prestador/mototaxi/onboarding")}
-              className="flex items-center w-full bg-transparent border-2 border-dashed rounded-[20px] p-4 text-left transition-colors"
-              style={{ borderColor: isMototaxiPending ? "rgba(245,166,35,0.4)" : theme.border }}
-            >
-              <div
-                className="w-10 h-10 rounded-full flex items-center justify-center flex-shrink-0"
-                style={{ background: isMototaxiPending ? "rgba(245,166,35,0.12)" : theme.bg }}
-              >
-                <Bike size={20} color={isMototaxiPending ? "#F5A623" : theme.muted} />
-              </div>
-              <div className="ml-3 flex-1">
-                <h3 className="font-display text-[15px] font-bold" style={{ color: theme.text }}>Mototaxi</h3>
-                {isMototaxiPending ? (
-                  <p className="font-sans text-[12px] font-medium flex items-center gap-1.5" style={{ color: "#F5A623" }}>
-                    <span>Em análise</span>
-                    <span style={{ fontSize: 10 }}>⏳</span>
-                  </p>
-                ) : (
-                  <p className="font-sans text-[12px]" style={{ color: theme.muted }}>Configurar serviço</p>
-                )}
-              </div>
-              <ChevronRight size={18} color={isMototaxiPending ? "#F5A623" : theme.border} />
-            </button>
-          )}
-          {!hasCarro && carrosEnabled && (
-            <button
-              type="button"
-              onClick={() => handleServiceNavigate(isCarroPending ? "/app/prestador/carros/kyc-pending" : "/app/prestador/carros/onboarding")}
-              className="flex items-center w-full bg-transparent border-2 border-dashed rounded-[20px] p-4 text-left transition-colors"
-              style={{ borderColor: isCarroPending ? "rgba(245,166,35,0.4)" : theme.border }}
-            >
-              <div
-                className="w-10 h-10 rounded-full flex items-center justify-center flex-shrink-0"
-                style={{ background: isCarroPending ? "rgba(245,166,35,0.12)" : theme.bg }}
-              >
-                <Car size={20} color={isCarroPending ? "#F5A623" : theme.muted} />
-              </div>
-              <div className="ml-3 flex-1">
-                <h3 className="font-display text-[15px] font-bold" style={{ color: theme.text }}>Carros</h3>
-                {isCarroPending ? (
-                  <p className="font-sans text-[12px] font-medium flex items-center gap-1.5" style={{ color: "#F5A623" }}>
-                    <span>Em análise</span>
-                    <span style={{ fontSize: 10 }}>⏳</span>
-                  </p>
-                ) : (
-                  <p className="font-sans text-[12px]" style={{ color: theme.muted }}>Configurar serviço</p>
-                )}
-              </div>
-              <ChevronRight size={18} color={isCarroPending ? "#F5A623" : theme.border} />
-            </button>
-          )}
-          {!hasAmbulante && (
-            <button
-              type="button"
-              disabled={!ambulantesEnabled}
-              aria-disabled={!ambulantesEnabled}
+              data-testid={`prestador-opportunity-${key}`}
+              data-coming-soon={available ? "false" : "true"}
+              disabled={!available}
+              aria-disabled={!available}
               onClick={() => {
-                if (ambulantesEnabled) {
-                  handleServiceNavigate(
-                    isAmbulantePending
-                      ? "/app/prestador/ambulantes/kyc-pending"
-                      : "/app/prestador/ambulantes/onboarding",
-                  );
+                if (available && to) {
+                  handleServiceNavigate(to);
                 }
               }}
-              className="flex items-center w-full bg-transparent border-2 border-dashed rounded-[20px] p-4 text-left"
+              className="flex items-center w-full bg-transparent border-2 border-dashed rounded-[20px] p-4 text-left transition-colors"
               style={{
-                borderColor:
-                  ambulantesEnabled && isAmbulantePending ? "rgba(245,166,35,0.4)" : theme.border,
-                opacity: ambulantesEnabled ? 1 : 0.45,
-                cursor: ambulantesEnabled ? "pointer" : "not-allowed",
+                borderColor: available && isPending ? "rgba(245,166,35,0.4)" : theme.border,
+                opacity: available ? 1 : 0.45,
+                cursor: available ? "pointer" : "not-allowed",
               }}
             >
               <div
                 className="w-10 h-10 rounded-full flex items-center justify-center flex-shrink-0"
                 style={{
-                  background:
-                    ambulantesEnabled && isAmbulantePending ? "rgba(245,166,35,0.12)" : theme.bg,
+                  background: available && isPending ? "rgba(245,166,35,0.12)" : theme.bg,
                 }}
               >
-                <ShoppingBag
+                <Icon
                   size={20}
-                  color={ambulantesEnabled && isAmbulantePending ? "#F5A623" : theme.muted}
+                  color={available && isPending ? "#F5A623" : theme.muted}
                 />
               </div>
               <div className="ml-3 flex-1">
                 <h3 className="font-display text-[15px] font-bold" style={{ color: theme.text }}>
-                  Ambulante
+                  {label}
                 </h3>
-                {!ambulantesEnabled ? (
+                {!available ? (
                   <p className="font-sans text-[12px]" style={{ color: theme.muted }}>
                     Disponível em breve
                   </p>
-                ) : isAmbulantePending ? (
+                ) : isPending ? (
                   <p
                     className="font-sans text-[12px] font-medium flex items-center gap-1.5"
                     style={{ color: "#F5A623" }}
@@ -924,17 +920,18 @@ const PrestadorHome = () => {
                   </p>
                 ) : (
                   <p className="font-sans text-[12px]" style={{ color: theme.muted }}>
-                    Configurar vendas
+                    {subtitle}
                   </p>
                 )}
               </div>
-              {ambulantesEnabled ? (
+              {available ? (
                 <ChevronRight
                   size={18}
-                  color={isAmbulantePending ? "#F5A623" : theme.border}
+                  color={isPending ? "#F5A623" : theme.border}
                 />
               ) : (
                 <span
+                  data-testid={`prestador-opportunity-badge-${key}`}
                   className="px-2 py-0.5 rounded-full font-sans text-[10px] font-semibold"
                   style={{ background: "rgba(255,255,255,0.10)", color: "rgba(255,255,255,0.65)" }}
                 >
@@ -942,74 +939,7 @@ const PrestadorHome = () => {
                 </span>
               )}
             </button>
-          )}
-          {!hasDiarista && (
-            <button
-              type="button"
-              disabled={!diaristasEnabled}
-              aria-disabled={!diaristasEnabled}
-              onClick={() => {
-                if (diaristasEnabled) {
-                  handleServiceNavigate(
-                    isDiaristaPending
-                      ? "/app/prestador/diaristas/kyc-pending"
-                      : "/app/prestador/diaristas/onboarding",
-                  );
-                }
-              }}
-              className="flex items-center w-full bg-transparent border-2 border-dashed rounded-[20px] p-4 text-left"
-              style={{
-                borderColor:
-                  diaristasEnabled && isDiaristaPending ? "rgba(245,166,35,0.4)" : theme.border,
-                opacity: diaristasEnabled ? 1 : 0.45,
-                cursor: diaristasEnabled ? "pointer" : "not-allowed",
-              }}
-            >
-              <div
-                className="w-10 h-10 rounded-full flex items-center justify-center flex-shrink-0"
-                style={{
-                  background:
-                    diaristasEnabled && isDiaristaPending ? "rgba(245,166,35,0.12)" : theme.bg,
-                }}
-              >
-                <Sparkles
-                  size={20}
-                  color={diaristasEnabled && isDiaristaPending ? "#F5A623" : theme.muted}
-                />
-              </div>
-              <div className="ml-3 flex-1">
-                <h3 className="font-display text-[15px] font-bold" style={{ color: theme.text }}>Diarista</h3>
-                {!diaristasEnabled ? (
-                  <p className="font-sans text-[12px]" style={{ color: theme.muted }}>
-                    Disponível em breve
-                  </p>
-                ) : isDiaristaPending ? (
-                  <p
-                    className="font-sans text-[12px] font-medium flex items-center gap-1.5"
-                    style={{ color: "#F5A623" }}
-                  >
-                    <span>Em análise</span>
-                    <span style={{ fontSize: 10 }}>⏳</span>
-                  </p>
-                ) : (
-                  <p className="font-sans text-[12px]" style={{ color: theme.muted }}>
-                    Configurar agenda e KYC
-                  </p>
-                )}
-              </div>
-              {diaristasEnabled ? (
-                <ChevronRight size={18} color={isDiaristaPending ? "#F5A623" : theme.border} />
-              ) : (
-                <span
-                  className="px-2 py-0.5 rounded-full font-sans text-[10px] font-semibold"
-                  style={{ background: "rgba(255,255,255,0.10)", color: "rgba(255,255,255,0.65)" }}
-                >
-                  Em breve
-                </span>
-              )}
-            </button>
-          )}
-
+          ))}
         </div>
       </section>
 
