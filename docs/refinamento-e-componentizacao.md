@@ -1220,3 +1220,20 @@ Na **Fase 3**, o motor financeiro e o webhook de liquidação consultarão `publ
   - **2. Admin Colaboradores (`AssociationCollaboratorsPanel.tsx`):**
     - Botão da coluna **Ações** ajustado para botão circular **icon-only (`Eye`, `w-9 h-9 rounded-full`)** em verde `#00E676` alinhado exatamente às mesmas dimensões e estética Dark Gamer/Bet do botão circular `Trash2` ao lado, com `aria-label="Ver Ficha"` e `title="Ver Ficha"`, preservando integralmente o modal `mode="category_readonly"`.
   - **3. SW v20, Validação & Release (`v1.27.2-config-kyc-cleanup-and-admin-eye-icon`):** Service Worker atualizado para `ubt-v20-prod-20261205` (`/sw.js?v=20261205_v20`); suítes `prestadorComingSoonCategories.test.tsx` e `postKycDossierAndPdf.test.tsx` atualizadas; `npx tsc --noEmit`, `npx vitest run --maxWorkers=4`, `npm run build` e varredura de segredos verdes; zero migrations; promovido via fast-forward `main` → `prod`.
+
+
+
+- **2026-12-05 (`v1.28.0-adegas-db-seed-admin-and-prestador-app` — Release 1 da Vertical Adegas: Banco + Seed Canônico 122 Itens + Admin `/admin/adegas/produtos` com Média dos Prestadores + App do Prestador Adega):**
+  - **1. Banco de Dados & Seed Canônico (`20261205060000_adegas_catalog_orders_and_seed.sql`, aplicada e verificada em Homologação e Produção):**
+    - `public.prestador_adega` evoluída com `latitude`, `longitude`, `online`, `aceita_entrega`, `aceita_retirada`, `taxa_entrega`, `aviso_frete_ativo` e `horario_funcionamento`.
+    - Criadas `public.adega_catalogo_itens` (dupla autonomia: globais `prestador_id IS NULL` + próprios do prestador `prestador_id = auth.uid()`), `public.prestador_adega_cardapio_config`, `public.adega_pedidos` e `public.adega_pedido_itens` com RLS completa.
+    - Criada RPC `public.admin_list_adega_catalog_with_avg()` retornando `media_preco_prestadores` (`ROUND(AVG(preco_venda), 2)`) e `total_prestadores_ativos` em tempo real.
+    - Seed canônico idempotente validado em Homologação e Produção com exatamente **122 itens globais**: `bebidas_alcoolicas` (**38**), `bebidas_nao_alcoolicas` (**17**), `cigarros_tabacaria` (**32**), `snacks_doces` (**24**) e `gelos_churrasco` (**11**).
+    - Prova atômica com `ROLLBACK` aprovada em Homologação (`ADEGAS_PHASE1_ROLLBACK_PROOF_PASSED`, `leftover_proof_users = 0`), confirmando média exata (`10.00` + `14.00` → `12.00`, `total_prestadores_ativos = 2`) e isolamento do reset individual.
+  - **2. Painel Admin (`/admin/adegas/produtos` — `AdminAdegasProdutosPage.tsx` + `AdminLayout.tsx` + `App.tsx`):**
+    - Adicionado item **`Produtos & Cardápio`** no submenu de Adegas e tabela Dark Gamer/Bet com abas das 5 seções, busca, colunas lado a lado **`Preço Sugerido (R$)`** e **`Média dos Prestadores (R$)`**, CRUD completo global (zero `window.confirm()`) e modo somente leitura para `colaborador`/`operator`.
+  - **3. App Prestador Adega (`PrestadorAdegaOnlinePage.tsx` e `PrestadorAdegaCardapioPage.tsx`):**
+    - Painel operacional `/app/prestador/adegas/online`: toggle Online/Offline, switch rápido **`Fazendo Entregas`** vs **`Somente Retirada no Local`**, checkboxes Entrega (com **Valor do Frete** e aviso de acréscimo) & Retirada no balcão, lista de pedidos ativos e botão destacado **`Chamar Mototaxista UBT para Entrega`** (`/app/mototaxi?modo=entrega` com endereços/coordenadas).
+    - Cardápio `/app/prestador/adegas/cardapio`: preço sugerido discreto exclusivo da área Prestador (`Sugerido: R$ XX,XX`), edição de preço/nome/descrição, `+ Adicionar Item Próprio`, botão **`Resetar Cardápio Padrão`** com modal Dark Gamer/Bet (`z-[10050]`) e CTA fixo **`CONCLUIR`** (`z-[1600]`).
+    - Mantida flag pública de **Adegas** como **`Em breve`** no App do Tomador até a Release 2.
+  - **4. SW v21, Validação & Release (`v1.28.0-adegas-db-seed-admin-and-prestador-app`):** Service Worker atualizado para `ubt-v21-prod-20261205` (`/sw.js?v=20261205_v21`); nova suíte `src/test/adegasPhase1DbAdminAndPrestador.test.tsx` (`4/4` PASS); `npx tsc --noEmit`, `npx vitest run --maxWorkers=4`, `npm run build` e varredura de segredos verdes; promovido via fast-forward `main` → `prod`.

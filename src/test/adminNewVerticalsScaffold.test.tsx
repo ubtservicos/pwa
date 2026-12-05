@@ -103,6 +103,7 @@ describe("v1.26.0 — Estruturação DB + Painel Admin das 3 novas categorias (A
 
     expect(ADEGAS_NAV_ITEMS.map((i) => i.path)).toEqual([
       "/admin/adegas/dashboard",
+      "/admin/adegas/produtos",
       "/admin/adegas/colaboradores",
     ]);
     expect(CASA_REPAROS_NAV_ITEMS.map((i) => i.path)).toEqual([

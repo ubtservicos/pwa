@@ -100,6 +100,7 @@ export const AMBULANTES_NAV_ITEMS = [
 
 export const ADEGAS_NAV_ITEMS = [
   { icon: LayoutDashboard, label: "Dashboard", path: "/admin/adegas/dashboard" },
+  { icon: Utensils, label: "Produtos & Cardápio", path: "/admin/adegas/produtos" },
   { icon: Users, label: "Colaboradores", path: "/admin/adegas/colaboradores" },
 ];
 
