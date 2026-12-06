@@ -65,6 +65,15 @@ export interface AssociationMembership {
   role: AssociationRole;
 }
 
+export interface EstablishmentMembership {
+  membership_id: string;
+  estabelecimento_id: string;
+  estabelecimento_nome: string;
+  status?: string | null;
+  role: AssociationRole;
+  codigo_apadrinhamento?: string | null;
+}
+
 export interface PendingUnlinkRequest {
   id: string;
   current_membership_id: string;
@@ -88,6 +97,7 @@ export interface AccessContextData {
   has_admin_access: boolean;
   has_app_access: boolean;
   memberships: AssociationMembership[];
+  establishment_memberships?: EstablishmentMembership[];
   pending_unlink_requests: PendingUnlinkRequest[];
 }
 

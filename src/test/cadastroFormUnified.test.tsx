@@ -82,7 +82,10 @@ describe("Componente Canônico Unificado <CadastroForm /> (v1.13.1)", () => {
       </MemoryRouter>,
     );
     expect(screen.getByTestId("cadastro-form-root")).toBeInTheDocument();
-    expect(screen.getByText("Associação / ONG")).toBeInTheDocument();
+    expect(screen.getByTestId("cadastro-tab-pessoa-fisica")).toBeInTheDocument();
+    expect(screen.getByTestId("cadastro-tab-estabelecimento")).toBeInTheDocument();
+    expect(screen.getByTestId("cadastro-tab-associacao")).toBeInTheDocument();
+    expect(screen.queryByText("Associação / ONG")).not.toBeInTheDocument();
     expect(screen.queryByText(/Morador \/ Turista/i)).not.toBeInTheDocument();
     expect(screen.queryByText(/Associação B2B/i)).not.toBeInTheDocument();
     unmountHome();
@@ -94,8 +97,10 @@ describe("Componente Canônico Unificado <CadastroForm /> (v1.13.1)", () => {
       </MemoryRouter>,
     );
     expect(screen.getByTestId("cadastro-form-root")).toBeInTheDocument();
-    expect(screen.getByText("Associação / ONG")).toBeInTheDocument();
+    expect(screen.getByTestId("cadastro-tab-estabelecimento")).toBeInTheDocument();
+    expect(screen.getByTestId("cadastro-tab-associacao")).toBeInTheDocument();
     expect(screen.getByPlaceholderText("Seu nome completo")).toBeInTheDocument();
+    expect(screen.queryByText("Associação / ONG")).not.toBeInTheDocument();
     expect(screen.queryByText(/Morador \/ Turista/i)).not.toBeInTheDocument();
     expect(screen.queryByText(/Associação B2B/i)).not.toBeInTheDocument();
     unmountCadastro();
@@ -107,7 +112,9 @@ describe("Componente Canônico Unificado <CadastroForm /> (v1.13.1)", () => {
       </MemoryRouter>,
     );
     expect(screen.getByTestId("cadastro-form-root")).toBeInTheDocument();
-    expect(screen.getByText("Associação / ONG")).toBeInTheDocument();
+    expect(screen.getByTestId("cadastro-tab-estabelecimento")).toBeInTheDocument();
+    expect(screen.getByTestId("cadastro-tab-associacao")).toBeInTheDocument();
+    expect(screen.queryByText("Associação / ONG")).not.toBeInTheDocument();
     expect(screen.queryByText(/Associação B2B/i)).not.toBeInTheDocument();
   });
 

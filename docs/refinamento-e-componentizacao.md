@@ -1339,3 +1339,18 @@ Na **Fase 3**, o motor financeiro e o webhook de liquidação consultarão `publ
 - **Ativação Oficial em Produção (`verticalFlags.ts`):**
   - `diaristas` ativada em Produção e Homologação — grade unificada: **8 Ativos** (`Adegas`, `Ambulantes`, `Arte & Cultura`, `Carros`, `Côco & Cia`, `Diaristas`, `Mototaxi`, `Pizzas`) e **4 Em breve** (`Beleza`, `Casa & Reparos`, `Esportes & Bem-estar`, `Pets`).
 - **Service Worker & Testes:** SW atualizado para `v27` (`ubt-v27-prod-20261206`) e nova suíte `src/test/diaristasRoomTiersAndProdLaunch.test.tsx`.
+
+
+
+---
+
+### v1.33.0 — Release 1 da Nova Classe Estabelecimentos (PJ): Fundação do Banco de Dados + Hierarquia de Colaboradores + Apadrinhamento Real + Formulário da Home em 3 Abas (`v1.33.0-estabelecimentos-db-schema-and-3-tab-home-signup`)
+- **Banco de Dados (`20261206020000_establishments_class_and_memberships.sql` — HML & PROD):**
+  - `public.estabelecimentos`: entidade dedicada para Estabelecimentos (PJ) com CNPJ único normalizado (`idx_estabelecimentos_cnpj_digits_unique`), geração automática de `codigo_apadrinhamento` único via trigger `trg_estabelecimentos_set_codigo_apadrinhamento`, campos cadastrais/operacionais completos e RLS com `UPDATE`/`DELETE` restritos exclusivamente a `Gestão` (`is_establishment_gestor`) e `Super Admin`;
+  - `public.estabelecimento_memberships`: hierarquia rígida de colaboradores espelhada de Côco & Cia (`gestao`, `gerencia`, `colaborador`, `prestador`) com RLS + RPCs `SECURITY DEFINER` (`admin_list_establishment_collaborators`, `admin_upsert_establishment_membership`, `admin_remove_establishment_membership`, `admin_update_establishment`, `admin_delete_establishment`) aplicando trava `gestor_only_forbidden` em edição/exclusão cadastral;
+  - Rastreio real de Apadrinhamento & Marketing: tabela `public.estabelecimento_apadrinhamentos`, colunas `indicado_por_estabelecimento_id` em `public.waitlist` e `public.profiles`, RPC pública `resolve_establishment_referral_code(p_code)`, RPC `admin_get_establishment_marketing_stats(p_estabelecimento_id)` (total + 30d + série mensal), RPC `register_pending_estabelecimento_from_signup(...)` e evolução retrocompatível de `get_my_access_context()` incluindo `establishment_memberships` sem tocar `associations`/`association_memberships`.
+- **Formulário Canônico da Home (`CadastroForm.tsx` + `accessControl.ts`):**
+  - Refatorado seletor de cadastro para **3 abas** em todas as entradas (`Index.tsx`, `Cadastro.tsx`, `SaibaMaisPage.tsx`): **`Pessoa Física`** (*Comprador ou vendedor (PF)*), **`Estabelecimentos`** (*Empresas (PJ)*) e **`Associações`** (*ONGs e Entidades Profissionais*), eliminando `"Associação / ONG"`;
+  - Aba **`Estabelecimentos`** grava `tipo_cadastro = 'estabelecimento'`, `role = 'estabelecimento'` em `waitlist`/`usuarios` e aciona `register_pending_estabelecimento_from_signup`;
+  - Captura automática de `?ref=<codigo_apadrinhamento>` via `resolve_establishment_referral_code`, exibição discreta do selo *"Indicado por `<Nome do Estabelecimento>`"* e persistência real em `waitlist.indicado_por_estabelecimento_id`, `profiles.indicado_por_estabelecimento_id` e `estabelecimento_apadrinhamentos`.
+- **Service Worker & Testes:** SW atualizado para `v28` (`ubt-v28-prod-20261206`), nova suíte `src/test/establishmentsPhase1DbAndHomeSignup.test.tsx`, atualização de `src/test/cadastroFormUnified.test.tsx` e prova atômica `BEGIN; ... ROLLBACK;` aprovada em Homologação com `0` resíduos.

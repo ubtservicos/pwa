@@ -5,6 +5,7 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import {
   User,
+  Store,
   Building2,
   Eye,
   EyeOff,
@@ -283,9 +284,12 @@ export function parseUserAgent(userAgent: string) {
 /* ==============================================================================
    SCHEMA ZOD CANÔNICO DO CADASTRO OFICIAL DA UBT
    ============================================================================== */
+export type CadastroTabKey = "pessoa_fisica" | "estabelecimento" | "associacao";
+
 export const cadastroFormSchema = z
   .object({
     tipoPessoa: z.enum(["PF", "PJ"]).default("PF"),
+    tipoCadastroTab: z.enum(["pessoa_fisica", "estabelecimento", "associacao"]).default("pessoa_fisica"),
 
     // Campos específicos PF
     nome: z.string().optional(),
@@ -458,11 +462,16 @@ export function CadastroForm({
   } | null>(null);
   const [activeLegalDoc, setActiveLegalDoc] = useState<LegalDocumentKey | null>(null);
 
-  // Estado de Apadrinhamento (Referral) — fonte única: resolve_referral_slug_details
+  // Estado de Apadrinhamento (Referral) — fonte única: resolve_referral_slug_details + resolve_establishment_referral_code
   const [resolvedReferral, setResolvedReferral] = useState<{
     padrinhoId: string;
     displayName: string;
     canonicalSlug: string;
+  } | null>(null);
+  const [resolvedEstablishmentReferral, setResolvedEstablishmentReferral] = useState<{
+    id: string;
+    nomeFantasia: string;
+    codigoApadrinhamento: string;
   } | null>(null);
 
   // Resolução do slug na ordem: initialRefSlug → ?ref= da URL → sessionStorage("ubt_pending_ref")
@@ -484,7 +493,10 @@ export function CadastroForm({
     let isMounted = true;
     const resolveReferral = async () => {
       if (!rawRefCandidate) {
-        if (isMounted) setResolvedReferral(null);
+        if (isMounted) {
+          setResolvedReferral(null);
+          setResolvedEstablishmentReferral(null);
+        }
         return;
       }
 
@@ -492,7 +504,10 @@ export function CadastroForm({
         ? rawRefCandidate
         : normalizeReferralSlug(rawRefCandidate);
       if (!normalized) {
-        if (isMounted) setResolvedReferral(null);
+        if (isMounted) {
+          setResolvedReferral(null);
+          setResolvedEstablishmentReferral(null);
+        }
         return;
       }
 
@@ -505,9 +520,10 @@ export function CadastroForm({
 
         if (!isMounted) return;
 
-        if (!error && data && typeof data === "object" && "found" in data) {
+        if (!error && data && typeof data === "object" && "found" in data && data.found) {
           const details = data as ReferralSlugDetails;
-          if (details.found && details.allowed && details.padrinho_id) {
+          setResolvedEstablishmentReferral(null);
+          if (details.allowed && details.padrinho_id) {
             setResolvedReferral({
               padrinhoId: details.padrinho_id,
               displayName: details.display_name || details.canonical_slug || normalized,
@@ -516,12 +532,33 @@ export function CadastroForm({
           } else {
             setResolvedReferral(null);
           }
+          return;
+        }
+
+        setResolvedReferral(null);
+
+        // Fallback para código de apadrinhamento de Estabelecimento (PJ)
+        const { data: estabData, error: estabErr } = await (supabase as any).rpc(
+          "resolve_establishment_referral_code",
+          { p_code: normalized },
+        );
+        if (!isMounted) return;
+
+        if (!estabErr && estabData && typeof estabData === "object" && estabData.found && estabData.id && estabData.nome_fantasia) {
+          setResolvedEstablishmentReferral({
+            id: String(estabData.id),
+            nomeFantasia: String(estabData.nome_fantasia),
+            codigoApadrinhamento: String(estabData.codigo_apadrinhamento || normalized),
+          });
         } else {
-          setResolvedReferral(null);
+          setResolvedEstablishmentReferral(null);
         }
       } catch (err) {
         console.warn("[CadastroForm] Falha ao resolver convite:", err);
-        if (isMounted) setResolvedReferral(null);
+        if (isMounted) {
+          setResolvedReferral(null);
+          setResolvedEstablishmentReferral(null);
+        }
       }
     };
 
@@ -535,6 +572,7 @@ export function CadastroForm({
     resolver: zodResolver(cadastroFormSchema),
     defaultValues: {
       tipoPessoa: "PF",
+      tipoCadastroTab: "pessoa_fisica",
       nome: "",
       cpf: "",
       razao_social: "",
@@ -559,8 +597,16 @@ export function CadastroForm({
   } = form;
 
   const currentTipo = watch("tipoPessoa");
-  const isPF = currentTipo === "PF";
+  const currentTab: CadastroTabKey = watch("tipoCadastroTab") || (currentTipo === "PF" ? "pessoa_fisica" : "associacao");
+  const isPF = currentTab === "pessoa_fisica";
+  const isEstabelecimento = currentTab === "estabelecimento";
+  const isAssociacao = currentTab === "associacao";
   const consentLgpd = watch("consentimento_lgpd");
+
+  const selectCadastroTab = (tab: CadastroTabKey) => {
+    setValue("tipoCadastroTab", tab, { shouldValidate: true });
+    setValue("tipoPessoa", tab === "pessoa_fisica" ? "PF" : "PJ", { shouldValidate: true });
+  };
 
   const triggerExaggeratedConfetti = () => {
     try {
@@ -633,8 +679,8 @@ export function CadastroForm({
       const nomeFinal = isPF
         ? (values.nome || "").trim()
         : (values.razao_social || values.nome_empresa || "").trim();
-      const userRole = isPF ? "morador" : "associacao";
-      const perfilArray = isPF ? ["morador"] : ["associacao"];
+      const userRole = isPF ? "morador" : isEstabelecimento ? "estabelecimento" : "associacao";
+      const perfilArray = [userRole];
 
       // Metadados do dispositivo
       const ua = typeof navigator !== "undefined" ? navigator.userAgent : "";
@@ -648,11 +694,12 @@ export function CadastroForm({
       const ipHashVal = await sha256(`${ua}-${lang}-${screenRes}`);
       const parsedUA = parseUserAgent(ua);
 
-      // Resolução autoritativa do padrinho no momento do submit (evita race condition se o usuário submeter rápido)
+      // Resolução autoritativa do padrinho (usuário ou estabelecimento) no momento do submit
       let finalPadrinhoId: string | null = resolvedReferral?.padrinhoId || null;
       let finalCanonicalSlug: string | null = resolvedReferral?.canonicalSlug || null;
+      let finalEstabReferral = resolvedEstablishmentReferral;
 
-      if (!finalPadrinhoId && rawRefCandidate && typeof (supabase as any).rpc === "function") {
+      if (!finalPadrinhoId && !finalEstabReferral && rawRefCandidate && typeof (supabase as any).rpc === "function") {
         const normalized = UUID_PATTERN.test(rawRefCandidate)
           ? rawRefCandidate
           : normalizeReferralSlug(rawRefCandidate);
@@ -663,13 +710,26 @@ export function CadastroForm({
               { p_slug: normalized },
             );
             const details = detailsData as ReferralSlugDetails | null;
-            if (details && typeof details === "object" && "found" in details) {
-              if (details.found && details.allowed && details.padrinho_id && UUID_PATTERN.test(details.padrinho_id)) {
+            if (details && typeof details === "object" && "found" in details && details.found) {
+              if (details.allowed && details.padrinho_id && UUID_PATTERN.test(details.padrinho_id)) {
                 finalPadrinhoId = details.padrinho_id;
                 finalCanonicalSlug = details.canonical_slug || normalized;
               } else {
                 finalPadrinhoId = null;
                 finalCanonicalSlug = null;
+              }
+            } else {
+              // Fallback: código de apadrinhamento de Estabelecimento (PJ)
+              const { data: estabData } = await (supabase as any).rpc(
+                "resolve_establishment_referral_code",
+                { p_code: normalized },
+              );
+              if (estabData && typeof estabData === "object" && estabData.found && estabData.id && estabData.nome_fantasia) {
+                finalEstabReferral = {
+                  id: String(estabData.id),
+                  nomeFantasia: String(estabData.nome_fantasia),
+                  codigoApadrinhamento: String(estabData.codigo_apadrinhamento || normalized),
+                };
               }
             }
           } catch (refErr) {
@@ -695,7 +755,8 @@ export function CadastroForm({
         perfil: perfilArray,
         perfis: perfilArray,
         padrinho_id: finalPadrinhoId || null,
-        origem: finalPadrinhoId ? "indicacao" : "direto",
+        indicado_por_estabelecimento_id: finalEstabReferral?.id || null,
+        origem: finalPadrinhoId || finalEstabReferral?.id ? "indicacao" : "direto",
         consentimento_lgpd: true,
         aceita_termos: true,
         status: "pendente_aprovacao",
@@ -710,7 +771,7 @@ export function CadastroForm({
       };
 
       // 1º Passo: Insert seguro na tabela public.waitlist (sem conflito por telefone para não colidir PF x PJ)
-      waitlistPayload.tipo_cadastro = isPF ? "pf" : "pj";
+      waitlistPayload.tipo_cadastro = isPF ? "pf" : isEstabelecimento ? "estabelecimento" : "associacao";
       const { data: upsertData, error: upsertError } = await supabase
         .from("waitlist")
         .insert(waitlistPayload)
@@ -736,6 +797,7 @@ export function CadastroForm({
               nome: nomeFinal,
               full_name: nomeFinal,
               tipo_pessoa: values.tipoPessoa,
+              tipo_cadastro: waitlistPayload.tipo_cadastro,
               cpf: isPF ? cleanCpf : cleanCpfResp,
               cnpj: isPF ? null : cleanCnpj,
               telefone: values.telefone.trim(),
@@ -743,7 +805,8 @@ export function CadastroForm({
               role: userRole,
               perfil: perfilArray,
               padrinho_id: finalPadrinhoId || null,
-              referral_slug: finalCanonicalSlug || null,
+              indicado_por_estabelecimento_id: finalEstabReferral?.id || null,
+              referral_slug: finalCanonicalSlug || finalEstabReferral?.codigoApadrinhamento || null,
             },
           },
         });
@@ -781,7 +844,7 @@ export function CadastroForm({
               {
                 id: authenticatedUser.id,
                 nome: nomeFinal,
-                role: isPF ? "tomador" : "associacao",
+                role: isPF ? "tomador" : isEstabelecimento ? "estabelecimento" : "associacao",
                 cpf: isPF ? cleanCpf : cleanCpfResp,
                 cnpj: isPF ? null : cleanCnpj,
                 telefone: values.telefone.trim(),
@@ -794,26 +857,61 @@ export function CadastroForm({
             console.warn("[CadastroForm] Sincronização não-bloqueante de usuarios:", userSyncErr);
           }
 
-          if (isPF && values.genero) {
+          if ((isPF && values.genero) || finalEstabReferral?.id) {
             try {
+              const profilePatch: Record<string, unknown> = {
+                id: authenticatedUser.id,
+                name: nomeFinal,
+                updated_at: new Date().toISOString(),
+              };
+              if (isPF && values.genero) {
+                profilePatch.genero = values.genero;
+              }
+              if (finalEstabReferral?.id) {
+                profilePatch.indicado_por_estabelecimento_id = finalEstabReferral.id;
+              }
               await supabase
                 .from("profiles")
-                .upsert(
-                  {
-                    id: authenticatedUser.id,
-                    name: nomeFinal,
-                    genero: values.genero,
-                    updated_at: new Date().toISOString(),
-                  },
-                  { onConflict: "id" },
-                );
+                .upsert(profilePatch, { onConflict: "id" });
             } catch (profErr) {
-              console.warn("[CadastroForm] Sincronização não-bloqueante de profiles.genero:", profErr);
+              console.warn("[CadastroForm] Sincronização não-bloqueante de profiles:", profErr);
             }
           }
         }
       } catch (authCatchErr) {
         console.warn("[CadastroForm] Exceção Auth não-bloqueante absorvida:", authCatchErr);
+      }
+
+      // 2.1º Passo: Se cadastro for Estabelecimento (PJ), registra registro pendente em public.estabelecimentos (idempotente)
+      if (isEstabelecimento && typeof (supabase as any).rpc === "function") {
+        try {
+          await (supabase as any).rpc("register_pending_estabelecimento_from_signup", {
+            p_nome_fantasia: nomeFinal,
+            p_razao_social: (values.razao_social || values.nome_empresa || nomeFinal).trim(),
+            p_cnpj: cleanCnpj,
+            p_responsavel_nome: (values.responsavel_nome || values.responsavel_legal || "").trim(),
+            p_responsavel_cpf: cleanCpfResp,
+            p_email: values.email.trim().toLowerCase(),
+            p_telefone: values.telefone.trim(),
+            p_owner_user_id: authenticatedUser?.id || null,
+          });
+        } catch (estabRegErr) {
+          console.warn("[CadastroForm] Registro não-bloqueante de estabelecimento pendente:", estabRegErr);
+        }
+      }
+
+      // 2.2º Passo: Registra vínculo real de apadrinhamento de Estabelecimento (quando aplicável)
+      if (finalEstabReferral?.id) {
+        try {
+          await (supabase as any).from("estabelecimento_apadrinhamentos").insert({
+            estabelecimento_id: finalEstabReferral.id,
+            waitlist_id: targetLeadId,
+            user_id: authenticatedUser?.id || null,
+            codigo_usado: finalEstabReferral.codigoApadrinhamento,
+          });
+        } catch (apadrinhamentoErr) {
+          console.warn("[CadastroForm] Registro não-bloqueante de apadrinhamento de estabelecimento:", apadrinhamentoErr);
+        }
       }
 
       // Limpa convite pendente da sessão após concluir o cadastro
@@ -1009,76 +1107,131 @@ export function CadastroForm({
               </div>
             )}
 
-            {/* SELETOR: TIPO DE CADASTRO */}
+            {/* SELO DE CONVITE CONFIRMADO POR ESTABELECIMENTO (integrado via resolve_establishment_referral_code) */}
+            {!resolvedReferral && resolvedEstablishmentReferral && (
+              <div
+                data-testid="cadastro-establishment-referral-badge"
+                className="p-3.5 sm:p-4 rounded-2xl bg-gradient-to-r from-emerald-950/70 via-zinc-900 to-black border border-[#00E676]/40 shadow-[0_0_20px_rgba(0,230,118,0.12)] flex items-center gap-3"
+              >
+                <div className="w-10 h-10 rounded-xl bg-[#00E676]/15 border border-[#00E676]/30 flex items-center justify-center text-[#00E676] shrink-0">
+                  <Store className="w-5 h-5 text-[#00E676]" />
+                </div>
+                <div className="flex-1 min-w-0">
+                  <div className="text-xs sm:text-sm font-bold text-white flex items-center gap-1.5 flex-wrap">
+                    <span>Indicado por</span>
+                    <span className="text-[#00E676]">{resolvedEstablishmentReferral.nomeFantasia}</span>
+                  </div>
+                  <div className="text-[11px] text-zinc-400 mt-0.5 truncate">
+                    Cadastro apadrinhado por estabelecimento parceiro UBT
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* SELETOR: TIPO DE CADASTRO (3 ABAS: PF, ESTABELECIMENTOS, ASSOCIAÇÕES) */}
             <div className="space-y-2">
               <label className="text-[11px] font-mono font-bold text-zinc-400 tracking-wider uppercase block">
                 TIPO DE CADASTRO <span className="text-[#00FF66]">*</span>
               </label>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                {/* Opção PF */}
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                {/* Aba 1: Pessoa Física */}
                 <button
                   type="button"
-                  onClick={() => {
-                    setValue("tipoPessoa", "PF", { shouldValidate: true });
-                  }}
-                  className={`p-4 rounded-2xl border text-left transition-all relative flex items-center gap-3 cursor-pointer ${
+                  data-testid="cadastro-tab-pessoa-fisica"
+                  aria-pressed={isPF}
+                  onClick={() => selectCadastroTab("pessoa_fisica")}
+                  className={`p-3.5 rounded-2xl border text-left transition-all relative flex items-center gap-2.5 cursor-pointer ${
                     isPF
                       ? "bg-zinc-900 border-[#00FF66] shadow-[0_0_20px_rgba(0,255,102,0.25)] ring-1 ring-[#00FF66]"
                       : "bg-zinc-950/60 border-zinc-800/80 hover:border-zinc-700 text-zinc-400"
                   }`}
                 >
                   <div
-                    className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${
+                    className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${
                       isPF ? "bg-[#00FF66]/15 text-[#00FF66]" : "bg-zinc-900 text-zinc-500"
                     }`}
                   >
-                    <User className="w-5 h-5" />
+                    <User className="w-4 h-4" />
                   </div>
                   <div className="flex-1 min-w-0">
                     <div className={`text-xs font-bold leading-tight ${isPF ? "text-white" : "text-zinc-300"}`}>
-                      Usuário
+                      Pessoa Física
                     </div>
-                    <div className="text-[10px] text-zinc-400 truncate mt-0.5">
+                    <div className="text-[10px] text-zinc-400 leading-snug mt-0.5">
                       Comprador ou vendedor (PF)
                     </div>
                   </div>
                   {isPF && (
-                    <div className="w-5 h-5 rounded-full bg-[#00FF66] text-black flex items-center justify-center shrink-0">
-                      <Check className="w-3.5 h-3.5 stroke-[3]" />
+                    <div className="w-4 h-4 rounded-full bg-[#00FF66] text-black flex items-center justify-center shrink-0">
+                      <Check className="w-3 h-3 stroke-[3]" />
                     </div>
                   )}
                 </button>
 
-                {/* Opção PJ */}
+                {/* Aba 2: Estabelecimentos (Empresas PJ) */}
                 <button
                   type="button"
-                  onClick={() => {
-                    setValue("tipoPessoa", "PJ", { shouldValidate: true });
-                  }}
-                  className={`p-4 rounded-2xl border text-left transition-all relative flex items-center gap-3 cursor-pointer ${
-                    !isPF
+                  data-testid="cadastro-tab-estabelecimento"
+                  aria-pressed={isEstabelecimento}
+                  onClick={() => selectCadastroTab("estabelecimento")}
+                  className={`p-3.5 rounded-2xl border text-left transition-all relative flex items-center gap-2.5 cursor-pointer ${
+                    isEstabelecimento
                       ? "bg-zinc-900 border-[#00FF66] shadow-[0_0_20px_rgba(0,255,102,0.25)] ring-1 ring-[#00FF66]"
                       : "bg-zinc-950/60 border-zinc-800/80 hover:border-zinc-700 text-zinc-400"
                   }`}
                 >
                   <div
-                    className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${
-                      !isPF ? "bg-[#00FF66]/15 text-[#00FF66]" : "bg-zinc-900 text-zinc-500"
+                    className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${
+                      isEstabelecimento ? "bg-[#00FF66]/15 text-[#00FF66]" : "bg-zinc-900 text-zinc-500"
                     }`}
                   >
-                    <Building2 className="w-5 h-5" />
+                    <Store className="w-4 h-4" />
                   </div>
                   <div className="flex-1 min-w-0">
-                    <div className={`text-xs font-bold leading-tight ${!isPF ? "text-white" : "text-zinc-300"}`}>
-                      Associação / ONG
+                    <div className={`text-xs font-bold leading-tight ${isEstabelecimento ? "text-white" : "text-zinc-300"}`}>
+                      Estabelecimentos
                     </div>
-                    <div className="text-[10px] text-zinc-400 truncate mt-0.5">
-                      Entidade ou Empresa (PJ)
+                    <div className="text-[10px] text-zinc-400 leading-snug mt-0.5">
+                      Empresas (PJ)
                     </div>
                   </div>
-                  {!isPF && (
-                    <div className="w-5 h-5 rounded-full bg-[#00FF66] text-black flex items-center justify-center shrink-0">
-                      <Check className="w-3.5 h-3.5 stroke-[3]" />
+                  {isEstabelecimento && (
+                    <div className="w-4 h-4 rounded-full bg-[#00FF66] text-black flex items-center justify-center shrink-0">
+                      <Check className="w-3 h-3 stroke-[3]" />
+                    </div>
+                  )}
+                </button>
+
+                {/* Aba 3: Associações (ONGs e Entidades Profissionais) */}
+                <button
+                  type="button"
+                  data-testid="cadastro-tab-associacao"
+                  aria-pressed={isAssociacao}
+                  onClick={() => selectCadastroTab("associacao")}
+                  className={`p-3.5 rounded-2xl border text-left transition-all relative flex items-center gap-2.5 cursor-pointer ${
+                    isAssociacao
+                      ? "bg-zinc-900 border-[#00FF66] shadow-[0_0_20px_rgba(0,255,102,0.25)] ring-1 ring-[#00FF66]"
+                      : "bg-zinc-950/60 border-zinc-800/80 hover:border-zinc-700 text-zinc-400"
+                  }`}
+                >
+                  <div
+                    className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${
+                      isAssociacao ? "bg-[#00FF66]/15 text-[#00FF66]" : "bg-zinc-900 text-zinc-500"
+                    }`}
+                  >
+                    <Building2 className="w-4 h-4" />
+                  </div>
+                  <div className="flex-1 min-w-0">
+                    <div className={`text-xs font-bold leading-tight ${isAssociacao ? "text-white" : "text-zinc-300"}`}>
+                      Associações
+                    </div>
+                    <div className="text-[10px] text-zinc-400 leading-snug mt-0.5">
+                      ONGs e Entidades Profissionais
+                    </div>
+                  </div>
+                  {isAssociacao && (
+                    <div className="w-4 h-4 rounded-full bg-[#00FF66] text-black flex items-center justify-center shrink-0">
+                      <Check className="w-3 h-3 stroke-[3]" />
                     </div>
                   )}
                 </button>
@@ -1160,21 +1313,28 @@ export function CadastroForm({
               </div>
             )}
 
-            {/* CAMPOS CONDICIONAIS: SE ASSOCIAÇÃO, ONG OU ENTIDADE (PJ) */}
+            {/* CAMPOS CONDICIONAIS: SE ESTABELECIMENTO OU ASSOCIAÇÃO (PJ) */}
             {!isPF && (
               <div className="space-y-4 pt-2">
-                {/* Razão Social */}
+                {/* Razão Social / Nome do Estabelecimento ou Entidade */}
                 <div id="field-razao_social" className="space-y-1.5">
                   <label className="text-[11px] font-mono font-bold text-zinc-400 uppercase tracking-wider block">
-                    RAZÃO SOCIAL / NOME DA ENTIDADE <span className="text-[#00FF66]">*</span>
+                    {isEstabelecimento
+                      ? "RAZÃO SOCIAL / NOME DO ESTABELECIMENTO"
+                      : "RAZÃO SOCIAL / NOME DA ENTIDADE"}{" "}
+                    <span className="text-[#00FF66]">*</span>
                   </label>
                   <div className="relative">
                     <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-zinc-500">
-                      <Building2 className="w-4 h-4" />
+                      {isEstabelecimento ? <Store className="w-4 h-4" /> : <Building2 className="w-4 h-4" />}
                     </div>
                     <input
                       type="text"
-                      placeholder="Nome oficial da Associação ou ONG"
+                      placeholder={
+                        isEstabelecimento
+                          ? "Nome oficial do Estabelecimento ou Empresa"
+                          : "Nome oficial da Associação ou ONG"
+                      }
                       {...register("razao_social")}
                       className={`w-full pl-10 pr-4 h-12 rounded-xl bg-zinc-950 border ${
                         errors.razao_social
@@ -1535,6 +1695,16 @@ export function CadastroForm({
                 <span>
                   Apadrinhado com sucesso por:{" "}
                   <strong className="text-white">{resolvedReferral.displayName}</strong>
+                </span>
+              </div>
+            )}
+
+            {!resolvedReferral && resolvedEstablishmentReferral && (
+              <div className="w-full p-3.5 rounded-2xl bg-emerald-950/60 border border-[#00E676]/30 mb-6 flex items-center justify-center gap-2 text-xs font-semibold text-[#00E676] shadow-[0_0_20px_rgba(0,230,118,0.15)]">
+                <Store className="w-4 h-4 text-[#00E676] shrink-0" />
+                <span>
+                  Indicado por:{" "}
+                  <strong className="text-white">{resolvedEstablishmentReferral.nomeFantasia}</strong>
                 </span>
               </div>
             )}
