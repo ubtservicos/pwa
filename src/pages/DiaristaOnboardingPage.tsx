@@ -30,6 +30,7 @@ import {
   clearKycWizardResume,
 } from "@/components/financeiro/MercadoPagoConnectBox";
 import { BAIRROS_UBATUBA } from "@/lib/ubatubaLocations";
+import { DEFAULT_DIARISTA_PRICING } from "@/lib/diaristasSizing";
 
 const DIAS = ["seg", "ter", "qua", "qui", "sex", "sab", "dom"] as const;
 const DIA_LBL: Record<(typeof DIAS)[number], string> = {
@@ -112,6 +113,13 @@ const DiaristaOnboardingPage = () => {
   const [valorPorM2, setValorPorM2] = useState("3.50");
   const [valorMinimo, setValorMinimo] = useState("140.00");
   const [minimoM2, setMinimoM2] = useState("40");
+  const [valorKitnet, setValorKitnet] = useState(String(DEFAULT_DIARISTA_PRICING.valorKitnet.toFixed(2)));
+  const [valorAte1Quarto, setValorAte1Quarto] = useState(String(DEFAULT_DIARISTA_PRICING.valorAte1Quarto.toFixed(2)));
+  const [valorAte2Quartos, setValorAte2Quartos] = useState(String(DEFAULT_DIARISTA_PRICING.valorAte2Quartos.toFixed(2)));
+  const [valorAte3Quartos, setValorAte3Quartos] = useState(String(DEFAULT_DIARISTA_PRICING.valorAte3Quartos.toFixed(2)));
+  const [valorQuartoExtra, setValorQuartoExtra] = useState(String(DEFAULT_DIARISTA_PRICING.valorQuartoExtra.toFixed(2)));
+  const [adicionalPesadaPct, setAdicionalPesadaPct] = useState(String(DEFAULT_DIARISTA_PRICING.adicionalLimpezaPesadaPct));
+  const [taxaLevarProdutos, setTaxaLevarProdutos] = useState(String(DEFAULT_DIARISTA_PRICING.taxaLevarProdutos.toFixed(2)));
   const [materiaisSel, setMateriaisSel] = useState<string[]>(["vassoura", "luvas", "panos", "produtos"]);
   const [materiaisDetalhes, setMateriaisDetalhes] = useState<any[]>([]);
   const [loadingMateriais, setLoadingMateriais] = useState(false);
@@ -200,6 +208,13 @@ const DiaristaOnboardingPage = () => {
           if (perfil.valor_por_m2 != null) setValorPorM2(String(perfil.valor_por_m2));
           if (perfil.valor_minimo != null) setValorMinimo(String(perfil.valor_minimo));
           if (perfil.minimo_m2 != null) setMinimoM2(String(perfil.minimo_m2));
+          if (perfil.valor_kitnet != null) setValorKitnet(String(perfil.valor_kitnet));
+          if (perfil.valor_ate_1_quarto != null) setValorAte1Quarto(String(perfil.valor_ate_1_quarto));
+          if (perfil.valor_ate_2_quartos != null) setValorAte2Quartos(String(perfil.valor_ate_2_quartos));
+          if (perfil.valor_ate_3_quartos != null) setValorAte3Quartos(String(perfil.valor_ate_3_quartos));
+          if (perfil.valor_quarto_extra != null) setValorQuartoExtra(String(perfil.valor_quarto_extra));
+          if (perfil.adicional_limpeza_pesada_pct != null) setAdicionalPesadaPct(String(perfil.adicional_limpeza_pesada_pct));
+          if (perfil.taxa_levar_produtos != null) setTaxaLevarProdutos(String(perfil.taxa_levar_produtos));
           if (Array.isArray(perfil.materiais)) setMateriaisSel(perfil.materiais);
           if (perfil.disponibilidade && typeof perfil.disponibilidade === "object") {
             setDisponibilidade(perfil.disponibilidade);
@@ -460,6 +475,24 @@ const DiaristaOnboardingPage = () => {
       if (error) {
         throw error;
       }
+
+      // Persiste tabela de preços por faixa de quartos/imóvel (v1.32.0)
+      const parseNum = (raw: string, fallback: number) => {
+        const n = Number(String(raw).replace(",", "."));
+        return Number.isFinite(n) && n >= 0 ? Number(n.toFixed(2)) : fallback;
+      };
+      await supabase
+        .from("diarista_perfis")
+        .update({
+          valor_kitnet: parseNum(valorKitnet, DEFAULT_DIARISTA_PRICING.valorKitnet),
+          valor_ate_1_quarto: parseNum(valorAte1Quarto, DEFAULT_DIARISTA_PRICING.valorAte1Quarto),
+          valor_ate_2_quartos: parseNum(valorAte2Quartos, DEFAULT_DIARISTA_PRICING.valorAte2Quartos),
+          valor_ate_3_quartos: parseNum(valorAte3Quartos, DEFAULT_DIARISTA_PRICING.valorAte3Quartos),
+          valor_quarto_extra: parseNum(valorQuartoExtra, DEFAULT_DIARISTA_PRICING.valorQuartoExtra),
+          adicional_limpeza_pesada_pct: parseNum(adicionalPesadaPct, DEFAULT_DIARISTA_PRICING.adicionalLimpezaPesadaPct),
+          taxa_levar_produtos: parseNum(taxaLevarProdutos, DEFAULT_DIARISTA_PRICING.taxaLevarProdutos),
+        })
+        .eq("user_id", user.uid);
 
       // Best-effort record declared material prices for 7d market average
       if (materiaisDetalhes.length > 0) {
@@ -792,32 +825,80 @@ const DiaristaOnboardingPage = () => {
       )}
 
       {activeTab === "Preços" && (
-        <div style={{ marginTop: 12, display: "flex", flexDirection: "column", gap: 16 }}>
-          <h2 style={{ fontFamily: "Syne", fontSize: 18, fontWeight: 700, color: "#FFFFFF", margin: 0 }}>Como você cobra?</h2>
-          <FormFieldLight label="R$ por m² *" icon={DollarSign} type="number" step="0.01" value={valorPorM2} onChange={(e) => setValorPorM2(e.target.value)} placeholder="3.50" />
-          <p style={{ fontFamily: "DM Sans", fontSize: 11, color: "#A1A1AA", marginTop: -8 }}>Ex: 3,50 = R$ 350,00 para 100m²</p>
-          <FormFieldLight label="Valor mínimo da diária (R$) *" icon={DollarSign} type="number" step="0.01" value={valorMinimo} onChange={(e) => setValorMinimo(e.target.value)} placeholder="140.00" />
-          <FormFieldLight label="Área mínima (m²) *" icon={Ruler} type="number" value={minimoM2} onChange={(e) => setMinimoM2(e.target.value)} placeholder="40" />
+        <div style={{ marginTop: 12, display: "flex", flexDirection: "column", gap: 14 }} data-testid="diarista-onboarding-tier-pricing">
+          <h2 style={{ fontFamily: "Syne", fontSize: 18, fontWeight: 700, color: "#FFFFFF", margin: 0 }}>
+            Valores por Faixa de Imóvel
+          </h2>
+          <p style={{ fontFamily: "DM Sans", fontSize: 12, color: "#A1A1AA", marginTop: -8, marginBottom: 4 }}>
+            Defina seus preços por tamanho de imóvel. Os valores sugeridos servem apenas como referência exclusiva para você.
+          </p>
 
-          <div style={{ background: "var(--prestador-card)", border: "1px solid var(--prestador-border)", borderRadius: 12, padding: 18, marginTop: 8 }}>
-            <p style={{ fontFamily: "DM Sans", fontSize: 14, fontWeight: 600, color: "#FFFFFF", margin: "0 0 4px 0" }}>Teste seus preços!</p>
-            <p style={{ fontFamily: "DM Sans", fontSize: 12, color: "#A1A1AA", margin: "0 0 12px 0" }}>
-              Digite o tamanho de uma casa (ex: 80m²) para simular o valor base:
-            </p>
-            <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
-              <input
-                type="number"
-                value={calcM2}
-                onChange={(e) => setCalcM2(e.target.value)}
-                placeholder="m²"
-                style={{ width: 80, textAlign: "center", padding: "10px", borderRadius: 8, border: "1px solid var(--prestador-border)", background: "var(--prestador-bg)", color: "#FFFFFF", fontFamily: "DM Sans", fontSize: 15, outline: "none" }}
-              />
-              <span style={{ fontFamily: "DM Sans", fontSize: 14, color: "#A1A1AA" }}>x R$ {valorPorM2} =</span>
-              <span style={{ fontFamily: "Syne", fontSize: 18, fontWeight: 700, color: calcM2 ? "#00FF66" : "#A1A1AA" }}>
-                R$ {calcM2 ? Math.max(+valorMinimo || 0, +calcM2 * +valorPorM2).toFixed(2) : "0,00"}
-              </span>
-            </div>
-          </div>
+          <FormFieldLight
+            label="Kitnet / Studio · Aprox. 25–40 m² (Sugerido: R$ 140)"
+            icon={DollarSign}
+            type="number"
+            step="0.01"
+            value={valorKitnet}
+            onChange={(e) => {
+              setValorKitnet(e.target.value);
+              setValorMinimo(e.target.value);
+            }}
+            placeholder="140.00"
+          />
+          <FormFieldLight
+            label="Até 1 quarto · Aprox. 40–55 m² (Sugerido: R$ 170)"
+            icon={DollarSign}
+            type="number"
+            step="0.01"
+            value={valorAte1Quarto}
+            onChange={(e) => setValorAte1Quarto(e.target.value)}
+            placeholder="170.00"
+          />
+          <FormFieldLight
+            label="Até 2 quartos · Aprox. 55–80 m² (Sugerido: R$ 220)"
+            icon={DollarSign}
+            type="number"
+            step="0.01"
+            value={valorAte2Quartos}
+            onChange={(e) => setValorAte2Quartos(e.target.value)}
+            placeholder="220.00"
+          />
+          <FormFieldLight
+            label="Até 3 quartos · Aprox. 80–120 m² (Sugerido: R$ 290)"
+            icon={DollarSign}
+            type="number"
+            step="0.01"
+            value={valorAte3Quartos}
+            onChange={(e) => setValorAte3Quartos(e.target.value)}
+            placeholder="290.00"
+          />
+          <FormFieldLight
+            label="Adicional por quarto extra (4+ quartos · Sugerido: R$ 55)"
+            icon={DollarSign}
+            type="number"
+            step="0.01"
+            value={valorQuartoExtra}
+            onChange={(e) => setValorQuartoExtra(e.target.value)}
+            placeholder="55.00"
+          />
+          <FormFieldLight
+            label="Adicional Limpeza Pesada (% · Sugerido: 35%)"
+            icon={Ruler}
+            type="number"
+            step="1"
+            value={adicionalPesadaPct}
+            onChange={(e) => setAdicionalPesadaPct(e.target.value)}
+            placeholder="35"
+          />
+          <FormFieldLight
+            label="Taxa para levar seus produtos (R$ · Sugerido: R$ 30)"
+            icon={DollarSign}
+            type="number"
+            step="0.01"
+            value={taxaLevarProdutos}
+            onChange={(e) => setTaxaLevarProdutos(e.target.value)}
+            placeholder="30.00"
+          />
         </div>
       )}
 

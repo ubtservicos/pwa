@@ -137,19 +137,18 @@ describe("v1.22.0 — Ambulantes em Produção, Ordenação Alfabética, 'O que 
       envOverrides: {},
     };
     expect(verticalFlags.isVerticalEnabled("ambulantes", prodCtx)).toBe(true);
-    expect(verticalFlags.isVerticalEnabled("diaristas", prodCtx)).toBe(false);
+    expect(verticalFlags.isVerticalEnabled("diaristas", prodCtx)).toBe(true);
 
-    vi.spyOn(verticalFlags, "isVerticalEnabled").mockImplementation((v) => v !== "diaristas" && v !== "pets");
+    vi.spyOn(verticalFlags, "isVerticalEnabled").mockImplementation((v) => v !== "pets");
     const visible = getVisibleServices();
 
     const activeLabels = visible.filter((s) => s.available).map((s) => s.label);
     const soonLabels = visible.filter((s) => !s.available).map((s) => s.label);
 
-    expect(activeLabels).toEqual(["Adegas", "Ambulantes", "Arte & Cultura", "Carros", "Côco & Cia", "Mototaxi", "Pizzas"]);
+    expect(activeLabels).toEqual(["Adegas", "Ambulantes", "Arte & Cultura", "Carros", "Côco & Cia", "Diaristas", "Mototaxi", "Pizzas"]);
     expect(soonLabels).toEqual([
       "Beleza",
       "Casa & Reparos",
-      "Diaristas",
       "Esportes & Bem-estar",
       "Pets",
     ]);

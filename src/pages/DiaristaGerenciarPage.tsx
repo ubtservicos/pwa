@@ -23,6 +23,7 @@ import { supabase } from "@/lib/supabase";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { useDiaristaQuickMessages } from "@/hooks/useDiaristaQuickMessages";
 import { isTodayInSaoPaulo } from "@/components/diaristas/DiaristaTrustBadges";
+import { getFaixaTitulo, getTipoLimpezaLabel } from "@/lib/diaristasSizing";
 import { toast } from "sonner";
 
 type AgStatus =
@@ -44,6 +45,12 @@ interface Agendamento {
   hora: string;
   endereco: string;
   m2: number;
+  faixaImovel?: string | null;
+  areaEstimadaLabel?: string | null;
+  qtdQuartos?: number | null;
+  qtdBanheiros?: number | null;
+  tipoLimpeza?: string | null;
+  forneceProdutos?: boolean;
   valorTotal: number;
   materiaisSolicitados: string[];
   notes?: string;
@@ -135,6 +142,12 @@ const DiaristaGerenciarPage = () => {
         hora: String(data.hora || "").slice(0, 5),
         endereco: loc?.endereco || "",
         m2: Number(loc?.m2 || 0),
+        faixaImovel: data.faixa_imovel || loc?.faixa_imovel || null,
+        areaEstimadaLabel: data.area_estimada_label || loc?.area_estimada_label || null,
+        qtdQuartos: data.qtd_quartos ?? loc?.qtd_quartos ?? null,
+        qtdBanheiros: data.qtd_banheiros ?? loc?.qtd_banheiros ?? 1,
+        tipoLimpeza: data.tipo_limpeza || "padrao",
+        forneceProdutos: data.fornece_produtos !== false,
         valorTotal: Number(data.valor_total || 0),
         materiaisSolicitados: Array.isArray(data.materiais_solicitados) ? data.materiais_solicitados : [],
         notes: data.notes || "",
@@ -457,9 +470,21 @@ const DiaristaGerenciarPage = () => {
             <MapPin size={16} color="#00FF66" />
             <span style={{ fontFamily: "DM Sans", fontSize: 13, color: "#A1A1AA" }}>{original.endereco}</span>
           </div>
-          <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
-            <Ruler size={16} color="#A1A1AA" />
-            <span style={{ fontFamily: "DM Sans", fontSize: 13, color: "#A1A1AA" }}>{original.m2}m²</span>
+          <div style={{ display: "flex", gap: 8, alignItems: "flex-start" }} data-testid="diarista-gerenciar-sizing-summary">
+            <Ruler size={16} color="#00E676" style={{ marginTop: 2, flexShrink: 0 }} />
+            <div style={{ display: "flex", flexDirection: "column", gap: 3 }}>
+              <span style={{ fontFamily: "DM Sans", fontSize: 13, color: "#FFFFFF", fontWeight: 600 }}>
+                {original.faixaImovel
+                  ? `${getFaixaTitulo(original.faixaImovel)}${original.areaEstimadaLabel ? ` · ${original.areaEstimadaLabel}` : ""}`
+                  : `${original.m2}m²`}
+              </span>
+              {original.faixaImovel && (
+                <span style={{ fontFamily: "DM Sans", fontSize: 12, color: "#A1A1AA" }}>
+                  {original.qtdQuartos ?? 0} quarto(s) · {original.qtdBanheiros ?? 1} banheiro(s) · {getTipoLimpezaLabel(original.tipoLimpeza)} ·{" "}
+                  {original.forneceProdutos ? "Produtos no imóvel" : "Profissional leva produtos"}
+                </span>
+              )}
+            </div>
           </div>
           {original.materiaisSolicitados.length > 0 && (
             <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>

@@ -282,12 +282,17 @@ describe("Diaristas Phase 2 — App Tomador, Prestador, KYC, Checkout e Extrato"
       return buildChain({ data: [] });
     });
 
-    mocks.rpc.mockResolvedValueOnce({
-      data: null,
-      error: {
-        code: "23505",
-        message: "Horário indisponível: esta diarista já possui um agendamento neste dia e horário.",
-      },
+    mocks.rpc.mockImplementation((fnName: string) => {
+      if (fnName === "create_diarista_agendamento") {
+        return Promise.resolve({
+          data: null,
+          error: {
+            code: "23505",
+            message: "Horário indisponível: esta diarista já possui um agendamento neste dia e horário.",
+          },
+        });
+      }
+      return Promise.resolve({ data: null, error: null });
     });
 
     render(
@@ -299,20 +304,18 @@ describe("Diaristas Phase 2 — App Tomador, Prestador, KYC, Checkout e Extrato"
     );
 
     await waitFor(() => {
-      expect(screen.getByText("Avançar para Local")).toBeInTheDocument();
+      expect(screen.getByTestId("diarista-next-to-date-btn")).toBeInTheDocument();
     });
 
-    fireEvent.click(screen.getByText("Avançar para Local"));
-    fireEvent.change(screen.getByPlaceholderText(/Tamanho da casa em m²/i), {
-      target: { value: "60" },
-    });
-    fireEvent.click(screen.getByText("Avançar para Data"));
+    fireEvent.click(screen.getByTestId("diarista-faixa-ate_2_quartos"));
+    fireEvent.click(screen.getByTestId("diarista-next-to-date-btn"));
 
     fireEvent.click(screen.getByRole("button", { name: String(dayNum) }));
     fireEvent.click(screen.getByRole("button", { name: "09:00" }));
-    fireEvent.click(screen.getByText("Avançar para Resumo"));
+    fireEvent.click(screen.getByTestId("diarista-next-to-summary-btn"));
 
-    fireEvent.click(screen.getByText("Confirmar Agendamento"));
+    fireEvent.click(screen.getByTestId("diarista-honesty-checkbox"));
+    fireEvent.click(screen.getByTestId("diarista-confirm-booking-btn"));
 
     await waitFor(() => {
       expect(mocks.rpc).toHaveBeenCalledWith(
@@ -321,6 +324,8 @@ describe("Diaristas Phase 2 — App Tomador, Prestador, KYC, Checkout e Extrato"
           p_diarista_id: diaristaId,
           p_data: todayIso,
           p_hora: "09:00",
+          p_faixa_imovel: "ate_2_quartos",
+          p_declaracao_honestidade_aceita: true,
         }),
       );
     });

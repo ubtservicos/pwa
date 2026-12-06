@@ -3,6 +3,14 @@ import { useNavigate, useParams } from "react-router-dom";
 import { supabase } from "@/lib/supabase";
 import { ArrowLeft, MapPin } from "lucide-react";
 import DiaristaTrustBadges from "@/components/diaristas/DiaristaTrustBadges";
+import {
+  DIARISTA_FAIXAS_IMOVEL,
+  calculateDiaristaEstimate,
+  formatBrlDiarista,
+  resolveDiaristaPricingFromProfile,
+  type DiaristaFaixaImovel,
+  type DiaristaPricingConfig,
+} from "@/lib/diaristasSizing";
 
 const DIAS = ["seg", "ter", "qua", "qui", "sex", "sab", "dom"] as const;
 const LETRAS = ["S", "T", "Q", "Q", "S", "S", "D"];
@@ -14,6 +22,7 @@ interface DiaristaProfileData {
   valorPorM2: number;
   valorMinimo: number;
   minimoM2: number;
+  pricing: Required<DiaristaPricingConfig>;
   rating: number;
   totalServicos: number;
   bairro: string;
@@ -42,7 +51,7 @@ const DiaristaPerfilPage = () => {
   const [diarista, setDiarista] = useState<DiaristaProfileData | null>(null);
   const [avaliacoes, setAvaliacoes] = useState<DiaristaReviewRow[]>([]);
   const [loading, setLoading] = useState(true);
-  const [m2Input, setM2Input] = useState("");
+  const [simFaixa, setSimFaixa] = useState<DiaristaFaixaImovel>("ate_2_quartos");
 
   useEffect(() => {
     let active = true;
@@ -84,6 +93,7 @@ const DiaristaPerfilPage = () => {
             valorPorM2: Number(perfil.valor_por_m2) || 0,
             valorMinimo: Number(perfil.valor_minimo) || 0,
             minimoM2: Number(perfil.minimo_m2) || 40,
+            pricing: resolveDiaristaPricingFromProfile(perfil),
             rating: Number(perfil.rating) || 0,
             totalServicos: Number(perfil.total_servicos) || 0,
             bairro: bairros[0] || (typeof perfil.endereco === "string" && perfil.endereco.trim()) || "Ubatuba",
@@ -161,8 +171,13 @@ const DiaristaPerfilPage = () => {
     .slice(0, 2)
     .join("")
     .toUpperCase();
-  const minPrice = Math.max(diarista.valorMinimo, diarista.minimoM2 * diarista.valorPorM2);
-  const estimativaNum = m2Input ? Math.max(diarista.valorMinimo, Number(m2Input) * diarista.valorPorM2) : null;
+  const simEstimate = calculateDiaristaEstimate({
+    faixaImovel: simFaixa,
+    qtdBanheiros: 1,
+    tipoLimpeza: "padrao",
+    forneceProdutos: true,
+    pricing: diarista.pricing,
+  });
 
   return (
     <div style={{ background: "#09090B", minHeight: "100svh", paddingBottom: 100 }}>
@@ -237,64 +252,56 @@ const DiaristaPerfilPage = () => {
       </div>
 
       <div style={{ background: "rgba(255,255,255,0.05)", border: "1px solid rgba(255,255,255,0.08)", borderRadius: 14, padding: 16, margin: "20px 24px 0" }}>
-        <p style={{ fontFamily: "DM Sans", fontSize: 12, fontWeight: 600, textTransform: "uppercase", color: "rgba(255,255,255,0.45)", letterSpacing: 1, margin: "0 0 14px 0" }}>Precificação</p>
+        <p style={{ fontFamily: "DM Sans", fontSize: 12, fontWeight: 600, textTransform: "uppercase", color: "rgba(255,255,255,0.45)", letterSpacing: 1, margin: "0 0 14px 0" }}>
+          Valores por Tipo de Imóvel
+        </p>
 
-        <div style={{ background: "rgba(255,255,255,0.03)", border: "1px solid rgba(255,255,255,0.05)", borderRadius: 10, padding: 16, marginBottom: 16 }}>
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline" }}>
-            <span style={{ fontFamily: "Syne", fontSize: 15, fontWeight: 700, color: "white" }}>Valor Base</span>
-            <span style={{ fontFamily: "DM Sans", fontSize: 20, fontWeight: 700, color: "#0DB87E" }}>
-              R$ {diarista.valorPorM2.toFixed(2).replace(".", ",")}
-              <span style={{ fontSize: 12, fontWeight: 400, color: "rgba(255,255,255,0.5)" }}>/m²</span>
-            </span>
-          </div>
-          <p style={{ fontFamily: "DM Sans", fontSize: 12, color: "rgba(255,255,255,0.45)", margin: "4px 0 12px 0" }}>
-            Área mínima de {diarista.minimoM2}m² (Diária mínima de R$ {minPrice.toFixed(2).replace(".", ",")})
-          </p>
-          <div style={{ borderTop: "1px solid rgba(255,255,255,0.08)", paddingTop: 10, display: "flex", gap: 8, alignItems: "center" }}>
-            <span style={{ fontSize: 16 }}>📦</span>
-            <p style={{ fontFamily: "DM Sans", fontSize: 12, color: "rgba(255,255,255,0.7)", margin: 0, lineHeight: 1.3 }}>
-              <strong>Pagamento somente ao final:</strong> você paga via Pix ou Cartão no app somente após a conclusão da limpeza.
-            </p>
-          </div>
+        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8, marginBottom: 14 }}>
+          {DIARISTA_FAIXAS_IMOVEL.slice(0, 4).map((f) => {
+            const est = calculateDiaristaEstimate({
+              faixaImovel: f.key,
+              qtdBanheiros: 1,
+              tipoLimpeza: "padrao",
+              forneceProdutos: true,
+              pricing: diarista.pricing,
+            });
+            const sel = simFaixa === f.key;
+            return (
+              <button
+                key={f.key}
+                type="button"
+                onClick={() => setSimFaixa(f.key)}
+                style={{
+                  textAlign: "left",
+                  padding: 10,
+                  borderRadius: 10,
+                  cursor: "pointer",
+                  background: sel ? "rgba(0,230,118,0.14)" : "rgba(255,255,255,0.03)",
+                  border: `1px solid ${sel ? "#00E676" : "rgba(255,255,255,0.08)"}`,
+                }}
+              >
+                <span style={{ display: "block", fontSize: 12, fontWeight: 700, color: "white" }}>{f.titulo}</span>
+                <span style={{ display: "block", fontSize: 10, color: "rgba(255,255,255,0.55)" }}>{f.legendaArea}</span>
+                <span style={{ display: "block", fontSize: 14, fontWeight: 700, color: "#00E676", marginTop: 4 }}>
+                  {formatBrlDiarista(est.valorBaseSemProdutos)}
+                </span>
+              </button>
+            );
+          })}
         </div>
 
-        <div style={{ borderTop: "1px solid rgba(255,255,255,0.10)", paddingTop: 16 }}>
-          <p style={{ fontFamily: "Syne", fontSize: 13, fontWeight: 700, color: "#0DB87E", margin: "0 0 4px 0" }}>⚡ Simular Orçamento</p>
-          <p style={{ fontFamily: "DM Sans", fontSize: 12, color: "rgba(255,255,255,0.5)", margin: "0 0 12px 0" }}>
-            Insira a metragem (m²) do seu imóvel para calcular uma estimativa base:
-          </p>
-
-          <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-            <div style={{ display: "flex", alignItems: "center", gap: 12, background: "rgba(13,184,126,0.05)", border: "1px solid rgba(13,184,126,0.2)", borderRadius: 10, padding: "10px 14px" }}>
-              <input
-                type="number"
-                value={m2Input}
-                onChange={(e) => setM2Input(e.target.value)}
-                placeholder="Ex: 60"
-                style={{ width: 80, height: 38, textAlign: "center", fontFamily: "DM Sans", fontSize: 15, fontWeight: 700, color: "white", background: "rgba(255,255,255,0.08)", border: "1px solid rgba(255,255,255,0.15)", borderRadius: 8, outline: "none" }}
-              />
-              <span style={{ fontFamily: "DM Sans", fontSize: 13, color: "rgba(255,255,255,0.7)" }}>metros quadrados do imóvel</span>
-            </div>
-
-            {estimativaNum !== null && (
-              <div style={{ display: "flex", flexDirection: "column", gap: 6, background: "rgba(0,0,0,0.2)", borderRadius: 8, padding: 12, border: "1px solid rgba(255,255,255,0.05)" }}>
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                  <span style={{ fontFamily: "DM Sans", fontSize: 13, color: "rgba(255,255,255,0.6)" }}>Diária Estimada (Base):</span>
-                  <span style={{ fontFamily: "Syne", fontSize: 16, fontWeight: 700, color: "#0DB87E" }}>
-                    R$ {estimativaNum.toFixed(2).replace(".", ",")}
-                  </span>
-                </div>
-                <p style={{ fontFamily: "DM Sans", fontSize: 11, color: "rgba(255,255,255,0.4)", margin: "4px 0 0 0", lineHeight: 1.3 }}>
-                  *Não inclui taxas adicionais de kit de limpeza (detalhado ao agendar).
-                </p>
-                {+m2Input < diarista.minimoM2 && (
-                  <p style={{ color: "#E74C3C", fontSize: 11, fontFamily: "DM Sans", margin: "4px 0 0 0", fontWeight: 600 }}>
-                    ⚠️ Abaixo da área mínima de {diarista.minimoM2}m²
-                  </p>
-                )}
-              </div>
-            )}
+        <div style={{ background: "rgba(0,0,0,0.25)", borderRadius: 10, padding: 12, border: "1px solid rgba(255,255,255,0.06)" }}>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+            <span style={{ fontFamily: "DM Sans", fontSize: 12, color: "rgba(255,255,255,0.7)" }}>
+              {simEstimate.faixaTitulo} ({simEstimate.areaEstimadaLabel})
+            </span>
+            <strong style={{ fontFamily: "Syne", fontSize: 16, color: "#00E676" }}>
+              {formatBrlDiarista(simEstimate.subtotal)}
+            </strong>
           </div>
+          <p style={{ fontFamily: "DM Sans", fontSize: 11, color: "rgba(255,255,255,0.5)", margin: "6px 0 0 0", lineHeight: 1.3 }}>
+            💳 <strong>Pagamento somente ao final:</strong> PIX ou Cartão no app após o término da diária.
+          </p>
         </div>
       </div>
 

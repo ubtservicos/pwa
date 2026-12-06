@@ -5,6 +5,7 @@ import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { supabase } from "@/lib/supabase";
 import { toast } from "sonner";
 import { getTodaySaoPauloIso } from "@/components/diaristas/DiaristaTrustBadges";
+import { getFaixaTitulo, getTipoLimpezaLabel } from "@/lib/diaristasSizing";
 
 const MESES = ["Janeiro", "Fevereiro", "Março", "Abril", "Maio", "Junho", "Julho", "Agosto", "Setembro", "Outubro", "Novembro", "Dezembro"];
 const DIAS_LBL = ["D", "S", "T", "Q", "Q", "S", "S"];
@@ -88,6 +89,12 @@ const DiaristaAgendaPage = () => {
             data: a.data,
             hora: String(a.hora || "").slice(0, 5),
             m2: localObj.m2 || 0,
+            faixaImovel: a.faixa_imovel || localObj.faixa_imovel || null,
+            areaEstimadaLabel: a.area_estimada_label || localObj.area_estimada_label || null,
+            qtdQuartos: a.qtd_quartos ?? localObj.qtd_quartos ?? null,
+            qtdBanheiros: a.qtd_banheiros ?? localObj.qtd_banheiros ?? 1,
+            tipoLimpeza: a.tipo_limpeza || "padrao",
+            forneceProdutos: a.fornece_produtos !== false,
             endereco: localObj.endereco || "",
             materiaisSolicitados: Array.isArray(a.materiais_solicitados) ? a.materiais_solicitados : [],
             valorBase: Number(a.valor_base || 0),
@@ -443,10 +450,12 @@ const DiaristaAgendaPage = () => {
                       Pendente
                     </span>
                   </div>
-                  <div style={{ display: "flex", justifyContent: "space-between", marginTop: 8, alignItems: "center" }}>
+                  <div style={{ display: "flex", justifyContent: "space-between", marginTop: 8, alignItems: "center", gap: 8 }}>
                     <span style={{ fontFamily: "DM Sans", fontSize: 14, color: "#FFFFFF", fontWeight: 600 }}>{a.tomador}</span>
-                    <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-                      <span style={{ fontFamily: "DM Sans", fontSize: 13, color: "#A1A1AA" }}>{a.m2}m²</span>
+                    <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap", justifyContent: "flex-end" }}>
+                      <span style={{ fontFamily: "DM Sans", fontSize: 12, color: "#00E676", fontWeight: 600 }}>
+                        {a.faixaImovel ? getFaixaTitulo(a.faixaImovel) : `${a.m2}m²`}
+                      </span>
                       <button
                         type="button"
                         onClick={(e) => {
@@ -457,18 +466,26 @@ const DiaristaAgendaPage = () => {
                           fontFamily: "DM Sans",
                           fontSize: 10,
                           fontWeight: 600,
-                          color: a.materiaisSolicitados.length > 0 ? "#00FF66" : "#A1A1AA",
-                          background: a.materiaisSolicitados.length > 0 ? "rgba(0,255,102,0.15)" : "rgba(255,255,255,0.05)",
+                          color: !a.forneceProdutos || a.materiaisSolicitados.length > 0 ? "#00FF66" : "#A1A1AA",
+                          background: !a.forneceProdutos || a.materiaisSolicitados.length > 0 ? "rgba(0,255,102,0.15)" : "rgba(255,255,255,0.05)",
                           border: "none",
                           borderRadius: 6,
                           padding: "2px 6px",
                           cursor: "pointer",
                         }}
                       >
-                        {a.materiaisSolicitados.length > 0 ? "COM MATERIAIS" : "SEM MATERIAIS"}
+                        {!a.forneceProdutos || a.materiaisSolicitados.length > 0 ? "LEVAR PRODUTOS" : "PRODUTOS NO LOCAL"}
                       </button>
                     </div>
                   </div>
+                  {a.faixaImovel && (
+                    <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginTop: 6, fontSize: 11, color: "#A1A1AA" }}>
+                      {a.areaEstimadaLabel && <span>📐 {a.areaEstimadaLabel}</span>}
+                      <span>· 🛏️ {a.qtdQuartos ?? 0} qto(s)</span>
+                      <span>· 🚿 {a.qtdBanheiros ?? 1} banh.</span>
+                      <span>· ✨ {a.tipoLimpeza === "pesada" ? "Limpeza Pesada" : "Padrão"}</span>
+                    </div>
+                  )}
                   <div style={{ display: "flex", justifyContent: "space-between", marginTop: 4 }}>
                     <span style={{ fontFamily: "DM Sans", fontSize: 12, color: "#A1A1AA" }}>{a.endereco}</span>
                     <span style={{ fontFamily: "DM Sans", fontSize: 13, fontWeight: 600, color: "#00FF66" }}>
@@ -521,10 +538,12 @@ const DiaristaAgendaPage = () => {
                       {meta.label}
                     </span>
                   </div>
-                  <div style={{ display: "flex", justifyContent: "space-between", marginTop: 8, alignItems: "center" }}>
+                  <div style={{ display: "flex", justifyContent: "space-between", marginTop: 8, alignItems: "center", gap: 8 }}>
                     <span style={{ fontFamily: "DM Sans", fontSize: 14, color: "#FFFFFF", fontWeight: 600 }}>{a.tomador}</span>
-                    <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-                      <span style={{ fontFamily: "DM Sans", fontSize: 13, color: "#A1A1AA" }}>{a.m2}m²</span>
+                    <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap", justifyContent: "flex-end" }}>
+                      <span style={{ fontFamily: "DM Sans", fontSize: 12, color: "#00E676", fontWeight: 600 }}>
+                        {a.faixaImovel ? getFaixaTitulo(a.faixaImovel) : `${a.m2}m²`}
+                      </span>
                       <button
                         type="button"
                         onClick={(e) => {
@@ -535,18 +554,26 @@ const DiaristaAgendaPage = () => {
                           fontFamily: "DM Sans",
                           fontSize: 10,
                           fontWeight: 600,
-                          color: a.materiaisSolicitados.length > 0 ? "#00FF66" : "#A1A1AA",
-                          background: a.materiaisSolicitados.length > 0 ? "rgba(0,255,102,0.15)" : "rgba(255,255,255,0.05)",
+                          color: !a.forneceProdutos || a.materiaisSolicitados.length > 0 ? "#00FF66" : "#A1A1AA",
+                          background: !a.forneceProdutos || a.materiaisSolicitados.length > 0 ? "rgba(0,255,102,0.15)" : "rgba(255,255,255,0.05)",
                           border: "none",
                           borderRadius: 6,
                           padding: "2px 6px",
                           cursor: "pointer",
                         }}
                       >
-                        {a.materiaisSolicitados.length > 0 ? "COM MATERIAIS" : "SEM MATERIAIS"}
+                        {!a.forneceProdutos || a.materiaisSolicitados.length > 0 ? "LEVAR PRODUTOS" : "PRODUTOS NO LOCAL"}
                       </button>
                     </div>
                   </div>
+                  {a.faixaImovel && (
+                    <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginTop: 6, fontSize: 11, color: "#A1A1AA" }}>
+                      {a.areaEstimadaLabel && <span>📐 {a.areaEstimadaLabel}</span>}
+                      <span>· 🛏️ {a.qtdQuartos ?? 0} qto(s)</span>
+                      <span>· 🚿 {a.qtdBanheiros ?? 1} banh.</span>
+                      <span>· ✨ {a.tipoLimpeza === "pesada" ? "Limpeza Pesada" : "Padrão"}</span>
+                    </div>
+                  )}
                   <div style={{ display: "flex", justifyContent: "space-between", marginTop: 4 }}>
                     <span style={{ fontFamily: "DM Sans", fontSize: 12, color: "#A1A1AA" }}>{a.endereco}</span>
                     <span style={{ fontFamily: "DM Sans", fontSize: 13, fontWeight: 600, color: "#00FF66" }}>

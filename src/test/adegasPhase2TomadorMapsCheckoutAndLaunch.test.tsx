@@ -486,9 +486,9 @@ describe("v1.28.1 — Release 2 & Lançamento Oficial de Adegas (Tomador + Googl
     expect(verticalFlags.isVerticalEnabled("adegas", prodCtx)).toBe(true);
     expect(verticalFlags.isVerticalEnabled("adegas", hmlCtx)).toBe(true);
     expect(verticalFlags.isVerticalEnabled("ambulantes", prodCtx)).toBe(true);
-    expect(verticalFlags.isVerticalEnabled("diaristas", prodCtx)).toBe(false);
+    expect(verticalFlags.isVerticalEnabled("diaristas", prodCtx)).toBe(true);
 
-    vi.spyOn(verticalFlags, "isVerticalEnabled").mockImplementation((v) => v !== "diaristas" && v !== "pets");
+    vi.spyOn(verticalFlags, "isVerticalEnabled").mockImplementation((v) => v !== "pets");
     const prodServices = getVisibleServices();
     expect(prodServices.filter((s) => s.available).map((s) => s.label)).toEqual([
       "Adegas",
@@ -496,13 +496,13 @@ describe("v1.28.1 — Release 2 & Lançamento Oficial de Adegas (Tomador + Googl
       "Arte & Cultura",
       "Carros",
       "Côco & Cia",
+      "Diaristas",
       "Mototaxi",
       "Pizzas",
     ]);
     expect(prodServices.filter((s) => !s.available).map((s) => s.label)).toEqual([
       "Beleza",
       "Casa & Reparos",
-      "Diaristas",
       "Esportes & Bem-estar",
       "Pets",
     ]);

@@ -1,45 +1,68 @@
-import { useMemo, useState, useEffect } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
-import { ArrowLeft, ChevronLeft, ChevronRight, MapPin, Ruler, Check } from "lucide-react";
-import { MATERIAIS_DETALHADOS } from "@/mocks/diaristasMateriais";
+import {
+  ArrowLeft,
+  Bath,
+  BedDouble,
+  Calendar,
+  Check,
+  ChevronLeft,
+  ChevronRight,
+  Crosshair,
+  HeartHandshake,
+  Home,
+  MapPin,
+  Minus,
+  Plus,
+  ShieldAlert,
+  Sparkles,
+  SprayCan,
+} from "lucide-react";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { supabase } from "@/lib/supabase";
 import { useRide } from "@/contexts/RideContext";
 import { useGeolocation } from "@/hooks/useGeolocation";
+import { useCheckoutFeeConfig } from "@/hooks/useCheckoutFeeConfig";
+import { CheckoutPriceTransparencyCard } from "@/components/Payment/CheckoutPriceTransparencyCard";
+import { GpsAddressNumberModal } from "@/components/shared/GpsAddressNumberModal";
 import { toast } from "sonner";
 import { validateGeofence } from "@/services/GeofenceService";
 import { trackEvent } from "@/services/AnalyticsService";
 import { logSystem } from "@/services/LoggingService";
 import { getTodaySaoPauloIso } from "@/components/diaristas/DiaristaTrustBadges";
+import {
+  DIARISTA_FAIXAS_IMOVEL,
+  DIARISTA_HONESTY_ALERT_TEXT,
+  DIARISTA_HONESTY_CHECKBOX_LABEL,
+  calculateDiaristaEstimate,
+  formatBrlDiarista,
+  getAreaEstimadaLabel,
+  getTipoLimpezaLabel,
+  resolveDiaristaPricingFromProfile,
+  type DiaristaFaixaImovel,
+  type DiaristaPricingConfig,
+  type DiaristaTipoLimpeza,
+} from "@/lib/diaristasSizing";
 
-const MESES = ["Janeiro", "Fevereiro", "Março", "Abril", "Maio", "Junho", "Julho", "Agosto", "Setembro", "Outubro", "Novembro", "Dezembro"];
+const MESES = [
+  "Janeiro",
+  "Fevereiro",
+  "Março",
+  "Abril",
+  "Maio",
+  "Junho",
+  "Julho",
+  "Agosto",
+  "Setembro",
+  "Outubro",
+  "Novembro",
+  "Dezembro",
+];
 const DIAS_SEMANA_LBL = ["Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb"];
 const DIAS_SEMANA_KEY = ["dom", "seg", "ter", "qua", "qui", "sex", "sab"] as const;
 
-const SectionHeader = ({ title }: { title: string }) => (
-  <p style={{ fontFamily: "DM Sans", fontSize: 11, fontWeight: 600, textTransform: "uppercase", color: "rgba(255,255,255,0.45)", letterSpacing: 1, marginTop: 24, marginBottom: 12 }}>
-    {title}
-  </p>
-);
-
-const DarkInput = (props: React.InputHTMLAttributes<HTMLInputElement>) => (
-  <input
-    {...props}
-    style={{
-      width: "100%",
-      background: "rgba(255,255,255,0.06)",
-      border: "1px solid rgba(255,255,255,0.10)",
-      borderRadius: 12,
-      height: 48,
-      padding: "0 14px",
-      color: "white",
-      fontFamily: "DM Sans",
-      fontSize: 14,
-      outline: "none",
-      ...props.style,
-    }}
-  />
-);
+const ROOM_CHIPS = [4, 5, 6, 7, 8] as const;
+const BATHROOM_CHIPS = [1, 2, 3, 4] as const;
 
 const DiaristaAgendarPage = () => {
   const navigate = useNavigate();
@@ -47,6 +70,8 @@ const DiaristaAgendarPage = () => {
   const user = useCurrentUser();
   const { state: rideState } = useRide();
   const { address: geoAddress } = useGeolocation();
+  const { creditCardFeePercent } = useCheckoutFeeConfig();
+
   const [diarista, setDiarista] = useState<any>(null);
   const [loading, setLoading] = useState(true);
 
@@ -56,32 +81,31 @@ const DiaristaAgendarPage = () => {
     return [y || new Date().getFullYear(), (m || 1) - 1];
   }, [hojeSaoPauloIso]);
 
+  const [step, setStep] = useState<1 | 2 | 3>(1);
+
+  // Dimensionamento estruturado por faixa/quartos (substitui campo seco de m²)
+  const [faixaImovel, setFaixaImovel] = useState<DiaristaFaixaImovel>("ate_2_quartos");
+  const [qtdQuartosExtra, setQtdQuartosExtra] = useState<number>(4);
+  const [qtdBanheiros, setQtdBanheiros] = useState<number>(1);
+  const [tipoLimpeza, setTipoLimpeza] = useState<DiaristaTipoLimpeza>("padrao");
+  const [forneceProdutos, setForneceProdutos] = useState<boolean>(true);
+
+  // Endereço + GPS
+  const [endereco, setEndereco] = useState(rideState?.origin?.address || "");
+  const [complemento, setComplemento] = useState("");
+  const [showGpsModal, setShowGpsModal] = useState(false);
+
+  // Data e Hora
   const [calMes, setCalMes] = useState(initMonth);
   const [calAno, setCalAno] = useState(initYear);
   const [selectedDate, setSelectedDate] = useState<string | null>(null);
   const [selectedHora, setSelectedHora] = useState<string | null>(null);
-  const [endereco, setEndereco] = useState(rideState?.origin?.address || "");
-  const [complemento, setComplemento] = useState("");
-  const [m2, setM2] = useState("");
-  const [materiaisSel, setMateriaisSel] = useState<string[]>([]);
-  const [notas, setNotas] = useState("");
-  const [submitting, setSubmitting] = useState(false);
-  const [step, setStep] = useState(1);
-  const [showSuccessSplash, setShowSuccessSplash] = useState(false);
 
-  const listMateriaisDisponiveis = useMemo(() => {
-    if (diarista?.materiais_detalhes && diarista.materiais_detalhes.length > 0) {
-      return diarista.materiais_detalhes.filter((m: any) => m.ativo);
-    }
-    return MATERIAIS_DETALHADOS.map((m: any) => ({
-      id: m.id,
-      nome: m.nome,
-      emoji: m.emoji,
-      categoria: m.categoria,
-      ativo: true,
-      precoEditado: m.precoMedio,
-    }));
-  }, [diarista]);
+  // Observações & Declaração Obrigatória de Honestidade
+  const [notas, setNotas] = useState("");
+  const [honestidadeAceita, setHonestidadeAceita] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  const [showSuccessSplash, setShowSuccessSplash] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -98,18 +122,17 @@ const DiaristaAgendarPage = () => {
 
       if (!active) return;
       if (data) {
+        const pricing = resolveDiaristaPricingFromProfile(data);
         setDiarista({
           uid: data.user_id,
           nome: data.nome || "Diarista UBT",
           sexo: data.sexo || data.gender,
+          pricing,
           valorPorM2: Number(data.valor_por_m2) || 0,
           valorMinimo: Number(data.valor_minimo) || 0,
-          minimoM2: Number(data.minimo_m2) || 40,
           rating: Number(data.rating) || 0,
           totalServicos: Number(data.total_servicos) || 0,
           bairro: data.endereco || "Ubatuba",
-          materiais: data.materiais || [],
-          materiais_detalhes: data.materiais_detalhes || [],
           disponibilidade: data.disponibilidade || {},
           horarios_por_dia: data.horarios_por_dia || {},
           horarios: data.horarios_por_dia ? Object.values(data.horarios_por_dia)[0] : [],
@@ -117,7 +140,7 @@ const DiaristaAgendarPage = () => {
       }
       setLoading(false);
     }
-    load();
+    void load();
     return () => {
       active = false;
     };
@@ -131,34 +154,45 @@ const DiaristaAgendarPage = () => {
     }
   }, [rideState, geoAddress]);
 
+  const estimate = useMemo(() => {
+    const pricing: DiaristaPricingConfig | undefined = diarista?.pricing;
+    return calculateDiaristaEstimate({
+      faixaImovel,
+      qtdQuartos: faixaImovel === "mais_de_3_quartos" ? qtdQuartosExtra : undefined,
+      qtdBanheiros,
+      tipoLimpeza,
+      forneceProdutos,
+      pricing,
+    });
+  }, [diarista?.pricing, faixaImovel, qtdQuartosExtra, qtdBanheiros, tipoLimpeza, forneceProdutos]);
+
   if (loading) {
-    return <div style={{ padding: 24, color: "white", background: "#09090B", minHeight: "100svh" }}>Carregando...</div>;
+    return (
+      <div className="min-h-dvh bg-[#09090B] text-white p-6 font-sans">
+        Carregando...
+      </div>
+    );
   }
 
   if (!diarista) {
     return (
-      <div style={{ background: "#09090B", minHeight: "100svh", color: "white", padding: 24 }}>
-        <button onClick={() => navigate("/app/diaristas")} style={{ background: "none", border: "none", color: "white", cursor: "pointer" }}>
+      <div className="min-h-dvh bg-[#09090B] text-white p-6 font-sans space-y-4">
+        <button
+          type="button"
+          onClick={() => navigate("/app/diaristas")}
+          className="bg-transparent border-0 text-white cursor-pointer p-0"
+        >
           <ArrowLeft size={22} />
         </button>
-        <p style={{ fontFamily: "DM Sans", marginTop: 24 }}>Diarista não encontrada.</p>
+        <p className="text-sm text-zinc-300">Diarista não encontrada.</p>
       </div>
     );
   }
 
   const diasNoMes = new Date(calAno, calMes + 1, 0).getDate();
   const primeiroDia = new Date(calAno, calMes, 1).getDay();
-
   const isoDate = (dia: number) =>
     `${calAno}-${String(calMes + 1).padStart(2, "0")}-${String(dia).padStart(2, "0")}`;
-
-  const valorBaseBruto = m2 ? +m2 * diarista.valorPorM2 : 0;
-  const valorBase = m2 ? Math.max(diarista.valorMinimo || 0, valorBaseBruto) : 0;
-  const valorMateriais = materiaisSel.reduce((acc, mId) => {
-    const found = listMateriaisDisponiveis.find((x: any) => x.id === mId);
-    return acc + (found ? Number(found.precoEditado || 0) : 0);
-  }, 0);
-  const valorTotal = +(valorBase + valorMateriais).toFixed(2);
 
   const initials = diarista.nome
     .split(" ")
@@ -167,7 +201,22 @@ const DiaristaAgendarPage = () => {
     .join("")
     .toUpperCase();
 
-  const canSubmit = Boolean(selectedDate && selectedHora && endereco.trim() && m2 && +m2 >= diarista.minimoM2);
+  const canAdvanceStep1 = Boolean(endereco.trim().length >= 3);
+  const canAdvanceStep2 = Boolean(selectedDate && selectedHora);
+  const canSubmit = Boolean(canAdvanceStep1 && canAdvanceStep2 && honestidadeAceita);
+
+  const handleAdvanceFromStep1 = () => {
+    if (!canAdvanceStep1) {
+      toast.error("Informe o endereço completo do imóvel.");
+      return;
+    }
+    const geoRes = validateGeofence(endereco);
+    if (!geoRes.inside) {
+      toast.error(geoRes.reason || "A UBT opera exclusivamente no município de Ubatuba-SP.");
+      return;
+    }
+    setStep(2);
+  };
 
   const handleSubmit = async () => {
     if (!canSubmit || submitting) return;
@@ -193,12 +242,24 @@ const DiaristaAgendarPage = () => {
         p_local: {
           endereco: endereco.trim(),
           complemento: complemento.trim() || null,
-          m2: Number(m2),
+          m2: estimate.areaEstimadaM2,
+          faixa_imovel: estimate.faixaImovel,
+          qtd_quartos: estimate.qtdQuartos,
+          qtd_banheiros: estimate.qtdBanheiros,
+          area_estimada_label: estimate.areaEstimadaLabel,
         },
-        p_valor_base: Number(valorBase.toFixed(2)),
-        p_valor_materiais: Number(valorMateriais.toFixed(2)),
-        p_materiais_solicitados: materiaisSel,
+        p_valor_base: estimate.valorBaseSemProdutos,
+        p_valor_materiais: 0,
+        p_materiais_solicitados: forneceProdutos ? [] : ["kit_produtos_profissional"],
         p_notes: notas.trim() || null,
+        p_faixa_imovel: estimate.faixaImovel,
+        p_qtd_quartos: estimate.qtdQuartos,
+        p_qtd_banheiros: estimate.qtdBanheiros,
+        p_area_estimada_label: estimate.areaEstimadaLabel,
+        p_tipo_limpeza: estimate.tipoLimpeza,
+        p_fornece_produtos: estimate.forneceProdutos,
+        p_taxa_produtos: estimate.taxaProdutos,
+        p_declaracao_honestidade_aceita: true,
       });
 
       if (rpcErr || !created?.id) {
@@ -210,7 +271,7 @@ const DiaristaAgendarPage = () => {
         if (isConflict) {
           toast.error("Este horário já está ocupado para esta diarista. Escolha outro horário disponível.");
           setSelectedHora(null);
-          setStep(3);
+          setStep(2);
         } else {
           toast.error(msg || "Não foi possível confirmar o agendamento. Tente novamente.");
         }
@@ -221,11 +282,12 @@ const DiaristaAgendarPage = () => {
       trackEvent("booking_requested", "operational", {
         vertical: "diaristas",
         agendamento_id: agId,
-        price: valorTotal,
+        price: estimate.subtotal,
+        faixa_imovel: estimate.faixaImovel,
       });
       logSystem("INFO", "DIARISTAS", "booking_requested", "success", undefined, undefined, undefined, {
         agendamento_id: agId,
-        price: valorTotal,
+        price: estimate.subtotal,
       });
 
       setShowSuccessSplash(true);
@@ -241,383 +303,694 @@ const DiaristaAgendarPage = () => {
   };
 
   return (
-    <div style={{ background: "#09090B", minHeight: "100svh", padding: "24px 24px 100px", width: "100%" }}>
-      <header style={{ display: "flex", alignItems: "center", justifyContent: "center", position: "relative", minHeight: 32 }}>
-        <button onClick={() => { if (step > 1) setStep(step - 1); else navigate(-1); }} style={{ background: "none", border: "none", cursor: "pointer", padding: 0, position: "absolute", left: 0 }} aria-label="Voltar">
-          <ArrowLeft size={22} color="white" />
-        </button>
-        <h1 style={{ fontFamily: "Syne", fontSize: 20, fontWeight: 700, color: "white", margin: 0, textAlign: "center" }}>
-          {step === 1 ? "Kit de Limpeza" : step === 2 ? "O Local" : step === 3 ? "Data e Hora" : "Resumo"}
-        </h1>
-      </header>
+    <div
+      data-testid="diarista-agendar-page"
+      className="min-h-dvh bg-[#09090B] text-white font-sans px-5 pt-5 pb-32 pb-[calc(8rem+env(safe-area-inset-bottom))]"
+    >
+      <div className="max-w-2xl mx-auto space-y-5">
+        {/* Header */}
+        <header className="flex items-center justify-center relative min-h-[36px]">
+          <button
+            type="button"
+            onClick={() => {
+              if (step > 1) setStep((step - 1) as 1 | 2 | 3);
+              else navigate(-1);
+            }}
+            aria-label="Voltar"
+            className="absolute left-0 w-9 h-9 rounded-full bg-[#121215] border border-zinc-800 flex items-center justify-center text-white cursor-pointer"
+          >
+            <ArrowLeft size={18} />
+          </button>
+          <h1 className="font-display text-lg font-bold text-white m-0">
+            {step === 1 ? "Seu Imóvel" : step === 2 ? "Data e Hora" : "Resumo e Confirmação"}
+          </h1>
+        </header>
 
-      {/* Stepper Wizard */}
-      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginTop: 24, position: "relative" }}>
-        <div style={{ position: "absolute", top: 14, left: 20, right: 20, height: 2, background: "rgba(255,255,255,0.1)", zIndex: 0 }} />
-        <div style={{ position: "absolute", top: 14, left: 20, width: step === 1 ? "0%" : step === 2 ? "33%" : step === 3 ? "66%" : "100%", height: 2, background: "#0DB87E", transition: "0.3s", zIndex: 1 }} />
+        {/* Stepper de 3 etapas */}
+        <div className="flex items-center gap-2">
+          {[
+            { num: 1 as const, label: "1. Imóvel" },
+            { num: 2 as const, label: "2. Data" },
+            { num: 3 as const, label: "3. Confirmar" },
+          ].map((s) => {
+            const active = step >= s.num;
+            return (
+              <button
+                key={s.num}
+                type="button"
+                onClick={() => {
+                  if (s.num === 1) setStep(1);
+                  if (s.num === 2 && canAdvanceStep1) setStep(2);
+                  if (s.num === 3 && canAdvanceStep1 && canAdvanceStep2) setStep(3);
+                }}
+                className={`flex-1 py-2 px-2 rounded-xl text-xs font-bold border transition-colors cursor-pointer ${
+                  step === s.num
+                    ? "bg-[#00E676] text-[#09090B] border-[#00E676]"
+                    : active
+                      ? "bg-[#00E676]/15 text-[#00E676] border-[#00E676]/40"
+                      : "bg-[#121215] text-zinc-500 border-zinc-800"
+                }`}
+              >
+                {s.label}
+              </button>
+            );
+          })}
+        </div>
 
-        {[1, 2, 3, 4].map((s) => {
-          const isClickable =
-            s === 1 ||
-            s === 2 ||
-            (s === 3 && endereco && m2 && +m2 >= diarista.minimoM2) ||
-            (s === 4 && endereco && m2 && +m2 >= diarista.minimoM2 && selectedDate && selectedHora);
-
-          const label = s === 1 ? "Kit" : s === 2 ? "Local" : s === 3 ? "Data" : "Resumo";
-
-          return (
-            <div
-              key={s}
-              onClick={() => { if (isClickable) setStep(s); }}
-              style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 6, zIndex: 2, cursor: isClickable ? "pointer" : "not-allowed" }}
-            >
-              <div style={{ width: 28, height: 28, borderRadius: 14, background: step >= s ? "#0DB87E" : "#1C3261", border: `2px solid ${step >= s ? "#0DB87E" : "rgba(255,255,255,0.2)"}`, display: "flex", alignItems: "center", justifyContent: "center", color: "white", fontFamily: "Syne", fontSize: 13, fontWeight: 700, transition: "0.3s" }}>
-                {step > s ? <Check size={14} /> : s}
-              </div>
-              <span style={{ fontFamily: "DM Sans", fontSize: 11, fontWeight: step === s ? 700 : 500, color: step >= s ? "white" : "rgba(255,255,255,0.45)", transition: "0.3s" }}>
-                {label}
-              </span>
+        {/* Card da profissional selecionada + estimativa viva */}
+        <div className="rounded-2xl bg-[#121215] border border-zinc-800 p-4 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="w-11 h-11 rounded-full bg-[#00E676]/15 border border-[#00E676]/35 flex items-center justify-center shrink-0">
+              <span className="font-display text-sm font-bold text-[#00E676]">{initials}</span>
             </div>
-          );
-        })}
-      </div>
-
-      <div style={{ background: "rgba(255,255,255,0.05)", border: "1px solid rgba(255,255,255,0.08)", borderRadius: 12, padding: 14, display: "flex", gap: 12, alignItems: "center", marginTop: 24 }}>
-        <div style={{ width: 40, height: 40, borderRadius: 999, background: "rgba(13,184,126,0.15)", display: "flex", alignItems: "center", justifyContent: "center" }}>
-          <span style={{ fontFamily: "Syne", fontSize: 14, fontWeight: 700, color: "#0DB87E" }}>{initials}</span>
-        </div>
-        <div style={{ flex: 1 }}>
-          <span style={{ fontFamily: "DM Sans", fontSize: 14, fontWeight: 600, color: "white", display: "block" }}>{diarista.nome}</span>
-          <div style={{ display: "flex", flexWrap: "wrap", gap: "4px 8px", marginTop: 2 }}>
-            <span style={{ fontFamily: "DM Sans", fontSize: 12, color: "#0DB87E" }}>R$ {diarista.valorPorM2.toFixed(2).replace(".", ",")}/m²</span>
-            {valorMateriais > 0 && (
-              <>
-                <span style={{ fontFamily: "DM Sans", fontSize: 12, color: "rgba(255,255,255,0.3)" }}>+</span>
-                <span style={{ fontFamily: "DM Sans", fontSize: 12, color: "#F5A623" }}>R$ {valorMateriais.toFixed(2).replace(".", ",")} (Kit)</span>
-              </>
-            )}
+            <div className="min-w-0">
+              <p className="text-sm font-bold text-white m-0 truncate">{diarista.nome}</p>
+              <p className="text-[11px] text-zinc-400 m-0">
+                {estimate.faixaTitulo} · {estimate.horasEstimadas}
+              </p>
+            </div>
+          </div>
+          <div className="text-right shrink-0">
+            <span className="text-[10px] uppercase font-bold text-zinc-400 block">Estimativa</span>
+            <strong
+              data-testid="diarista-live-subtotal"
+              className="text-base font-extrabold text-[#00E676] font-mono"
+            >
+              {formatBrlDiarista(estimate.subtotal)}
+            </strong>
           </div>
         </div>
-      </div>
 
-      {step === 1 && (
-        <div style={{ marginTop: 24 }}>
-          <SectionHeader title="KIT DE LIMPEZA" />
-          <p style={{ fontFamily: "DM Sans", fontSize: 13, color: "rgba(255,255,255,0.5)", marginBottom: 12 }}>
-            Selecione apenas o que você precisa que a profissional traga.
-          </p>
+        {/* ETAPA 1: FAIXAS DO IMÓVEL, COMPLEMENTOS E ENDEREÇO */}
+        {step === 1 && (
+          <div className="space-y-5" data-testid="diarista-step-imovel">
+            {/* 5 Cards de Faixa de Imóvel com legenda aproximada em m² */}
+            <section className="space-y-2.5">
+              <div className="flex items-center gap-2">
+                <Home size={15} className="text-[#00E676]" />
+                <h2 className="text-xs font-extrabold uppercase tracking-wider text-zinc-300 m-0">
+                  Qual o tamanho do imóvel?
+                </h2>
+              </div>
 
-          <div style={{ background: "rgba(245,166,35,0.08)", border: "1px solid rgba(245,166,35,0.25)", borderRadius: 12, padding: 12, marginBottom: 20, display: "flex", gap: 10, alignItems: "flex-start" }}>
-            <span style={{ fontSize: 16, marginTop: -2 }}>⚠️</span>
-            <p style={{ fontFamily: "DM Sans", fontSize: 12, color: "rgba(255,255,255,0.7)", margin: 0, lineHeight: 1.4 }}>
-              <strong>Nota Importante:</strong> Ao deixar de selecionar qualquer material da lista abaixo, subentende-se que você já possui o item no imóvel.
-            </p>
-          </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5" data-testid="diarista-faixas-grid">
+                {DIARISTA_FAIXAS_IMOVEL.map((faixa) => {
+                  const selected = faixaImovel === faixa.key;
+                  const tierPreview = calculateDiaristaEstimate({
+                    faixaImovel: faixa.key,
+                    qtdQuartos: faixa.key === "mais_de_3_quartos" ? qtdQuartosExtra : undefined,
+                    qtdBanheiros: 1,
+                    tipoLimpeza: "padrao",
+                    forneceProdutos: true,
+                    pricing: diarista.pricing,
+                  });
+                  const dynamicLegend =
+                    faixa.key === "mais_de_3_quartos"
+                      ? getAreaEstimadaLabel("mais_de_3_quartos", qtdQuartosExtra)
+                      : faixa.legendaArea;
 
-          <div style={{ display: "flex", flexDirection: "column", gap: 16, marginBottom: 8 }}>
-            {(() => {
-              const quimicos = listMateriaisDisponiveis.filter((m: any) => m.categoria === "quimicos");
-              const utensilios = listMateriaisDisponiveis.filter((m: any) => m.categoria === "utensilios");
-
-              const renderItem = (m: any) => {
-                const sel = materiaisSel.includes(m.id);
-                const cost = Number(m.precoEditado || 0);
-                return (
-                  <div
-                    key={m.id}
-                    onClick={() => setMateriaisSel((prev) => (sel ? prev.filter((x) => x !== m.id) : [...prev, m.id]))}
-                    style={{ display: "flex", alignItems: "center", gap: 12, background: "rgba(255,255,255,0.04)", padding: "12px 16px", borderRadius: 12, cursor: "pointer", border: `1px solid ${sel ? "#0DB87E" : "transparent"}` }}
-                  >
-                    <div style={{ width: 22, height: 22, borderRadius: 6, border: `2px solid ${sel ? "#0DB87E" : "rgba(255,255,255,0.2)"}`, background: sel ? "#0DB87E" : "transparent", display: "flex", alignItems: "center", justifyContent: "center" }}>
-                      {sel && <Check size={14} color="white" />}
-                    </div>
-                    <span style={{ fontSize: 18 }}>{m.emoji}</span>
-                    <div style={{ flex: 1 }}>
-                      <p style={{ fontFamily: "DM Sans", fontSize: 14, fontWeight: 600, color: "white", margin: 0 }}>{m.nome}</p>
-                      <p style={{ fontFamily: "DM Sans", fontSize: 12, color: "rgba(255,255,255,0.45)", margin: 0 }}>
-                        +{cost ? `R$ ${cost.toFixed(2).replace(".", ",")}` : "Grátis"}
+                  return (
+                    <button
+                      key={faixa.key}
+                      type="button"
+                      data-testid={`diarista-faixa-${faixa.key}`}
+                      onClick={() => setFaixaImovel(faixa.key)}
+                      className={`text-left rounded-2xl p-3.5 border transition-colors cursor-pointer ${
+                        selected
+                          ? "bg-[#00E676]/15 border-[#00E676] text-white"
+                          : "bg-[#121215] border-zinc-800 hover:border-zinc-600 text-zinc-200"
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-sm font-extrabold text-white">{faixa.titulo}</span>
+                        <span className="text-xs font-mono font-bold text-[#00E676]">
+                          {formatBrlDiarista(tierPreview.valorBaseSemProdutos)}
+                        </span>
+                      </div>
+                      <p
+                        data-testid={`diarista-faixa-legenda-${faixa.key}`}
+                        className="text-[11px] text-zinc-300 m-0 mt-1"
+                      >
+                        {dynamicLegend}
                       </p>
+                      <p className="text-[10px] text-zinc-500 m-0 mt-0.5">
+                        Duração ref.: {faixa.duracaoRef}
+                      </p>
+                    </button>
+                  );
+                })}
+              </div>
+
+              {/* Seletor numérico explícito ao escolher Mais de 3 quartos */}
+              {faixaImovel === "mais_de_3_quartos" && (
+                <div
+                  data-testid="diarista-extra-rooms-selector"
+                  className="rounded-2xl bg-[#121215] border border-[#00E676]/45 p-4 space-y-3"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <BedDouble size={16} className="text-[#00E676]" />
+                      <span className="text-xs font-extrabold text-white">
+                        Quantos quartos possui o imóvel?
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        data-testid="diarista-rooms-minus"
+                        aria-label="Diminuir quartos"
+                        onClick={() => setQtdQuartosExtra((q) => Math.max(4, q - 1))}
+                        className="w-8 h-8 rounded-lg bg-[#09090B] border border-zinc-700 text-white flex items-center justify-center cursor-pointer"
+                      >
+                        <Minus size={14} />
+                      </button>
+                      <span
+                        data-testid="diarista-rooms-count"
+                        className="w-8 text-center font-mono text-sm font-extrabold text-[#00E676]"
+                      >
+                        {qtdQuartosExtra}
+                      </span>
+                      <button
+                        type="button"
+                        data-testid="diarista-rooms-plus"
+                        aria-label="Aumentar quartos"
+                        onClick={() => setQtdQuartosExtra((q) => Math.min(20, q + 1))}
+                        className="w-8 h-8 rounded-lg bg-[#09090B] border border-zinc-700 text-white flex items-center justify-center cursor-pointer"
+                      >
+                        <Plus size={14} />
+                      </button>
                     </div>
                   </div>
-                );
-              };
 
-              return (
-                <>
-                  {quimicos.length > 0 && (
-                    <div>
-                      <p style={{ fontFamily: "Syne", fontSize: 12, fontWeight: 700, textTransform: "uppercase", color: "#0DB87E", letterSpacing: 0.5, marginBottom: 8 }}>Produtos Químicos</p>
-                      <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>{quimicos.map(renderItem)}</div>
-                    </div>
-                  )}
-                  {utensilios.length > 0 && (
-                    <div style={{ marginTop: 8 }}>
-                      <p style={{ fontFamily: "Syne", fontSize: 12, fontWeight: 700, textTransform: "uppercase", color: "#0DB87E", letterSpacing: 0.5, marginBottom: 8 }}>Utensílios</p>
-                      <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>{utensilios.map(renderItem)}</div>
-                    </div>
-                  )}
-                </>
-              );
-            })()}
-          </div>
-
-          <button
-            type="button"
-            onClick={() => setStep(2)}
-            style={{ width: "100%", height: 52, background: "#0DB87E", color: "white", border: "none", borderRadius: 12, fontFamily: "Syne", fontSize: 15, fontWeight: 600, marginTop: 32, cursor: "pointer" }}
-          >
-            Avançar para Local
-          </button>
-        </div>
-      )}
-
-      {step === 2 && (
-        <div style={{ marginTop: 24 }}>
-          <SectionHeader title="O LOCAL" />
-          <p style={{ fontFamily: "DM Sans", fontSize: 13, color: "rgba(255,255,255,0.5)", marginBottom: 16 }}>
-            Informe onde o serviço será realizado e o tamanho do seu imóvel.
-          </p>
-          <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-            <div style={{ position: "relative" }}>
-              <MapPin size={18} color="rgba(255,255,255,0.4)" style={{ position: "absolute", left: 14, top: 15 }} />
-              <DarkInput placeholder="Endereço completo" value={endereco} onChange={(e) => setEndereco(e.target.value)} style={{ paddingLeft: 42 }} />
-            </div>
-            <DarkInput placeholder="Complemento (apto, bloco...)" value={complemento} onChange={(e) => setComplemento(e.target.value)} />
-            <div style={{ position: "relative" }}>
-              <Ruler size={18} color="rgba(255,255,255,0.4)" style={{ position: "absolute", left: 14, top: 15 }} />
-              <DarkInput type="number" placeholder={`Tamanho da casa em m² (Mínimo ${diarista.minimoM2}m²)`} value={m2} onChange={(e) => setM2(e.target.value)} style={{ paddingLeft: 42 }} />
-            </div>
-            {m2 && +m2 < diarista.minimoM2 && (
-              <p style={{ color: "#E74C3C", fontSize: 12, fontFamily: "DM Sans", marginTop: -4 }}>
-                O mínimo exigido por {diarista.nome} é de {diarista.minimoM2}m².
-              </p>
-            )}
-          </div>
-
-          <button
-            type="button"
-            disabled={!endereco.trim() || !m2 || +m2 < diarista.minimoM2}
-            onClick={() => {
-              const geoRes = validateGeofence(endereco);
-              if (!geoRes.inside) {
-                toast.error(geoRes.reason || "A UBT opera exclusivamente no município de Ubatuba-SP.");
-                return;
-              }
-              setStep(3);
-            }}
-            style={{ width: "100%", height: 52, background: !endereco.trim() || !m2 || +m2 < diarista.minimoM2 ? "rgba(255,255,255,0.1)" : "#0DB87E", color: !endereco.trim() || !m2 || +m2 < diarista.minimoM2 ? "rgba(255,255,255,0.4)" : "white", border: "none", borderRadius: 12, fontFamily: "Syne", fontSize: 15, fontWeight: 600, marginTop: 32, cursor: "pointer" }}
-          >
-            Avançar para Data
-          </button>
-        </div>
-      )}
-
-      {step === 3 && (
-        <div style={{ marginTop: 24 }}>
-          <SectionHeader title="DATA DO SERVIÇO" />
-          <div>
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", paddingBottom: 12 }}>
-              <button type="button" onClick={() => { if (calMes === 0) { setCalMes(11); setCalAno(calAno - 1); } else setCalMes(calMes - 1); }} style={{ background: "none", border: "none", cursor: "pointer" }}>
-                <ChevronLeft size={20} color="white" />
-              </button>
-              <span style={{ fontFamily: "Syne", fontSize: 15, fontWeight: 700, color: "white" }}>
-                {MESES[calMes]} {calAno}
-              </span>
-              <button type="button" onClick={() => { if (calMes === 11) { setCalMes(0); setCalAno(calAno + 1); } else setCalMes(calMes + 1); }} style={{ background: "none", border: "none", cursor: "pointer" }}>
-                <ChevronRight size={20} color="white" />
-              </button>
-            </div>
-            <div style={{ display: "grid", gridTemplateColumns: "repeat(7,1fr)", gap: 4 }}>
-              {DIAS_SEMANA_LBL.map((l) => (
-                <span key={l} style={{ fontFamily: "DM Sans", fontSize: 11, color: "rgba(255,255,255,0.35)", textAlign: "center" }}>{l}</span>
-              ))}
-              {Array.from({ length: primeiroDia }).map((_, i) => <div key={`e${i}`} />)}
-              {Array.from({ length: diasNoMes }).map((_, i) => {
-                const dia = i + 1;
-                const iso = isoDate(dia);
-                const passado = iso < hojeSaoPauloIso;
-                const dt = new Date(`${iso}T12:00:00`);
-                const nomeDia = DIAS_SEMANA_KEY[dt.getDay()];
-                const disp = diarista.disponibilidade[nomeDia] === true;
-                const isHoje = iso === hojeSaoPauloIso;
-                const sel = selectedDate === iso;
-                const disabled = passado || !disp;
-                return (
-                  <button
-                    key={dia}
-                    type="button"
-                    disabled={disabled}
-                    onClick={() => { setSelectedDate(iso); setSelectedHora(null); }}
-                    style={{
-                      width: "100%",
-                      aspectRatio: "1",
-                      borderRadius: 999,
-                      border: isHoje && !sel ? "1px solid rgba(13,184,126,0.40)" : "none",
-                      background: sel ? "#0DB87E" : "transparent",
-                      color: sel ? "white" : disabled ? "rgba(255,255,255,0.20)" : "white",
-                      fontFamily: "DM Sans",
-                      fontSize: 14,
-                      fontWeight: sel ? 700 : 400,
-                      cursor: disabled ? "not-allowed" : "pointer",
-                    }}
-                  >
-                    {dia}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
-          {selectedDate && (
-            <>
-              <SectionHeader title="HORÁRIO DE CHEGADA" />
-              <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
-                {(() => {
-                  const dataObj = new Date(`${selectedDate}T12:00:00`);
-                  const nomeDia = DIAS_SEMANA_KEY[dataObj.getDay()];
-                  const horasParaODia = diarista.horarios_por_dia?.[nomeDia] || diarista.horarios || [];
-
-                  if (horasParaODia.length === 0) {
-                    return <p style={{ color: "rgba(255,255,255,0.5)", fontSize: 13 }}>Nenhum horário cadastrado para este dia.</p>;
-                  }
-
-                  return horasParaODia.map((h: string) => {
-                    const sel = selectedHora === h;
-                    return (
+                  <div className="flex flex-wrap gap-2">
+                    {ROOM_CHIPS.map((n) => (
                       <button
-                        key={h}
+                        key={n}
                         type="button"
-                        onClick={() => setSelectedHora(h)}
-                        style={{
-                          padding: "10px 16px",
-                          borderRadius: 999,
-                          cursor: "pointer",
-                          minWidth: 72,
-                          fontFamily: "DM Sans",
-                          fontSize: 14,
-                          fontWeight: 600,
-                          background: sel ? "#0DB87E" : "rgba(255,255,255,0.06)",
-                          border: `1.5px solid ${sel ? "#0DB87E" : "rgba(255,255,255,0.10)"}`,
-                          color: sel ? "white" : "rgba(255,255,255,0.70)",
-                        }}
+                        data-testid={`diarista-rooms-chip-${n}`}
+                        onClick={() => setQtdQuartosExtra(n)}
+                        className={`px-3.5 py-1.5 rounded-xl text-xs font-bold border cursor-pointer ${
+                          qtdQuartosExtra === n
+                            ? "bg-[#00E676] text-[#09090B] border-[#00E676]"
+                            : "bg-[#09090B] text-zinc-300 border-zinc-800"
+                        }`}
                       >
-                        {h}
+                        {n === 8 ? "8+" : `${n} quartos`}
                       </button>
-                    );
-                  });
-                })()}
-              </div>
-            </>
-          )}
+                    ))}
+                  </div>
 
-          <button
-            type="button"
-            disabled={!selectedDate || !selectedHora}
-            onClick={() => setStep(4)}
-            style={{ width: "100%", height: 52, background: !selectedDate || !selectedHora ? "rgba(255,255,255,0.1)" : "#0DB87E", color: !selectedDate || !selectedHora ? "rgba(255,255,255,0.4)" : "white", border: "none", borderRadius: 12, fontFamily: "Syne", fontSize: 15, fontWeight: 600, marginTop: 32, cursor: "pointer" }}
-          >
-            Avançar para Resumo
-          </button>
-        </div>
-      )}
-
-      {step === 4 && (
-        <div style={{ marginTop: 24 }}>
-          <SectionHeader title="RESUMO DO PEDIDO" />
-
-          <div style={{ background: "rgba(255,255,255,0.03)", borderRadius: 12, padding: 16, border: "1px solid rgba(255,255,255,0.06)" }}>
-            <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 12 }}>
-              <span style={{ color: "rgba(255,255,255,0.6)", fontSize: 13, fontFamily: "DM Sans" }}>Data e Hora</span>
-              <span style={{ color: "white", fontSize: 13, fontWeight: 600, fontFamily: "DM Sans" }}>
-                {selectedDate?.split("-").reverse().join("/")} às {selectedHora}
-              </span>
-            </div>
-            <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 12 }}>
-              <span style={{ color: "rgba(255,255,255,0.6)", fontSize: 13, fontFamily: "DM Sans" }}>Local</span>
-              <span style={{ color: "white", fontSize: 13, fontWeight: 600, fontFamily: "DM Sans", textAlign: "right", maxWidth: "60%" }}>
-                {endereco} - {m2}m²
-              </span>
-            </div>
-
-            <div style={{ borderTop: "1px dashed rgba(255,255,255,0.1)", margin: "16px 0" }} />
-
-            <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 8 }}>
-              <span style={{ color: "rgba(255,255,255,0.6)", fontSize: 13, fontFamily: "DM Sans" }}>Diária Base ({m2}m²)</span>
-              <span style={{ color: "white", fontSize: 14, fontFamily: "DM Sans" }}>R$ {valorBase.toFixed(2).replace(".", ",")}</span>
-            </div>
-
-            {materiaisSel.length > 0 && (
-              <div style={{ display: "flex", flexDirection: "column", gap: 6, marginBottom: 8 }}>
-                <div style={{ display: "flex", justifyContent: "space-between" }}>
-                  <span style={{ color: "rgba(255,255,255,0.6)", fontSize: 13, fontFamily: "DM Sans" }}>Materiais Escolhidos ({materiaisSel.length})</span>
-                  <span style={{ color: "white", fontSize: 14, fontFamily: "DM Sans" }}>R$ {valorMateriais.toFixed(2).replace(".", ",")}</span>
+                  <p
+                    data-testid="diarista-extra-rooms-area-label"
+                    className="text-xs font-semibold text-[#00E676] m-0"
+                  >
+                    {estimate.areaEstimadaLabel}
+                  </p>
                 </div>
-                <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginTop: 4 }}>
-                  {materiaisSel.map((mId) => {
-                    const m = listMateriaisDisponiveis.find((x: any) => x.id === mId);
-                    return m ? (
-                      <span key={mId} style={{ background: "rgba(13,184,126,0.1)", border: "1px solid rgba(13,184,126,0.2)", borderRadius: 999, padding: "2px 8px", fontSize: 11, color: "rgba(255,255,255,0.8)", fontFamily: "DM Sans" }}>
-                        {m.emoji} {m.nome}
-                      </span>
-                    ) : null;
-                  })}
+              )}
+            </section>
+
+            {/* Complemento 1: Banheiros */}
+            <section className="space-y-2">
+              <div className="flex items-center gap-2">
+                <Bath size={15} className="text-[#00E676]" />
+                <span className="text-xs font-extrabold uppercase tracking-wider text-zinc-300">
+                  Banheiros
+                </span>
+              </div>
+              <div className="grid grid-cols-4 gap-2">
+                {BATHROOM_CHIPS.map((n) => (
+                  <button
+                    key={n}
+                    type="button"
+                    data-testid={`diarista-banheiros-${n}`}
+                    onClick={() => setQtdBanheiros(n)}
+                    className={`py-2.5 rounded-xl text-xs font-bold border cursor-pointer ${
+                      qtdBanheiros === n
+                        ? "bg-[#00E676] text-[#09090B] border-[#00E676]"
+                        : "bg-[#121215] text-zinc-300 border-zinc-800"
+                    }`}
+                  >
+                    {n === 4 ? "4+" : n}
+                  </button>
+                ))}
+              </div>
+            </section>
+
+            {/* Complemento 2: Tipo de Limpeza */}
+            <section className="space-y-2">
+              <div className="flex items-center gap-2">
+                <Sparkles size={15} className="text-[#00E676]" />
+                <span className="text-xs font-extrabold uppercase tracking-wider text-zinc-300">
+                  Tipo de limpeza
+                </span>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <button
+                  type="button"
+                  data-testid="diarista-limpeza-padrao"
+                  onClick={() => setTipoLimpeza("padrao")}
+                  className={`text-left rounded-2xl p-3.5 border cursor-pointer ${
+                    tipoLimpeza === "padrao"
+                      ? "bg-[#00E676]/15 border-[#00E676]"
+                      : "bg-[#121215] border-zinc-800"
+                  }`}
+                >
+                  <p className="text-xs font-extrabold text-white m-0">Padrão (Manutenção)</p>
+                  <p className="text-[11px] text-zinc-400 m-0 mt-0.5">
+                    Limpeza do dia a dia e organização geral.
+                  </p>
+                </button>
+                <button
+                  type="button"
+                  data-testid="diarista-limpeza-pesada"
+                  onClick={() => setTipoLimpeza("pesada")}
+                  className={`text-left rounded-2xl p-3.5 border cursor-pointer ${
+                    tipoLimpeza === "pesada"
+                      ? "bg-[#00E676]/15 border-[#00E676]"
+                      : "bg-[#121215] border-zinc-800"
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <p className="text-xs font-extrabold text-white m-0">
+                      Pesada (Pós-temporada / Detalhada)
+                    </p>
+                    <span className="text-[10px] font-mono font-bold text-[#00E676]">
+                      +{diarista.pricing.adicionalLimpezaPesadaPct}%
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-zinc-400 m-0 mt-0.5">
+                    Limpeza profunda de cozinha, banheiros e pós-locação.
+                  </p>
+                </button>
+              </div>
+            </section>
+
+            {/* Complemento 3: Produtos de Limpeza */}
+            <section className="space-y-2">
+              <div className="flex items-center gap-2">
+                <SprayCan size={15} className="text-[#00E676]" />
+                <span className="text-xs font-extrabold uppercase tracking-wider text-zinc-300">
+                  Produtos de limpeza
+                </span>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <button
+                  type="button"
+                  data-testid="diarista-produtos-tenho"
+                  onClick={() => setForneceProdutos(true)}
+                  className={`text-left rounded-2xl p-3.5 border cursor-pointer ${
+                    forneceProdutos
+                      ? "bg-[#00E676]/15 border-[#00E676]"
+                      : "bg-[#121215] border-zinc-800"
+                  }`}
+                >
+                  <p className="text-xs font-extrabold text-white m-0">Tenho no imóvel</p>
+                  <p className="text-[11px] text-zinc-400 m-0 mt-0.5">Sem taxa adicional de produtos.</p>
+                </button>
+                <button
+                  type="button"
+                  data-testid="diarista-produtos-levar"
+                  onClick={() => setForneceProdutos(false)}
+                  className={`text-left rounded-2xl p-3.5 border cursor-pointer ${
+                    !forneceProdutos
+                      ? "bg-[#00E676]/15 border-[#00E676]"
+                      : "bg-[#121215] border-zinc-800"
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <p className="text-xs font-extrabold text-white m-0">
+                      Preciso que a profissional leve
+                    </p>
+                    <span className="text-[10px] font-mono font-bold text-[#00E676]">
+                      +{formatBrlDiarista(diarista.pricing.taxaLevarProdutos)}
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-zinc-400 m-0 mt-0.5">
+                    Kit básico levado pela profissional.
+                  </p>
+                </button>
+              </div>
+            </section>
+
+            {/* Endereço com botão GPS (GpsAddressNumberModal) */}
+            <section className="space-y-2.5">
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-2">
+                  <MapPin size={15} className="text-[#00E676]" />
+                  <span className="text-xs font-extrabold uppercase tracking-wider text-zinc-300">
+                    Endereço em Ubatuba *
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  data-testid="diarista-gps-btn"
+                  onClick={() => setShowGpsModal(true)}
+                  className="inline-flex items-center gap-1 text-[11px] font-bold text-[#00E676] bg-transparent border-0 cursor-pointer"
+                >
+                  <Crosshair size={13} />
+                  <span>Usar meu GPS</span>
+                </button>
+              </div>
+
+              <input
+                data-testid="diarista-input-endereco"
+                type="text"
+                value={endereco}
+                onChange={(e) => setEndereco(e.target.value)}
+                placeholder="Endereço completo (rua, número, bairro)"
+                className="w-full px-3.5 py-3 rounded-xl bg-[#121215] border border-zinc-800 focus:border-[#00E676] text-sm text-white outline-none"
+              />
+              <input
+                type="text"
+                value={complemento}
+                onChange={(e) => setComplemento(e.target.value)}
+                placeholder="Complemento (apto, bloco, condomínio...)"
+                className="w-full px-3.5 py-3 rounded-xl bg-[#121215] border border-zinc-800 focus:border-[#00E676] text-sm text-white outline-none"
+              />
+            </section>
+
+            <button
+              type="button"
+              data-testid="diarista-next-to-date-btn"
+              disabled={!canAdvanceStep1}
+              onClick={handleAdvanceFromStep1}
+              className="w-full py-3.5 rounded-xl bg-[#00E676] hover:bg-[#00d36b] text-[#09090B] border-0 font-display text-sm font-extrabold cursor-pointer disabled:opacity-40"
+            >
+              Avançar para Data e Hora
+            </button>
+          </div>
+        )}
+
+        {/* ETAPA 2: DATA E HORA */}
+        {step === 2 && (
+          <div className="space-y-5" data-testid="diarista-step-data">
+            <div className="rounded-2xl bg-[#121215] border border-zinc-800 p-4 space-y-3">
+              <div className="flex items-center justify-between">
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (calMes === 0) {
+                      setCalMes(11);
+                      setCalAno(calAno - 1);
+                    } else setCalMes(calMes - 1);
+                  }}
+                  className="p-1.5 rounded-lg bg-zinc-900 border border-zinc-800 text-white cursor-pointer"
+                >
+                  <ChevronLeft size={18} />
+                </button>
+                <span className="font-display text-sm font-bold text-white flex items-center gap-1.5">
+                  <Calendar size={15} className="text-[#00E676]" />
+                  {MESES[calMes]} {calAno}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (calMes === 11) {
+                      setCalMes(0);
+                      setCalAno(calAno + 1);
+                    } else setCalMes(calMes + 1);
+                  }}
+                  className="p-1.5 rounded-lg bg-zinc-900 border border-zinc-800 text-white cursor-pointer"
+                >
+                  <ChevronRight size={18} />
+                </button>
+              </div>
+
+              <div className="grid grid-cols-7 gap-1">
+                {DIAS_SEMANA_LBL.map((l) => (
+                  <span key={l} className="text-[11px] text-zinc-500 text-center font-semibold">
+                    {l}
+                  </span>
+                ))}
+                {Array.from({ length: primeiroDia }).map((_, i) => (
+                  <div key={`e${i}`} />
+                ))}
+                {Array.from({ length: diasNoMes }).map((_, i) => {
+                  const dia = i + 1;
+                  const iso = isoDate(dia);
+                  const passado = iso < hojeSaoPauloIso;
+                  const dt = new Date(`${iso}T12:00:00`);
+                  const nomeDia = DIAS_SEMANA_KEY[dt.getDay()];
+                  const disp = diarista.disponibilidade[nomeDia] === true;
+                  const sel = selectedDate === iso;
+                  const disabled = passado || !disp;
+                  return (
+                    <button
+                      key={dia}
+                      type="button"
+                      disabled={disabled}
+                      onClick={() => {
+                        setSelectedDate(iso);
+                        setSelectedHora(null);
+                      }}
+                      className={`aspect-square rounded-full text-xs font-bold border-0 cursor-pointer transition-colors ${
+                        sel
+                          ? "bg-[#00E676] text-[#09090B]"
+                          : disabled
+                            ? "bg-transparent text-zinc-700 cursor-not-allowed"
+                            : "bg-transparent text-white hover:bg-zinc-800"
+                      }`}
+                    >
+                      {dia}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {selectedDate && (
+              <div className="space-y-2.5">
+                <p className="text-xs font-extrabold uppercase tracking-wider text-zinc-300 m-0">
+                  Horário de chegada
+                </p>
+                <div className="flex flex-wrap gap-2">
+                  {(() => {
+                    const dataObj = new Date(`${selectedDate}T12:00:00`);
+                    const nomeDia = DIAS_SEMANA_KEY[dataObj.getDay()];
+                    const horasParaODia = diarista.horarios_por_dia?.[nomeDia] || diarista.horarios || [];
+
+                    if (horasParaODia.length === 0) {
+                      return (
+                        <p className="text-xs text-zinc-400">
+                          Nenhum horário cadastrado para este dia.
+                        </p>
+                      );
+                    }
+
+                    return horasParaODia.map((h: string) => {
+                      const sel = selectedHora === h;
+                      return (
+                        <button
+                          key={h}
+                          type="button"
+                          onClick={() => setSelectedHora(h)}
+                          className={`px-4 py-2 rounded-full text-xs font-bold border cursor-pointer ${
+                            sel
+                              ? "bg-[#00E676] text-[#09090B] border-[#00E676]"
+                              : "bg-[#121215] text-zinc-200 border-zinc-800"
+                          }`}
+                        >
+                          {h}
+                        </button>
+                      );
+                    });
+                  })()}
                 </div>
               </div>
             )}
 
-            <div style={{ borderTop: "1px dashed rgba(255,255,255,0.1)", margin: "16px 0" }} />
-
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-              <span style={{ color: "white", fontSize: 16, fontWeight: 700, fontFamily: "Syne" }}>Total</span>
-              <span style={{ color: "#0DB87E", fontSize: 20, fontWeight: 700, fontFamily: "Syne" }}>R$ {valorTotal.toFixed(2).replace(".", ",")}</span>
-            </div>
-            <p style={{ fontFamily: "DM Sans", fontSize: 11, color: "rgba(255,255,255,0.5)", marginTop: 8, marginBottom: 0 }}>
-              💳 Pagamento via Pix ou Cartão somente após a conclusão da diária.
-            </p>
+            <button
+              type="button"
+              data-testid="diarista-next-to-summary-btn"
+              disabled={!canAdvanceStep2}
+              onClick={() => setStep(3)}
+              className="w-full py-3.5 rounded-xl bg-[#00E676] hover:bg-[#00d36b] text-[#09090B] border-0 font-display text-sm font-extrabold cursor-pointer disabled:opacity-40"
+            >
+              Avançar para Resumo
+            </button>
           </div>
+        )}
 
-          <SectionHeader title="OBSERVAÇÕES (OPCIONAL)" />
-          <textarea
-            placeholder="Alguma recomendação especial para a diarista? (Animais em casa, produtos alérgicos...)"
-            value={notas}
-            onChange={(e) => setNotas(e.target.value)}
-            style={{ width: "100%", background: "rgba(255,255,255,0.06)", border: "1px solid rgba(255,255,255,0.10)", borderRadius: 12, minHeight: 80, padding: 14, color: "white", fontFamily: "DM Sans", fontSize: 14, outline: "none", resize: "none" }}
-          />
+        {/* ETAPA 3: RESUMO + TRANSPARÊNCIA FINANCEIRA + RECADO OBRIGATÓRIO DE HONESTIDADE */}
+        {step === 3 && (
+          <div className="space-y-4" data-testid="diarista-step-resumo">
+            <div className="rounded-2xl bg-[#121215] border border-zinc-800 p-4 space-y-2.5 text-xs">
+              <div className="flex justify-between gap-2">
+                <span className="text-zinc-400">Data e Hora</span>
+                <strong className="text-white">
+                  {selectedDate?.split("-").reverse().join("/")} às {selectedHora}
+                </strong>
+              </div>
+              <div className="flex justify-between gap-2">
+                <span className="text-zinc-400">Endereço</span>
+                <strong className="text-white text-right max-w-[65%]">{endereco}</strong>
+              </div>
+              <div className="flex justify-between gap-2">
+                <span className="text-zinc-400">Imóvel</span>
+                <strong className="text-white text-right">
+                  {estimate.faixaTitulo} ({estimate.areaEstimadaLabel})
+                </strong>
+              </div>
+              <div className="flex justify-between gap-2">
+                <span className="text-zinc-400">Cômodos</span>
+                <strong className="text-white">
+                  {estimate.qtdQuartos} quarto(s) · {estimate.qtdBanheiros} banheiro(s)
+                </strong>
+              </div>
+              <div className="flex justify-between gap-2">
+                <span className="text-zinc-400">Tipo de limpeza</span>
+                <strong className="text-white">{getTipoLimpezaLabel(estimate.tipoLimpeza)}</strong>
+              </div>
+              <div className="flex justify-between gap-2">
+                <span className="text-zinc-400">Produtos</span>
+                <strong className="text-white">
+                  {estimate.forneceProdutos
+                    ? "Tenho no imóvel"
+                    : `Profissional leva (+${formatBrlDiarista(estimate.taxaProdutos)})`}
+                </strong>
+              </div>
 
-          <button
-            type="button"
-            disabled={submitting || !canSubmit}
-            onClick={handleSubmit}
-            style={{ width: "100%", height: 52, background: submitting || !canSubmit ? "rgba(255,255,255,0.1)" : "#0DB87E", color: submitting || !canSubmit ? "rgba(255,255,255,0.4)" : "white", border: "none", borderRadius: 12, fontFamily: "Syne", fontSize: 15, fontWeight: 600, marginTop: 32, cursor: submitting || !canSubmit ? "not-allowed" : "pointer" }}
-          >
-            {submitting ? "Confirmando..." : "Confirmar Agendamento"}
-          </button>
-        </div>
-      )}
+              <div className="border-t border-dashed border-zinc-800 pt-2.5 space-y-1.5">
+                <div className="flex justify-between">
+                  <span className="text-zinc-400">Base da faixa ({estimate.faixaTitulo})</span>
+                  <span className="text-white font-mono">{formatBrlDiarista(estimate.valorBaseFaixa)}</span>
+                </div>
+                {estimate.adicionalQuartosExtras > 0 && (
+                  <div className="flex justify-between">
+                    <span className="text-zinc-400">Quartos adicionais</span>
+                    <span className="text-white font-mono">
+                      +{formatBrlDiarista(estimate.adicionalQuartosExtras)}
+                    </span>
+                  </div>
+                )}
+                {estimate.adicionalBanheiros > 0 && (
+                  <div className="flex justify-between">
+                    <span className="text-zinc-400">Banheiros adicionais</span>
+                    <span className="text-white font-mono">
+                      +{formatBrlDiarista(estimate.adicionalBanheiros)}
+                    </span>
+                  </div>
+                )}
+                {estimate.adicionalLimpezaPesada > 0 && (
+                  <div className="flex justify-between">
+                    <span className="text-zinc-400">Adicional limpeza pesada</span>
+                    <span className="text-white font-mono">
+                      +{formatBrlDiarista(estimate.adicionalLimpezaPesada)}
+                    </span>
+                  </div>
+                )}
+                {estimate.taxaProdutos > 0 && (
+                  <div className="flex justify-between">
+                    <span className="text-zinc-400">Kit de produtos</span>
+                    <span className="text-white font-mono">
+                      +{formatBrlDiarista(estimate.taxaProdutos)}
+                    </span>
+                  </div>
+                )}
+              </div>
+
+              <div className="border-t border-zinc-800 pt-3 flex items-center justify-between">
+                <span className="font-display text-sm font-bold text-white">Total (PIX)</span>
+                <strong className="font-display text-lg font-extrabold text-[#00E676]">
+                  {formatBrlDiarista(estimate.subtotal)}
+                </strong>
+              </div>
+            </div>
+
+            {/* Transparência Financeira (PIX vs Cartão) */}
+            <CheckoutPriceTransparencyCard
+              baseAmount={estimate.subtotal}
+              creditCardFeePercent={creditCardFeePercent}
+            />
+
+            {/* Observações */}
+            <div className="space-y-1.5">
+              <label className="text-xs font-bold text-zinc-400 block">Observações (opcional)</label>
+              <textarea
+                placeholder="Alguma recomendação especial para a diarista? (Pets, acesso ao condomínio...)"
+                value={notas}
+                onChange={(e) => setNotas(e.target.value)}
+                rows={2}
+                className="w-full rounded-xl bg-[#121215] border border-zinc-800 p-3 text-xs text-white outline-none resize-none"
+              />
+            </div>
+
+            {/* BLOCO DESTACADO DE HONESTIDADE & RESPONSABILIDADE (OBRIGATÓRIO) */}
+            <div
+              data-testid="diarista-honesty-alert-box"
+              className="rounded-2xl bg-amber-500/10 border border-amber-500/40 p-4 space-y-3"
+            >
+              <div className="flex items-start gap-2.5">
+                <div className="w-9 h-9 rounded-xl bg-amber-500/20 text-amber-300 flex items-center justify-center shrink-0">
+                  <ShieldAlert size={18} />
+                </div>
+                <div className="space-y-1">
+                  <p className="text-xs font-extrabold text-amber-200 m-0 flex items-center gap-1.5">
+                    <HeartHandshake size={14} className="text-[#00E676]" />
+                    <span>Compromisso de Honestidade &amp; Respeito</span>
+                  </p>
+                  <p className="text-xs text-zinc-200 leading-relaxed m-0">
+                    {DIARISTA_HONESTY_ALERT_TEXT}
+                  </p>
+                </div>
+              </div>
+
+              <label
+                data-testid="diarista-honesty-checkbox-label"
+                className="flex items-start gap-2.5 rounded-xl bg-[#09090B]/70 border border-zinc-800 p-3 cursor-pointer"
+              >
+                <input
+                  data-testid="diarista-honesty-checkbox"
+                  type="checkbox"
+                  checked={honestidadeAceita}
+                  onChange={(e) => setHonestidadeAceita(e.target.checked)}
+                  className="mt-0.5 accent-[#00E676] w-4 h-4 shrink-0"
+                />
+                <span className="text-xs font-bold text-white leading-snug">
+                  {DIARISTA_HONESTY_CHECKBOX_LABEL}
+                </span>
+              </label>
+            </div>
+
+            <button
+              type="button"
+              data-testid="diarista-confirm-booking-btn"
+              disabled={submitting || !canSubmit}
+              onClick={() => void handleSubmit()}
+              className="w-full py-3.5 rounded-xl bg-[#00E676] hover:bg-[#00d36b] text-[#09090B] border-0 font-display text-sm font-extrabold cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+            >
+              {submitting ? "Confirmando..." : "Confirmar Agendamento"}
+            </button>
+          </div>
+        )}
+      </div>
+
+      {/* Modal GPS de Endereço (z-index 10100) */}
+      <GpsAddressNumberModal
+        isOpen={showGpsModal}
+        initialAddress={geoAddress || endereco || "Ubatuba - SP"}
+        onClose={() => setShowGpsModal(false)}
+        onConfirm={(res) => {
+          setEndereco(res.fullAddress);
+          if (res.complemento) setComplemento(res.complemento);
+          setShowGpsModal(false);
+        }}
+      />
 
       {showSuccessSplash && (
         <div
-          style={{
-            position: "fixed",
-            inset: 0,
-            background: "#09090B",
-            display: "flex",
-            flexDirection: "column",
-            alignItems: "center",
-            justifyContent: "center",
-            zIndex: 9999,
-            padding: 24,
-            textAlign: "center",
-          }}
+          className="fixed inset-0 bg-[#09090B]/95 backdrop-blur-sm flex flex-col items-center justify-center p-6 text-center"
+          style={{ zIndex: 10080 }}
         >
-          <div style={{ width: 80, height: 80, borderRadius: 40, background: "rgba(13,184,126,0.15)", display: "flex", alignItems: "center", justifyContent: "center", marginBottom: 24 }}>
-            <Check size={40} color="#0DB87E" />
+          <div className="w-16 h-16 rounded-full bg-[#00E676]/20 border-2 border-[#00E676] flex items-center justify-center text-[#00E676] mb-4">
+            <Check size={32} />
           </div>
-          <h2 style={{ fontFamily: "Syne", fontSize: 24, fontWeight: 700, color: "white", margin: "0 0 12px" }}>
+          <h2 className="font-display text-xl font-extrabold text-white m-0">
             Agendamento Solicitado!
           </h2>
-          <p style={{ fontFamily: "DM Sans", fontSize: 15, color: "rgba(255,255,255,0.7)", maxWidth: 300, lineHeight: 1.5, margin: 0 }}>
-            Seu pedido foi enviado para {diarista?.nome}. Acompanhe a confirmação em tempo real.
+          <p className="text-xs text-zinc-400 mt-2 max-w-xs">
+            Enviamos os detalhes do imóvel para {diarista.nome}. Você será redirecionado para acompanhar a confirmação.
           </p>
         </div>
       )}

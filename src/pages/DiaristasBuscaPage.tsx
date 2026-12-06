@@ -7,6 +7,7 @@ import { MATERIAIS_PADRAO } from "@/mocks/diaristasMateriais";
 import { haversineKm, formatDist } from "@/utils/geo";
 import { reverseGeocode } from "@/lib/geoService";
 import DiaristaTrustBadges, { parseDiaristaLocation } from "@/components/diaristas/DiaristaTrustBadges";
+import { formatBrlDiarista, resolveDiaristaPricingFromProfile } from "@/lib/diaristasSizing";
 
 type Filtro = "todas" | "top" | "preco";
 
@@ -27,6 +28,7 @@ interface DiaristaListing {
   sexo: string | null;
   valorPorM2: number;
   valorMinimo: number;
+  valorKitnet: number;
   minimoM2: number;
   rating: number;
   totalServicos: number;
@@ -107,12 +109,14 @@ const DiaristasBuscaPage = () => {
                 ? d.endereco.split(",").map((s: string) => s.trim()).filter(Boolean)
                 : [];
             const bairroPrincipal = bairros[0] || (typeof d.endereco === "string" && d.endereco.trim()) || "Ubatuba";
+            const pricing = resolveDiaristaPricingFromProfile(d);
             return {
               uid: d.user_id,
               nome: d.nome || "Diarista UBT",
               sexo: d.sexo || d.gender || null,
               valorPorM2: Number(d.valor_por_m2) || 0,
               valorMinimo: Number(d.valor_minimo) || 0,
+              valorKitnet: pricing.valorKitnet,
               minimoM2: Number(d.minimo_m2) || 40,
               rating: Number(d.rating) || 0,
               totalServicos: Number(d.total_servicos) || 0,
@@ -158,7 +162,7 @@ const DiaristasBuscaPage = () => {
       })
       .sort((a, b) => {
         if (filtro === "top") return b.rating - a.rating || b.totalServicos - a.totalServicos;
-        if (filtro === "preco") return a.valorPorM2 - b.valorPorM2;
+        if (filtro === "preco") return a.valorKitnet - b.valorKitnet;
         if (a.location && b.location) {
           const distA = haversineKm(userCoords.lat, userCoords.lng, a.location.lat, a.location.lng);
           const distB = haversineKm(userCoords.lat, userCoords.lng, b.location.lat, b.location.lng);
@@ -351,11 +355,11 @@ const DiaristasBuscaPage = () => {
 
                 <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginTop: 12, gap: 8 }}>
                   <div>
-                    <span style={{ fontFamily: "Syne", fontSize: 16, fontWeight: 700, color: "#0DB87E" }}>
-                      R$ {d.valorPorM2.toFixed(2).replace(".", ",")}/m²
+                    <span style={{ fontFamily: "Syne", fontSize: 15, fontWeight: 700, color: "#00E676" }}>
+                      A partir de {formatBrlDiarista(d.valorKitnet)}
                     </span>
-                    <span style={{ fontFamily: "DM Sans", fontSize: 11, color: "rgba(255,255,255,0.45)", marginLeft: 4 }}>
-                      (mín. {d.minimoM2}m²{d.valorMinimo > 0 ? ` · R$ ${d.valorMinimo.toFixed(0)}` : ""})
+                    <span style={{ fontFamily: "DM Sans", fontSize: 11, color: "rgba(255,255,255,0.45)", marginLeft: 6 }}>
+                      (Kitnet · aprox. 25–40 m²)
                     </span>
                   </div>
                   <div style={{ display: "flex", gap: 4 }}>

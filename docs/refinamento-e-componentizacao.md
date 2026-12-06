@@ -1321,3 +1321,21 @@ Na **Fase 3**, o motor financeiro e o webhook de liquidação consultarão `publ
 - **Ativação Oficial (PROD & HML) & Admin (`verticalFlags.ts`, `PrestadorHome.tsx`, `SaibaMaisPage.tsx`, `AdminLayout.tsx`, `AdminVerticalScaffoldDashboardPage.tsx`):**
   - `arte_cultura` ativa em Produção e Homologação (`pets` mantida como `"Em breve"`); removido badge `"Em breve"` de Arte & Cultura na sidebar do Admin; Dashboard `/admin/arte-cultura/dashboard` com badge `ATIVA NO APP`, contadores reais de Troupes, Eventos publicados e Denúncias em aberto.
 - **Service Worker & Testes:** SW atualizado para `v26` (`ubt-v26-prod-20261205`) e nova suíte `src/test/arteCulturaLaunchAndLightKyc.test.tsx`.
+
+
+---
+
+### v1.32.0 — Reformulação de Diaristas (5 Faixas por Quartos + Legenda m², Banheiros, Limpeza, Produtos e Recado Obrigatório de Honestidade) & Ativação Oficial em Produção (`v1.32.0-diaristas-rooms-tiers-honesty-alert-and-prod-launch`)
+- **Banco de Dados (`20261206010000_diaristas_room_tiers_and_honesty_rule.sql` — HML & PROD):**
+  - `public.diarista_agendamentos`: adicionadas colunas `faixa_imovel`, `qtd_quartos`, `qtd_banheiros`, `area_estimada_label`, `tipo_limpeza`, `fornece_produtos`, `taxa_produtos`, `declaracao_honestidade_aceita`, `declaracao_honestidade_em` e trava `CHECK (faixa_imovel IS NULL OR declaracao_honestidade_aceita = true)` (compatível com registros históricos antigos);
+  - `public.diarista_perfis`: adicionados parâmetros de precificação por faixa (`valor_kitnet`, `valor_ate_1_quarto`, `valor_ate_2_quartos`, `valor_ate_3_quartos`, `valor_quarto_extra`, `adicional_limpeza_pesada_pct`, `taxa_levar_produtos`), preservando colunas legadas;
+  - RPC `public.create_diarista_agendamento()` evoluída com validação de honestidade e gravação completa das faixas; corrigida trigger legada `public.log_diaristas_analytics()` (`NEW.valor_total` / `NEW.diarista_id` + isolamento de erro).
+- **Helper de Domínio (`src/lib/diaristasSizing.ts`):**
+  - 5 faixas oficiais (`Kitnet / Studio`, `Até 1 quarto`, `Até 2 quartos`, `Até 3 quartos`, `Mais de 3 quartos` com legenda dinâmica `Acima de 120 m² (~{120 + (qtdQuartos - 3) * 35} m² estimados)`) e função pura `calculateDiaristaEstimate(...)`.
+- **App do Tomador & App da Diarista (`DiaristaAgendarPage.tsx`, `DiaristaPerfilPage.tsx`, `DiaristasBuscaPage.tsx`, `DiaristaOnboardingPage.tsx`, `DiaristaAgendaPage.tsx`, `DiaristaGerenciarPage.tsx`):**
+  - Substituído campo seco de m² pelo seletor visual de 5 faixas com legenda aproximada de m², seletor numérico em `Mais de 3 quartos`, chips de banheiros/limpeza/produtos, `<GpsAddressNumberModal />`, `<CheckoutPriceTransparencyCard />` e caixa obrigatória de honestidade bloqueando o envio sem aceite;
+  - Diarista configura preços por faixa (com sugeridos exclusivos da visão Prestador) e visualiza faixa + legenda de m², quartos, banheiros, limpeza e produtos nos chamados recebidos;
+  - Paridade de `payment-gateway` e `payment-webhook` auditada e confirmada 100% aderente (PIX + Cartão + ownership + idempotência + liquidação em `diarista_agendamentos`).
+- **Ativação Oficial em Produção (`verticalFlags.ts`):**
+  - `diaristas` ativada em Produção e Homologação — grade unificada: **8 Ativos** (`Adegas`, `Ambulantes`, `Arte & Cultura`, `Carros`, `Côco & Cia`, `Diaristas`, `Mototaxi`, `Pizzas`) e **4 Em breve** (`Beleza`, `Casa & Reparos`, `Esportes & Bem-estar`, `Pets`).
+- **Service Worker & Testes:** SW atualizado para `v27` (`ubt-v27-prod-20261206`) e nova suíte `src/test/diaristasRoomTiersAndProdLaunch.test.tsx`.

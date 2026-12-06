@@ -122,9 +122,9 @@ const OVERRIDE_ENV_MAP: Record<VerticalKey, string> = {
 
 /**
  * Indica se uma vertical está habilitada no ambiente atual.
- * - Produção: `diaristas` => `false` ("Em breve"); `ambulantes`, `mototaxi`, `carros` e `coco_cia` => `true`.
- * - Homologação / Dev: todas => `true`.
- * - Override opcional via `VITE_ENABLE_CARROS`, `VITE_ENABLE_DIARISTAS`, `VITE_ENABLE_AMBULANTES`.
+ * - Produção e Homologação: `adegas`, `ambulantes`, `arte_cultura`, `carros`, `coco_cia`, `diaristas`, `mototaxi` e `pizzas` => `true`;
+ *   `pets` => `false` ("Em breve").
+ * - Override opcional via `VITE_ENABLE_*`.
  */
 export function isVerticalEnabled(
   vertical: VerticalKey,
@@ -141,12 +141,6 @@ export function isVerticalEnabled(
 
   if (vertical === "pets") {
     return false;
-  }
-
-  if (isProductionEnv(ctx)) {
-    if (vertical === "diaristas") {
-      return false;
-    }
   }
 
   return true;
