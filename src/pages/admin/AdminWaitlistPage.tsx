@@ -45,6 +45,9 @@ export interface WaitlistItem {
   responsavel_legal?: string | null;
   cpf_responsavel?: string | null;
   tipo_pessoa?: string | null;
+  tipo_cadastro?: string | null;
+  indicado_por_estabelecimento_id?: string | null;
+  estabelecimento_padrinho_nome?: string | null;
   email: string;
   telefone: string;
   cidade: string;
@@ -437,7 +440,9 @@ export default function AdminWaitlistPage() {
         .order("created_at_utc", { ascending: false })
         .range(page * PAGE_SIZE, (page + 1) * PAGE_SIZE - 1);
 
-      if (selectedPerfil !== "Todos") {
+      if (selectedPerfil === "estabelecimento") {
+        query = query.or("tipo_cadastro.eq.estabelecimento,role.eq.estabelecimento,perfil.cs.{estabelecimento}");
+      } else if (selectedPerfil !== "Todos") {
         query = query.cs("perfil", [selectedPerfil]);
       }
 
@@ -462,9 +467,13 @@ export default function AdminWaitlistPage() {
       if (error) throw error;
 
       if (data) {
-        // Enriquecer leads com informações do padrinho
+        // Enriquecer leads com informações do padrinho (usuário ou estabelecimento)
         const padrinhoIds = Array.from(new Set(data.map((l: any) => l.padrinho_id).filter(Boolean)));
+        const estabPadrinhoIds = Array.from(
+          new Set(data.map((l: any) => l.indicado_por_estabelecimento_id).filter(Boolean)),
+        );
         const padrinhosMap: Record<string, { nome: string; role: string; telefone: string }> = {};
+        const estabPadrinhosMap: Record<string, string> = {};
 
         if (padrinhoIds.length > 0) {
           try {
@@ -487,9 +496,28 @@ export default function AdminWaitlistPage() {
           }
         }
 
+        if (estabPadrinhoIds.length > 0) {
+          try {
+            const { data: estabRows } = await (supabase as any)
+              .from("estabelecimentos")
+              .select("id, nome_fantasia")
+              .in("id", estabPadrinhoIds);
+            if (Array.isArray(estabRows)) {
+              estabRows.forEach((e: any) => {
+                estabPadrinhosMap[e.id] = e.nome_fantasia || "Estabelecimento UBT";
+              });
+            }
+          } catch (e) {
+            console.warn("Erro ao enriquecer estabelecimentos padrinhos na waitlist:", e);
+          }
+        }
+
         const enriched = data.map((l: any) => ({
           ...l,
           padrinho_info: l.padrinho_id ? (padrinhosMap[l.padrinho_id] || null) : null,
+          estabelecimento_padrinho_nome: l.indicado_por_estabelecimento_id
+            ? (estabPadrinhosMap[l.indicado_por_estabelecimento_id] || null)
+            : null,
         }));
 
         setLeads(enriched as WaitlistItem[]);
@@ -624,11 +652,12 @@ export default function AdminWaitlistPage() {
               style={{ width: "100%", height: 38, borderRadius: 8, padding: "0 10px", fontFamily: "DM Sans", fontSize: 13, outline: "none", color: "var(--admin-text)", background: "var(--admin-bg)" }}
             >
               <option value="Todos">Todos</option>
-              <option value="morador">Morador / Tomador</option>
+              <option value="morador">Pessoa Física (Morador / Tomador)</option>
+              <option value="estabelecimento">Estabelecimento (PJ)</option>
+              <option value="associacao">Associação / ONG (PJ)</option>
               <option value="diarista">Diarista</option>
               <option value="mototaxista">Mototaxista</option>
               <option value="ambulante">Ambulante</option>
-              <option value="associacao">Associação</option>
               <option value="prestador">Trabalhar (Prestador - Legado)</option>
             </select>
           </div>
@@ -872,8 +901,15 @@ export default function AdminWaitlistPage() {
                           .map((p) => String(p ?? "").trim())
                           .filter(Boolean);
 
+                        const isEstabLead =
+                          String((lead as any).tipo_cadastro ?? "").toLowerCase() === "estabelecimento" ||
+                          String((lead as any).role ?? "").toLowerCase() === "estabelecimento" ||
+                          cleanList.some((p) => p.toLowerCase() === "estabelecimento");
+
                         if (cleanList.length === 0) {
-                          cleanList.push(isPJ ? "associacao" : "morador");
+                          cleanList.push(isEstabLead ? "estabelecimento" : isPJ ? "associacao" : "morador");
+                        } else if (isEstabLead && !cleanList.some((p) => p.toLowerCase() === "estabelecimento")) {
+                          cleanList.unshift("estabelecimento");
                         }
 
                         const mapPerfil: Record<string, { label: string; color: string; bg: string }> = {
@@ -882,6 +918,7 @@ export default function AdminWaitlistPage() {
                           diarista: { label: "Diarista", color: "#9333EA", bg: "rgba(147,51,234,0.12)" },
                           mototaxista: { label: "Mototaxista", color: "#3B82F6", bg: "rgba(59,130,246,0.12)" },
                           ambulante: { label: "Ambulante", color: "#EC4899", bg: "rgba(236,72,153,0.12)" },
+                          estabelecimento: { label: "Estabelecimento · PJ", color: "#00E676", bg: "rgba(0,230,118,0.14)" },
                           associacao: { label: "Associação", color: "#10B981", bg: "rgba(16,185,129,0.12)" },
                           turista: { label: "Turista", color: "#F5A623", bg: "rgba(245,166,35,0.12)" },
                           visitante: { label: "Turista", color: "#F5A623", bg: "rgba(245,166,35,0.12)" },
@@ -926,6 +963,15 @@ export default function AdminWaitlistPage() {
                           </span>
                           <span style={{ fontSize: 9, fontWeight: 700, padding: "1px 4px", borderRadius: 4, background: (lead as any).padrinho_info.role === "associacao" ? "rgba(0,186,255,0.2)" : "rgba(255,255,255,0.1)", color: (lead as any).padrinho_info.role === "associacao" ? "#38BDF8" : "#E4E4E7" }}>
                             {(lead as any).padrinho_info.role === "associacao" ? "PJ" : "PF"}
+                          </span>
+                        </div>
+                      ) : lead.estabelecimento_padrinho_nome ? (
+                        <div style={{ display: "inline-flex", alignItems: "center", gap: 6, padding: "3px 8px", borderRadius: 6, background: "rgba(0,230,118,0.12)", border: "1px solid rgba(0,230,118,0.3)" }}>
+                          <span style={{ color: "#00E676", fontWeight: 600, fontSize: 11, maxWidth: 140, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                            🏪 {lead.estabelecimento_padrinho_nome}
+                          </span>
+                          <span style={{ fontSize: 9, fontWeight: 700, padding: "1px 4px", borderRadius: 4, background: "rgba(0,230,118,0.2)", color: "#00E676" }}>
+                            ESTAB
                           </span>
                         </div>
                       ) : (

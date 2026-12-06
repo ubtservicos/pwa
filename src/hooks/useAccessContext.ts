@@ -6,6 +6,7 @@ import {
   normalizeGlobalRole,
   type AccessContextData,
   type AssociationMembership,
+  type EstablishmentMembership,
 } from "@/lib/accessControl";
 
 interface CacheEntry {
@@ -45,10 +46,25 @@ export function normalizeAccessContextPayload(raw: any): AccessContextData | nul
         }))
     : [];
 
+  const establishmentMemberships: EstablishmentMembership[] = Array.isArray(raw.establishment_memberships)
+    ? raw.establishment_memberships
+        .filter((m: any) => m && m.estabelecimento_id)
+        .map((m: any) => ({
+          membership_id: String(m.membership_id || m.id || `${m.estabelecimento_id}-${m.role}`),
+          estabelecimento_id: String(m.estabelecimento_id),
+          estabelecimento_nome: String(m.estabelecimento_nome || "Estabelecimento"),
+          codigo_apadrinhamento: m.codigo_apadrinhamento ?? null,
+          status: m.status ?? null,
+          role: normalizeAssociationRole(m.role),
+        }))
+    : [];
+
   const hasAdminAccess =
     typeof raw.has_admin_access === "boolean"
       ? raw.has_admin_access
-      : globalRole !== "usuario" || memberships.some((m) => m.role !== "prestador");
+      : globalRole !== "usuario" ||
+        memberships.some((m) => m.role !== "prestador") ||
+        establishmentMemberships.some((m) => m.role !== "prestador");
 
   return {
     user_id: String(raw.user_id),
@@ -60,6 +76,7 @@ export function normalizeAccessContextPayload(raw: any): AccessContextData | nul
     has_admin_access: hasAdminAccess,
     has_app_access: !isCnpj,
     memberships,
+    establishment_memberships: establishmentMemberships,
     pending_unlink_requests: Array.isArray(raw.pending_unlink_requests)
       ? raw.pending_unlink_requests
       : [],

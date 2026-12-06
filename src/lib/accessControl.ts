@@ -106,8 +106,9 @@ export interface SwitchableArea {
   label: string;
   sublabel: string;
   path: string;
-  kind: "app" | "admin_ubt" | "association";
+  kind: "app" | "admin_ubt" | "association" | "establishment";
   membership?: AssociationMembership;
+  establishmentMembership?: EstablishmentMembership;
 }
 
 export const GLOBAL_ROLE_LABELS: Record<GlobalRole, string> = {
@@ -269,6 +270,21 @@ export function resolveGlobalAdminHomeRoute(role: GlobalRole): string {
   }
 }
 
+export function getActiveEstablishmentMemberships(
+  ctx: AccessContextData | null | undefined,
+): EstablishmentMembership[] {
+  if (!ctx || !Array.isArray(ctx.establishment_memberships)) return [];
+  return ctx.establishment_memberships.filter((m) => Boolean(m?.estabelecimento_id) && m.role !== "prestador");
+}
+
+export function getActiveEstablishmentMembership(
+  ctx: AccessContextData | null | undefined,
+  estabelecimentoId: string | null | undefined,
+): EstablishmentMembership | null {
+  if (!ctx || !estabelecimentoId || !Array.isArray(ctx.establishment_memberships)) return null;
+  return ctx.establishment_memberships.find((m) => m.estabelecimento_id === estabelecimentoId) ?? null;
+}
+
 export function resolveAdminDestination(ctx: AccessContextData): string {
   if (ctx.global_role !== "usuario") {
     return resolveGlobalAdminHomeRoute(ctx.global_role);
@@ -276,6 +292,13 @@ export function resolveAdminDestination(ctx: AccessContextData): string {
   const adminMemberships = ctx.memberships.filter((m) => m.role !== "prestador");
   if (adminMemberships.length > 0) {
     return getMembershipHomeRoute(adminMemberships[0]);
+  }
+  const estabMemberships = getActiveEstablishmentMemberships(ctx);
+  if (estabMemberships.length === 1) {
+    return `/admin/estabelecimentos/${estabMemberships[0].estabelecimento_id}`;
+  }
+  if (estabMemberships.length > 1) {
+    return "/admin/estabelecimentos";
   }
   return "/admin";
 }
@@ -341,6 +364,17 @@ export function getAvailableAreas(ctx: AccessContextData | null | undefined): Sw
     });
   }
 
+  for (const em of getActiveEstablishmentMemberships(ctx)) {
+    areas.push({
+      id: em.membership_id || `estab-${em.estabelecimento_id}`,
+      label: `Estabelecimento · ${em.estabelecimento_nome}`,
+      sublabel: `PJ · ${ASSOCIATION_ROLE_LABELS[em.role]}`,
+      path: `/admin/estabelecimentos/${em.estabelecimento_id}`,
+      kind: "establishment",
+      establishmentMembership: em,
+    });
+  }
+
   return areas;
 }
 
@@ -349,10 +383,11 @@ export function getAvailableAreas(ctx: AccessContextData | null | undefined): Sw
 // ----------------------------------------------------------------------------
 const PAINEL_PATHS = new Set(["/admin", "/admin/operacoes", "/admin/health"]);
 const OPERACOES_PATHS = new Set([
-  "/admin/clientes",
-  "/admin/kyc-pendentes",
   "/admin/waitlist",
+  "/admin/kyc-pendentes",
   "/admin/entidades",
+  "/admin/estabelecimentos",
+  "/admin/clientes",
 ]);
 const MARKETING_PATHS = new Set(["/admin/conteudo", "/admin/mensageria"]);
 const FINANCEIRO_PATHS = new Set([
@@ -402,7 +437,12 @@ export function canSeeAdminGroup(
     case "financeiro":
       return r === "super_admin" || r === "admin" || r === "financeiro";
     case "operacoes":
-      return r === "super_admin" || r === "admin" || r === "operator";
+      return (
+        r === "super_admin" ||
+        r === "admin" ||
+        r === "operator" ||
+        getActiveEstablishmentMemberships(ctx).length > 0
+      );
     case "marketing":
       return r === "super_admin" || r === "admin" || r === "marketing";
     case "compliance":
@@ -437,9 +477,24 @@ export function canSeeAdminItem(
 
   if (r === "super_admin") return true;
 
-  // Rotas com detalhe dinâmico
+  // Rotas de Estabelecimentos (PJ): escopo estrito por estabelecimento vinculado para não-admins
+  if (path === "/admin/estabelecimentos") {
+    return (
+      r === "admin" ||
+      r === "operator" ||
+      getActiveEstablishmentMemberships(ctx).length > 0
+    );
+  }
+  if (path.startsWith("/admin/estabelecimentos/")) {
+    if (r === "admin" || r === "operator") return true;
+    const estabId = path.slice("/admin/estabelecimentos/".length).split("/")[0]?.trim();
+    if (!estabId) return false;
+    return getActiveEstablishmentMemberships(ctx).some((m) => m.estabelecimento_id === estabId);
+  }
+
+  // Rotas com detalhe dinâmico (restritas a global ops: super_admin/admin/operator)
   if (path.startsWith("/admin/clientes/") || path.startsWith("/admin/entidades/") || path.startsWith("/admin/kyc/")) {
-    return canSeeAdminGroup(ctx, "operacoes");
+    return r === "admin" || r === "operator";
   }
   if (path.startsWith("/admin/payments/")) {
     return canSeeAdminGroup(ctx, "financeiro");
@@ -450,7 +505,9 @@ export function canSeeAdminItem(
 
   if (SISTEMA_PATHS.has(path)) return canSeeAdminGroup(ctx, "sistema");
   if (PAINEL_PATHS.has(path)) return canSeeAdminGroup(ctx, "painel");
-  if (OPERACOES_PATHS.has(path)) return canSeeAdminGroup(ctx, "operacoes");
+  if (OPERACOES_PATHS.has(path)) {
+    return r === "admin" || r === "operator";
+  }
   if (MARKETING_PATHS.has(path)) return canSeeAdminGroup(ctx, "marketing");
   if (FINANCEIRO_PATHS.has(path)) return canSeeAdminGroup(ctx, "financeiro");
   if (COMPLIANCE_PATHS.has(path)) return canSeeAdminGroup(ctx, "compliance");

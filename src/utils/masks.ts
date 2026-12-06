@@ -27,6 +27,12 @@ export const maskCNPJ = (v: string) =>
     .replace(/(\d{3})(\d)/, "$1/$2")
     .replace(/(\d{4})(\d{1,2})$/, "$1-$2");
 
+export const maskCEP = (v: string) =>
+  v
+    .replace(/\D/g, "")
+    .slice(0, 8)
+    .replace(/(\d{5})(\d)/, "$1-$2");
+
 export const maskEVP = (v: string) => {
   const clean = v.replace(/[^a-fA-F0-9]/g, "").slice(0, 32).toLowerCase();
   let res = clean;

@@ -44,6 +44,7 @@ import {
   Pizza,
   Palette,
   PawPrint,
+  Store,
 } from "lucide-react";
 import { AdminToastProvider } from "@/components/admin/AdminToast";
 import { supabase } from "@/lib/supabase";
@@ -138,11 +139,12 @@ export const NAV_ITEMS = [
   { icon: LayoutDashboard, label: "Dashboard", path: "/admin" },
   { icon: Activity, label: "Operações Realtime", path: "/admin/operacoes" },
   { icon: Activity, label: "Saúde da Plataforma", path: "/admin/health" },
-  // Operações & Entidades (sem /admin/conteudo e /admin/mensageria)
-  { icon: Users, label: "Clientes", path: "/admin/clientes" },
+  // Operações & Cadastro (ordem exata 1→5)
+  { icon: Users, label: "Fila de Espera", path: "/admin/waitlist" },
   { icon: Clock, label: "KYCs Pendentes", path: "/admin/kyc-pendentes" },
-  { icon: Users, label: "Fila de Espera (Waitlist)", path: "/admin/waitlist" },
-  { icon: Building2, label: "Entidades", path: "/admin/entidades" },
+  { icon: Building2, label: "Associações", path: "/admin/entidades" },
+  { icon: Store, label: "Estabelecimentos", path: "/admin/estabelecimentos" },
+  { icon: Users, label: "Clientes", path: "/admin/clientes" },
   // Comunicação & Marketing (Novo Grupo)
   { icon: Megaphone, label: "Conteúdo", path: "/admin/conteudo" },
   { icon: Send, label: "Mensageria", path: "/admin/mensageria" },
@@ -178,7 +180,13 @@ const GROUP_PATH_MAP: Record<
   string[]
 > = {
   painel: ["/admin", "/admin/operacoes", "/admin/health"],
-  operacoes: ["/admin/clientes", "/admin/kyc-pendentes", "/admin/waitlist", "/admin/entidades"],
+  operacoes: [
+    "/admin/waitlist",
+    "/admin/kyc-pendentes",
+    "/admin/entidades",
+    "/admin/estabelecimentos",
+    "/admin/clientes",
+  ],
   marketing: ["/admin/conteudo", "/admin/mensageria"],
   financeiro: [
     "/admin/financeiro",
@@ -213,6 +221,8 @@ const GROUP_PATH_MAP: Record<
 
 const sectionTitle = (path: string) => {
   if (path === "/admin") return "Dashboard";
+  if (path === "/admin/estabelecimentos") return "Estabelecimentos";
+  if (path.startsWith("/admin/estabelecimentos/")) return "Estabelecimentos › Detalhes";
   if (path.startsWith("/admin/carros")) {
     const match = CARROS_NAV_ITEMS.find((n) => n.path === path);
     return match ? `Carros › ${match.label}` : "Carros";
@@ -290,7 +300,9 @@ const Sidebar = ({
       ? GLOBAL_ROLE_LABELS[context.global_role]
       : context?.memberships[0]
         ? ASSOCIATION_ROLE_LABELS[context.memberships[0].role]
-        : "Admin";
+        : context?.establishment_memberships?.[0]
+          ? ASSOCIATION_ROLE_LABELS[context.establishment_memberships[0].role]
+          : "Admin";
 
   const logout = async () => {
     clearAccessContextCache();
@@ -533,7 +545,7 @@ const Sidebar = ({
         }}
       >
         {renderCategory("painel", "Painel de Controle", BarChart3, painelItems)}
-        {renderCategory("operacoes", "Operações & Entidades", Users, operacoesItems)}
+        {renderCategory("operacoes", "Operações & Cadastro", Users, operacoesItems)}
         {renderCategory("marketing", "Comunicação & Mkt", Megaphone, marketingItems)}
         {renderCategory("financeiro", "Financeiro", CreditCard, financeiroItems)}
         {renderCategory("compliance", "Compliance & Risco", ShieldAlert, complianceItems)}

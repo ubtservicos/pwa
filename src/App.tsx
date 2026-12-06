@@ -87,6 +87,8 @@ import AdminSplitPage from "./pages/admin/AdminSplitPage.tsx";
 import AdminContasUbtPage from "./pages/admin/AdminContasUbtPage.tsx";
 import AdminEntidadesPage from "./pages/admin/AdminEntidadesPage.tsx";
 import AdminEntidadeDetailPage from "./pages/admin/AdminEntidadeDetailPage.tsx";
+import AdminEstabelecimentosPage from "./pages/admin/AdminEstabelecimentosPage.tsx";
+import AdminEstabelecimentoDetailPage from "./pages/admin/AdminEstabelecimentoDetailPage.tsx";
 import AdminPrecoPage from "./pages/admin/AdminPrecoPage.tsx";
 import AdminArbitragemPage from "./pages/admin/AdminArbitragemPage.tsx";
 import AdminConteudoPage from "./pages/admin/AdminConteudoPage.tsx";
@@ -346,6 +348,9 @@ const App = () => (
               <Route path="/admin/sorteio/1-11" element={adminGuard(<AdminSorteioConsPage />, ["financeiro", "admin", "super_admin"])} />
               <Route path="/admin/entidades" element={adminGuard(<AdminEntidadesPage />, ["operator", "admin", "super_admin"])} />
             <Route path="/admin/entidades/:id" element={adminGuard(<AdminEntidadeDetailPage />, ["operator", "admin", "super_admin"])} />
+              <Route path="/admin/associacoes" element={<Navigate to="/admin/entidades" replace />} />
+              <Route path="/admin/estabelecimentos" element={adminGuard(<AdminEstabelecimentosPage />, ["operator", "admin", "super_admin"])} />
+              <Route path="/admin/estabelecimentos/:id" element={adminGuard(<AdminEstabelecimentoDetailPage />, ["operator", "admin", "super_admin"])} />
               <Route path="/admin/preco" element={<Navigate to="/admin/mototaxistas/preco-dinamico" replace />} />
               <Route path="/admin/arbitragem" element={adminGuard(<AdminArbitragemPage />, ["moderador", "admin", "super_admin"])} />
               <Route path="/admin/conteudo" element={adminGuard(<AdminConteudoPage />, ["operator", "admin", "super_admin"])} />

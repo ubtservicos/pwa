@@ -333,7 +333,7 @@ describe("Nova Arquitetura de Acessos, Login Único (/login) e Matriz N:N (v1.16
         ctx: makeCtx({ global_role: "admin" }),
         initialPath: "/admin",
         mustSee: [
-          "Operações & Entidades",
+          "Operações & Cadastro",
           "Comunicação & Mkt",
           "Financeiro",
           "Compliance & Risco",
@@ -349,7 +349,7 @@ describe("Nova Arquitetura de Acessos, Login Único (/login) e Matriz N:N (v1.16
         expandGroups: ["Financeiro"],
         mustSee: ["Financeiro", "Fechamento & Repasses", "Logs Financeiros"],
         mustNotSee: [
-          "Operações & Entidades",
+          "Operações & Cadastro",
           "Comunicação & Mkt",
           "Compliance & Risco",
           "Wiki",
@@ -361,10 +361,10 @@ describe("Nova Arquitetura de Acessos, Login Único (/login) e Matriz N:N (v1.16
         name: "operator",
         ctx: makeCtx({ global_role: "operator" }),
         initialPath: "/admin/clientes",
-        expandGroups: ["Operações & Entidades"],
+        expandGroups: ["Operações & Cadastro"],
         mustSee: [
-          "Operações & Entidades",
-          "Fila de Espera (Waitlist)",
+          "Operações & Cadastro",
+          "Fila de Espera",
           "Diaristas",
           "Mototaxistas",
           "Carros",

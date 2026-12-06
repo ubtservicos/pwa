@@ -1354,3 +1354,21 @@ Na **Fase 3**, o motor financeiro e o webhook de liquidação consultarão `publ
   - Aba **`Estabelecimentos`** grava `tipo_cadastro = 'estabelecimento'`, `role = 'estabelecimento'` em `waitlist`/`usuarios` e aciona `register_pending_estabelecimento_from_signup`;
   - Captura automática de `?ref=<codigo_apadrinhamento>` via `resolve_establishment_referral_code`, exibição discreta do selo *"Indicado por `<Nome do Estabelecimento>`"* e persistência real em `waitlist.indicado_por_estabelecimento_id`, `profiles.indicado_por_estabelecimento_id` e `estabelecimento_apadrinhamentos`.
 - **Service Worker & Testes:** SW atualizado para `v28` (`ubt-v28-prod-20261206`), nova suíte `src/test/establishmentsPhase1DbAndHomeSignup.test.tsx`, atualização de `src/test/cadastroFormUnified.test.tsx` e prova atômica `BEGIN; ... ROLLBACK;` aprovada em Homologação com `0` resíduos.
+
+
+
+---
+
+### v1.33.1 — Release 2 da Nova Classe Estabelecimentos (PJ): Menu `Operações & Cadastro` (1→5), Listagem `/admin/estabelecimentos` e Página Única `/admin/estabelecimentos/:id` com 4 Abas + Marketing Operacional (`v1.33.1-admin-estabelecimentos-menu-tabs-and-marketing`)
+- **Migration Idempotente (`20261206030000_establishments_update_bairros_and_user_search.sql` — HML & PROD):**
+  - Evolução de `public.admin_update_establishment` para persistir `bairros_atendidos` (`text[]`);
+  - Nova RPC `SECURITY DEFINER` `public.admin_search_users_for_establishment(p_query, p_estabelecimento_id)` com isolamento estrito para Gestão/Gerência/Admin.
+- **Menu Admin, RBAC & Fila de Espera (`AdminLayout.tsx`, `accessControl.ts`, `useAccessContext.ts`, `App.tsx`, `AdminWaitlistPage.tsx`):**
+  - Grupo renomeado de `"Operações & Entidades"` para **`Operações & Cadastro`** na ordem exata 1→5: `Fila de Espera`, `KYCs Pendentes`, `Associações`, `Estabelecimentos`, `Clientes` (preservando os 2 divisores horizontais + 11 categorias A→Z + `Wiki`);
+  - `useAccessContext` e `accessControl.ts` evoluídos para suportar `establishment_memberships` com escopo rígido por `:id`, impedindo vazamento para outros estabelecimentos ou demais módulos do Admin global;
+  - Fila de Espera atualizada com filtro `Estabelecimento (PJ)`, badge dedicada **`Estabelecimento · PJ`** e enriquecimento de indicações feitas por estabelecimento.
+- **Listagem `/admin/estabelecimentos` (`AdminEstabelecimentosPage.tsx`):**
+  - KPIs reais (Total, Ativos, Pendentes, Colaboradores vinculados), busca completa, filtros por Status e Categoria Principal, modal `+ Novo Estabelecimento` (Super Admin) e ações rápidas com modais próprios Dark Gamer/Bet (zero `window.confirm()`).
+- **Página Única `/admin/estabelecimentos/:id` (`AdminEstabelecimentoDetailPage.tsx`, `EstablishmentCollaboratorsTab.tsx`, `EstablishmentMarketingTab.tsx`, `establishmentMarketingPdf.ts`):**
+  - **4 Abas:** `Dados do Estabelecimento` (ViaCEP + `BAIRROS_UBATUBA`, edição/exclusão e seção **`Gestão de senha`** via `updateUser`/`resetPasswordForEmail` **exclusivamente renderizadas no DOM para `gestao` e `Super Admin`**), `Colaboradores` (hierarquia espelhada de Côco & Cia), `Dashboard (Em breve)` (honesto, zero mocks) e `Marketing` (stats reais via `admin_get_establishment_marketing_stats`, QR Code `QRCodeCanvas` + link `?ref=` + download PNG, 3 templates editáveis de WhatsApp com `wa.me`, legenda Instagram e gerador de **Display de Balcão / Cartaz PDF** via `jsPDF`).
+- **Service Worker & Testes:** SW atualizado para `v29` (`ubt-v29-prod-20261206`) e nova suíte `src/test/establishmentsPhase2AdminAndMarketing.test.tsx`.
