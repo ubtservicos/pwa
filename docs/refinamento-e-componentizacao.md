@@ -1526,3 +1526,23 @@ Na **Fase 3**, o motor financeiro e o webhook de liquidação consultarão `publ
 - **Login de Estabelecimento com `PRE_LAUNCH_MODE = true` (`Login.tsx`):**
   - `resolveLoginRedirect` direciona contas de Estabelecimento (PJ ou membro ativo em `estabelecimento_memberships`) diretamente para `/app/estabelecimento/:id/home` mesmo em pré-lançamento, sem redirecionar para `/sou-fundador` ou `/`.
 - **Service Worker & Testes:** SW atualizado para `v37` (`ubt-v37-prod-20261207` / `/sw.js?v=20261207_v37`) e nova suíte `src/test/pfKycNoLogisticsAndAdminEmailSync.test.tsx`.
+
+
+
+
+---
+
+### v1.36.2 — Experiência 100% Mobile-First do App de Estabelecimento, Rota Mobile `/app/estabelecimento/:id/admin`, Bloqueio do Admin Desktop para Contas PJ e Matriz Completa dos 4 Perfis (`v1.36.2-establishment-mobile-first-entry-bottomnav-and-4-role-ux`)
+- **Escopo 100% Frontend (Zero Migration SQL):** todas as colunas (`categoria_principal`, `chave_pix`, `aberto_para_pedidos`) e RPCs (`admin_update_establishment`, `establishment_set_open_status`, `admin-sync-user-email`) já estavam ativas em Homologação e Produção.
+- **Entrada Pós-Login & Bloqueio da Tabela Desktop Multi-Tenant (`src/lib/accessControl.ts`, `src/components/admin/AdminRoute.tsx`, `src/components/app/LgpdGuard.tsx`, `src/pages/AppHome.tsx`):**
+  - Adicionados `resolveEstablishmentAppHomeRoute(ctx)` e `resolveEstablishmentMobileAdminRoute(ctx, requestedEstabId?)` em `accessControl.ts`; `resolvePostLoginDestination(ctx)` agora direciona qualquer membro ativo de estabelecimento (não Super Admin) diretamente para `/app/estabelecimento/:id/home` (jamais `/admin/estabelecimentos`), preservando intacto o fluxo desktop de Super Admin (`fepasantander@gmail.com`) e Associações (ex.: Côco & Cia);
+  - `AdminRoute.tsx` intercepta tentativas de contas de Estabelecimento (não Super Admin) em `/admin/*` e redireciona `/admin/estabelecimentos*` → `/app/estabelecimento/:id/admin` (`gestao`/`gerencia`) ou `/app/estabelecimento/:id/home` (`colaborador`/`prestador`);
+  - `LgpdGuard.tsx` e `AppHome.tsx` mantêm contas de Estabelecimento ancoradas dentro de `/app/estabelecimento/:id/*`.
+- **Rota Mobile-First `/app/estabelecimento/:id/admin` & `EstabelecimentoBottomNav` (`EstabelecimentoAdminMobilePage.tsx`, `AdminEstabelecimentoDetailPage.tsx`, `EstabelecimentoBottomNav.tsx`, `App.tsx`):**
+  - Criada `src/pages/estabelecimento/EstabelecimentoAdminMobilePage.tsx` (protegida por guard que redireciona `colaborador`/`prestador` para `/app/estabelecimento/:id/home`) renderizando `<AdminEstabelecimentoDetailPage mobileMode />` sem sidebar desktop nem botão `"Voltar para Estabelecimentos"`, com botão discreto **`Sair da conta`** e as 4 abas reais (`Dados do Estabelecimento`, `Colaboradores`, `Dashboard (Em breve)`, `Marketing`);
+  - Aba `Admin` da `EstabelecimentoBottomNav` (`z-[1500]`) conectada a `/app/estabelecimento/:id/admin`, mantendo a barra inferior fixa nas 4 rotas do estabelecimento.
+- **Matriz Completa dos 4 Perfis (`gestao`, `gerencia`, `colaborador`, `prestador`) & Seletor de Segmento no Cardápio (`EstabelecimentoHomePage.tsx`, `EstabelecimentoGerenciarPage.tsx`, `EstabelecimentoCardapioPage.tsx`, `PrestadorPizzaCardapioPage.tsx`, `PrestadorAdegaCardapioPage.tsx`):**
+  - **Home:** badge de cargo (`Gestor`, `Gerente`, `Colaborador`, `Operador`), botão `Sair` no header para `colaborador`/`prestador`, toggle interativo `"Aberto para pedidos"` e `"Ganhos do dia"` restritos a `gestao`/`gerencia`, e as 3 abas na ordem exata (`Pedidos na fila`, `Pedidos em entrega`, `Pedidos finalizados`);
+  - **Gerenciar:** `gestao` (operação + pagamento editável), `gerencia` (operação + pagamento somente leitura), `colaborador` (turno operacional + Mototaxista UBT sem financeiro), `prestador` (resumo simples do turno + `Sair da conta`, sem controles de frete/financeiro);
+  - **Cardápio:** quando `categoria_principal` estiver vazia ou `'outro'`, exibe seletor Dark Gamer/Bet (**`Pizzas (57 itens padrão)`** e **`Adegas (122 itens padrão)`**) persistindo via `admin_update_establishment`; permissões por perfil via `menuAccessMode`: `gestao`/`gerencia` (`"full"`), `colaborador` (`"stock_only"`, somente disponibilidade/estoque) e `prestador` (`"read_only"`, visualização somente leitura).
+- **Service Worker & Testes:** SW atualizado para `v38` (`ubt-v38-prod-20261207` / `/sw.js?v=20261207_v38`) e nova suíte `src/test/establishmentMobileFirstAnd4RoleUx.test.tsx`.

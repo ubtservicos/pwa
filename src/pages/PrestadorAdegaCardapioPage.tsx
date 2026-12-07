@@ -28,12 +28,16 @@ import {
 export interface PrestadorAdegaCardapioPageProps {
   overrideProviderUid?: string;
   backPath?: string;
+  menuAccessMode?: "full" | "stock_only" | "read_only";
 }
 
 export default function PrestadorAdegaCardapioPage({
   overrideProviderUid,
   backPath = "/app/prestador/adegas/online",
+  menuAccessMode = "full",
 }: PrestadorAdegaCardapioPageProps = {}) {
+  const canEditPricesAndItems = menuAccessMode === "full";
+  const canToggleStock = menuAccessMode === "full" || menuAccessMode === "stock_only";
   const navigate = useNavigate();
   const user = useCurrentUser();
 
@@ -335,15 +339,24 @@ export default function PrestadorAdegaCardapioPage({
             </div>
           </div>
 
-          <button
-            type="button"
-            data-testid="adega-reset-default-btn"
-            onClick={() => setShowResetModal(true)}
-            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[#121215] hover:bg-zinc-800 border border-zinc-800 text-[11px] font-bold text-zinc-300 cursor-pointer shrink-0"
-          >
-            <RotateCcw size={13} className="text-amber-300" />
-            <span>Resetar Cardápio Padrão</span>
-          </button>
+          {canEditPricesAndItems ? (
+            <button
+              type="button"
+              data-testid="adega-reset-default-btn"
+              onClick={() => setShowResetModal(true)}
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[#121215] hover:bg-zinc-800 border border-zinc-800 text-[11px] font-bold text-zinc-300 cursor-pointer shrink-0"
+            >
+              <RotateCcw size={13} className="text-amber-300" />
+              <span>Resetar Cardápio Padrão</span>
+            </button>
+          ) : (
+            <span
+              data-testid="adega-menu-mode-badge"
+              className="px-2.5 py-1 rounded-full bg-zinc-900 border border-zinc-700 text-[10px] font-bold text-zinc-300 shrink-0"
+            >
+              {menuAccessMode === "stock_only" ? "Estoque / Disponibilidade" : "Somente consulta"}
+            </span>
+          )}
         </header>
 
         {errorMsg && (
@@ -366,15 +379,17 @@ export default function PrestadorAdegaCardapioPage({
             />
           </div>
 
-          <button
-            type="button"
-            data-testid="adega-add-own-item-btn"
-            onClick={openAddOwnModal}
-            className="w-full py-3 px-4 rounded-xl bg-[#00E676] hover:bg-[#00d36b] text-[#09090B] border-0 text-xs font-extrabold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
-          >
-            <Plus size={15} />
-            <span>Adicionar Item Próprio</span>
-          </button>
+          {canEditPricesAndItems && (
+            <button
+              type="button"
+              data-testid="adega-add-own-item-btn"
+              onClick={openAddOwnModal}
+              className="w-full py-3 px-4 rounded-xl bg-[#00E676] hover:bg-[#00d36b] text-[#09090B] border-0 text-xs font-extrabold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
+            >
+              <Plus size={15} />
+              <span>Adicionar Item Próprio</span>
+            </button>
+          )}
         </div>
 
         {/* Abas de Seção */}
@@ -443,51 +458,65 @@ export default function PrestadorAdegaCardapioPage({
                   </div>
 
                   <div className="flex items-center gap-2 shrink-0">
-                    <button
-                      type="button"
-                      aria-label={`Editar ${row.effectiveNome}`}
-                      onClick={() => openEditModal(row)}
-                      className="w-8 h-8 rounded-full bg-[#09090B] border border-zinc-700 text-zinc-300 flex items-center justify-center cursor-pointer"
-                    >
-                      <Edit3 size={13} />
-                    </button>
+                    {canEditPricesAndItems && (
+                      <button
+                        type="button"
+                        aria-label={`Editar ${row.effectiveNome}`}
+                        onClick={() => openEditModal(row)}
+                        className="w-8 h-8 rounded-full bg-[#09090B] border border-zinc-700 text-zinc-300 flex items-center justify-center cursor-pointer"
+                      >
+                        <Edit3 size={13} />
+                      </button>
+                    )}
 
-                    <button
-                      type="button"
-                      data-testid={`adega-toggle-${row.item.id}`}
-                      disabled={busyItemId === row.item.id}
-                      onClick={() => void upsertConfig(row, { ativo: !row.effectiveAtivo })}
-                      className={`w-11 h-6 rounded-full relative border-0 cursor-pointer transition-colors ${
-                        row.effectiveAtivo ? "bg-[#00E676]" : "bg-zinc-700"
-                      }`}
-                      aria-label={`Ativar ou desativar ${row.effectiveNome}`}
-                    >
-                      <span
-                        className="block w-5 h-5 rounded-full bg-white absolute top-0.5 transition-transform"
-                        style={{
-                          transform: row.effectiveAtivo ? "translateX(22px)" : "translateX(2px)",
-                        }}
-                      />
-                    </button>
+                    {canToggleStock ? (
+                      <button
+                        type="button"
+                        data-testid={`adega-toggle-${row.item.id}`}
+                        disabled={busyItemId === row.item.id}
+                        onClick={() => void upsertConfig(row, { ativo: !row.effectiveAtivo })}
+                        className={`w-11 h-6 rounded-full relative border-0 cursor-pointer transition-colors ${
+                          row.effectiveAtivo ? "bg-[#00E676]" : "bg-zinc-700"
+                        }`}
+                        aria-label={`Ativar ou desativar ${row.effectiveNome}`}
+                      >
+                        <span
+                          className="block w-5 h-5 rounded-full bg-white absolute top-0.5 transition-transform"
+                          style={{
+                            transform: row.effectiveAtivo ? "translateX(22px)" : "translateX(2px)",
+                          }}
+                        />
+                      </button>
+                    ) : (
+                      <span className="px-2 py-0.5 rounded-full bg-zinc-900 border border-zinc-800 text-[10px] font-bold text-zinc-300">
+                        {row.effectiveAtivo ? "Ativo" : "Pausado"}
+                      </span>
+                    )}
                   </div>
                 </div>
 
                 {/* Preço de Venda + Preço Sugerido Discreto (Exclusivo Área Prestador) */}
                 <div className="flex items-center justify-between gap-3 pt-2 border-t border-zinc-800/80">
-                  <div className="flex items-center gap-2">
-                    <span className="text-xs font-bold text-zinc-400">R$</span>
-                    <input
-                      data-testid={`adega-price-input-${row.item.id}`}
-                      type="text"
-                      inputMode="decimal"
-                      value={priceDrafts[row.item.id] ?? ""}
-                      onChange={(e) =>
-                        setPriceDrafts((prev) => ({ ...prev, [row.item.id]: e.target.value }))
-                      }
-                      onBlur={() => handlePriceBlur(row)}
-                      className="w-24 px-2.5 py-1.5 rounded-lg bg-[#09090B] border border-zinc-700 focus:border-[#00E676] text-sm font-mono font-bold text-white outline-none"
-                    />
-                  </div>
+                  {canEditPricesAndItems ? (
+                    <div className="flex items-center gap-2">
+                      <span className="text-xs font-bold text-zinc-400">R$</span>
+                      <input
+                        data-testid={`adega-price-input-${row.item.id}`}
+                        type="text"
+                        inputMode="decimal"
+                        value={priceDrafts[row.item.id] ?? ""}
+                        onChange={(e) =>
+                          setPriceDrafts((prev) => ({ ...prev, [row.item.id]: e.target.value }))
+                        }
+                        onBlur={() => handlePriceBlur(row)}
+                        className="w-24 px-2.5 py-1.5 rounded-lg bg-[#09090B] border border-zinc-700 focus:border-[#00E676] text-sm font-mono font-bold text-white outline-none"
+                      />
+                    </div>
+                  ) : (
+                    <span className="font-mono text-sm font-bold text-[#00E676]">
+                      {formatBrl(row.effectivePreco)}
+                    </span>
+                  )}
                   <span
                     data-testid={`adega-cardapio-sugerido-${row.item.id}`}
                     className="text-zinc-500 text-xs font-mono"
@@ -502,22 +531,24 @@ export default function PrestadorAdegaCardapioPage({
       </div>
 
       {/* CTA Fixo CONCLUIR em z-[1600] acima da BottomNav (1500) */}
-      <div
-        className="fixed left-0 right-0 bottom-20 px-5 pointer-events-none"
-        style={{ zIndex: 1600 }}
-      >
-        <div className="max-w-xl mx-auto pointer-events-auto">
-          <button
-            type="button"
-            data-testid="adega-cardapio-concluir-btn"
-            onClick={() => navigate("/app/prestador/adegas/online")}
-            className="w-full py-3.5 px-5 rounded-2xl bg-[#00E676] hover:bg-[#00d36b] text-[#09090B] border-0 font-sans text-sm font-extrabold uppercase tracking-wider shadow-xl inline-flex items-center justify-center gap-2 cursor-pointer"
-          >
-            <Check size={17} />
-            <span>CONCLUIR</span>
-          </button>
+      {canEditPricesAndItems && (
+        <div
+          className="fixed left-0 right-0 bottom-20 px-5 pointer-events-none"
+          style={{ zIndex: 1600 }}
+        >
+          <div className="max-w-xl mx-auto pointer-events-auto">
+            <button
+              type="button"
+              data-testid="adega-cardapio-concluir-btn"
+              onClick={() => navigate(backPath)}
+              className="w-full py-3.5 px-5 rounded-2xl bg-[#00E676] hover:bg-[#00d36b] text-[#09090B] border-0 font-sans text-sm font-extrabold uppercase tracking-wider shadow-xl inline-flex items-center justify-center gap-2 cursor-pointer"
+            >
+              <Check size={17} />
+              <span>CONCLUIR</span>
+            </button>
+          </div>
         </div>
-      </div>
+      )}
 
       {/* Modal Adicionar Item Próprio / Editar Item */}
       {showItemModal && (

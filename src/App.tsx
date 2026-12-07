@@ -125,6 +125,7 @@ import PrestadorArteCulturaEventosPage from "./pages/prestador/PrestadorArteCult
 import EstabelecimentoHomePage from "./pages/estabelecimento/EstabelecimentoHomePage.tsx";
 import EstabelecimentoGerenciarPage from "./pages/estabelecimento/EstabelecimentoGerenciarPage.tsx";
 import EstabelecimentoCardapioPage from "./pages/estabelecimento/EstabelecimentoCardapioPage.tsx";
+import EstabelecimentoAdminMobilePage from "./pages/estabelecimento/EstabelecimentoAdminMobilePage.tsx";
 import AdminSorteioTrabPage from "./pages/admin/AdminSorteioTrabPage.tsx";
 import AdminSorteioConsPage from "./pages/admin/AdminSorteioConsPage.tsx";
 import AdminPaymentsPage from "./pages/admin/AdminPaymentsPage.tsx";
@@ -322,6 +323,7 @@ const App = () => (
                 <Route path="/app/estabelecimento/:id/home" element={<EstabelecimentoHomePage />} />
                 <Route path="/app/estabelecimento/:id/gerenciar" element={<EstabelecimentoGerenciarPage />} />
                 <Route path="/app/estabelecimento/:id/cardapio" element={<EstabelecimentoCardapioPage />} />
+                <Route path="/app/estabelecimento/:id/admin" element={<EstabelecimentoAdminMobilePage />} />
                 <Route path="/app/gerenciar/transacao/:id" element={<TransacaoDetailPage />} />
                 <Route path="/app/associacao/*" element={<LegacyAssociacaoRedirect />} />
               </Route>

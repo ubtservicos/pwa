@@ -1,15 +1,60 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useParams } from "react-router-dom";
-import { Loader2, UtensilsCrossed } from "lucide-react";
+import { Loader2, Pizza, UtensilsCrossed, Wine } from "lucide-react";
+import { toast } from "sonner";
 import { supabase } from "@/lib/supabase";
+import { useAccessContext } from "@/hooks/useAccessContext";
+import { useCurrentUser } from "@/hooks/useCurrentUser";
+import {
+  getActiveEstablishmentMembership,
+  type AccessContextData,
+  type AssociationRole,
+} from "@/lib/accessControl";
+import { isPreLaunchAllowedEmail } from "@/lib/preLaunchAllowlist";
 import PrestadorPizzaCardapioPage from "@/pages/PrestadorPizzaCardapioPage";
 import PrestadorAdegaCardapioPage from "@/pages/PrestadorAdegaCardapioPage";
 import type { EstablishmentRow } from "@/pages/admin/AdminEstabelecimentosPage";
 
-export default function EstabelecimentoCardapioPage() {
+export type EstablishmentMenuAccessMode = "full" | "stock_only" | "read_only";
+
+export interface EstabelecimentoCardapioPageProps {
+  accessContextOverride?: AccessContextData | null;
+}
+
+export default function EstabelecimentoCardapioPage({
+  accessContextOverride,
+}: EstabelecimentoCardapioPageProps = {}) {
   const { id } = useParams<{ id: string }>();
+  const user = useCurrentUser();
+  const accessHook = useAccessContext();
+  const accessCtx =
+    accessContextOverride !== undefined ? accessContextOverride : accessHook.context;
+
   const [establishment, setEstablishment] = useState<EstablishmentRow | null>(null);
   const [loading, setLoading] = useState(true);
+  const [savingSegment, setSavingSegment] = useState<"pizzas" | "adegas" | null>(null);
+
+  const effectiveEmail = accessCtx?.email || user?.email || null;
+  const isSuperAdmin =
+    accessCtx?.global_role === "super_admin" ||
+    accessCtx?.global_role === "admin" ||
+    isPreLaunchAllowedEmail(effectiveEmail);
+  const myMembership = useMemo(
+    () => getActiveEstablishmentMembership(accessCtx, id),
+    [accessCtx, id],
+  );
+  const effectiveRole: AssociationRole = isSuperAdmin
+    ? "gestao"
+    : myMembership?.role || "prestador";
+
+  const menuAccessMode: EstablishmentMenuAccessMode =
+    effectiveRole === "gestao" || effectiveRole === "gerencia"
+      ? "full"
+      : effectiveRole === "colaborador"
+        ? "stock_only"
+        : "read_only";
+
+  const canSelectSegment = effectiveRole === "gestao";
 
   useEffect(() => {
     let active = true;
@@ -38,6 +83,35 @@ export default function EstabelecimentoCardapioPage() {
     };
   }, [id]);
 
+  const handleSelectSegment = async (segment: "pizzas" | "adegas") => {
+    if (!establishment || !canSelectSegment || savingSegment) return;
+    setSavingSegment(segment);
+    try {
+      const { data, error } = await (supabase as any).rpc("admin_update_establishment", {
+        p_estabelecimento_id: establishment.id,
+        p_patch: { categoria_principal: segment },
+      });
+      if (error) throw error;
+      setEstablishment((prev) =>
+        prev
+          ? {
+              ...prev,
+              categoria_principal: (data as any)?.categoria_principal || segment,
+            }
+          : prev,
+      );
+      toast.success(
+        segment === "pizzas"
+          ? "Segmento Pizzas configurado! Cardápio padrão carregado."
+          : "Segmento Adegas configurado! Cardápio padrão carregado.",
+      );
+    } catch (err: any) {
+      toast.error(err?.message || "Não foi possível salvar o segmento do cardápio.");
+    } finally {
+      setSavingSegment(null);
+    }
+  };
+
   if (loading) {
     return (
       <div className="min-h-dvh bg-[#09090B] text-white flex items-center justify-center gap-2 text-xs text-zinc-400">
@@ -55,6 +129,7 @@ export default function EstabelecimentoCardapioPage() {
       <PrestadorPizzaCardapioPage
         overrideProviderUid={establishment?.owner_user_id || undefined}
         backPath={backPath}
+        menuAccessMode={menuAccessMode}
       />
     );
   }
@@ -64,27 +139,87 @@ export default function EstabelecimentoCardapioPage() {
       <PrestadorAdegaCardapioPage
         overrideProviderUid={establishment?.owner_user_id || undefined}
         backPath={backPath}
+        menuAccessMode={menuAccessMode}
       />
     );
   }
 
+  // Categoria ainda 'outro' ou indefinida -> seletor de segmento para Gestor/Super Admin
   return (
     <div
-      data-testid="estabelecimento-cardapio-empty"
-      className="min-h-dvh bg-[#09090B] text-white font-sans px-5 pt-10 pb-32 pb-[calc(8rem+env(safe-area-inset-bottom))]"
+      data-testid="estab-cardapio-segment-picker"
+      className="min-h-dvh bg-[#09090B] text-white font-sans px-5 pt-8 pb-32 pb-[calc(8rem+env(safe-area-inset-bottom))]"
     >
-      <div className="max-w-md mx-auto rounded-2xl bg-[#121215] border border-zinc-800 p-8 text-center space-y-3">
-        <div className="w-12 h-12 rounded-2xl bg-[#00E676]/15 border border-[#00E676]/35 text-[#00E676] flex items-center justify-center mx-auto">
-          <UtensilsCrossed size={22} />
+      <div className="max-w-md mx-auto space-y-5">
+        <div className="rounded-2xl bg-[#121215] border border-zinc-800 p-6 text-center space-y-3">
+          <div className="w-12 h-12 rounded-2xl bg-[#00E676]/15 border border-[#00E676]/35 text-[#00E676] flex items-center justify-center mx-auto">
+            <UtensilsCrossed size={22} />
+          </div>
+          <h1 className="font-display text-lg font-extrabold text-white m-0">
+            Qual o segmento do cardápio deste estabelecimento?
+          </h1>
+          <p className="text-xs text-zinc-400 m-0 leading-relaxed">
+            Selecione abaixo o catálogo base para{" "}
+            <strong className="text-white">{establishment?.nome_fantasia || "sua loja"}</strong>.
+            Você poderá personalizar preços, itens e estoque imediatamente.
+          </p>
         </div>
-        <h1 className="font-display text-lg font-extrabold text-white m-0">
-          Cardápio — {establishment?.nome_fantasia || "Estabelecimento"}
-        </h1>
-        <p className="text-xs text-zinc-400 m-0 leading-relaxed">
-          O catálogo digital de cardápio está disponível para estabelecimentos das verticais{" "}
-          <strong className="text-white">Pizzas</strong> e{" "}
-          <strong className="text-white">Adegas</strong>.
-        </p>
+
+        {canSelectSegment ? (
+          <div className="grid grid-cols-1 gap-3">
+            <button
+              type="button"
+              data-testid="estab-select-segment-pizzas"
+              disabled={savingSegment !== null}
+              onClick={() => void handleSelectSegment("pizzas")}
+              className="w-full rounded-2xl bg-[#121215] hover:bg-zinc-900 border border-zinc-800 hover:border-[#00E676]/60 p-5 flex items-center gap-4 text-left cursor-pointer disabled:opacity-50 transition-colors"
+            >
+              <div className="w-12 h-12 rounded-2xl bg-[#00E676]/15 border border-[#00E676]/35 text-[#00E676] flex items-center justify-center shrink-0">
+                {savingSegment === "pizzas" ? (
+                  <Loader2 size={22} className="animate-spin" />
+                ) : (
+                  <Pizza size={24} />
+                )}
+              </div>
+              <div className="min-w-0">
+                <p className="font-display text-base font-extrabold text-white m-0">
+                  Pizzas (57 itens padrão)
+                </p>
+                <p className="text-xs text-zinc-400 m-0 mt-0.5">
+                  Sabores salgados, doces, bordas, bebidas e suporte a Meio a Meio
+                </p>
+              </div>
+            </button>
+
+            <button
+              type="button"
+              data-testid="estab-select-segment-adegas"
+              disabled={savingSegment !== null}
+              onClick={() => void handleSelectSegment("adegas")}
+              className="w-full rounded-2xl bg-[#121215] hover:bg-zinc-900 border border-zinc-800 hover:border-[#00E676]/60 p-5 flex items-center gap-4 text-left cursor-pointer disabled:opacity-50 transition-colors"
+            >
+              <div className="w-12 h-12 rounded-2xl bg-[#00E676]/15 border border-[#00E676]/35 text-[#00E676] flex items-center justify-center shrink-0">
+                {savingSegment === "adegas" ? (
+                  <Loader2 size={22} className="animate-spin" />
+                ) : (
+                  <Wine size={24} />
+                )}
+              </div>
+              <div className="min-w-0">
+                <p className="font-display text-base font-extrabold text-white m-0">
+                  Adegas (122 itens padrão)
+                </p>
+                <p className="text-xs text-zinc-400 m-0 mt-0.5">
+                  Cervejas, destilados, vinhos, gelo, snacks e conveniência
+                </p>
+              </div>
+            </button>
+          </div>
+        ) : (
+          <div className="rounded-2xl bg-[#121215] border border-amber-500/35 p-5 text-center text-xs text-amber-200">
+            Solicite ao Gestor do estabelecimento que defina o segmento do cardápio (Pizzas ou Adegas).
+          </div>
+        )}
       </div>
     </div>
   );

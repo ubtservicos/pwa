@@ -27,7 +27,10 @@ import InAppNotificationBell from "@/components/notifications/InAppNotificationB
 import { ActivationNextStepCard } from "@/components/ActivationNextStepCard";
 import { AreaSwitcherDropdown } from "@/components/AreaSwitcherDropdown";
 import { useAccessContext } from "@/hooks/useAccessContext";
-import { resolveAdminDestination } from "@/lib/accessControl";
+import {
+  resolveAdminDestination,
+  resolveEstablishmentAppHomeRoute,
+} from "@/lib/accessControl";
 import { isVerticalEnabled, sortVerticalItems, type VerticalKey } from "@/config/verticalFlags";
 import { useVerticalFlags } from "@/hooks/useVerticalFlags";
 
@@ -105,6 +108,11 @@ const AppHome = () => {
   const [loadingOrders, setLoadingOrders] = useState(true);
 
   useEffect(() => {
+    const estabHome = resolveEstablishmentAppHomeRoute(accessCtx);
+    if (estabHome) {
+      navigate(estabHome, { replace: true });
+      return;
+    }
     if (accessCtx?.is_cnpj) {
       navigate(resolveAdminDestination(accessCtx), { replace: true });
     }

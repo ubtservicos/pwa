@@ -32,12 +32,16 @@ import {
 export interface PrestadorPizzaCardapioPageProps {
   overrideProviderUid?: string;
   backPath?: string;
+  menuAccessMode?: "full" | "stock_only" | "read_only";
 }
 
 export default function PrestadorPizzaCardapioPage({
   overrideProviderUid,
   backPath = "/app/prestador/pizzas/online",
+  menuAccessMode = "full",
 }: PrestadorPizzaCardapioPageProps = {}) {
+  const canEditPricesAndItems = menuAccessMode === "full";
+  const canToggleStock = menuAccessMode === "full" || menuAccessMode === "stock_only";
   const navigate = useNavigate();
   const user = useCurrentUser();
 
@@ -340,15 +344,24 @@ export default function PrestadorPizzaCardapioPage({
             </div>
           </div>
 
-          <button
-            type="button"
-            data-testid="pizza-reset-menu-btn"
-            onClick={() => setShowResetModal(true)}
-            className="px-3 py-2 rounded-xl bg-[#121215] hover:bg-zinc-900 border border-zinc-800 text-[11px] font-bold text-zinc-300 inline-flex items-center gap-1.5 cursor-pointer shrink-0"
-          >
-            <RotateCcw size={13} className="text-amber-300" />
-            <span>Resetar Padrão</span>
-          </button>
+          {canEditPricesAndItems ? (
+            <button
+              type="button"
+              data-testid="pizza-reset-menu-btn"
+              onClick={() => setShowResetModal(true)}
+              className="px-3 py-2 rounded-xl bg-[#121215] hover:bg-zinc-900 border border-zinc-800 text-[11px] font-bold text-zinc-300 inline-flex items-center gap-1.5 cursor-pointer shrink-0"
+            >
+              <RotateCcw size={13} className="text-amber-300" />
+              <span>Resetar Padrão</span>
+            </button>
+          ) : (
+            <span
+              data-testid="pizza-menu-mode-badge"
+              className="px-2.5 py-1 rounded-full bg-zinc-900 border border-zinc-700 text-[10px] font-bold text-zinc-300 shrink-0"
+            >
+              {menuAccessMode === "stock_only" ? "Estoque / Disponibilidade" : "Somente consulta"}
+            </span>
+          )}
         </header>
 
         {errorMsg && (
@@ -364,15 +377,17 @@ export default function PrestadorPizzaCardapioPage({
 
         {/* Ação Adicionar Sabor Próprio + Busca + Filtros */}
         <div className="space-y-3">
-          <button
-            type="button"
-            data-testid="pizza-add-own-item-btn"
-            onClick={openCreateOwnModal}
-            className="w-full py-3 px-4 rounded-xl bg-[#00E676]/15 hover:bg-[#00E676]/25 border border-[#00E676]/40 text-[#00E676] text-xs font-extrabold inline-flex items-center justify-center gap-2 cursor-pointer"
-          >
-            <Plus size={15} />
-            <span>Adicionar Sabor / Item Próprio</span>
-          </button>
+          {canEditPricesAndItems && (
+            <button
+              type="button"
+              data-testid="pizza-add-own-item-btn"
+              onClick={openCreateOwnModal}
+              className="w-full py-3 px-4 rounded-xl bg-[#00E676]/15 hover:bg-[#00E676]/25 border border-[#00E676]/40 text-[#00E676] text-xs font-extrabold inline-flex items-center justify-center gap-2 cursor-pointer"
+            >
+              <Plus size={15} />
+              <span>Adicionar Sabor / Item Próprio</span>
+            </button>
+          )}
 
           <div className="relative">
             <Search size={15} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-zinc-500" />
@@ -473,62 +488,79 @@ export default function PrestadorPizzaCardapioPage({
                     </div>
 
                     <div className="flex items-center gap-2 shrink-0">
-                      <button
-                        type="button"
-                        aria-label={`Editar ${row.effectiveNome}`}
-                        onClick={() => openEditRowModal(row)}
-                        className="w-8 h-8 rounded-full bg-zinc-900 border border-zinc-800 text-zinc-300 flex items-center justify-center cursor-pointer"
-                      >
-                        <Edit3 size={13} />
-                      </button>
+                      {canEditPricesAndItems && (
+                        <button
+                          type="button"
+                          aria-label={`Editar ${row.effectiveNome}`}
+                          onClick={() => openEditRowModal(row)}
+                          className="w-8 h-8 rounded-full bg-zinc-900 border border-zinc-800 text-zinc-300 flex items-center justify-center cursor-pointer"
+                        >
+                          <Edit3 size={13} />
+                        </button>
+                      )}
 
-                      <button
-                        type="button"
-                        role="switch"
-                        aria-checked={row.effectiveAtivo}
-                        data-testid={`pizza-toggle-${row.item.id}`}
-                        disabled={busy}
-                        onClick={() => void upsertConfig(row, { ativo: !row.effectiveAtivo })}
-                        className={`w-11 h-6 rounded-full relative border-0 cursor-pointer transition-colors ${
-                          row.effectiveAtivo ? "bg-[#00E676]" : "bg-zinc-700"
-                        }`}
-                      >
-                        <span
-                          className={`block w-5 h-5 rounded-full bg-white absolute top-0.5 transition-transform ${
-                            row.effectiveAtivo ? "translate-x-5" : "translate-x-0.5"
+                      {canToggleStock ? (
+                        <button
+                          type="button"
+                          role="switch"
+                          aria-checked={row.effectiveAtivo}
+                          data-testid={`pizza-toggle-${row.item.id}`}
+                          disabled={busy}
+                          onClick={() => void upsertConfig(row, { ativo: !row.effectiveAtivo })}
+                          className={`w-11 h-6 rounded-full relative border-0 cursor-pointer transition-colors ${
+                            row.effectiveAtivo ? "bg-[#00E676]" : "bg-zinc-700"
                           }`}
-                        />
-                      </button>
+                        >
+                          <span
+                            className={`block w-5 h-5 rounded-full bg-white absolute top-0.5 transition-transform ${
+                              row.effectiveAtivo ? "translate-x-5" : "translate-x-0.5"
+                            }`}
+                          />
+                        </button>
+                      ) : (
+                        <span className="px-2 py-0.5 rounded-full bg-zinc-900 border border-zinc-800 text-[10px] font-bold text-zinc-300">
+                          {row.effectiveAtivo ? "Ativo" : "Pausado"}
+                        </span>
+                      )}
                     </div>
                   </div>
 
-                  <div className="flex items-center gap-2">
-                    <div className="flex-1 relative">
-                      <span className="absolute left-3 top-1/2 -translate-y-1/2 text-xs font-mono text-zinc-500">
-                        R$
-                      </span>
-                      <input
-                        data-testid={`pizza-price-input-${row.item.id}`}
-                        type="text"
-                        inputMode="decimal"
-                        value={priceDrafts[row.item.id] ?? ""}
-                        onChange={(e) =>
-                          setPriceDrafts((prev) => ({ ...prev, [row.item.id]: e.target.value }))
-                        }
-                        className="w-full pl-9 pr-3 py-2 rounded-lg bg-[#09090B] border border-zinc-800 focus:border-[#00E676] text-xs font-mono text-white outline-none"
-                      />
+                  {canEditPricesAndItems ? (
+                    <div className="flex items-center gap-2">
+                      <div className="flex-1 relative">
+                        <span className="absolute left-3 top-1/2 -translate-y-1/2 text-xs font-mono text-zinc-500">
+                          R$
+                        </span>
+                        <input
+                          data-testid={`pizza-price-input-${row.item.id}`}
+                          type="text"
+                          inputMode="decimal"
+                          value={priceDrafts[row.item.id] ?? ""}
+                          onChange={(e) =>
+                            setPriceDrafts((prev) => ({ ...prev, [row.item.id]: e.target.value }))
+                          }
+                          className="w-full pl-9 pr-3 py-2 rounded-lg bg-[#09090B] border border-zinc-800 focus:border-[#00E676] text-xs font-mono text-white outline-none"
+                        />
+                      </div>
+                      <button
+                        type="button"
+                        data-testid={`pizza-price-save-${row.item.id}`}
+                        disabled={busy}
+                        onClick={() => handleSaveInlinePrice(row)}
+                        className="px-3.5 py-2 rounded-lg bg-[#00E676] text-[#09090B] border-0 text-xs font-extrabold inline-flex items-center gap-1 cursor-pointer"
+                      >
+                        <Check size={13} />
+                        <span>Salvar</span>
+                      </button>
                     </div>
-                    <button
-                      type="button"
-                      data-testid={`pizza-price-save-${row.item.id}`}
-                      disabled={busy}
-                      onClick={() => handleSaveInlinePrice(row)}
-                      className="px-3.5 py-2 rounded-lg bg-[#00E676] text-[#09090B] border-0 text-xs font-extrabold inline-flex items-center gap-1 cursor-pointer"
-                    >
-                      <Check size={13} />
-                      <span>Salvar</span>
-                    </button>
-                  </div>
+                  ) : (
+                    <div className="flex items-center justify-between pt-1 border-t border-zinc-800/70 text-xs">
+                      <span className="text-zinc-400">Preço atual</span>
+                      <span className="font-mono font-bold text-[#00E676]">
+                        {formatBrl(row.effectivePreco)}
+                      </span>
+                    </div>
+                  )}
                 </div>
               );
             })}

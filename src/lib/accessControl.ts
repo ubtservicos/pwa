@@ -287,6 +287,53 @@ export function getActiveEstablishmentMembership(
   return ctx.establishment_memberships.find((m) => m.estabelecimento_id === estabelecimentoId) ?? null;
 }
 
+/**
+ * Retorna a rota mobile-first `/app/estabelecimento/:id/home` para contas de Estabelecimento
+ * não-Super-Admin (sem vínculo administrativo de associação).
+ * Super Admin / Admin global e Associações retornam `null` para manter o fluxo desktop `/admin/*`.
+ */
+export function resolveEstablishmentAppHomeRoute(
+  ctx: AccessContextData | null | undefined,
+): string | null {
+  if (!ctx || !ctx.user_id) return null;
+  if (ctx.global_role !== "usuario") return null;
+  const hasAdminAssoc = (ctx.memberships || []).some((m) => m.role !== "prestador");
+  if (hasAdminAssoc) return null;
+  const allEstabs = (ctx.establishment_memberships || []).filter((m) =>
+    Boolean(m?.estabelecimento_id),
+  );
+  if (allEstabs.length === 0) return null;
+  return `/app/estabelecimento/${allEstabs[0].estabelecimento_id}/home`;
+}
+
+/**
+ * Quando uma conta não-Super-Admin de Estabelecimento tenta acessar `/admin/estabelecimentos*`,
+ * redireciona para o shell mobile-first:
+ * - gestao / gerencia -> `/app/estabelecimento/:id/admin`
+ * - colaborador / prestador -> `/app/estabelecimento/:id/home`
+ */
+export function resolveEstablishmentMobileAdminRoute(
+  ctx: AccessContextData | null | undefined,
+  requestedEstabId?: string | null,
+): string | null {
+  if (!ctx || !ctx.user_id) return null;
+  if (ctx.global_role !== "usuario") return null;
+  const hasAdminAssoc = (ctx.memberships || []).some((m) => m.role !== "prestador");
+  if (hasAdminAssoc) return null;
+  const allEstabs = (ctx.establishment_memberships || []).filter((m) =>
+    Boolean(m?.estabelecimento_id),
+  );
+  if (allEstabs.length === 0) return null;
+  const matched =
+    (requestedEstabId
+      ? allEstabs.find((m) => m.estabelecimento_id === requestedEstabId)
+      : null) || allEstabs[0];
+  if (matched.role === "gestao" || matched.role === "gerencia") {
+    return `/app/estabelecimento/${matched.estabelecimento_id}/admin`;
+  }
+  return `/app/estabelecimento/${matched.estabelecimento_id}/home`;
+}
+
 export function resolveAdminDestination(ctx: AccessContextData): string {
   if (ctx.global_role !== "usuario") {
     return resolveGlobalAdminHomeRoute(ctx.global_role);
@@ -315,6 +362,10 @@ export function resolvePostLoginDestination(
   ctx: AccessContextData,
   options?: { preLaunchMode?: boolean },
 ): string {
+  const estabHome = resolveEstablishmentAppHomeRoute(ctx);
+  if (estabHome) {
+    return estabHome;
+  }
   if (ctx.is_cnpj) {
     return resolveAdminDestination(ctx);
   }

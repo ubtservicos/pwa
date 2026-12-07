@@ -6,6 +6,7 @@ import {
   Clock,
   DollarSign,
   Loader2,
+  LogOut,
   MapPin,
   Package,
   Power,
@@ -15,11 +16,12 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { supabase } from "@/lib/supabase";
-import { useAccessContext } from "@/hooks/useAccessContext";
+import { clearAccessContextCache, useAccessContext } from "@/hooks/useAccessContext";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import {
   getActiveEstablishmentMembership,
   type AccessContextData,
+  type AssociationRole,
 } from "@/lib/accessControl";
 import { isPreLaunchAllowedEmail } from "@/lib/preLaunchAllowlist";
 import { formatCategoryLabel, type EstablishmentRow } from "@/pages/admin/AdminEstabelecimentosPage";
@@ -94,10 +96,31 @@ export default function EstabelecimentoHomePage({
     () => getActiveEstablishmentMembership(accessCtx, id),
     [accessCtx, id],
   );
-  const canToggleOpen =
-    isSuperAdminOrAllowed ||
-    myMembership?.role === "gestao" ||
-    myMembership?.role === "gerencia";
+  const effectiveRole: AssociationRole = isSuperAdminOrAllowed
+    ? "gestao"
+    : myMembership?.role || "prestador";
+  const roleLabel =
+    effectiveRole === "gestao"
+      ? "Gestor"
+      : effectiveRole === "gerencia"
+        ? "Gerente"
+        : effectiveRole === "colaborador"
+          ? "Colaborador"
+          : "Operador";
+  const canToggleOpen = effectiveRole === "gestao" || effectiveRole === "gerencia";
+  const canViewEarnings = effectiveRole === "gestao" || effectiveRole === "gerencia";
+  const canOperateOrders =
+    effectiveRole === "gestao" ||
+    effectiveRole === "gerencia" ||
+    effectiveRole === "colaborador";
+  const showHeaderLogout =
+    effectiveRole === "colaborador" || effectiveRole === "prestador";
+
+  const handleLogout = async () => {
+    clearAccessContextCache();
+    await supabase.auth.signOut().catch(() => {});
+    navigate("/login", { replace: true });
+  };
 
   const loadData = useCallback(async () => {
     if (!id) return;
@@ -273,26 +296,42 @@ export default function EstabelecimentoHomePage({
                   Olá, {displayName}
                 </h1>
               </div>
-              <div className="flex items-center gap-2 mt-0.5">
-                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#121215] border border-zinc-800 text-[10px] font-bold text-[#00E676]">
+              <div className="flex items-center gap-2 mt-0.5 flex-wrap">
+                <span
+                  data-testid="estab-home-role-badge"
+                  className="inline-flex items-center px-2 py-0.5 rounded-full bg-[#00E676]/15 border border-[#00E676]/35 text-[10px] font-bold text-[#00E676]"
+                >
+                  {roleLabel}
+                </span>
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#121215] border border-zinc-800 text-[10px] font-bold text-zinc-300">
                   <Store size={10} />
                   <span>{formatCategoryLabel(establishment?.categoria_principal || "outro")}</span>
-                </span>
-                <span className="text-[11px] text-zinc-400 truncate">
-                  {establishment?.bairro ? `${establishment.bairro} · Ubatuba` : "Ubatuba"}
                 </span>
               </div>
             </div>
           </div>
 
-          <button
-            type="button"
-            onClick={() => void loadData()}
-            aria-label="Atualizar pedidos"
-            className="w-10 h-10 rounded-xl bg-[#121215] border border-zinc-800 text-zinc-300 hover:text-[#00E676] flex items-center justify-center cursor-pointer shrink-0"
-          >
-            <RefreshCw size={16} className={loading ? "animate-spin text-[#00E676]" : ""} />
-          </button>
+          <div className="flex items-center gap-2 shrink-0">
+            {showHeaderLogout && (
+              <button
+                type="button"
+                data-testid="estab-home-logout-btn"
+                onClick={() => void handleLogout()}
+                aria-label="Sair da conta"
+                className="w-10 h-10 rounded-xl bg-[#121215] border border-zinc-800 text-zinc-400 hover:text-white flex items-center justify-center cursor-pointer"
+              >
+                <LogOut size={16} />
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => void loadData()}
+              aria-label="Atualizar pedidos"
+              className="w-10 h-10 rounded-xl bg-[#121215] border border-zinc-800 text-zinc-300 hover:text-[#00E676] flex items-center justify-center cursor-pointer shrink-0"
+            >
+              <RefreshCw size={16} className={loading ? "animate-spin text-[#00E676]" : ""} />
+            </button>
+          </div>
         </header>
 
         {/* Toggle destacado "Aberto para pedidos" */}
@@ -363,29 +402,31 @@ export default function EstabelecimentoHomePage({
           )}
         </section>
 
-        {/* Card "Ganhos do dia" (real do banco, zero mocks) */}
-        <section
-          data-testid="estab-daily-earnings-card"
-          className="rounded-2xl bg-[#121215] border border-zinc-800 p-5 flex items-center justify-between gap-4"
-        >
-          <div>
-            <p className="text-[11px] font-bold uppercase tracking-wider text-zinc-400 m-0">
-              Ganhos do dia
-            </p>
-            <p
-              data-testid="estab-daily-earnings-value"
-              className="font-display text-2xl sm:text-3xl font-extrabold text-white m-0 mt-1"
-            >
-              {formatBRL(todayEarnings)}
-            </p>
-            <p className="text-[11px] text-zinc-500 m-0 mt-1">
-              Soma real de pedidos confirmados e pagos hoje
-            </p>
-          </div>
-          <div className="w-12 h-12 rounded-2xl bg-[#00E676]/15 border border-[#00E676]/30 text-[#00E676] flex items-center justify-center shrink-0">
-            <DollarSign size={22} />
-          </div>
-        </section>
+        {/* Card "Ganhos do dia" (real do banco, zero mocks — EXCLUSIVO de gestao e gerencia) */}
+        {canViewEarnings && (
+          <section
+            data-testid="estab-daily-earnings-card"
+            className="rounded-2xl bg-[#121215] border border-zinc-800 p-5 flex items-center justify-between gap-4"
+          >
+            <div>
+              <p className="text-[11px] font-bold uppercase tracking-wider text-zinc-400 m-0">
+                Ganhos do dia
+              </p>
+              <p
+                data-testid="estab-daily-earnings-value"
+                className="font-display text-2xl sm:text-3xl font-extrabold text-white m-0 mt-1"
+              >
+                {formatBRL(todayEarnings)}
+              </p>
+              <p className="text-[11px] text-zinc-500 m-0 mt-1">
+                Soma real de pedidos confirmados e pagos hoje
+              </p>
+            </div>
+            <div className="w-12 h-12 rounded-2xl bg-[#00E676]/15 border border-[#00E676]/30 text-[#00E676] flex items-center justify-center shrink-0">
+              <DollarSign size={22} />
+            </div>
+          </section>
+        )}
 
         {/* 3 Abas de Pedidos na ORDEM EXATA: Pedidos na fila -> Pedidos em entrega -> Pedidos finalizados */}
         <section className="space-y-3">
@@ -500,7 +541,7 @@ export default function EstabelecimentoHomePage({
                       </div>
                     )}
 
-                    {activeTab === "fila" && (
+                    {activeTab === "fila" && canOperateOrders && (
                       <div className="flex flex-wrap gap-2">
                         {order.status !== "preparing" && (
                           <button
@@ -528,7 +569,7 @@ export default function EstabelecimentoHomePage({
                       </div>
                     )}
 
-                    {activeTab === "entrega" && (
+                    {activeTab === "entrega" && canOperateOrders && (
                       <div className="flex flex-wrap gap-2">
                         {isDelivery && (
                           <button

@@ -6,6 +6,8 @@ import {
   canSeeAdminItem,
   normalizeAssociationCategory,
   resolveAdminDestination,
+  resolveEstablishmentAppHomeRoute,
+  resolveEstablishmentMobileAdminRoute,
 } from "@/lib/accessControl";
 import { isPreLaunchAllowedEmail } from "@/lib/preLaunchAllowlist";
 
@@ -82,6 +84,20 @@ export const AdminRoute = ({
 
         if (ctx.global_role === "super_admin") {
           setIsAuthorized(true);
+          return;
+        }
+
+        // Regra absoluta mobile-first (v1.36.2): contas não-Super-Admin de Estabelecimento
+        // JAMAIS entram no shell desktop /admin ou na tabela multi-tenant /admin/estabelecimentos
+        const estabHome = resolveEstablishmentAppHomeRoute(ctx);
+        if (estabHome) {
+          setIsAuthorized(false);
+          if (location.pathname.startsWith("/admin/estabelecimentos")) {
+            const match = location.pathname.match(/^\/admin\/estabelecimentos\/([^/]+)/i);
+            setRedirectPath(resolveEstablishmentMobileAdminRoute(ctx, match?.[1]) || estabHome);
+          } else {
+            setRedirectPath(estabHome);
+          }
           return;
         }
 

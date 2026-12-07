@@ -6,6 +6,7 @@ import {
   PRE_LAUNCH_MODE,
   getActiveEstablishmentMembership,
   resolveAdminDestination,
+  resolveEstablishmentAppHomeRoute,
 } from "@/lib/accessControl";
 import { canBypassPreLaunchAppLock } from "@/lib/preLaunchAccess";
 
@@ -94,11 +95,23 @@ export default function LgpdGuard({ children }: LgpdGuardProps) {
         );
 
         if (accessCtx?.is_cnpj && !isAllowedInEstabApp) {
+          const estabHome = resolveEstablishmentAppHomeRoute(accessCtx);
           if (active) {
             setChecking(false);
-            navigate(resolveAdminDestination(accessCtx), { replace: true });
+            navigate(estabHome || resolveAdminDestination(accessCtx), { replace: true });
           }
           return;
+        }
+
+        if (!isAllowedInEstabApp && !instantEmailBypass) {
+          const estabHome = resolveEstablishmentAppHomeRoute(accessCtx);
+          if (estabHome && !location.pathname.startsWith("/app/estabelecimento/")) {
+            if (active) {
+              setChecking(false);
+              navigate(estabHome, { replace: true });
+            }
+            return;
+          }
         }
 
         const canEnterApp =

@@ -56,7 +56,7 @@ export function EstabelecimentoBottomNav({
     ...(showAdminTab
       ? [
           {
-            to: `/admin/estabelecimentos/${estabelecimentoId}`,
+            to: `/app/estabelecimento/${estabelecimentoId}/admin`,
             label: "Admin",
             Icon: ShieldCheck,
             testId: "estab-bottom-nav-admin",

@@ -10,6 +10,7 @@ import {
   KeyRound,
   Loader2,
   Lock,
+  LogOut,
   Mail,
   MapPin,
   Megaphone,
@@ -27,7 +28,7 @@ import { supabase } from "@/lib/supabase";
 import { syncAdminUserEmail } from "@/lib/adminEmailSync";
 import { getAppOrigin } from "@/lib/appUrl";
 import { BAIRROS_UBATUBA } from "@/lib/ubatubaLocations";
-import { useAccessContext } from "@/hooks/useAccessContext";
+import { clearAccessContextCache, useAccessContext } from "@/hooks/useAccessContext";
 import {
   getActiveEstablishmentMembership,
   type AccessContextData,
@@ -69,10 +70,12 @@ const STATUS_BADGE: Record<
 
 export interface AdminEstabelecimentoDetailPageProps {
   accessContextOverride?: AccessContextData | null;
+  mobileMode?: boolean;
 }
 
 export default function AdminEstabelecimentoDetailPage({
   accessContextOverride,
+  mobileMode = false,
 }: AdminEstabelecimentoDetailPageProps = {}) {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
@@ -485,57 +488,88 @@ export default function AdminEstabelecimentoDetailPage({
     );
   }
 
+  const handleMobileLogout = async () => {
+    clearAccessContextCache();
+    await supabase.auth.signOut().catch(() => {});
+    navigate("/login", { replace: true });
+  };
+
   const st = STATUS_BADGE[establishment.status] || STATUS_BADGE.pending;
 
   return (
-    <div className="p-5 sm:p-8 max-w-[1280px] mx-auto space-y-6 text-zinc-100">
+    <div
+      data-testid={mobileMode ? "estabelecimento-admin-mobile-page" : "admin-estabelecimento-detail-page"}
+      className={
+        mobileMode
+          ? "min-h-dvh bg-[#09090B] px-4 pt-5 pb-32 pb-[calc(8rem+env(safe-area-inset-bottom))] max-w-lg mx-auto space-y-5 text-zinc-100"
+          : "p-5 sm:p-8 max-w-[1280px] mx-auto space-y-6 text-zinc-100"
+      }
+    >
       {/* Cabeçalho */}
       <div className="space-y-4">
-        <div className="flex items-center justify-between gap-3 flex-wrap">
-          <button
-            type="button"
-            data-testid="estab-detail-back-btn"
-            onClick={() => navigate("/admin/estabelecimentos")}
-            className="inline-flex items-center gap-1.5 text-xs font-semibold text-zinc-400 hover:text-[#00E676] bg-transparent border-0 p-0 cursor-pointer transition-colors"
-          >
-            <ArrowLeft className="w-4 h-4" />
-            <span>Voltar para Estabelecimentos</span>
-          </button>
+        {mobileMode ? (
+          <div className="flex items-center justify-between gap-2">
+            <span className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-[#00E676]">
+              <ShieldCheck className="w-4 h-4" />
+              <span>Admin do Estabelecimento</span>
+            </span>
+            <button
+              type="button"
+              data-testid="estab-mobile-logout-btn"
+              onClick={() => void handleMobileLogout()}
+              className="h-8 px-3 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-[11px] font-bold text-zinc-300 hover:text-white inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+            >
+              <LogOut className="w-3.5 h-3.5" />
+              <span>Sair da conta</span>
+            </button>
+          </div>
+        ) : (
+          <div className="flex items-center justify-between gap-3 flex-wrap">
+            <button
+              type="button"
+              data-testid="estab-detail-back-btn"
+              onClick={() => navigate("/admin/estabelecimentos")}
+              className="inline-flex items-center gap-1.5 text-xs font-semibold text-zinc-400 hover:text-[#00E676] bg-transparent border-0 p-0 cursor-pointer transition-colors"
+            >
+              <ArrowLeft className="w-4 h-4" />
+              <span>Voltar para Estabelecimentos</span>
+            </button>
 
-          <div className="flex items-center gap-2 flex-wrap">
-            {(Boolean(myMembership) ||
-              canBypassPreLaunchAppLock({
-                email: accessCtx?.email,
-                isSuperAdmin,
-              })) && (
-              <button
-                type="button"
-                data-testid="estab-open-app-btn"
-                onClick={() => navigate(`/app/estabelecimento/${establishment.id}/home`)}
-                className="h-9 px-3.5 rounded-xl bg-[#00E676] hover:bg-[#00d36b] text-[#09090B] border-0 text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
-              >
-                <Store className="w-3.5 h-3.5" />
-                <span>Abrir App do Estabelecimento</span>
-              </button>
-            )}
-
-            {!accessCtx?.is_cnpj &&
-              canBypassPreLaunchAppLock({
-                email: accessCtx?.email,
-                isSuperAdmin,
-              }) && (
+            <div className="flex items-center gap-2 flex-wrap">
+              {(Boolean(myMembership) ||
+                canBypassPreLaunchAppLock({
+                  email: accessCtx?.email,
+                  isSuperAdmin,
+                })) && (
                 <button
                   type="button"
-                  data-testid="estab-go-app-btn"
-                  onClick={() => navigate("/app/prestador/home")}
-                  className="h-9 px-3.5 rounded-xl bg-[#00E676]/12 hover:bg-[#00E676]/20 border border-[#00E676]/40 text-[#00E676] text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+                  data-testid="estab-open-app-btn"
+                  onClick={() => navigate(`/app/estabelecimento/${establishment.id}/home`)}
+                  className="h-9 px-3.5 rounded-xl bg-[#00E676] hover:bg-[#00d36b] text-[#09090B] border-0 text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
                 >
                   <Store className="w-3.5 h-3.5" />
-                  <span>Ir para o App (Gerenciar)</span>
+                  <span>Abrir App do Estabelecimento</span>
                 </button>
               )}
+
+              {!accessCtx?.is_cnpj &&
+                canBypassPreLaunchAppLock({
+                  email: accessCtx?.email,
+                  isSuperAdmin,
+                }) && (
+                  <button
+                    type="button"
+                    data-testid="estab-go-app-btn"
+                    onClick={() => navigate("/app/prestador/home")}
+                    className="h-9 px-3.5 rounded-xl bg-[#00E676]/12 hover:bg-[#00E676]/20 border border-[#00E676]/40 text-[#00E676] text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+                  >
+                    <Store className="w-3.5 h-3.5" />
+                    <span>Ir para o App (Gerenciar)</span>
+                  </button>
+                )}
+            </div>
           </div>
-        </div>
+        )}
 
         <div className="rounded-2xl bg-[#121215] border border-zinc-800/90 p-5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
           <div className="flex items-start gap-3.5">

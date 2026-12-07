@@ -6,6 +6,7 @@ import {
   Eye,
   Loader2,
   Lock,
+  LogOut,
   Pizza,
   Power,
   Save,
@@ -17,7 +18,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { supabase } from "@/lib/supabase";
-import { useAccessContext } from "@/hooks/useAccessContext";
+import { clearAccessContextCache, useAccessContext } from "@/hooks/useAccessContext";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import {
   ASSOCIATION_ROLE_LABELS,
@@ -65,13 +66,27 @@ export default function EstabelecimentoGerenciarPage({
     [accessCtx, id],
   );
   const myRole = myMembership?.role ?? null;
+  const effectiveRole = isSuperAdmin ? "gestao" : myRole || "prestador";
 
-  // RBAC estrito de pagamento:
-  // - gestao e Super Admin: visualizar + editar
-  // - gerencia: SOMENTE visualização (sem inputs/botões de edição)
-  // - colaborador / prestador: oculto
-  const canEditFinancial = isSuperAdmin || myRole === "gestao";
-  const canViewFinancial = canEditFinancial || myRole === "gerencia";
+  // RBAC estrito de pagamento & operação:
+  // - gestao e Super Admin: operação completa + pagamento editável
+  // - gerencia: operação completa + pagamento SOMENTE visualização
+  // - colaborador: turno operacional (modalidades + Mototaxista UBT) sem financeiro
+  // - prestador: resumo simples do turno + Sair da conta (sem frete/controles/financeiro)
+  const canEditFinancial = effectiveRole === "gestao";
+  const canViewFinancial = effectiveRole === "gestao" || effectiveRole === "gerencia";
+  const isPrestadorOnly = effectiveRole === "prestador";
+  const canManageOps = effectiveRole === "gestao" || effectiveRole === "gerencia";
+  const canDispatchMototaxi =
+    effectiveRole === "gestao" ||
+    effectiveRole === "gerencia" ||
+    effectiveRole === "colaborador";
+
+  const handleLogout = async () => {
+    clearAccessContextCache();
+    await supabase.auth.signOut().catch(() => {});
+    navigate("/login", { replace: true });
+  };
 
   const [establishment, setEstablishment] = useState<EstablishmentRow | null>(null);
   const [opsSummary, setOpsSummary] = useState<ProviderOpsSummary | null>(null);
@@ -186,6 +201,55 @@ export default function EstabelecimentoGerenciarPage({
             <Loader2 size={16} className="animate-spin text-[#00E676]" />
             <span>Carregando configurações do estabelecimento...</span>
           </div>
+        ) : isPrestadorOnly ? (
+          /* Visão enxuta exclusiva do cargo Operador/Prestador (sem controles de frete/loja nem financeiro) */
+          <section
+            data-testid="estab-gerenciar-prestador-summary"
+            className="rounded-2xl bg-[#121215] border border-zinc-800 p-5 space-y-4"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Store size={18} className="text-[#00E676]" />
+                <h2 className="font-display text-sm font-extrabold text-white m-0">
+                  Resumo do Turno
+                </h2>
+              </div>
+              <span
+                className={`px-2.5 py-0.5 rounded-full text-[10px] font-extrabold uppercase border ${
+                  establishment?.aberto_para_pedidos
+                    ? "bg-[#00E676]/15 text-[#00E676] border-[#00E676]/35"
+                    : "bg-zinc-900 text-zinc-400 border-zinc-700"
+                }`}
+              >
+                {establishment?.aberto_para_pedidos ? "Loja Aberta" : "Loja Fechada"}
+              </span>
+            </div>
+
+            <div className="space-y-2 text-xs">
+              <div className="rounded-xl bg-[#09090B] border border-zinc-800 p-3 flex items-center justify-between">
+                <span className="text-zinc-400">Estabelecimento</span>
+                <span className="text-white font-semibold">{establishment?.nome_fantasia || "—"}</span>
+              </div>
+              <div className="rounded-xl bg-[#09090B] border border-zinc-800 p-3 flex items-center justify-between">
+                <span className="text-zinc-400">Seu Perfil</span>
+                <span className="text-[#00E676] font-bold">Operador</span>
+              </div>
+              <div className="rounded-xl bg-[#09090B] border border-zinc-800 p-3 flex items-center justify-between">
+                <span className="text-zinc-400">Conta</span>
+                <span className="text-zinc-200 font-mono">{effectiveEmail || "—"}</span>
+              </div>
+            </div>
+
+            <button
+              type="button"
+              data-testid="estab-gerenciar-logout-btn"
+              onClick={() => void handleLogout()}
+              className="w-full h-10 px-4 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-xs font-bold text-zinc-200 inline-flex items-center justify-center gap-2 cursor-pointer"
+            >
+              <LogOut size={15} />
+              <span>Sair da conta</span>
+            </button>
+          </section>
         ) : (
           <>
             {/* Resumo Operacional do Estabelecimento */}
@@ -234,14 +298,16 @@ export default function EstabelecimentoGerenciarPage({
                       : "Entrega · Retirada"}
                   </span>
                 </div>
-                <div className="rounded-xl bg-[#09090B] border border-zinc-800 p-3">
-                  <span className="text-[10px] font-bold uppercase text-zinc-500 block">
-                    Taxa de Entrega
-                  </span>
-                  <span className="text-[#00E676] font-extrabold mt-1 block">
-                    R$ {Number(opsSummary?.taxa_entrega || 0).toFixed(2).replace(".", ",")}
-                  </span>
-                </div>
+                {canManageOps && (
+                  <div className="rounded-xl bg-[#09090B] border border-zinc-800 p-3">
+                    <span className="text-[10px] font-bold uppercase text-zinc-500 block">
+                      Taxa de Entrega
+                    </span>
+                    <span className="text-[#00E676] font-extrabold mt-1 block">
+                      R$ {Number(opsSummary?.taxa_entrega || 0).toFixed(2).replace(".", ",")}
+                    </span>
+                  </div>
+                )}
               </div>
 
               {isPizza && opsSummary && (
@@ -262,15 +328,17 @@ export default function EstabelecimentoGerenciarPage({
               )}
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
-                <button
-                  type="button"
-                  data-testid="estab-gerenciar-call-mototaxi"
-                  onClick={() => navigate("/app/mototaxi?mode=entrega")}
-                  className="h-10 px-4 rounded-xl bg-[#00E676] hover:bg-[#00d36b] text-[#09090B] border-0 text-xs font-extrabold inline-flex items-center justify-center gap-2 cursor-pointer"
-                >
-                  <Bike size={15} />
-                  <span>Chamar Mototaxista UBT</span>
-                </button>
+                {canDispatchMototaxi && (
+                  <button
+                    type="button"
+                    data-testid="estab-gerenciar-call-mototaxi"
+                    onClick={() => navigate("/app/mototaxi?mode=entrega")}
+                    className="h-10 px-4 rounded-xl bg-[#00E676] hover:bg-[#00d36b] text-[#09090B] border-0 text-xs font-extrabold inline-flex items-center justify-center gap-2 cursor-pointer"
+                  >
+                    <Bike size={15} />
+                    <span>Chamar Mototaxista UBT</span>
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => navigate(`/app/estabelecimento/${id}/cardapio`)}
