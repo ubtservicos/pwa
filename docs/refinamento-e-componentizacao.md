@@ -1414,3 +1414,23 @@ Na **Fase 3**, o motor financeiro e o webhook de liquidação consultarão `publ
   - `CadastroForm.tsx` grava estado transitório `RECENT_FOUNDER_SIGNUP_KEY` em `sessionStorage` ao concluir cadastro; `SouFundadorPage.tsx` reconhece o estado recém-criado (válido por 30 min) evitando bounce para `/login` ou `/` quando o Supabase Auth ainda aguarda confirmação de e-mail, permitindo renomear o slug de imediato;
   - Confirmado via `public.update_my_referral_slug(p_slug)` que apadrinhamentos já concluídos ficam vinculados ao UUID imutável (`padrinho_id` / `estabelecimento_id`) e adicionado aviso explícito (`data-testid="slug-persistence-notice"`) abaixo do campo de slug.
 - **Service Worker & Testes (Frontend-only, zero migration SQL):** SW atualizado para `v31` (`ubt-v31-prod-20261207` / `/sw.js?v=20261207_v31`) e 4 novos testes adicionados em `src/test/prelaunchGuardReferralKycReuseAndAdminNav.test.tsx`.
+
+
+
+---
+
+### v1.34.2 — Hotfix Consolidado: Botão `Admin` Direto para `/admin`, Redirecionamento Determinístico Pós-Cadastro para `/sou-fundador` e Persistência + Pré-preenchimento Global Canônico (`v1.34.2-fix-admin-nav-fundador-redirect-and-global-prefill-persistence`)
+- **Botão `Admin` na `BottomNav` & Acesso Estável a `/admin` (`preLaunchAllowlist.ts`, `BottomNav.tsx`, `BottomNavLight.tsx`, `AdminRoute.tsx`, `accessControl.ts`):**
+  - `fepasantander@gmail.com` e `super_admin` navegam em **1 clique direto para `/admin`** (sem menu intermediário quebrado mesmo possuindo múltiplos vínculos de associação); `gestao`/`gerencia` (não Super Admin) navegam diretamente para seu destino permitido;
+  - `AdminRoute.tsx` e `accessControl.ts` (`canSeeAdminGroup` / `canSeeAdminItem`) autorizam imediatamente `fepasantander@gmail.com` e `super_admin` em `/admin` e todas as subrotas sem redirecionar de volta para `/app/home` durante hidratação.
+- **Redirecionamento Determinístico Pós-Cadastro → `/sou-fundador?boas-vindas=1` (`CadastroForm.tsx`, `SouFundadorPage.tsx`):**
+  - Removida a sequência de modais locais sobre `/` (`showApprovalModal` → `WelcomeFundadorModal`); ao concluir o cadastro (PF, Estabelecimento ou Associação), grava `RECENT_FOUNDER_SIGNUP_KEY` em `sessionStorage`, sincroniza dados completos em `profiles` e chama imediatamente `navigate("/sou-fundador?boas-vindas=1", { replace: true })`;
+  - `<WelcomeFundadorModal />` renderiza já dentro de `/sou-fundador` com CTA **"Personalizar meu link / Continuar"** revelando e focando imediatamente o customizador de slug.
+- **Banco de Dados — Persistência & Pré-preenchimento Global (`20261207010000_canonical_user_prefill_and_sync_rpc.sql` — HML & PROD):**
+  - Colunas canônicas adicionadas em `public.profiles` (`email`, `cep`, `rua`, `numero`, `complemento`, `bairro`, `cidade`, `estado`, `latitude`, `longitude`) + backfill idempotente via `COALESCE` a partir de `auth.users`, `usuarios`, `waitlist`, `estabelecimentos` e todas as 11 tabelas de prestadores (`HML: 13/13 perfis`, `PROD: 19/19 perfis`);
+  - Criadas RPCs `SECURITY DEFINER` isoladas em `auth.uid()`: `public.get_my_canonical_prefill_data()` (retornando `personal`, `documents`, `address`, `business`, `gender_locked_by_kyc` e `sources_found`) e `public.sync_my_canonical_profile_data(p_data jsonb)` (sem nunca sobrescrever campos preenchidos por vazio e respeitando a trava de imutabilidade de `genero` pós-KYC aprovado);
+  - Prova atômica com `ROLLBACK` aprovada em Homologação (`HML_PROOF_EXIT=0`, `leftover_proof_users=0`).
+- **Frontend — Hook Único `useCanonicalUserPrefill.ts` & Correção Definitiva de Todos os Formulários:**
+  - Corrigido o bug crítico em `ProviderKycWizardModal.tsx` (`.rpc(...).catch(...)` lançando `TypeError` no builder thenable do `@supabase/supabase-js` v2 e abortando o carregamento da Etapa 3 de Adegas);
+  - Conectados `useCanonicalUserPrefill` + `syncCanonicalProfile` em: `ProviderKycWizardModal` (todas as 10 categorias: Dados Pessoais, Docs KYC com banner verde + badge `Já cadastrado ✓`, Localização e Dados PJ), `CadastroForm`, `ConfigPerfilPage`, `DiaristaOnboardingPage`, `PrestadorArteCulturaEventosPage`, `AdegaCarrinhoPage`, `PizzaCarrinhoPage`, `DiaristaAgendarPage`, `AmbulanteCarrinhoPage` e `CocoPage`.
+- **Service Worker & Testes:** SW atualizado para `v32` (`ubt-v32-prod-20261207` / `/sw.js?v=20261207_v32`) e nova suíte `src/test/globalPrefillAdminNavAndFundadorRedirect.test.tsx`.

@@ -35,6 +35,10 @@ import { BAIRROS_LIST, PRAIAS_LIST } from "@/constants/ubatubaLocations";
 import { useActivationStatus } from "@/hooks/useActivationStatus";
 import { PixKeyQuickModal } from "@/components/PixKeyQuickModal";
 import { GENERO_OPTIONS, normalizeGenero } from "@/lib/genderRules";
+import {
+  fetchCanonicalUserPrefill,
+  syncCanonicalProfile,
+} from "@/hooks/useCanonicalUserPrefill";
 
 const Field = ({
   label,
@@ -241,13 +245,31 @@ const ConfigPerfilPage = () => {
         );
 
         const { data: { user: authUser } } = await supabase.auth.getUser();
+        const canonical = await fetchCanonicalUserPrefill({
+          uid: user.uid,
+          name: user.name,
+          email: user.email,
+          phone: user.phone,
+        });
 
-        const phoneVal = profileData?.phone || authUser?.user_metadata?.telefone || "";
-        const nameVal = usuarioData?.nome || profileData?.name || authUser?.user_metadata?.full_name || user.name || "";
-        const emailVal = authUser?.email || user.email || "";
+        const phoneVal =
+          profileData?.phone ||
+          canonical.personal.telefone ||
+          authUser?.user_metadata?.telefone ||
+          "";
+        const nameVal =
+          usuarioData?.nome ||
+          profileData?.name ||
+          canonical.personal.nome_completo ||
+          authUser?.user_metadata?.full_name ||
+          user.name ||
+          "";
+        const emailVal =
+          canonical.personal.email || authUser?.email || user.email || "";
         const generoVal =
           normalizeGenero(
             profileData?.genero ||
+              canonical.personal.sexo ||
               user.genero ||
               user.sexo ||
               authUser?.user_metadata?.genero ||
@@ -255,7 +277,11 @@ const ConfigPerfilPage = () => {
               null,
           ) || "";
 
-        const bairroMoradiaVal = profileData?.bairro_moradia || usuarioData?.bairro_moradia || "";
+        const bairroMoradiaVal =
+          profileData?.bairro_moradia ||
+          usuarioData?.bairro_moradia ||
+          canonical.address.bairro ||
+          "";
         const bairroTrabalhoVal = profileData?.bairro_trabalho || usuarioData?.bairro_trabalho || "";
         const praiasVal = profileData?.praias_frequenta || usuarioData?.praias_frequenta || "";
 
@@ -439,6 +465,14 @@ const ConfigPerfilPage = () => {
         .update(profileUpdatePayload)
         .eq("id", user.uid);
       if (profErr) throw profErr;
+
+      void syncCanonicalProfile({
+        nome_completo: form.nome,
+        telefone: form.telefone.replace(/\D/g, ""),
+        email: form.email,
+        sexo: !isGenderKycLocked && form.genero ? form.genero : null,
+        bairro: form.bairro_moradia || null,
+      });
 
       // 2. Update tabela usuarios
       const { error: usrErr } = await supabase

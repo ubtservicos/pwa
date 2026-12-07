@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import {
   AlertTriangle,
@@ -27,11 +27,16 @@ import {
 import { GpsAddressNumberModal } from "@/components/shared/GpsAddressNumberModal";
 import { CheckoutPriceTransparencyCard } from "@/components/Payment/CheckoutPriceTransparencyCard";
 import { useCheckoutFeeConfig } from "@/hooks/useCheckoutFeeConfig";
+import {
+  formatCanonicalAddressLine,
+  useCanonicalUserPrefill,
+} from "@/hooks/useCanonicalUserPrefill";
 
 export default function PizzaCarrinhoPage() {
   const navigate = useNavigate();
   const user = useCurrentUser();
   const { creditCardFeePercent } = useCheckoutFeeConfig();
+  const { prefill, syncCanonicalProfile } = useCanonicalUserPrefill(Boolean(user?.uid));
 
   const [cart, setCart] = useState<PizzaCartState | null>(() => readPizzaCart());
   const store = cart?.store ?? null;
@@ -52,6 +57,17 @@ export default function PizzaCarrinhoPage() {
 
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  useEffect(() => {
+    const savedLine = formatCanonicalAddressLine(prefill.address);
+    if (savedLine) {
+      setEnderecoEntrega((prev) => prev || savedLine);
+    }
+    if (prefill.address.latitude != null && prefill.address.longitude != null) {
+      setDeliveryLat((prev) => prev ?? prefill.address.latitude);
+      setDeliveryLng((prev) => prev ?? prefill.address.longitude);
+    }
+  }, [prefill.address]);
 
   const effectiveModalidade: "entrega" | "retirada" = useMemo(() => {
     if (!store) return modalidade;
@@ -490,6 +506,15 @@ export default function PizzaCarrinhoPage() {
         onConfirm={(confirmed) => {
           setEnderecoEntrega(confirmed.fullAddress);
           setGpsModalOpen(false);
+          void syncCanonicalProfile({
+            rua: confirmed.rua || null,
+            numero: confirmed.numero || null,
+            complemento: confirmed.complemento || null,
+            bairro: confirmed.bairro || null,
+            cidade: confirmed.cidade || null,
+            latitude: deliveryLat,
+            longitude: deliveryLng,
+          });
         }}
       />
     </div>

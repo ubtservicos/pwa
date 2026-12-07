@@ -1,4 +1,5 @@
 import { PRE_LAUNCH_MODE } from "@/config/verticalFlags";
+import { isPreLaunchAllowedEmail } from "@/lib/preLaunchAllowlist";
 export { PRE_LAUNCH_MODE };
 
 export const GLOBAL_ROLES = [
@@ -428,6 +429,7 @@ export function canSeeAdminGroup(
   groupId: AdminGroupId,
 ): boolean {
   if (!ctx || !ctx.user_id) return false;
+  if (isPreLaunchAllowedEmail(ctx.email)) return true;
   const r = ctx.global_role;
 
   switch (groupId) {
@@ -476,7 +478,7 @@ export function canSeeAdminItem(
   if (!ctx || !ctx.user_id) return false;
   const r = ctx.global_role;
 
-  if (r === "super_admin") return true;
+  if (r === "super_admin" || isPreLaunchAllowedEmail(ctx.email)) return true;
 
   // Rotas de Estabelecimentos (PJ): escopo estrito por estabelecimento vinculado para não-admins
   if (path === "/admin/estabelecimentos") {

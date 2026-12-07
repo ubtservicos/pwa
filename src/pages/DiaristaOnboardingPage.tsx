@@ -23,6 +23,10 @@ import { maskCPF, maskPhone } from "@/utils/masks";
 import { supabase } from "@/lib/supabase";
 import { toast } from "sonner";
 import { useKycVault } from "@/hooks/useKycVault";
+import {
+  useCanonicalUserPrefill,
+  syncCanonicalProfile,
+} from "@/hooks/useCanonicalUserPrefill";
 import { KycReusedDocBadge } from "@/components/KycReusedDocBadge";
 import { ProviderKycWizardModal } from "@/components/kyc/ProviderKycWizardModal";
 import {
@@ -72,6 +76,7 @@ const DiaristaOnboardingPage = () => {
   const navigate = useNavigate();
   const user = useCurrentUser();
   const { vault } = useKycVault();
+  const { prefill: canonicalPrefill, loading: canonicalLoading } = useCanonicalUserPrefill(Boolean(user?.uid));
   const [activeTab, setActiveTab] = useState<TabKey>("Dados & KYC");
   const [wizardOpen, setWizardOpen] = useState(false);
   const [wizardInitialStep, setWizardInitialStep] = useState(1);
@@ -146,6 +151,25 @@ const DiaristaOnboardingPage = () => {
   const [reusedDocs, setReusedDocs] = useState<Record<string, boolean>>({});
   const [uploadingKey, setUploadingKey] = useState<UploadKey | null>(null);
   const [submitting, setSubmitting] = useState(false);
+
+  useEffect(() => {
+    if (canonicalLoading || canonicalPrefill.sources_found.length === 0) return;
+    const p = canonicalPrefill.personal;
+    const d = canonicalPrefill.documents;
+    if (p.nome_completo) setNome((prev) => prev || p.nome_completo);
+    if (p.cpf) setCpf((prev) => prev || maskCPF(p.cpf));
+    if (p.telefone) setTelefone((prev) => prev || maskPhone(p.telefone));
+    if (p.chave_pix) setChavePix((prev) => prev || p.chave_pix);
+    if (p.sexo === "masculino" || p.sexo === "feminino") {
+      setSexo((prev) => prev || (p.sexo as "masculino" | "feminino"));
+    }
+    if (d.doc_frente_url) setRgFrenteUrl((prev) => prev || d.doc_frente_url);
+    if (d.doc_verso_url) setRgVersoUrl((prev) => prev || d.doc_verso_url);
+    if (d.selfie_doc_url) setSelfieUrl((prev) => prev || d.selfie_doc_url);
+    if (canonicalPrefill.business.cnpj) {
+      setMeiCnpj((prev) => prev || canonicalPrefill.business.cnpj);
+    }
+  }, [canonicalPrefill, canonicalLoading]);
 
   useEffect(() => {
     window.scrollTo({ top: 0, behavior: "smooth" });
@@ -475,6 +499,16 @@ const DiaristaOnboardingPage = () => {
       if (error) {
         throw error;
       }
+
+      void syncCanonicalProfile({
+        nome_completo: nome.trim(),
+        cpf: cleanCpf,
+        telefone: cleanPhone,
+        sexo: sexo || null,
+        doc_frente_url: rgFrenteUrl,
+        doc_verso_url: rgVersoUrl,
+        selfie_doc_url: selfieUrl,
+      });
 
       // Persiste tabela de preços por faixa de quartos/imóvel (v1.32.0)
       const parseNum = (raw: string, fallback: number) => {

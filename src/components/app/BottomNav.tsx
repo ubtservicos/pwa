@@ -8,6 +8,7 @@ import {
   canBypassPreLaunchAppLock,
   getBottomNavAdminAreas,
   isAppNavEligiblePath,
+  isPreLaunchAllowedEmail,
 } from "@/lib/preLaunchAccess";
 
 const items = [
@@ -44,9 +45,16 @@ const BottomNav = () => {
     }
   }
 
+  const isDirectAdminRoot =
+    context?.global_role === "super_admin" || isPreLaunchAllowedEmail(effectiveEmail);
   const adminAreas = getBottomNavAdminAreas(context, effectiveEmail);
+  const showAdminTab = isDirectAdminRoot || adminAreas.length > 0;
 
   const handleAdminClick = () => {
+    if (isDirectAdminRoot) {
+      navigate("/admin");
+      return;
+    }
     if (adminAreas.length === 1) {
       navigate(adminAreas[0].path);
     } else if (adminAreas.length > 1) {
@@ -80,7 +88,7 @@ const BottomNav = () => {
           </NavLink>
         ))}
 
-        {adminAreas.length > 0 && (
+        {showAdminTab && (
           <button
             type="button"
             onClick={handleAdminClick}

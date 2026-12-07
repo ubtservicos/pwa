@@ -54,6 +54,7 @@ import {
   RECENT_FOUNDER_SIGNUP_KEY,
   type RecentFounderSignupState,
 } from "@/lib/preLaunchAccess";
+import { syncCanonicalProfile } from "@/hooks/useCanonicalUserPrefill";
 
 /* ==============================================================================
    CONSTANTES GEOGRÁFICAS E PERFIS DE ATUAÇÃO (PRESERVADAS PARA FLUXOS COMPLEMENTARES)
@@ -864,25 +865,32 @@ export function CadastroForm({
             console.warn("[CadastroForm] Sincronização não-bloqueante de usuarios:", userSyncErr);
           }
 
-          if ((isPF && values.genero) || finalEstabReferral?.id) {
-            try {
-              const profilePatch: Record<string, unknown> = {
-                id: authenticatedUser.id,
-                name: nomeFinal,
-                updated_at: new Date().toISOString(),
-              };
-              if (isPF && values.genero) {
-                profilePatch.genero = values.genero;
-              }
-              if (finalEstabReferral?.id) {
-                profilePatch.indicado_por_estabelecimento_id = finalEstabReferral.id;
-              }
-              await supabase
-                .from("profiles")
-                .upsert(profilePatch, { onConflict: "id" });
-            } catch (profErr) {
-              console.warn("[CadastroForm] Sincronização não-bloqueante de profiles:", profErr);
+          try {
+            const profilePatch: Record<string, unknown> = {
+              id: authenticatedUser.id,
+              name: nomeFinal,
+              cpf: isPF ? cleanCpf : cleanCpfResp,
+              phone: values.telefone.trim(),
+              updated_at: new Date().toISOString(),
+            };
+            if (isPF && values.genero) {
+              profilePatch.genero = values.genero;
             }
+            if (finalEstabReferral?.id) {
+              profilePatch.indicado_por_estabelecimento_id = finalEstabReferral.id;
+            }
+            await supabase
+              .from("profiles")
+              .upsert(profilePatch, { onConflict: "id" });
+            await syncCanonicalProfile({
+              nome_completo: nomeFinal,
+              cpf: isPF ? cleanCpf : cleanCpfResp,
+              email: values.email.trim().toLowerCase(),
+              telefone: values.telefone.trim(),
+              sexo: isPF && values.genero ? values.genero : null,
+            });
+          } catch (profErr) {
+            console.warn("[CadastroForm] Sincronização não-bloqueante de profiles:", profErr);
           }
         }
       } catch (authCatchErr) {
@@ -960,6 +968,7 @@ export function CadastroForm({
         nome: wData?.nome || nomeFinal,
         email: wData?.email || values.email.trim().toLowerCase(),
         referral_code: refCode,
+        tipoCadastro: waitlistPayload.tipo_cadastro as "pf" | "estabelecimento" | "associacao",
         createdAt: Date.now(),
       };
 
@@ -979,12 +988,19 @@ export function CadastroForm({
         referral_code: refCode,
       });
 
-      setShowApprovalModal(true);
-
       onSuccess?.({
         userId: resolvedUserId,
         padrinhoId: finalPadrinhoId || null,
         canonicalSlug: finalCanonicalSlug || null,
+      });
+
+      // Fluxo determinístico v1.34.2: redireciona imediatamente para /sou-fundador?boas-vindas=1
+      navigate("/sou-fundador?boas-vindas=1", {
+        replace: true,
+        state: {
+          recentFounder: recentFounderPayload,
+          showWelcome: true,
+        },
       });
     } catch (err: any) {
       console.error("[CadastroForm] Falha na submissão:", err);

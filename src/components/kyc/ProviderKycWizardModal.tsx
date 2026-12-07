@@ -20,6 +20,10 @@ import {
 import { supabase } from "@/lib/supabase";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { useKycVault } from "@/hooks/useKycVault";
+import {
+  fetchCanonicalUserPrefill,
+  syncCanonicalProfile,
+} from "@/hooks/useCanonicalUserPrefill";
 import { isValidCPF, maskCNPJ, maskCPF } from "@/utils/masks";
 import {
   BAIRROS_UBATUBA,
@@ -286,10 +290,10 @@ export function ProviderKycWizardModal({
   );
   const [mpConnected, setMpConnected] = useState(false);
 
-  // Passo 3 — Dados Pessoais (public.profiles)
-  const [fullName, setFullName] = useState("");
+  // Passo 3 — Dados Pessoais (public.profiles + prefill canônico imediato)
+  const [fullName, setFullName] = useState(() => user?.name || "");
   const [cpf, setCpf] = useState("");
-  const [email, setEmail] = useState("");
+  const [email, setEmail] = useState(() => user?.email || "");
   const [dataNascimento, setDataNascimento] = useState("");
   const [genero, setGenero] = useState<string>("");
   const [genderLockedByKyc, setGenderLockedByKyc] = useState(false);
@@ -374,106 +378,122 @@ export function ProviderKycWizardModal({
     }
   }, [isOpen, initialStep, totalSteps, category]);
 
-  // Pré-carrega dados pessoais do banco (profiles + usuarios + auth) e trava de gênero pós-KYC
+  // Pré-carrega TODOS os dados canônicos consolidados (pessoais, docs KYC, endereço e PJ/estabelecimento)
   useEffect(() => {
     if (!isOpen) return;
     let cancelled = false;
 
-    const loadPersonalData = async () => {
-      try {
-        const authRes = await supabase.auth.getUser();
-        const uid = user?.uid || authRes.data.user?.id;
-        const authEmail = user?.email || authRes.data.user?.email || "";
-        if (!uid || cancelled) return;
+    // Garante e-mail e nome já no primeiro tick antes mesmo da RPC concluir
+    if (user?.email) setEmail((prev) => prev || user.email);
+    if (user?.name) setFullName((prev) => prev || user.name);
 
-        const [profRes, motoRes, carroRes, savedDocsRes] = await Promise.all([
-          supabase
-            .from("profiles")
-            .select(
-              "name, cpf, data_nascimento, genero, doc_tipo, doc_frente_url, doc_verso_url, selfie_doc_url, cnh_frente_url, cnh_verso_url, cnh_selfie_url",
-            )
-            .eq("id", uid)
-            .maybeSingle(),
-          supabase
-            .from("prestador_mototaxi")
-            .select("kyc_status")
-            .eq("user_id", uid)
-            .maybeSingle(),
-          supabase
-            .from("prestador_carro")
-            .select("kyc_status")
-            .eq("user_id", uid)
-            .maybeSingle(),
-          typeof (supabase as any).rpc === "function"
-            ? (supabase as any)
-                .rpc("get_my_saved_kyc_personal_docs")
-                .catch(() => ({ data: null, error: null }))
-            : Promise.resolve({ data: null, error: null }),
-        ]);
+    const loadCanonicalPrefill = async () => {
+      try {
+        const prefill = await fetchCanonicalUserPrefill({
+          uid: user?.uid,
+          name: user?.name,
+          email: user?.email,
+          phone: user?.phone,
+        });
 
         if (cancelled) return;
-        const p = (profRes.data as any) || {};
-        setFullName(p.name || user?.name || "");
-        setCpf(p.cpf ? maskCPF(String(p.cpf)) : "");
-        setEmail(authEmail);
-        setDataNascimento(p.data_nascimento ? String(p.data_nascimento).slice(0, 10) : "");
-        setGenero(p.genero || "");
 
-        const locked =
-          String((motoRes.data as any)?.kyc_status || "") === "approved" ||
-          String((carroRes.data as any)?.kyc_status || "") === "approved";
-        setGenderLockedByKyc(locked);
+        // 1. Dados Pessoais
+        if (prefill.personal.nome_completo) {
+          setFullName((prev) => prev || prefill.personal.nome_completo);
+        }
+        if (prefill.personal.cpf) {
+          setCpf((prev) => prev || maskCPF(prefill.personal.cpf));
+        }
+        if (prefill.personal.email) {
+          setEmail((prev) => prev || prefill.personal.email);
+        }
+        if (prefill.personal.data_nascimento) {
+          setDataNascimento((prev) => prev || prefill.personal.data_nascimento);
+        }
+        if (prefill.personal.sexo) {
+          setGenero((prev) => prev || prefill.personal.sexo);
+        }
+        setGenderLockedByKyc(Boolean(prefill.gender_locked_by_kyc));
 
-        // Pré-preenche documentos pessoais já cadastrados (RPC canônica + fallback profiles)
-        const rpcDocs =
-          savedDocsRes?.data && typeof savedDocsRes.data === "object"
-            ? (savedDocsRes.data as Record<string, any>)
-            : {};
-        const savedDocTipo = (rpcDocs.doc_tipo || p.doc_tipo || "") as string;
-        const savedCnhFrente = String(rpcDocs.cnh_frente_url || p.cnh_frente_url || "").trim();
-        const savedCnhVerso = String(rpcDocs.cnh_verso_url || p.cnh_verso_url || "").trim();
-        const savedCnhSelfie = String(rpcDocs.cnh_selfie_url || p.cnh_selfie_url || "").trim();
-        const savedDocFrente = String(
-          rpcDocs.doc_frente_url || p.doc_frente_url || savedCnhFrente || "",
-        ).trim();
-        const savedDocVerso = String(
-          rpcDocs.doc_verso_url || p.doc_verso_url || savedCnhVerso || "",
-        ).trim();
-        const savedSelfieDoc = String(
-          rpcDocs.selfie_doc_url || p.selfie_doc_url || savedCnhSelfie || "",
-        ).trim();
-
-        if (["rg", "cnh", "passaporte", "rne"].includes(savedDocTipo)) {
-          setDocTipo(savedDocTipo as DocTipoKey);
-        } else if (savedCnhFrente) {
+        // 2. Documentos Pessoais (CNH / RG / Passaporte / RNE)
+        const docs = prefill.documents;
+        if (["rg", "cnh", "passaporte", "rne"].includes(docs.doc_tipo)) {
+          setDocTipo(docs.doc_tipo as DocTipoKey);
+        } else if (docs.cnh_frente_url) {
           setDocTipo("cnh");
         }
+        if (docs.ear_cnh) {
+          setEarCnh(true);
+        }
 
-        if (savedCnhFrente) setCnhFrenteUrl((prev) => prev || savedCnhFrente);
-        if (savedCnhVerso) setCnhVersoUrl((prev) => prev || savedCnhVerso);
-        if (savedCnhSelfie) setSelfieCnhUrl((prev) => prev || savedCnhSelfie);
-        if (savedDocFrente) setDocFrenteUrl((prev) => prev || savedDocFrente);
-        if (savedDocVerso) setDocVersoUrl((prev) => prev || savedDocVerso);
-        if (savedSelfieDoc) setSelfieDocUrl((prev) => prev || savedSelfieDoc);
+        if (docs.cnh_frente_url) setCnhFrenteUrl((prev) => prev || docs.cnh_frente_url);
+        if (docs.cnh_verso_url) setCnhVersoUrl((prev) => prev || docs.cnh_verso_url);
+        if (docs.cnh_selfie_url) setSelfieCnhUrl((prev) => prev || docs.cnh_selfie_url);
+        if (docs.doc_frente_url) setDocFrenteUrl((prev) => prev || docs.doc_frente_url);
+        if (docs.doc_verso_url) setDocVersoUrl((prev) => prev || docs.doc_verso_url);
+        if (docs.selfie_doc_url) setSelfieDocUrl((prev) => prev || docs.selfie_doc_url);
 
         setReusedPersonalDocs({
-          docFrente: Boolean(savedDocFrente),
-          docVerso: Boolean(savedDocVerso),
-          selfieDoc: Boolean(savedSelfieDoc),
-          cnhFrente: Boolean(savedCnhFrente),
-          cnhVerso: Boolean(savedCnhVerso),
-          cnhSelfie: Boolean(savedCnhSelfie),
+          docFrente: Boolean(docs.doc_frente_url),
+          docVerso: Boolean(docs.doc_verso_url),
+          selfieDoc: Boolean(docs.selfie_doc_url),
+          cnhFrente: Boolean(docs.cnh_frente_url),
+          cnhVerso: Boolean(docs.cnh_verso_url),
+          cnhSelfie: Boolean(docs.cnh_selfie_url),
         });
+
+        // 3. Localização / Endereço (Adegas & Pizzas)
+        const addr = prefill.address;
+        if (addr.cep) setCep((prev) => prev || maskCep(addr.cep));
+        if (addr.rua) setRua((prev) => prev || addr.rua);
+        if (addr.numero) setNumero((prev) => prev || addr.numero);
+        if (addr.bairro) setBairro((prev) => prev || addr.bairro);
+        if (addr.cidade) setCidade((prev) => (prev && prev !== "Ubatuba" ? prev : addr.cidade));
+        if (addr.estado) setEstado((prev) => (prev && prev !== "SP" ? prev : addr.estado));
+
+        // 4. Dados PJ / Estabelecimento & Arte & Cultura
+        const biz = prefill.business;
+        if (biz.cnpj) {
+          const maskedCnpj = maskCNPJ(biz.cnpj);
+          setCnpj((prev) => prev || maskedCnpj);
+          setArteCnpj((prev) => prev || maskedCnpj);
+        }
+        if (biz.cnpj_doc_url) {
+          setCnpjDocUrl((prev) => prev || biz.cnpj_doc_url);
+          setArteCnpjDocUrl((prev) => prev || biz.cnpj_doc_url);
+        }
+        if (biz.inscricao_estadual) {
+          setInscricaoEstadual((prev) => prev || biz.inscricao_estadual);
+        }
+        if (biz.inscricao_estadual_doc_url) {
+          setInscricaoEstadualDocUrl((prev) => prev || biz.inscricao_estadual_doc_url);
+        }
+        if (biz.alvara_funcionamento_url) {
+          setAlvaraFuncionamentoUrl((prev) => prev || biz.alvara_funcionamento_url);
+        }
+        if (biz.bairros_atendidos.length > 0) {
+          setBairrosAtendidos((prev) => (prev.length > 0 ? prev : biz.bairros_atendidos));
+        }
+        if (biz.nome_fantasia) {
+          setArteNomeEntidade((prev) => prev || biz.nome_fantasia);
+        }
+        if (biz.chave_pix_doacao) {
+          setArteChavePix((prev) => prev || biz.chave_pix_doacao);
+        }
+        if (biz.titular_pix_doacao) {
+          setArteTitularPix((prev) => prev || biz.titular_pix_doacao);
+        }
       } catch (err) {
-        console.warn("[ProviderKycWizard] Erro ao carregar dados pessoais:", err);
+        console.warn("[ProviderKycWizard] Erro ao carregar pré-preenchimento canônico:", err);
       }
     };
 
-    void loadPersonalData();
+    void loadCanonicalPrefill();
     return () => {
       cancelled = true;
     };
-  }, [isOpen, user?.uid, user?.name, user?.email]);
+  }, [isOpen, user?.uid, user?.name, user?.email, user?.phone]);
 
   // Aproveita documentos do cofre KYC se ainda não preenchidos
   useEffect(() => {
@@ -716,6 +736,7 @@ export function ProviderKycWizardModal({
     const profilePayload: Record<string, any> = {
       name: fullName.trim(),
       cpf: cpfDigits,
+      email: email.trim().toLowerCase() || undefined,
       data_nascimento: dataNascimento || null,
       updated_at: new Date().toISOString(),
     };
@@ -738,6 +759,15 @@ export function ProviderKycWizardModal({
         updated_at: new Date().toISOString(),
       })
       .eq("id", uid);
+
+    // Sincronização canônica global (persiste para todas as verticais e telas do App)
+    await syncCanonicalProfile({
+      nome_completo: fullName.trim(),
+      cpf: cpfDigits,
+      data_nascimento: dataNascimento || null,
+      email: email.trim().toLowerCase() || null,
+      sexo: !genderLockedByKyc && genero ? genero : null,
+    });
   };
 
   const handleNext = async () => {
@@ -759,6 +789,26 @@ export function ProviderKycWizardModal({
       } finally {
         setSavingStep(false);
       }
+    } else if (currentStepMeta.id === "adega_location") {
+      void syncCanonicalProfile({
+        cep: cep.trim(),
+        rua: rua.trim(),
+        numero: numero.trim(),
+        bairro: bairro.trim(),
+        cidade: cidade.trim(),
+        estado: estado.trim().toUpperCase(),
+      });
+    } else if (currentStepMeta.id === "id_docs" || currentStepMeta.id === "driver_docs") {
+      const isDriverStep = currentStepMeta.id === "driver_docs";
+      void syncCanonicalProfile({
+        doc_tipo: isDriverStep ? "cnh" : docTipo,
+        doc_frente_url: isDriverStep ? cnhFrenteUrl : docFrenteUrl,
+        doc_verso_url: isDriverStep ? cnhVersoUrl : docVersoUrl,
+        selfie_doc_url: isDriverStep ? selfieCnhUrl : selfieDocUrl,
+        cnh_frente_url: isDriverStep || docTipo === "cnh" ? (isDriverStep ? cnhFrenteUrl : docFrenteUrl) : null,
+        cnh_verso_url: isDriverStep || docTipo === "cnh" ? (isDriverStep ? cnhVersoUrl : docVersoUrl) : null,
+        cnh_selfie_url: isDriverStep || docTipo === "cnh" ? (isDriverStep ? selfieCnhUrl : selfieDocUrl) : null,
+      });
     }
 
     if (step < totalSteps) {
@@ -995,6 +1045,27 @@ export function ProviderKycWizardModal({
         }
 
         await supabase.from("profiles").update(docsProfilePatch).eq("id", uid);
+
+        await syncCanonicalProfile({
+          nome_completo: fullName.trim() || null,
+          cpf: cpfDigits || null,
+          data_nascimento: dataNascimento || null,
+          email: email.trim().toLowerCase() || null,
+          sexo: !genderLockedByKyc && genero ? genero : null,
+          cep: cep.trim() || null,
+          rua: rua.trim() || null,
+          numero: numero.trim() || null,
+          bairro: bairro.trim() || null,
+          cidade: cidade.trim() || null,
+          estado: estado.trim().toUpperCase() || null,
+          doc_tipo: effectiveDocTipo,
+          doc_frente_url: effectiveFrente || null,
+          doc_verso_url: effectiveVerso || null,
+          selfie_doc_url: effectiveSelfie || null,
+          cnh_frente_url: isDriverCat || effectiveDocTipo === "cnh" ? effectiveFrente || null : null,
+          cnh_verso_url: isDriverCat || effectiveDocTipo === "cnh" ? effectiveVerso || null : null,
+          cnh_selfie_url: isDriverCat || effectiveDocTipo === "cnh" ? effectiveSelfie || null : null,
+        });
       } catch (syncDocsErr) {
         console.warn("[ProviderKycWizard] Sincronização não-bloqueante de profiles KYC docs:", syncDocsErr);
       }

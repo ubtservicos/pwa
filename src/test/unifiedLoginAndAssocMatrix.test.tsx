@@ -501,7 +501,7 @@ describe("Nova Arquitetura de Acessos, Login Único (/login) e Matriz N:N (v1.16
     expect(areasPf.some((a) => a.kind === "admin_ubt")).toBe(true);
     expect(areasPf.some((a) => a.kind === "association")).toBe(true);
 
-    // 4A: BottomNav mostra aba Admin para PF com acesso e abre seletor de áreas ao clicar
+    // 4A: BottomNav mostra aba Admin para PF na allowlist/super_admin e navega direto para /admin em 1 clique (v1.34.2)
     mocks.rpc.mockImplementation((fn: string) => {
       if (fn === "get_my_access_context") {
         return Promise.resolve({ data: pfMulti, error: null });
@@ -511,7 +511,10 @@ describe("Nova Arquitetura de Acessos, Login Único (/login) e Matriz N:N (v1.16
 
     const { unmount: unmountNav } = render(
       <MemoryRouter initialEntries={["/app/home"]}>
-        <BottomNav />
+        <Routes>
+          <Route path="/app/home" element={<BottomNav />} />
+          <Route path="/admin" element={<div data-testid="admin-root-dest">Painel Admin UBT</div>} />
+        </Routes>
       </MemoryRouter>,
     );
 
@@ -519,9 +522,7 @@ describe("Nova Arquitetura de Acessos, Login Único (/login) e Matriz N:N (v1.16
     expect(adminTab).toBeInTheDocument();
     fireEvent.click(adminTab);
 
-    const sheet = await screen.findByTestId("mobile-admin-area-sheet");
-    expect(sheet).toHaveTextContent("Admin UBT");
-    expect(sheet).toHaveTextContent("Côco & Cia");
+    expect(await screen.findByTestId("admin-root-dest")).toHaveTextContent("Painel Admin UBT");
     unmountNav();
 
     // 4B: AreaSwitcherDropdown PF inclui App (Visão Usuário); CNPJ NÃO inclui App

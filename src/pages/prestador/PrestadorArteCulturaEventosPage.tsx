@@ -23,6 +23,7 @@ import {
 import { supabase } from "@/lib/supabase";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { useGeolocation } from "@/hooks/useGeolocation";
+import { useCanonicalUserPrefill } from "@/hooks/useCanonicalUserPrefill";
 import { GpsAddressNumberModal } from "@/components/shared/GpsAddressNumberModal";
 import { ProviderKycWizardModal } from "@/components/kyc/ProviderKycWizardModal";
 import { BAIRROS_UBATUBA } from "@/lib/ubatubaLocations";
@@ -87,6 +88,7 @@ export default function PrestadorArteCulturaEventosPage() {
   const navigate = useNavigate();
   const user = useCurrentUser();
   const { address: gpsAddress, lat: gpsLat, lng: gpsLng } = useGeolocation();
+  const { prefill: canonicalPrefill } = useCanonicalUserPrefill(Boolean(user?.uid));
 
   const [loading, setLoading] = useState(true);
   const [org, setOrg] = useState<ArteCulturaOrgRecord | null>(null);
@@ -167,15 +169,15 @@ export default function PrestadorArteCulturaEventosPage() {
     setDataFim("");
     setLocalNome("");
     setEndereco("");
-    setBairro("Centro");
+    setBairro(canonicalPrefill.address.bairro || "Centro");
     setLatitude(null);
     setLongitude(null);
     setEntradaTipo("gratuita");
     setInfoEntrada("");
     setDescricao("");
     setCapaUrl("");
-    setChavePix(org?.chave_pix_doacao || "");
-    setTitularPix(org?.titular_pix_doacao || "");
+    setChavePix(org?.chave_pix_doacao || canonicalPrefill.business.chave_pix_doacao || canonicalPrefill.personal.chave_pix || "");
+    setTitularPix(org?.titular_pix_doacao || canonicalPrefill.business.titular_pix_doacao || canonicalPrefill.personal.nome_completo || "");
     setLinkExternoApoio("");
     setErrorMsg(null);
     setEditorOpen(true);

@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback } from "react";
-import { Link, Navigate, useLocation, useNavigate } from "react-router-dom";
+import { Link, Navigate, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import {
   AlertCircle,
   Bike,
@@ -46,6 +46,7 @@ import {
 import { AreaSwitcherDropdown } from "@/components/AreaSwitcherDropdown";
 import { PixKeyQuickModal } from "@/components/PixKeyQuickModal";
 import { MercadoPagoConnectModal } from "@/components/MercadoPagoConnectModal";
+import WelcomeFundadorModal from "@/components/WelcomeFundadorModal";
 import {
   BIOMETRIC_PROMPT_DISMISSED_KEY,
   getStoredBiometricHints,
@@ -88,7 +89,12 @@ function sanitizeSlugInput(raw: string): string {
 export default function SouFundadorPage() {
   const navigate = useNavigate();
   const location = useLocation();
+  const [searchParams, setSearchParams] = useSearchParams();
   const { status: activationStatus, refresh: refreshActivationStatus } = useActivationStatus();
+
+  const isWelcomeFlow =
+    searchParams.get("boas-vindas") === "1" || Boolean((location.state as any)?.showWelcome);
+  const [welcomeModalOpen, setWelcomeModalOpen] = useState(isWelcomeFlow);
 
   const [authState, setAuthState] = useState<"loading" | "unauthenticated" | "authenticated">(
     "loading",
@@ -307,8 +313,8 @@ export default function SouFundadorPage() {
         if (cancelled) return;
         setAccessCtx(ctx);
 
-        // Regra estrita: CNPJ nunca vê /sou-fundador — vai sempre direto para área Admin
-        if (ctx?.is_cnpj) {
+        // Regra estrita: CNPJ nunca vê /sou-fundador — exceto recém-cadastrado no fluxo ?boas-vindas=1
+        if (ctx?.is_cnpj && !isWelcomeFlow) {
           navigate(resolvePostLoginDestination(ctx), { replace: true });
           return;
         }
@@ -985,6 +991,38 @@ export default function SouFundadorPage() {
       <MercadoPagoConnectModal
         isOpen={mpModalOpen}
         onClose={() => setMpModalOpen(false)}
+      />
+
+      <WelcomeFundadorModal
+        isOpen={welcomeModalOpen && authState === "authenticated" && Boolean(profile)}
+        onClose={() => {
+          setWelcomeModalOpen(false);
+          if (searchParams.has("boas-vindas")) {
+            const next = new URLSearchParams(searchParams);
+            next.delete("boas-vindas");
+            setSearchParams(next, { replace: true });
+          }
+        }}
+        userName={profile?.nome}
+        userEmail={profile?.email}
+        userId={profile?.id}
+        referralCode={activeSlug}
+        ctaText="Personalizar meu link / Continuar"
+        onCtaClick={() => {
+          setWelcomeModalOpen(false);
+          if (searchParams.has("boas-vindas")) {
+            const next = new URLSearchParams(searchParams);
+            next.delete("boas-vindas");
+            setSearchParams(next, { replace: true });
+          }
+          setTimeout(() => {
+            const el = document.getElementById("founder-slug-input");
+            if (el) {
+              el.scrollIntoView({ behavior: "smooth", block: "center" });
+              el.focus();
+            }
+          }, 120);
+        }}
       />
     </div>
   );

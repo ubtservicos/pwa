@@ -1,11 +1,13 @@
 import { Navigate, useLocation } from "react-router-dom";
 import { useEffect, useState } from "react";
+import { supabase } from "@/lib/supabase";
 import { fetchAccessContext } from "@/hooks/useAccessContext";
 import {
   canSeeAdminItem,
   normalizeAssociationCategory,
   resolveAdminDestination,
 } from "@/lib/accessControl";
+import { isPreLaunchAllowedEmail } from "@/lib/preLaunchAllowlist";
 
 export const ADMIN_ROLES = [
   "super_admin",
@@ -54,6 +56,23 @@ export const AdminRoute = ({
       try {
         const ctx = await fetchAccessContext(false);
         if (!active) return;
+
+        let fallbackAuthEmail: string | null = null;
+        if (!ctx?.email && supabase?.auth && typeof supabase.auth.getUser === "function") {
+          try {
+            const { data: authRes } = await supabase.auth.getUser();
+            fallbackAuthEmail = authRes?.user?.email ?? null;
+          } catch {
+            // ignore
+          }
+        }
+        if (!active) return;
+
+        const effectiveEmail = ctx?.email || fallbackAuthEmail;
+        if (isPreLaunchAllowedEmail(effectiveEmail)) {
+          setIsAuthorized(true);
+          return;
+        }
 
         if (!ctx || !ctx.user_id) {
           setIsAuthorized(false);

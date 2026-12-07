@@ -30,6 +30,10 @@ import UBTMap, { MapFlyTo, isValidLatLng } from "@/components/UBTMap";
 import { supabase } from "@/lib/supabase";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { useGeolocation } from "@/hooks/useGeolocation";
+import {
+  formatCanonicalAddressLine,
+  useCanonicalUserPrefill,
+} from "@/hooks/useCanonicalUserPrefill";
 import { validateGeofence } from "@/services/GeofenceService";
 import InAppNotificationBell, { sendInAppNotification } from "@/components/notifications/InAppNotificationBell";
 import CocoSmartBanner from "@/components/notifications/CocoSmartBanner";
@@ -156,6 +160,14 @@ const CocoPage = () => {
   }, [selectedPonto?.id, selectedPonto?.fotoUrl]);
 
   const { coords: geoCoords, address: geoAddress, refresh: refreshGeo } = useGeolocation();
+  const { prefill: canonicalPrefill } = useCanonicalUserPrefill(Boolean(user?.uid));
+
+  useEffect(() => {
+    const savedLine = formatCanonicalAddressLine(canonicalPrefill.address);
+    if (savedLine) {
+      setEndereco((prev) => prev || savedLine);
+    }
+  }, [canonicalPrefill.address]);
 
   useEffect(() => {
     setMounted(true);

@@ -23,6 +23,10 @@ import { supabase } from "@/lib/supabase";
 import { useRide } from "@/contexts/RideContext";
 import { useGeolocation } from "@/hooks/useGeolocation";
 import { useCheckoutFeeConfig } from "@/hooks/useCheckoutFeeConfig";
+import {
+  formatCanonicalAddressLine,
+  useCanonicalUserPrefill,
+} from "@/hooks/useCanonicalUserPrefill";
 import { CheckoutPriceTransparencyCard } from "@/components/Payment/CheckoutPriceTransparencyCard";
 import { GpsAddressNumberModal } from "@/components/shared/GpsAddressNumberModal";
 import { toast } from "sonner";
@@ -71,6 +75,7 @@ const DiaristaAgendarPage = () => {
   const { state: rideState } = useRide();
   const { address: geoAddress } = useGeolocation();
   const { creditCardFeePercent } = useCheckoutFeeConfig();
+  const { prefill } = useCanonicalUserPrefill(Boolean(user?.uid));
 
   const [diarista, setDiarista] = useState<any>(null);
   const [loading, setLoading] = useState(true);
@@ -94,6 +99,16 @@ const DiaristaAgendarPage = () => {
   const [endereco, setEndereco] = useState(rideState?.origin?.address || "");
   const [complemento, setComplemento] = useState("");
   const [showGpsModal, setShowGpsModal] = useState(false);
+
+  useEffect(() => {
+    const savedAddr = formatCanonicalAddressLine(prefill.address);
+    if (savedAddr) {
+      setEndereco((prev) => prev || savedAddr);
+    }
+    if (prefill.address.complemento) {
+      setComplemento((prev) => prev || prefill.address.complemento);
+    }
+  }, [prefill.address]);
 
   // Data e Hora
   const [calMes, setCalMes] = useState(initMonth);

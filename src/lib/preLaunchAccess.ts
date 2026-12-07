@@ -1,5 +1,9 @@
 import { PRE_LAUNCH_MODE } from "@/config/verticalFlags";
 import {
+  PRE_LAUNCH_ALLOWED_EMAILS,
+  isPreLaunchAllowedEmail,
+} from "@/lib/preLaunchAllowlist";
+import {
   ASSOCIATION_CATEGORY_LABELS,
   ASSOCIATION_ROLE_LABELS,
   GLOBAL_ROLE_LABELS,
@@ -9,9 +13,7 @@ import {
   type SwitchableArea,
 } from "@/lib/accessControl";
 
-export const PRE_LAUNCH_ALLOWED_EMAILS: readonly string[] = [
-  "fepasantander@gmail.com",
-];
+export { PRE_LAUNCH_ALLOWED_EMAILS, isPreLaunchAllowedEmail };
 
 export const RECENT_FOUNDER_SIGNUP_KEY = "ubt_recent_founder_signup";
 
@@ -21,13 +23,8 @@ export interface RecentFounderSignupState {
   nome: string;
   email: string;
   referral_code: string;
+  tipoCadastro?: "pf" | "estabelecimento" | "associacao";
   createdAt: number;
-}
-
-export function isPreLaunchAllowedEmail(email?: string | null): boolean {
-  const normalized = String(email || "").trim().toLowerCase();
-  if (!normalized) return false;
-  return PRE_LAUNCH_ALLOWED_EMAILS.includes(normalized);
 }
 
 export interface PreLaunchBypassInput {

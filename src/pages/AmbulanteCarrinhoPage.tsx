@@ -29,6 +29,10 @@ import {
 } from "@/lib/ambulantesCatalog";
 import { CheckoutPriceTransparencyCard } from "@/components/Payment/CheckoutPriceTransparencyCard";
 import { useCheckoutFeeConfig } from "@/hooks/useCheckoutFeeConfig";
+import {
+  formatCanonicalAddressLine,
+  useCanonicalUserPrefill,
+} from "@/hooks/useCanonicalUserPrefill";
 import GpsAddressNumberModal, {
   type GpsConfirmedAddress,
 } from "@/components/shared/GpsAddressNumberModal";
@@ -57,9 +61,20 @@ const AmbulanteCarrinhoPage = () => {
   const [referencia, setReferencia] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const { creditCardFeePercent } = useCheckoutFeeConfig();
+  const { prefill: canonicalPrefill, syncCanonicalProfile } = useCanonicalUserPrefill(Boolean(user?.uid));
   const [locatingGps, setLocatingGps] = useState(false);
   const [gpsModalOpen, setGpsModalOpen] = useState(false);
   const [gpsInitialAddress, setGpsInitialAddress] = useState("");
+
+  useEffect(() => {
+    const savedLine = formatCanonicalAddressLine(canonicalPrefill.address);
+    if (savedLine) {
+      setAddress((prev) => prev || savedLine);
+    }
+    if (canonicalPrefill.address.complemento) {
+      setReferencia((prev) => prev || canonicalPrefill.address.complemento);
+    }
+  }, [canonicalPrefill.address]);
 
   const handleRequestGpsAddress = async () => {
     setLocatingGps(true);
@@ -93,6 +108,15 @@ const AmbulanteCarrinhoPage = () => {
       setReferencia(confirmed.complemento);
     }
     setGpsModalOpen(false);
+    void syncCanonicalProfile({
+      rua: confirmed.rua || null,
+      numero: confirmed.numero || null,
+      complemento: confirmed.complemento || null,
+      bairro: confirmed.bairro || null,
+      cidade: confirmed.cidade || null,
+      latitude: coords.lat,
+      longitude: coords.lng,
+    });
   };
 
   const prestadorId = state.prestadorId || state.sessionId;
