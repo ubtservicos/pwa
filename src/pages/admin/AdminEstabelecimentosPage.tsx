@@ -45,6 +45,11 @@ export interface EstablishmentRow {
   estado: string;
   bairros_atendidos: string[];
   horario_funcionamento: string | null;
+  chave_pix?: string | null;
+  titular_pix?: string | null;
+  mp_connected?: boolean;
+  mp_user_id?: string | null;
+  aberto_para_pedidos?: boolean;
   status: "pending" | "active" | "inactive" | "suspended";
   codigo_apadrinhamento: string;
   owner_user_id: string | null;

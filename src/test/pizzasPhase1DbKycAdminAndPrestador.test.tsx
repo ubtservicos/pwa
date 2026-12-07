@@ -465,8 +465,9 @@ describe("v1.29.0 — Release 1 Vertical Pizzas: Regras Meio a Meio, Filtros, Se
     expect(sqlSrc).toContain("sync_provider_category_membership(NEW.user_id, 'pizzas', NULL)");
     expect(sqlSrc).toContain("NOTIFY pgrst, 'reload schema'");
 
-    // KYC 7 etapas idênticas ao padrão de estabelecimento físico
-    expect(getKycWizardSteps("pizzas")).toHaveLength(7);
+    // KYC PF em 6 etapas (sem Documentos do Local) e PJ institucional em 7 etapas
+    expect(getKycWizardSteps("pizzas")).toHaveLength(6);
+    expect(getKycWizardSteps("pizzas", { isEstablishmentAccount: true })).toHaveLength(7);
 
     // RBAC & Admin
     expect(ASSOCIATION_CATEGORIES).toContain("pizzas");

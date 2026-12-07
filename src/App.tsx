@@ -122,6 +122,9 @@ import PizzaCarrinhoPage from "./pages/PizzaCarrinhoPage.tsx";
 import PizzaPedidoPage from "./pages/PizzaPedidoPage.tsx";
 import ArteCulturaDiscoveryPage from "./pages/ArteCulturaDiscoveryPage.tsx";
 import PrestadorArteCulturaEventosPage from "./pages/prestador/PrestadorArteCulturaEventosPage.tsx";
+import EstabelecimentoHomePage from "./pages/estabelecimento/EstabelecimentoHomePage.tsx";
+import EstabelecimentoGerenciarPage from "./pages/estabelecimento/EstabelecimentoGerenciarPage.tsx";
+import EstabelecimentoCardapioPage from "./pages/estabelecimento/EstabelecimentoCardapioPage.tsx";
 import AdminSorteioTrabPage from "./pages/admin/AdminSorteioTrabPage.tsx";
 import AdminSorteioConsPage from "./pages/admin/AdminSorteioConsPage.tsx";
 import AdminPaymentsPage from "./pages/admin/AdminPaymentsPage.tsx";
@@ -315,6 +318,10 @@ const App = () => (
                 <Route path="/app/prestador/coco/onboarding" element={<VerticalRouteGuard vertical="coco_cia" redirectTo="/app/home"><CocoOnboardingPage /></VerticalRouteGuard>} />
                 <Route path="/app/prestador/coco/online" element={<VerticalRouteGuard vertical="coco_cia" redirectTo="/app/home"><CocoOnlinePage /></VerticalRouteGuard>} />
                 <Route path="/app/gerenciar" element={<GerenciarPage />} />
+                <Route path="/app/estabelecimento/:id" element={<EstabelecimentoHomePage />} />
+                <Route path="/app/estabelecimento/:id/home" element={<EstabelecimentoHomePage />} />
+                <Route path="/app/estabelecimento/:id/gerenciar" element={<EstabelecimentoGerenciarPage />} />
+                <Route path="/app/estabelecimento/:id/cardapio" element={<EstabelecimentoCardapioPage />} />
                 <Route path="/app/gerenciar/transacao/:id" element={<TransacaoDetailPage />} />
                 <Route path="/app/associacao/*" element={<LegacyAssociacaoRedirect />} />
               </Route>

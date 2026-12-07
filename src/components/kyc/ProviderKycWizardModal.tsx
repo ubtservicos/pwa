@@ -19,6 +19,7 @@ import {
 } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
+import { useAccessContext } from "@/hooks/useAccessContext";
 import { useKycVault } from "@/hooks/useKycVault";
 import {
   cleanNonPlaceholderName,
@@ -87,7 +88,10 @@ const COMMON_STEPS: KycWizardStepMeta[] = [
   { id: "personal_data", title: "Dados Pessoais", shortTitle: "Dados Pessoais" },
 ];
 
-export function getKycWizardSteps(category: KycCategoryKey): KycWizardStepMeta[] {
+export function getKycWizardSteps(
+  category: KycCategoryKey,
+  options?: { isEstablishmentAccount?: boolean },
+): KycWizardStepMeta[] {
   if (category === "arte_cultura") {
     return [
       { id: "arte_responsavel", title: "Identificação do Responsável", shortTitle: "Responsável" },
@@ -112,11 +116,16 @@ export function getKycWizardSteps(category: KycCategoryKey): KycWizardStepMeta[]
     ];
   }
   if (category === "adegas" || category === "pizzas") {
+    // Para Pessoa Física (CPF), a etapa "Documentos do Local" (CNPJ/IE/Alvará) é removida (6 etapas);
+    // documentos PJ do local pertencem à classe Estabelecimento (/admin/estabelecimentos/:id).
+    const includeLocalPjDocs = Boolean(options?.isEstablishmentAccount);
     return [
       ...COMMON_STEPS,
       { id: "id_docs", title: "Documentos Pessoais", shortTitle: "Docs Pessoais" },
       { id: "adega_location", title: "Localização", shortTitle: "Localização" },
-      { id: "adega_business_docs", title: "Documentos do Local", shortTitle: "Docs do Local" },
+      ...(includeLocalPjDocs
+        ? [{ id: "adega_business_docs", title: "Documentos do Local", shortTitle: "Docs do Local" }]
+        : []),
       { id: "adega_logistics", title: "Logística e Área de Atuação", shortTitle: "Logística" },
     ];
   }
@@ -261,6 +270,8 @@ export interface ProviderKycWizardModalProps {
   initialStep?: number;
   /** Rota atual para retornar após o callback OAuth do Mercado Pago. */
   returnPath?: string;
+  /** Override opcional indicando cadastro PJ institucional (mantém Docs do Local). PF = false. */
+  isEstablishmentAccount?: boolean;
   onClose: () => void;
   /** Disparado ao concluir com sucesso a gravação do KYC. */
   onComplete?: (category: KycCategoryKey) => void;
@@ -271,14 +282,27 @@ export function ProviderKycWizardModal({
   category,
   initialStep = 1,
   returnPath = "/app/prestador/home",
+  isEstablishmentAccount,
   onClose,
   onComplete,
 }: ProviderKycWizardModalProps) {
   const user = useCurrentUser();
+  const { context: accessCtx } = useAccessContext();
   const { vault } = useKycVault();
   const { address: gpsAddress } = useGeolocation();
 
-  const steps = useMemo(() => getKycWizardSteps(category), [category]);
+  const resolvedIsEstablishmentAccount =
+    isEstablishmentAccount !== undefined
+      ? Boolean(isEstablishmentAccount)
+      : Boolean(accessCtx?.is_cnpj);
+
+  const steps = useMemo(
+    () =>
+      getKycWizardSteps(category, {
+        isEstablishmentAccount: resolvedIsEstablishmentAccount,
+      }),
+    [category, resolvedIsEstablishmentAccount],
+  );
   const totalSteps = steps.length;
 
   const [step, setStep] = useState<number>(Math.min(Math.max(initialStep, 1), totalSteps));
@@ -1030,11 +1054,11 @@ export function ProviderKycWizardModal({
             bairro: bairro.trim(),
             cidade: cidade.trim(),
             estado: estado.trim().toUpperCase(),
-            cnpj: cnpj.trim(),
-            cnpj_doc_url: cnpjDocUrl,
-            inscricao_estadual: inscricaoEstadual.trim(),
-            inscricao_estadual_doc_url: inscricaoEstadualDocUrl,
-            alvara_funcionamento_url: alvaraFuncionamentoUrl,
+            cnpj: resolvedIsEstablishmentAccount ? cnpj.trim() || null : null,
+            cnpj_doc_url: resolvedIsEstablishmentAccount ? cnpjDocUrl || null : null,
+            inscricao_estadual: resolvedIsEstablishmentAccount ? inscricaoEstadual.trim() || null : null,
+            inscricao_estadual_doc_url: resolvedIsEstablishmentAccount ? inscricaoEstadualDocUrl || null : null,
+            alvara_funcionamento_url: resolvedIsEstablishmentAccount ? alvaraFuncionamentoUrl || null : null,
             bairros_atendidos: bairrosAtendidos,
             possui_veiculo_entrega: deliveryVehicleChoice === "sim",
             veiculos_entrega: deliveryVehicleChoice === "sim" ? veiculosEntrega : [],

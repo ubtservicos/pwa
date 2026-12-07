@@ -377,10 +377,10 @@ describe("v1.34.2 — Botão Admin direto p/ /admin, Pós-Cadastro -> /sou-funda
   });
 
   it("3. ProviderKycWizardModal em Adegas (Etapas 3, 4, 5 e 6) e Arte & Cultura pré-preenche TODOS os campos de get_my_canonical_prefill_data() sem campos em branco e chama sync_my_canonical_profile_data ao avançar", async () => {
-    // 3A: Adegas — Etapa 3 (Dados Pessoais)
+    // 3A: Adegas (fluxo institucional PJ com Docs do Local) — Etapa 3 (Dados Pessoais)
     const { unmount: unmountStep3 } = render(
       <MemoryRouter>
-        <ProviderKycWizardModal isOpen category="adegas" initialStep={3} onClose={vi.fn()} />
+        <ProviderKycWizardModal isOpen category="adegas" initialStep={3} isEstablishmentAccount onClose={vi.fn()} />
       </MemoryRouter>,
     );
 

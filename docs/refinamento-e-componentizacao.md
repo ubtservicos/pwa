@@ -1488,3 +1488,25 @@ Na **Fase 3**, o motor financeiro e o webhook de liquidação consultarão `publ
   - Renderizado automaticamente no topo de todas as 11 categorias acessadas via `AdminLayout.tsx` (`Adegas`, `Ambulantes`, `Arte & Cultura`, `Carros`, `Casa & Reparos`, `Coleta Seletiva`, `Diaristas`, `Esportes & Bem-estar`, `Mototaxistas`, `Pets` e `Pizzas`);
   - Switch acessível (`role="switch"`, `aria-checked`) exclusivo para Super Admin / `fepasantander@gmail.com` abrindo sempre modal Dark Gamer/Bet (`z-[10050]`, zero `window.confirm()`) para confirmação de ativação ou desativação.
 - **Service Worker & Testes:** SW atualizado para `v35` (`ubt-v35-prod-20261207` / `/sw.js?v=20261207_v35`) e nova suíte `src/test/adminVerticalActivationToggle.test.tsx`.
+
+
+
+---
+
+### v1.36.0 — Remoção de `"Documentos do Local"` para Pessoa Física em Pizzas/Adegas + App & `BottomNav` Exclusiva de Estabelecimento (CNPJ) com Trava Financeira do Gestor (`v1.36.0-pf-kyc-no-local-docs-and-establishment-app-shell`)
+- **Banco de Dados (`20261207050000_pf_pizza_adega_optional_pj_docs_and_establishment_payment_guard.sql` — HML & PROD):**
+  - Garantido `DROP NOT NULL` idempotente nas colunas PJ do local (`cnpj`, `cnpj_doc_url`, `inscricao_estadual`, `inscricao_estadual_doc_url`, `alvara_funcionamento_url`) em `public.prestador_pizza` e `public.prestador_adega` para compatibilidade plena com cadastros PF (CPF) sem perda de dados;
+  - Adicionadas colunas `chave_pix`, `titular_pix`, `mp_connected`, `mp_user_id` e `aberto_para_pedidos` em `public.estabelecimentos`;
+  - Evolução de `public.admin_update_establishment` mantendo trava estrita `gestor_only_forbidden` (somente `gestao` ou `public.is_admin()` alteram cadastro ou dados financeiros/pagamento; `gerencia` bloqueada em escrita);
+  - Nova RPC `SECURITY DEFINER` `public.establishment_set_open_status(p_estabelecimento_id uuid, p_aberto boolean)` acessível a `gestao`, `gerencia` (daquele estabelecimento) e `public.is_admin()`, sincronizando `aberto_para_pedidos` e `online` em `prestador_pizza`/`prestador_adega`;
+  - Prova atômica com `ROLLBACK` aprovada em Homologação (`HML_PROOF_EXIT=0`, `leftover_proof_users=0`) e verificação live confirmada em Produção.
+- **KYC PF sem `"Documentos do Local"` (`ProviderKycWizardModal.tsx`, `kycPdfExport.ts`, `ProviderKycDossierView.tsx`):**
+  - Para usuários PF (`!isEstablishmentAccount`) em **`pizzas`** e **`adegas`**, removida a etapa `adega_business_docs` (`"Documentos do Local"`), ajustando automaticamente o fluxo para **6 etapas** e preservando o reuso OOP de documentos pessoais;
+  - Dossiê KYC e `Config` de PF em Pizzas/Adegas não acusam ausência de CNPJ, Inscrição Estadual ou Alvará (concentrados na classe Estabelecimento).
+- **App & `BottomNav` Exclusiva de Estabelecimento (`EstabelecimentoBottomNav.tsx`, `EstabelecimentoHomePage.tsx`, `EstabelecimentoGerenciarPage.tsx`, `EstabelecimentoCardapioPage.tsx`, `GlobalBottomNav.tsx`, `LgpdGuard.tsx`, `App.tsx`, `AdminEstabelecimentoDetailPage.tsx`):**
+  - **`BottomNav` do Estabelecimento (`z-[1500]`):** exatamente 4 itens (`Home`, `Gerenciar`, `Cardápio` e `Admin` visível somente para `gestao`/`gerencia`/Super Admin, oculto para `colaborador`/`prestador`);
+  - **`EstabelecimentoHomePage` (`/app/estabelecimento/:id/home`):** header de boas-vindas com nome fantasia (zero `"Visitante"`), toggle **`Aberto para pedidos`**, **`Ganhos do dia`** real de `pizza_pedidos`/`adega_pedidos` e as **3 abas na ordem exata** (`Pedidos na fila`, `Pedidos em entrega` com botão `Chamar Mototaxista UBT`, `Pedidos finalizados`);
+  - **`EstabelecimentoGerenciarPage` (`/app/estabelecimento/:id/gerenciar`):** operação estritamente escopada ao estabelecimento + seção `Dados de Pagamento & Recebimento` editável apenas por `gestao`, somente leitura para `gerencia` e oculta para `colaborador`/`prestador`;
+  - **`EstabelecimentoCardapioPage` (`/app/estabelecimento/:id/cardapio`):** reuso direto de `PrestadorPizzaCardapioPage` / `PrestadorAdegaCardapioPage` vinculado ao `owner_user_id` do estabelecimento;
+  - **`AdminEstabelecimentoDetailPage` (`/admin/estabelecimentos/:id`):** atalho **`Abrir App do Estabelecimento`** no cabeçalho + seção **`Dados de Pagamento & Recebimento`** com trava estrita (somente visualização para `gerencia`; edição financeira + `Gestão de senha` exclusivas de `gestao`/Super Admin).
+- **Service Worker & Testes:** SW atualizado para `v36` (`ubt-v36-prod-20261207` / `/sw.js?v=20261207_v36`) e nova suíte `src/test/pfKycNoLocalDocsAndEstablishmentAppShell.test.tsx`.

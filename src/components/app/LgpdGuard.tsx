@@ -2,7 +2,11 @@ import { useEffect, useState } from "react";
 import { useNavigate, useLocation, Outlet } from "react-router-dom";
 import { supabase } from "@/lib/supabase";
 import { fetchAccessContext } from "@/hooks/useAccessContext";
-import { PRE_LAUNCH_MODE, resolveAdminDestination } from "@/lib/accessControl";
+import {
+  PRE_LAUNCH_MODE,
+  getActiveEstablishmentMembership,
+  resolveAdminDestination,
+} from "@/lib/accessControl";
 import { canBypassPreLaunchAppLock } from "@/lib/preLaunchAccess";
 
 interface LgpdGuardProps {
@@ -79,7 +83,17 @@ export default function LgpdGuard({ children }: LgpdGuardProps) {
         });
 
         const accessCtx = await fetchAccessContext(false);
-        if (accessCtx?.is_cnpj) {
+        const estabMatch = location.pathname.match(/^\/app\/estabelecimento\/([^/]+)/i);
+        const estabIdInPath = estabMatch?.[1] || null;
+        const isAllowedInEstabApp = Boolean(
+          estabIdInPath &&
+            (instantEmailBypass ||
+              accessCtx?.global_role === "super_admin" ||
+              accessCtx?.global_role === "admin" ||
+              getActiveEstablishmentMembership(accessCtx, estabIdInPath)),
+        );
+
+        if (accessCtx?.is_cnpj && !isAllowedInEstabApp) {
           if (active) {
             setChecking(false);
             navigate(resolveAdminDestination(accessCtx), { replace: true });
@@ -89,6 +103,7 @@ export default function LgpdGuard({ children }: LgpdGuardProps) {
 
         const canEnterApp =
           instantEmailBypass ||
+          isAllowedInEstabApp ||
           canBypassPreLaunchAppLock({
             email: authUser.email || accessCtx?.email,
             isSuperAdmin: accessCtx?.global_role === "super_admin",

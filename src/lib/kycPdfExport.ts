@@ -104,22 +104,34 @@ export function getCategoryDossierAttachments(
     ];
   }
   if (categoria === "adegas" || categoria === "pizzas") {
-    return [
+    const hasAnyPjLocalDoc = Boolean(
+      cat.cnpj ||
+        cat.cnpj_doc_url ||
+        cat.inscricao_estadual ||
+        cat.inscricao_estadual_doc_url ||
+        cat.alvara_funcionamento_url,
+    );
+    const baseDocs: KycAttachmentDescriptor[] = [
       { key: "doc_frente_url", label: "Documento Pessoal — Frente", url: cat.doc_frente_url || typedBucket?.frente_url || null },
       { key: "doc_verso_url", label: "Documento Pessoal — Verso", url: cat.doc_verso_url || typedBucket?.verso_url || null },
       { key: "selfie_doc_url", label: "Foto segurando Documento", url: cat.selfie_doc_url || typedBucket?.selfie_url || null },
-      { key: "cnpj_doc_url", label: "Comprovante / Cartão CNPJ", url: cat.cnpj_doc_url || null },
-      {
-        key: "inscricao_estadual_doc_url",
-        label: "Comprovante Inscrição Estadual",
-        url: cat.inscricao_estadual_doc_url || null,
-      },
-      {
-        key: "alvara_funcionamento_url",
-        label: "Alvará de Funcionamento",
-        url: cat.alvara_funcionamento_url || null,
-      },
     ];
+    if (hasAnyPjLocalDoc) {
+      baseDocs.push(
+        { key: "cnpj_doc_url", label: "Comprovante / Cartão CNPJ", url: cat.cnpj_doc_url || null },
+        {
+          key: "inscricao_estadual_doc_url",
+          label: "Comprovante Inscrição Estadual",
+          url: cat.inscricao_estadual_doc_url || null,
+        },
+        {
+          key: "alvara_funcionamento_url",
+          label: "Alvará de Funcionamento",
+          url: cat.alvara_funcionamento_url || null,
+        },
+      );
+    }
+    return baseDocs;
   }
   if (categoria === "arte_cultura") {
     const items: KycAttachmentDescriptor[] = [
@@ -212,11 +224,22 @@ export function getCategoryDossierFields(
         ? `Sim (${cat.veiculos_entrega.join(", ")})`
         : "Sim"
       : "Não";
+    const hasAnyPjLocalDoc = Boolean(
+      cat.cnpj ||
+        cat.cnpj_doc_url ||
+        cat.inscricao_estadual ||
+        cat.inscricao_estadual_doc_url ||
+        cat.alvara_funcionamento_url,
+    );
     return [
       { label: "Documento Pessoal", value: String(cat.doc_tipo || "rg").toUpperCase() },
       { label: "Endereço do Local", value: endereco || "—" },
-      { label: "CNPJ", value: cat.cnpj || "—" },
-      { label: "Inscrição Estadual", value: cat.inscricao_estadual || "—" },
+      ...(hasAnyPjLocalDoc
+        ? [
+            { label: "CNPJ", value: cat.cnpj || "—" },
+            { label: "Inscrição Estadual", value: cat.inscricao_estadual || "—" },
+          ]
+        : [{ label: "Modalidade do Cadastro", value: "Pessoa Física (CPF)" }]),
       { label: "Bairros Atendidos", value: bairros },
       { label: "Veículo para Entregas", value: veiculos },
     ];

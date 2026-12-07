@@ -937,26 +937,34 @@ export function ProviderKycDossierView({
 
             {(categoria === "adegas" || categoria === "pizzas") && (
               <>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <label className="block space-y-1">
-                    <span className="text-xs font-bold text-zinc-300">CNPJ</span>
-                    <input
-                      type="text"
-                      value={cnpj}
-                      onChange={(e) => setCnpj(maskCNPJ(e.target.value))}
-                      className="w-full px-3.5 py-2.5 rounded-xl bg-[#09090B] border border-zinc-800 text-sm font-mono text-white outline-none"
-                    />
-                  </label>
-                  <label className="block space-y-1">
-                    <span className="text-xs font-bold text-zinc-300">Inscrição Estadual</span>
-                    <input
-                      type="text"
-                      value={inscricaoEstadual}
-                      onChange={(e) => setInscricaoEstadual(e.target.value)}
-                      className="w-full px-3.5 py-2.5 rounded-xl bg-[#09090B] border border-zinc-800 text-sm font-mono text-white outline-none"
-                    />
-                  </label>
-                </div>
+                {Boolean(
+                  dossier.categoria_dados?.cnpj ||
+                    dossier.categoria_dados?.cnpj_doc_url ||
+                    dossier.categoria_dados?.inscricao_estadual ||
+                    dossier.categoria_dados?.inscricao_estadual_doc_url ||
+                    dossier.categoria_dados?.alvara_funcionamento_url,
+                ) && (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <label className="block space-y-1">
+                      <span className="text-xs font-bold text-zinc-300">CNPJ</span>
+                      <input
+                        type="text"
+                        value={cnpj}
+                        onChange={(e) => setCnpj(maskCNPJ(e.target.value))}
+                        className="w-full px-3.5 py-2.5 rounded-xl bg-[#09090B] border border-zinc-800 text-sm font-mono text-white outline-none"
+                      />
+                    </label>
+                    <label className="block space-y-1">
+                      <span className="text-xs font-bold text-zinc-300">Inscrição Estadual</span>
+                      <input
+                        type="text"
+                        value={inscricaoEstadual}
+                        onChange={(e) => setInscricaoEstadual(e.target.value)}
+                        className="w-full px-3.5 py-2.5 rounded-xl bg-[#09090B] border border-zinc-800 text-sm font-mono text-white outline-none"
+                      />
+                    </label>
+                  </div>
+                )}
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                   <input
                     type="text"

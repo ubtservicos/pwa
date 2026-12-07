@@ -1,13 +1,22 @@
 import { useLocation } from "react-router-dom";
 import BottomNav from "@/components/app/BottomNav";
 import BottomNavLight from "@/components/prestador/BottomNavLight";
+import EstabelecimentoBottomNav from "@/components/estabelecimento/EstabelecimentoBottomNav";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { useAccessContext } from "@/hooks/useAccessContext";
 import {
   canBypassPreLaunchAppLock,
   isAppNavEligiblePath,
 } from "@/lib/preLaunchAccess";
-import { PRE_LAUNCH_MODE } from "@/lib/accessControl";
+import {
+  PRE_LAUNCH_MODE,
+  getActiveEstablishmentMembership,
+} from "@/lib/accessControl";
+
+function extractEstablishmentIdFromPath(path: string): string | null {
+  const match = path.match(/^\/app\/estabelecimento\/([^/]+)/i);
+  return match?.[1] || null;
+}
 
 const GlobalBottomNav = () => {
   const loc = useLocation();
@@ -20,8 +29,26 @@ const GlobalBottomNav = () => {
     return null;
   }
 
-  // Durante PRE_LAUNCH_MODE = true, renderiza EXCLUSIVAMENTE para autenticado na allowlist ou Super Admin
+  const estabIdFromPath = extractEstablishmentIdFromPath(path);
   const isAuthenticated = Boolean(accessCtx?.user_id || user?.uid);
+  const hasEstabMembership = Boolean(
+    estabIdFromPath && getActiveEstablishmentMembership(accessCtx, estabIdFromPath),
+  );
+
+  // Contexto dedicado de Estabelecimento (CNPJ) -> BottomNav exclusiva com Home / Gerenciar / Cardápio / Admin
+  if (estabIdFromPath) {
+    if (!isAuthenticated) return null;
+    const allowedForEstab =
+      hasEstabMembership ||
+      canBypassPreLaunchAppLock({
+        email: accessCtx?.email || user?.email,
+        isSuperAdmin: accessCtx?.global_role === "super_admin",
+      });
+    if (!allowedForEstab) return null;
+    return <EstabelecimentoBottomNav estabelecimentoId={estabIdFromPath} />;
+  }
+
+  // Durante PRE_LAUNCH_MODE = true, renderiza EXCLUSIVAMENTE para autenticado na allowlist ou Super Admin
   if (PRE_LAUNCH_MODE) {
     if (!isAuthenticated) return null;
     const allowed = canBypassPreLaunchAppLock({

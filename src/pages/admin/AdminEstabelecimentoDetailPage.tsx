@@ -5,9 +5,11 @@ import {
   ArrowLeft,
   BarChart3,
   Building2,
+  CreditCard,
   Eye,
   KeyRound,
   Loader2,
+  Lock,
   Mail,
   MapPin,
   Megaphone,
@@ -116,6 +118,8 @@ export default function AdminEstabelecimentoDetailPage({
     responsavel_legal_email: "",
     responsavel_legal_telefone: "",
     bairros_atendidos: [] as string[],
+    chave_pix: "",
+    titular_pix: "",
   });
 
   // Autocomplete de Bairros Atendidos (BAIRROS_UBATUBA)
@@ -159,6 +163,8 @@ export default function AdminEstabelecimentoDetailPage({
         ? maskPhone(row.responsavel_legal_telefone)
         : "",
       bairros_atendidos: Array.isArray(row.bairros_atendidos) ? row.bairros_atendidos : [],
+      chave_pix: row.chave_pix || "",
+      titular_pix: row.titular_pix || "",
     });
     setResetEmailTarget(row.email_comercial || row.responsavel_legal_email || "");
   }, []);
@@ -280,6 +286,8 @@ export default function AdminEstabelecimentoDetailPage({
         responsavel_legal_email: form.responsavel_legal_email.trim().toLowerCase() || null,
         responsavel_legal_telefone: form.responsavel_legal_telefone.trim() || null,
         bairros_atendidos: form.bairros_atendidos,
+        chave_pix: form.chave_pix.trim() || null,
+        titular_pix: form.titular_pix.trim() || null,
       };
       if (isGlobalAdmin) {
         patch.status = form.status;
@@ -418,21 +426,39 @@ export default function AdminEstabelecimentoDetailPage({
             <span>Voltar para Estabelecimentos</span>
           </button>
 
-          {!accessCtx?.is_cnpj &&
-            canBypassPreLaunchAppLock({
-              email: accessCtx?.email,
-              isSuperAdmin,
-            }) && (
+          <div className="flex items-center gap-2 flex-wrap">
+            {(Boolean(myMembership) ||
+              canBypassPreLaunchAppLock({
+                email: accessCtx?.email,
+                isSuperAdmin,
+              })) && (
               <button
                 type="button"
-                data-testid="estab-go-app-btn"
-                onClick={() => navigate("/app/prestador/home")}
-                className="h-9 px-3.5 rounded-xl bg-[#00E676]/12 hover:bg-[#00E676]/20 border border-[#00E676]/40 text-[#00E676] text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+                data-testid="estab-open-app-btn"
+                onClick={() => navigate(`/app/estabelecimento/${establishment.id}/home`)}
+                className="h-9 px-3.5 rounded-xl bg-[#00E676] hover:bg-[#00d36b] text-[#09090B] border-0 text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
               >
                 <Store className="w-3.5 h-3.5" />
-                <span>Ir para o App (Gerenciar)</span>
+                <span>Abrir App do Estabelecimento</span>
               </button>
             )}
+
+            {!accessCtx?.is_cnpj &&
+              canBypassPreLaunchAppLock({
+                email: accessCtx?.email,
+                isSuperAdmin,
+              }) && (
+                <button
+                  type="button"
+                  data-testid="estab-go-app-btn"
+                  onClick={() => navigate("/app/prestador/home")}
+                  className="h-9 px-3.5 rounded-xl bg-[#00E676]/12 hover:bg-[#00E676]/20 border border-[#00E676]/40 text-[#00E676] text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+                >
+                  <Store className="w-3.5 h-3.5" />
+                  <span>Ir para o App (Gerenciar)</span>
+                </button>
+              )}
+          </div>
         </div>
 
         <div className="rounded-2xl bg-[#121215] border border-zinc-800/90 p-5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
@@ -1099,6 +1125,126 @@ export default function AdminEstabelecimentoDetailPage({
               </div>
             </div>
           )}
+
+          {/* SEÇÃO "DADOS DE PAGAMENTO & RECEBIMENTO" — GESTOR EDITA; GERENTE APENAS VISUALIZA */}
+          <section
+            data-testid="estab-payment-section"
+            className="rounded-2xl bg-[#121215] border border-zinc-800/90 p-5 space-y-4"
+          >
+            <div className="flex items-center justify-between gap-2 flex-wrap">
+              <div className="flex items-center gap-2.5">
+                <div className="w-9 h-9 rounded-xl bg-[#00E676]/15 border border-[#00E676]/30 flex items-center justify-center text-[#00E676]">
+                  <CreditCard className="w-4 h-4" />
+                </div>
+                <div>
+                  <h2 className="font-display font-bold text-base text-white">
+                    Dados de Pagamento &amp; Recebimento
+                  </h2>
+                  <p className="text-xs text-zinc-400">
+                    Chave Pix e vínculo Mercado Pago do estabelecimento.
+                  </p>
+                </div>
+              </div>
+              {!canManageEstablishment && (
+                <span
+                  data-testid="estab-payment-readonly-badge"
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-amber-500/15 border border-amber-500/35 text-[11px] font-bold text-amber-300"
+                >
+                  <Lock className="w-3 h-3" />
+                  <span>Somente visualização · Exclusivo do Gestor</span>
+                </span>
+              )}
+            </div>
+
+            {canManageEstablishment ? (
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                <div className="space-y-1">
+                  <label className="text-[11px] font-bold uppercase text-zinc-400">
+                    Chave Pix do Estabelecimento
+                  </label>
+                  <input
+                    type="text"
+                    data-testid="estab-payment-chave-pix-input"
+                    value={form.chave_pix}
+                    onChange={(e) => setForm((p) => ({ ...p, chave_pix: e.target.value }))}
+                    placeholder="CNPJ, e-mail, telefone ou chave aleatória"
+                    className="w-full h-10 px-3 rounded-xl bg-[#09090B] border border-zinc-800 focus:border-[#00E676] text-xs text-white outline-none"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <label className="text-[11px] font-bold uppercase text-zinc-400">
+                    Titular da Chave Pix
+                  </label>
+                  <input
+                    type="text"
+                    data-testid="estab-payment-titular-pix-input"
+                    value={form.titular_pix}
+                    onChange={(e) => setForm((p) => ({ ...p, titular_pix: e.target.value }))}
+                    placeholder="Razão Social ou Nome Fantasia"
+                    className="w-full h-10 px-3 rounded-xl bg-[#09090B] border border-zinc-800 focus:border-[#00E676] text-xs text-white outline-none"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <label className="text-[11px] font-bold uppercase text-zinc-400">
+                    Conta Mercado Pago
+                  </label>
+                  <div className="h-10 px-3 rounded-xl bg-[#09090B] border border-zinc-800 flex items-center justify-between text-xs">
+                    <span className={establishment.mp_connected ? "text-[#00E676] font-bold" : "text-zinc-400"}>
+                      {establishment.mp_connected
+                        ? `Vinculada${establishment.mp_user_id ? ` · ${establishment.mp_user_id}` : ""}`
+                        : "Não vinculada"}
+                    </span>
+                  </div>
+                </div>
+                <div className="md:col-span-3 flex justify-end">
+                  <button
+                    type="button"
+                    data-testid="estab-payment-save-btn"
+                    disabled={saving}
+                    onClick={(e) => void handleSave(e as unknown as React.FormEvent)}
+                    className="h-9 px-4 rounded-xl bg-[#00E676] hover:bg-[#00d36b] text-[#09090B] font-extrabold text-xs inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                  >
+                    {saving ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Save className="w-3.5 h-3.5" />}
+                    <span>Salvar Dados de Pagamento</span>
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <div className="space-y-3">
+                <dl className="grid grid-cols-1 md:grid-cols-3 gap-4 text-xs">
+                  <div className="rounded-xl bg-[#09090B] border border-zinc-800 p-3">
+                    <dt className="text-[10px] uppercase text-zinc-500 font-bold">Chave Pix</dt>
+                    <dd className="text-zinc-100 font-mono mt-1">
+                      {establishment.chave_pix || "Não informada"}
+                    </dd>
+                  </div>
+                  <div className="rounded-xl bg-[#09090B] border border-zinc-800 p-3">
+                    <dt className="text-[10px] uppercase text-zinc-500 font-bold">Titular Pix</dt>
+                    <dd className="text-zinc-100 mt-1">
+                      {establishment.titular_pix || "—"}
+                    </dd>
+                  </div>
+                  <div className="rounded-xl bg-[#09090B] border border-zinc-800 p-3">
+                    <dt className="text-[10px] uppercase text-zinc-500 font-bold">Mercado Pago</dt>
+                    <dd className="text-zinc-100 mt-1">
+                      {establishment.mp_connected
+                        ? `Vinculada${establishment.mp_user_id ? ` · ${establishment.mp_user_id}` : ""}`
+                        : "Não vinculada"}
+                    </dd>
+                  </div>
+                </dl>
+                <p
+                  data-testid="estab-payment-gestor-lock-notice"
+                  className="text-[11px] text-amber-300/90 m-0 flex items-center gap-1.5"
+                >
+                  <Lock className="w-3.5 h-3.5 shrink-0" />
+                  <span>
+                    Alterações de Chave Pix, conta Mercado Pago e senha de acesso são exclusivas do Gestor do estabelecimento.
+                  </span>
+                </p>
+              </div>
+            )}
+          </section>
 
           {/* SEÇÃO "GESTÃO DE SENHA" — EXCLUSIVA DO GESTOR E SUPER ADMIN (NUNCA RENDERIZADA NO DOM PARA OUTROS CARGOS) */}
           {canManageEstablishment && (

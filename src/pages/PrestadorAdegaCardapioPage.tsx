@@ -25,7 +25,15 @@ import {
   type ResolvedAdegaProviderItem,
 } from "@/lib/adegasCatalog";
 
-export default function PrestadorAdegaCardapioPage() {
+export interface PrestadorAdegaCardapioPageProps {
+  overrideProviderUid?: string;
+  backPath?: string;
+}
+
+export default function PrestadorAdegaCardapioPage({
+  overrideProviderUid,
+  backPath = "/app/prestador/adegas/online",
+}: PrestadorAdegaCardapioPageProps = {}) {
   const navigate = useNavigate();
   const user = useCurrentUser();
 
@@ -55,12 +63,14 @@ export default function PrestadorAdegaCardapioPage() {
   const [effectiveProviderUid, setEffectiveProviderUid] = useState<string | null>(null);
 
   const loadMenu = useCallback(async () => {
-    if (!user?.uid) return;
+    const baseUid = overrideProviderUid || user?.uid;
+    if (!baseUid) return;
     setLoading(true);
     setErrorMsg(null);
     try {
-      const scope = await resolveOperationalProviderScope(user.uid, "adegas");
-      const targetUid = scope.providerUid || user.uid;
+      const targetUid = overrideProviderUid
+        ? overrideProviderUid
+        : (await resolveOperationalProviderScope(baseUid, "adegas")).providerUid || baseUid;
       setEffectiveProviderUid(targetUid);
 
       const [itemsRes, cfgRes] = await Promise.all([
@@ -307,7 +317,7 @@ export default function PrestadorAdegaCardapioPage() {
             <button
               type="button"
               aria-label="Voltar"
-              onClick={() => navigate("/app/prestador/adegas/online")}
+              onClick={() => navigate(backPath)}
               className="w-10 h-10 rounded-full bg-[#121215] border border-zinc-800 flex items-center justify-center text-white cursor-pointer"
             >
               <ArrowLeft size={18} />
