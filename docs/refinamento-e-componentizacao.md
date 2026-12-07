@@ -1434,3 +1434,20 @@ Na **Fase 3**, o motor financeiro e o webhook de liquidação consultarão `publ
   - Corrigido o bug crítico em `ProviderKycWizardModal.tsx` (`.rpc(...).catch(...)` lançando `TypeError` no builder thenable do `@supabase/supabase-js` v2 e abortando o carregamento da Etapa 3 de Adegas);
   - Conectados `useCanonicalUserPrefill` + `syncCanonicalProfile` em: `ProviderKycWizardModal` (todas as 10 categorias: Dados Pessoais, Docs KYC com banner verde + badge `Já cadastrado ✓`, Localização e Dados PJ), `CadastroForm`, `ConfigPerfilPage`, `DiaristaOnboardingPage`, `PrestadorArteCulturaEventosPage`, `AdegaCarrinhoPage`, `PizzaCarrinhoPage`, `DiaristaAgendarPage`, `AmbulanteCarrinhoPage` e `CocoPage`.
 - **Service Worker & Testes:** SW atualizado para `v32` (`ubt-v32-prod-20261207` / `/sw.js?v=20261207_v32`) e nova suíte `src/test/globalPrefillAdminNavAndFundadorRedirect.test.tsx`.
+
+
+
+---
+
+### v1.34.3 — Hotfix Focado em 4 Bugs: Restauração de `can_view_provider_category_kyc(text)`, Isolamento Estrito por Tipo de Documento (`kyc_docs_by_type`), Link Social Opcional em Arte & Cultura e Correção de `"Olá, Visitante"` / `"Meus Serviços Ativos"` em `PrestadorHome` (`v1.34.3-fix-kyc-dossier-rpc-doc-type-isolation-arte-link-and-prestador-home`)
+- **Banco de Dados (`20261207020000_fix_kyc_view_rpc_doc_type_map_and_visitante_name.sql` — HML & PROD):**
+  - Restaurada `public.can_view_provider_category_kyc(p_categoria text)` (`SECURITY DEFINER`, `STABLE`) liberando `public.is_admin()`, `fepasantander@gmail.com` e membros com permissão em `association_memberships`/`estabelecimento_memberships` para o dossiê KYC no Admin;
+  - Adicionada `public.profiles.kyc_docs_by_type jsonb NOT NULL DEFAULT '{}'::jsonb` + helper `_build_user_kyc_docs_by_type` com backfill segregado por origem real (`cnh` ≠ `rg` ≠ `passaporte` ≠ `rne`); atualizadas `get_my_canonical_prefill_data()` (`documents.by_type`) e `sync_my_canonical_profile_data(jsonb)`;
+  - Criado helper `_clean_non_placeholder_name` rejeitando `'Visitante'`/`'Usuário'` e saneados registros em `profiles` e `usuarios` em HML e PROD (`visitante_profiles = 0`, `visitante_usuarios = 0`); prova atômica com `ROLLBACK` aprovada em HML (`leftover_proof_users = 0`).
+- **Isolamento por Tipo de Documento & Arte & Cultura (`useCanonicalUserPrefill.ts`, `ProviderKycWizardModal.tsx`):**
+  - Botões de tipo de documento exibem micro-check `✓` exclusivamente para tipos com documento salvo; alternar de `CNH` para `RG`/`Passaporte`/`RNE` limpa previews, oculta badge `Já cadastrado ✓` e banner verde, e voltar para `CNH` restaura imediatamente;
+  - Em `arte_cultura` (Etapa 2), rótulo alterado para **`Link público de rede social ou portfólio (Opcional)`** e obrigatoriedade removida.
+- **Correção de `"Olá, Visitante"` e `"Meus Serviços Ativos"` (`useCurrentUser.ts`, `PrestadorHome.tsx`):**
+  - Removida chamada `.rpc(...).catch(...)` sobre o builder thenable PostgREST em `PrestadorHome.tsx` que abortava `Promise.all` deixando `Meus Serviços Ativos` vazio;
+  - `useCurrentUser.ts` e `PrestadorHome.tsx` filtram placeholders (`'Visitante'`), exibem o nome real (`Olá, Felipe 👋`) e listam todos os serviços aprovados e pendentes (`Em análise`) em `Meus Serviços Ativos` sem duplicar em `Mais Oportunidades`.
+- **Service Worker & Testes:** SW atualizado para `v33` (`ubt-v33-prod-20261207` / `/sw.js?v=20261207_v33`) e nova suíte `src/test/kycDossierDocTypeIsolationArteLinkAndPrestadorHome.test.tsx`.

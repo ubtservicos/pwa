@@ -268,7 +268,7 @@ describe("v1.31.0 — Lançamento Arte & Cultura (KYC Leve 3 Etapas sem MP, Even
 
     fireEvent.click(screen.getByTestId("kyc-wizard-next-btn"));
 
-    // Etapa 2: valida obrigatoriedade de prova social antifraude (link de rede social)
+    // Etapa 2: link social é opcional (v1.34.3) e pode ser preenchido ou deixado em branco
     expect(await screen.findByTestId("kyc-step-arte-troupe")).toBeTruthy();
     fireEvent.change(screen.getByTestId("kyc-arte-input-nome-entidade"), {
       target: { value: "Coletivo Fandango Caiçara" },
@@ -276,11 +276,6 @@ describe("v1.31.0 — Lançamento Arte & Cultura (KYC Leve 3 Etapas sem MP, Even
     fireEvent.change(screen.getByTestId("kyc-arte-input-descricao"), {
       target: { value: "Rodas de música e cultura tradicional caiçara em praças de Ubatuba." },
     });
-    // Sem link social -> deve bloquear
-    fireEvent.click(screen.getByTestId("kyc-wizard-next-btn"));
-    expect(screen.getByTestId("kyc-wizard-error").textContent).toContain("rede social");
-
-    // Com link social -> avança para Etapa 3
     fireEvent.change(screen.getByTestId("kyc-arte-input-social-link"), {
       target: { value: "@fandangocaicara" },
     });

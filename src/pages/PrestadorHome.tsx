@@ -20,6 +20,7 @@ import {
   AlertTriangle,
 } from "lucide-react";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
+import { cleanNonPlaceholderName } from "@/hooks/useCanonicalUserPrefill";
 import { supabase } from "@/lib/supabase";
 import { isVerticalEnabled, sortVerticalItems } from "@/config/verticalFlags";
 import { getStatusRules, STATUS_THEMES } from "@/lib/statusRules";
@@ -150,7 +151,17 @@ const PrestadorHome = () => {
     );
   }
 
-  const initials = user.name.split(" ").map((p) => p[0]).slice(0, 2).join("");
+  const resolvedDisplayName =
+    cleanNonPlaceholderName(user.name) ||
+    (user.email ? user.email.split("@")[0] : "");
+  const displayFirstName = resolvedDisplayName ? resolvedDisplayName.split(" ")[0] : "";
+  const initials = (resolvedDisplayName || "UB")
+    .split(" ")
+    .filter(Boolean)
+    .map((p) => p[0])
+    .slice(0, 2)
+    .join("")
+    .toUpperCase();
 
 
   // States for toggling services on the home page
@@ -185,6 +196,10 @@ const PrestadorHome = () => {
     arteCultura: false,
     loaded: false,
   });
+  const [motoDbStatus, setMotoDbStatus] = useState<string | null>(null);
+  const [carroDbStatus, setCarroDbStatus] = useState<string | null>(null);
+  const [ambDbStatus, setAmbDbStatus] = useState<string | null>(null);
+  const [diaDbStatus, setDiaDbStatus] = useState<string | null>(null);
   const [adegaKycStatus, setAdegaKycStatus] = useState<string | null>(null);
   const [pizzaKycStatus, setPizzaKycStatus] = useState<string | null>(null);
   const [arteCulturaKycStatus, setArteCulturaKycStatus] = useState<string | null>(null);
@@ -192,19 +207,19 @@ const PrestadorHome = () => {
   const [pizzaProviderUid, setPizzaProviderUid] = useState<string | null>(null);
 
   const hasMototaxi = !!registeredServices.mototaxi;
-  const isMototaxiPending = user.kycStatus === "pending";
+  const isMototaxiPending = (motoDbStatus || user.kycStatus) === "pending";
   const carrosEnabled = isVerticalEnabled("carros");
   const hasCarro = carrosEnabled && !!registeredServices.carro;
-  const isCarroPending = user.carroKycStatus === "pending";
+  const isCarroPending = (carroDbStatus || user.carroKycStatus) === "pending";
   const ambulantesEnabled = isVerticalEnabled("ambulantes");
   const diaristasEnabled = isVerticalEnabled("diaristas");
   const adegasEnabled = isVerticalEnabled("adegas");
   const pizzasEnabled = isVerticalEnabled("pizzas");
   const arteCulturaEnabled = isVerticalEnabled("arte_cultura");
   const hasAmbulante = ambulantesEnabled && !!registeredServices.ambulante;
-  const isAmbulantePending = user.ambulanteKycStatus === "pending";
+  const isAmbulantePending = (ambDbStatus || user.ambulanteKycStatus) === "pending";
   const hasDiarista = diaristasEnabled && !!registeredServices.diarista;
-  const isDiaristaPending = user.diaristaKycStatus === "pending";
+  const isDiaristaPending = (diaDbStatus || user.diaristaKycStatus) === "pending";
   const hasAdega = adegasEnabled && !!registeredServices.adega;
   const isAdegaPending = adegaKycStatus === "pending";
   const hasPizza = pizzasEnabled && !!registeredServices.pizza;
@@ -255,13 +270,21 @@ const PrestadorHome = () => {
           supabase.from("prestador_pizza").select("user_id, kyc_status, online").eq("user_id", user.uid).maybeSingle(),
           supabase.from("arte_cultura_organizacoes").select("user_id, kyc_status").eq("user_id", user.uid).maybeSingle(),
           typeof (supabase as any).rpc === "function"
-            ? (supabase as any)
-                .rpc("get_my_operational_establishment_provider", { p_categoria: "adegas" })
+            ? Promise.resolve()
+                .then(() =>
+                  (supabase as any).rpc("get_my_operational_establishment_provider", {
+                    p_categoria: "adegas",
+                  }),
+                )
                 .catch(() => ({ data: null }))
             : Promise.resolve({ data: null }),
           typeof (supabase as any).rpc === "function"
-            ? (supabase as any)
-                .rpc("get_my_operational_establishment_provider", { p_categoria: "pizzas" })
+            ? Promise.resolve()
+                .then(() =>
+                  (supabase as any).rpc("get_my_operational_establishment_provider", {
+                    p_categoria: "pizzas",
+                  }),
+                )
                 .catch(() => ({ data: null }))
             : Promise.resolve({ data: null }),
         ]);
@@ -294,13 +317,54 @@ const PrestadorHome = () => {
         setAdegaProviderUid(resolvedAdegaUid);
         setPizzaProviderUid(resolvedPizzaUid);
 
-        const hasMoto = !!motoPerfil || !!motoData || user.role === "mototaxista" || user.role === "mototaxi" || user.kycStatus === "approved" || localStorage.getItem(`moto_session_${user.uid}`) === "1";
-        const hasCar = Boolean(carroPerfil?.kyc_status === "approved" || carroData || user.carroKycStatus === "approved");
-        const hasAmb = Boolean(ambPerfil?.kyc_status === "approved" || user.ambulanteKycStatus === "approved");
-        const hasDia = Boolean(diaData?.kyc_status === "approved" || user.diaristaKycStatus === "approved");
-        const hasAdg = Boolean(adegaPerfil?.kyc_status === "approved" || adegaEstab);
-        const hasPiz = Boolean(pizzaPerfil?.kyc_status === "approved" || pizzaEstab);
-        const hasArte = Boolean(artePerfil?.kyc_status === "approved");
+        const hasMoto = Boolean(
+          motoPerfil?.kyc_status === "approved" ||
+            motoPerfil?.kyc_status === "pending" ||
+            motoPerfil ||
+            motoData ||
+            user.role === "mototaxista" ||
+            user.role === "mototaxi" ||
+            user.kycStatus === "approved" ||
+            user.kycStatus === "pending" ||
+            localStorage.getItem(`moto_session_${user.uid}`) === "1",
+        );
+        const hasCar = Boolean(
+          carroPerfil?.kyc_status === "approved" ||
+            carroPerfil?.kyc_status === "pending" ||
+            carroData ||
+            user.carroKycStatus === "approved" ||
+            user.carroKycStatus === "pending",
+        );
+        const hasAmb = Boolean(
+          ambPerfil?.kyc_status === "approved" ||
+            ambPerfil?.kyc_status === "pending" ||
+            user.ambulanteKycStatus === "approved" ||
+            user.ambulanteKycStatus === "pending",
+        );
+        const hasDia = Boolean(
+          diaData?.kyc_status === "approved" ||
+            diaData?.kyc_status === "pending" ||
+            user.diaristaKycStatus === "approved" ||
+            user.diaristaKycStatus === "pending",
+        );
+        const hasAdg = Boolean(
+          adegaPerfil?.kyc_status === "approved" ||
+            adegaPerfil?.kyc_status === "pending" ||
+            adegaEstab,
+        );
+        const hasPiz = Boolean(
+          pizzaPerfil?.kyc_status === "approved" ||
+            pizzaPerfil?.kyc_status === "pending" ||
+            pizzaEstab,
+        );
+        const hasArte = Boolean(
+          artePerfil?.kyc_status === "approved" ||
+            artePerfil?.kyc_status === "pending",
+        );
+        setMotoDbStatus(motoPerfil?.kyc_status ?? null);
+        setCarroDbStatus(carroPerfil?.kyc_status ?? null);
+        setAmbDbStatus(ambPerfil?.kyc_status ?? null);
+        setDiaDbStatus(diaData?.kyc_status ?? null);
         setAdegaKycStatus(adegaPerfil?.kyc_status ?? null);
         setPizzaKycStatus(pizzaPerfil?.kyc_status ?? null);
         setArteCulturaKycStatus(artePerfil?.kyc_status ?? null);
@@ -610,8 +674,12 @@ const PrestadorHome = () => {
       {/* Header */}
       <header className="flex items-start justify-between">
         <div>
-          <h1 className="font-display text-[22px] font-bold" style={{ color: theme.text }}>
-            Olá, {user.name.split(" ")[0]} 👋
+          <h1
+            data-testid="prestador-home-greeting"
+            className="font-display text-[22px] font-bold"
+            style={{ color: theme.text }}
+          >
+            {displayFirstName ? `Olá, ${displayFirstName} 👋` : "Olá 👋"}
           </h1>
           <p className="mt-1 font-sans text-[14px]" style={{ color: theme.subtle }}>
             Pronto para ganhar dinheiro hoje?
@@ -706,36 +774,43 @@ const PrestadorHome = () => {
               hasAdega && {
                 key: "adega",
                 label: "Adegas",
-                subtitle: "Bebidas, entrega e retirada",
+                subtitle: isAdegaPending ? "Cadastro em análise KYC" : "Bebidas, entrega e retirada",
                 Icon: Wine,
                 to: "/app/prestador/adegas/online",
-                cardapioTo: "/app/prestador/adegas/cardapio",
+                cardapioTo: isAdegaPending ? undefined : "/app/prestador/adegas/cardapio",
                 available: true,
+                pending: isAdegaPending,
+                hideToggle: isAdegaPending,
               },
               hasAmbulante && {
                 key: "ambulante",
                 label: "Ambulantes",
-                subtitle: "Vendas de produtos",
+                subtitle: isAmbulantePending ? "Cadastro em análise KYC" : "Vendas de produtos",
                 Icon: ShoppingBag,
                 to: "/app/prestador/ambulantes/online",
                 available: true,
+                pending: isAmbulantePending,
+                hideToggle: isAmbulantePending,
               },
               hasArteCultura && {
                 key: "arte_cultura",
                 label: "Arte & Cultura",
-                subtitle: "Gerenciar meus eventos culturais",
+                subtitle: isArteCulturaPending ? "Cadastro em análise" : "Gerenciar meus eventos culturais",
                 Icon: Palette,
                 to: "/app/prestador/arte-cultura/eventos",
                 available: true,
+                pending: isArteCulturaPending,
                 hideToggle: true,
               },
               hasCarro && {
                 key: "carro",
                 label: "Carros",
-                subtitle: "Corridas e Entregas de Carro",
+                subtitle: isCarroPending ? "Cadastro em análise KYC" : "Corridas e Entregas de Carro",
                 Icon: Car,
                 to: "/app/prestador/carros/online",
                 available: true,
+                pending: isCarroPending,
+                hideToggle: isCarroPending,
               },
               isVerticalEnabled("coco_cia") && registeredServices.coco && {
                 key: "coco",
@@ -748,27 +823,33 @@ const PrestadorHome = () => {
               hasDiarista && {
                 key: "diarista",
                 label: "Diaristas",
-                subtitle: "Limpeza e Faxina",
+                subtitle: isDiaristaPending ? "Cadastro em análise KYC" : "Limpeza e Faxina",
                 Icon: Sparkles,
                 to: "/app/prestador/diaristas/agenda",
                 available: true,
+                pending: isDiaristaPending,
+                hideToggle: isDiaristaPending,
               },
               registeredServices.mototaxi && {
                 key: "mototaxi",
                 label: "Mototaxi",
-                subtitle: "Corridas e Entregas",
+                subtitle: isMototaxiPending ? "Cadastro em análise KYC" : "Corridas e Entregas",
                 Icon: Bike,
                 to: "/app/prestador/mototaxi/online",
                 available: true,
+                pending: isMototaxiPending,
+                hideToggle: isMototaxiPending,
               },
               hasPizza && {
                 key: "pizza",
                 label: "Pizzas",
-                subtitle: "Pizzaria, entrega e retirada",
+                subtitle: isPizzaPending ? "Cadastro em análise KYC" : "Pizzaria, entrega e retirada",
                 Icon: Pizza,
                 to: "/app/prestador/pizzas/online",
-                cardapioTo: "/app/prestador/pizzas/cardapio",
+                cardapioTo: isPizzaPending ? undefined : "/app/prestador/pizzas/cardapio",
                 available: true,
+                pending: isPizzaPending,
+                hideToggle: isPizzaPending,
               },
             ].filter(Boolean) as Array<{
               key: string;
@@ -778,9 +859,10 @@ const PrestadorHome = () => {
               to: string;
               cardapioTo?: string;
               available: boolean;
+              pending?: boolean;
               hideToggle?: boolean;
             }>,
-          ).map(({ key, label, subtitle, Icon, to, cardapioTo, hideToggle }) => (
+          ).map(({ key, label, subtitle, Icon, to, cardapioTo, pending, hideToggle }) => (
             <div
               key={key}
               data-testid={`prestador-active-card-${key}`}
@@ -792,7 +874,17 @@ const PrestadorHome = () => {
                   <Icon size={24} color="#0DB87E" />
                 </div>
                 <div className="ml-4 flex-1 cursor-pointer" onClick={() => handleServiceNavigate(to)}>
-                  <h3 className="font-display text-[16px] font-bold" style={{ color: theme.text }}>{label}</h3>
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <h3 className="font-display text-[16px] font-bold" style={{ color: theme.text }}>{label}</h3>
+                    {pending && (
+                      <span
+                        data-testid={`prestador-active-pending-badge-${key}`}
+                        className="px-2 py-0.5 rounded-full bg-amber-500/15 border border-amber-500/40 text-[10px] font-bold text-amber-300"
+                      >
+                        Em análise
+                      </span>
+                    )}
+                  </div>
                   <p className="font-sans text-[13px]" style={{ color: theme.subtle, marginTop: 2 }}>{subtitle}</p>
                 </div>
                 {hideToggle ? (

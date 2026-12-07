@@ -13,6 +13,16 @@ export interface CanonicalPersonalData {
   tipo_chave_pix: string;
 }
 
+export type CanonicalDocTypeKey = "rg" | "cnh" | "passaporte" | "rne";
+
+export interface CanonicalDocBucket {
+  frente_url: string;
+  verso_url: string;
+  selfie_url: string;
+}
+
+export type CanonicalDocsByTypeMap = Partial<Record<CanonicalDocTypeKey, CanonicalDocBucket>>;
+
 export interface CanonicalDocumentsData {
   doc_tipo: string;
   doc_frente_url: string;
@@ -23,6 +33,7 @@ export interface CanonicalDocumentsData {
   cnh_selfie_url: string;
   cnh_numero: string;
   ear_cnh: boolean;
+  by_type: CanonicalDocsByTypeMap;
 }
 
 export interface CanonicalAddressData {
@@ -91,6 +102,37 @@ function cleanStr(val: unknown): string {
   return typeof val === "string" ? val.trim() : "";
 }
 
+const PLACEHOLDER_NAMES = new Set([
+  "visitante",
+  "usuario",
+  "usuário",
+  "usuario ubt",
+  "usuário ubt",
+]);
+
+export function cleanNonPlaceholderName(val: unknown): string {
+  const s = cleanStr(val);
+  if (!s || PLACEHOLDER_NAMES.has(s.toLowerCase())) return "";
+  return s;
+}
+
+function normalizeDocByTypeMap(rawByType: unknown): CanonicalDocsByTypeMap {
+  const out: CanonicalDocsByTypeMap = {};
+  if (!rawByType || typeof rawByType !== "object") return out;
+  const obj = rawByType as Record<string, any>;
+  for (const key of ["rg", "cnh", "passaporte", "rne"] as const) {
+    const entry = obj[key];
+    if (!entry || typeof entry !== "object") continue;
+    const frente_url = cleanStr(entry.frente_url);
+    const verso_url = cleanStr(entry.verso_url);
+    const selfie_url = cleanStr(entry.selfie_url);
+    if (frente_url || verso_url || selfie_url) {
+      out[key] = { frente_url, verso_url, selfie_url };
+    }
+  }
+  return out;
+}
+
 function cleanIsoDate(val: unknown): string {
   const s = cleanStr(val);
   if (/^\d{4}-\d{2}-\d{2}/.test(s)) return s.slice(0, 10);
@@ -118,7 +160,7 @@ export function createEmptyCanonicalPrefill(fallback?: {
     user_id: fallback?.uid || null,
     gender_locked_by_kyc: false,
     personal: {
-      nome_completo: cleanStr(fallback?.name),
+      nome_completo: cleanNonPlaceholderName(fallback?.name),
       cpf: "",
       data_nascimento: "",
       email: cleanStr(fallback?.email),
@@ -137,6 +179,7 @@ export function createEmptyCanonicalPrefill(fallback?: {
       cnh_selfie_url: "",
       cnh_numero: "",
       ear_cnh: false,
+      by_type: {},
     },
     address: {
       cep: "",
@@ -197,16 +240,45 @@ function normalizeRpcPayload(
   const address = (raw.address && typeof raw.address === "object" ? raw.address : {}) as Record<string, any>;
   const business = (raw.business && typeof raw.business === "object" ? raw.business : {}) as Record<string, any>;
 
-  const cnhFrente = cleanStr(documents.cnh_frente_url);
-  const cnhVerso = cleanStr(documents.cnh_verso_url);
-  const cnhSelfie = cleanStr(documents.cnh_selfie_url);
+  const byType = normalizeDocByTypeMap(documents.by_type);
+  const cnhFrente = cleanStr(documents.cnh_frente_url) || byType.cnh?.frente_url || "";
+  const cnhVerso = cleanStr(documents.cnh_verso_url) || byType.cnh?.verso_url || "";
+  const cnhSelfie = cleanStr(documents.cnh_selfie_url) || byType.cnh?.selfie_url || "";
+
+  if ((cnhFrente || cnhVerso || cnhSelfie) && !byType.cnh) {
+    byType.cnh = { frente_url: cnhFrente, verso_url: cnhVerso, selfie_url: cnhSelfie };
+  }
+
+  const rawDocTipo = cleanStr(documents.doc_tipo).toLowerCase();
+  const validDocTipo = (["rg", "cnh", "passaporte", "rne"].includes(rawDocTipo)
+    ? rawDocTipo
+    : "") as CanonicalDocTypeKey | "";
+
+  if (validDocTipo && !byType[validDocTipo]) {
+    const f = cleanStr(documents.doc_frente_url);
+    const v = cleanStr(documents.doc_verso_url);
+    const s = cleanStr(documents.selfie_doc_url);
+    if ((f || v || s) && !(validDocTipo !== "cnh" && cnhFrente && f === cnhFrente)) {
+      byType[validDocTipo] = { frente_url: f, verso_url: v, selfie_url: s };
+    }
+  }
+
+  const primaryDocTipo: CanonicalDocTypeKey | "" =
+    (validDocTipo && byType[validDocTipo] ? validDocTipo : "") ||
+    (byType.cnh ? "cnh" : "") ||
+    (byType.rg ? "rg" : "") ||
+    (byType.passaporte ? "passaporte" : "") ||
+    (byType.rne ? "rne" : "") ||
+    validDocTipo;
+
+  const primaryBucket = primaryDocTipo ? byType[primaryDocTipo] : undefined;
 
   return {
     authenticated: raw.authenticated !== false && Boolean(raw.user_id || fallback?.uid || fallback?.email),
     user_id: cleanStr(raw.user_id) || fallback?.uid || null,
     gender_locked_by_kyc: Boolean(raw.gender_locked_by_kyc),
     personal: {
-      nome_completo: cleanStr(personal.nome_completo) || base.personal.nome_completo,
+      nome_completo: cleanNonPlaceholderName(personal.nome_completo) || base.personal.nome_completo,
       cpf: cleanStr(personal.cpf),
       data_nascimento: cleanIsoDate(personal.data_nascimento),
       email: cleanStr(personal.email) || base.personal.email,
@@ -216,15 +288,16 @@ function normalizeRpcPayload(
       tipo_chave_pix: cleanStr(personal.tipo_chave_pix),
     },
     documents: {
-      doc_tipo: cleanStr(documents.doc_tipo) || (cnhFrente ? "cnh" : ""),
-      doc_frente_url: cleanStr(documents.doc_frente_url) || cnhFrente,
-      doc_verso_url: cleanStr(documents.doc_verso_url) || cnhVerso,
-      selfie_doc_url: cleanStr(documents.selfie_doc_url) || cnhSelfie,
+      doc_tipo: primaryDocTipo,
+      doc_frente_url: primaryBucket?.frente_url || "",
+      doc_verso_url: primaryBucket?.verso_url || "",
+      selfie_doc_url: primaryBucket?.selfie_url || "",
       cnh_frente_url: cnhFrente,
       cnh_verso_url: cnhVerso,
       cnh_selfie_url: cnhSelfie,
       cnh_numero: cleanStr(documents.cnh_numero),
       ear_cnh: Boolean(documents.ear_cnh),
+      by_type: byType,
     },
     address: {
       cep: cleanStr(address.cep),
@@ -340,7 +413,7 @@ export async function fetchCanonicalUserPrefill(
         (supabase as any)
           .from("profiles")
           .select(
-            "name, cpf, email, phone, data_nascimento, genero, cep, rua, numero, complemento, bairro, bairro_moradia, cidade, estado, doc_tipo, doc_frente_url, doc_verso_url, selfie_doc_url, cnh_frente_url, cnh_verso_url, cnh_selfie_url",
+            "name, cpf, email, phone, data_nascimento, genero, cep, rua, numero, complemento, bairro, bairro_moradia, cidade, estado, doc_tipo, doc_frente_url, doc_verso_url, selfie_doc_url, cnh_frente_url, cnh_verso_url, cnh_selfie_url, kyc_docs_by_type",
           )
           .eq("id", uid)
           .maybeSingle(),
@@ -357,7 +430,7 @@ export async function fetchCanonicalUserPrefill(
       ]);
 
       const p = (profRes?.data || {}) as Record<string, any>;
-      result.personal.nome_completo = cleanStr(p.name) || result.personal.nome_completo;
+      result.personal.nome_completo = cleanNonPlaceholderName(p.name) || result.personal.nome_completo;
       result.personal.cpf = cleanStr(p.cpf) || result.personal.cpf;
       result.personal.email = cleanStr(p.email) || result.personal.email;
       result.personal.telefone = cleanStr(p.phone) || result.personal.telefone;
@@ -371,13 +444,37 @@ export async function fetchCanonicalUserPrefill(
       result.address.cidade = cleanStr(p.cidade);
       result.address.estado = cleanStr(p.estado);
 
-      result.documents.cnh_frente_url = cleanStr(p.cnh_frente_url);
-      result.documents.cnh_verso_url = cleanStr(p.cnh_verso_url);
-      result.documents.cnh_selfie_url = cleanStr(p.cnh_selfie_url);
-      result.documents.doc_frente_url = cleanStr(p.doc_frente_url) || result.documents.cnh_frente_url;
-      result.documents.doc_verso_url = cleanStr(p.doc_verso_url) || result.documents.cnh_verso_url;
-      result.documents.selfie_doc_url = cleanStr(p.selfie_doc_url) || result.documents.cnh_selfie_url;
-      result.documents.doc_tipo = cleanStr(p.doc_tipo) || (result.documents.cnh_frente_url ? "cnh" : "");
+      const fallbackByType = normalizeDocByTypeMap(p.kyc_docs_by_type);
+      result.documents.cnh_frente_url = cleanStr(p.cnh_frente_url) || fallbackByType.cnh?.frente_url || "";
+      result.documents.cnh_verso_url = cleanStr(p.cnh_verso_url) || fallbackByType.cnh?.verso_url || "";
+      result.documents.cnh_selfie_url = cleanStr(p.cnh_selfie_url) || fallbackByType.cnh?.selfie_url || "";
+      if ((result.documents.cnh_frente_url || result.documents.cnh_verso_url || result.documents.cnh_selfie_url) && !fallbackByType.cnh) {
+        fallbackByType.cnh = {
+          frente_url: result.documents.cnh_frente_url,
+          verso_url: result.documents.cnh_verso_url,
+          selfie_url: result.documents.cnh_selfie_url,
+        };
+      }
+      const pDocTipo = cleanStr(p.doc_tipo).toLowerCase() as CanonicalDocTypeKey | "";
+      if (["rg", "cnh", "passaporte", "rne"].includes(pDocTipo) && pDocTipo && !fallbackByType[pDocTipo]) {
+        const pf = cleanStr(p.doc_frente_url);
+        const pv = cleanStr(p.doc_verso_url);
+        const ps = cleanStr(p.selfie_doc_url);
+        if ((pf || pv || ps) && !(pDocTipo !== "cnh" && result.documents.cnh_frente_url && pf === result.documents.cnh_frente_url)) {
+          fallbackByType[pDocTipo] = { frente_url: pf, verso_url: pv, selfie_url: ps };
+        }
+      }
+      result.documents.by_type = fallbackByType;
+      const primaryKey =
+        (pDocTipo && fallbackByType[pDocTipo] ? pDocTipo : "") ||
+        (fallbackByType.cnh ? "cnh" : "") ||
+        (fallbackByType.rg ? "rg" : "") ||
+        (fallbackByType.passaporte ? "passaporte" : "") ||
+        (fallbackByType.rne ? "rne" : "");
+      result.documents.doc_tipo = primaryKey;
+      result.documents.doc_frente_url = primaryKey ? fallbackByType[primaryKey]?.frente_url || "" : "";
+      result.documents.doc_verso_url = primaryKey ? fallbackByType[primaryKey]?.verso_url || "" : "";
+      result.documents.selfie_doc_url = primaryKey ? fallbackByType[primaryKey]?.selfie_url || "" : "";
 
       result.gender_locked_by_kyc =
         String((motoRes?.data as any)?.kyc_status || "") === "approved" ||
@@ -396,14 +493,32 @@ export async function fetchCanonicalUserPrefill(
         result.documents.cnh_frente_url = result.documents.cnh_frente_url || cleanStr(d.cnh_frente_url);
         result.documents.cnh_verso_url = result.documents.cnh_verso_url || cleanStr(d.cnh_verso_url);
         result.documents.cnh_selfie_url = result.documents.cnh_selfie_url || cleanStr(d.cnh_selfie_url);
-        result.documents.doc_frente_url =
-          result.documents.doc_frente_url || cleanStr(d.doc_frente_url) || result.documents.cnh_frente_url;
-        result.documents.doc_verso_url =
-          result.documents.doc_verso_url || cleanStr(d.doc_verso_url) || result.documents.cnh_verso_url;
-        result.documents.selfie_doc_url =
-          result.documents.selfie_doc_url || cleanStr(d.selfie_doc_url) || result.documents.cnh_selfie_url;
-        result.documents.doc_tipo =
-          result.documents.doc_tipo || cleanStr(d.doc_tipo) || (result.documents.cnh_frente_url ? "cnh" : "");
+        if ((result.documents.cnh_frente_url || result.documents.cnh_verso_url || result.documents.cnh_selfie_url) && !result.documents.by_type.cnh) {
+          result.documents.by_type.cnh = {
+            frente_url: result.documents.cnh_frente_url,
+            verso_url: result.documents.cnh_verso_url,
+            selfie_url: result.documents.cnh_selfie_url,
+          };
+        }
+        const legacyType = (cleanStr(d.doc_tipo).toLowerCase() || (result.documents.cnh_frente_url ? "cnh" : "")) as CanonicalDocTypeKey | "";
+        if (["rg", "cnh", "passaporte", "rne"].includes(legacyType) && legacyType && !result.documents.by_type[legacyType]) {
+          const lf = cleanStr(d.doc_frente_url);
+          const lv = cleanStr(d.doc_verso_url);
+          const ls = cleanStr(d.selfie_doc_url);
+          if ((lf || lv || ls) && !(legacyType !== "cnh" && result.documents.cnh_frente_url && lf === result.documents.cnh_frente_url)) {
+            result.documents.by_type[legacyType] = { frente_url: lf, verso_url: lv, selfie_url: ls };
+          }
+        }
+        const chosen =
+          (result.documents.doc_tipo as CanonicalDocTypeKey | "") ||
+          (legacyType && result.documents.by_type[legacyType] ? legacyType : "") ||
+          (result.documents.by_type.cnh ? "cnh" : "");
+        if (chosen && result.documents.by_type[chosen]) {
+          result.documents.doc_tipo = chosen;
+          result.documents.doc_frente_url = result.documents.by_type[chosen]!.frente_url;
+          result.documents.doc_verso_url = result.documents.by_type[chosen]!.verso_url;
+          result.documents.selfie_doc_url = result.documents.by_type[chosen]!.selfie_url;
+        }
       }
     }
   } catch {
@@ -426,6 +541,7 @@ export async function syncCanonicalProfile(
     if (typeof value === "string") {
       const trimmed = value.trim();
       if (!trimmed) continue;
+      if (key === "nome_completo" && !cleanNonPlaceholderName(trimmed)) continue;
       cleaned[key] = trimmed;
     } else {
       cleaned[key] = value;

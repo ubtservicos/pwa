@@ -21,8 +21,10 @@ import { supabase } from "@/lib/supabase";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { useKycVault } from "@/hooks/useKycVault";
 import {
+  cleanNonPlaceholderName,
   fetchCanonicalUserPrefill,
   syncCanonicalProfile,
+  type CanonicalDocsByTypeMap,
 } from "@/hooks/useCanonicalUserPrefill";
 import { isValidCPF, maskCNPJ, maskCPF } from "@/utils/masks";
 import {
@@ -290,8 +292,8 @@ export function ProviderKycWizardModal({
   );
   const [mpConnected, setMpConnected] = useState(false);
 
-  // Passo 3 — Dados Pessoais (public.profiles + prefill canônico imediato)
-  const [fullName, setFullName] = useState(() => user?.name || "");
+  // Passo 3 — Dados Pessoais (public.profiles + prefill canônico imediato; nunca usa 'Visitante')
+  const [fullName, setFullName] = useState(() => cleanNonPlaceholderName(user?.name));
   const [cpf, setCpf] = useState("");
   const [email, setEmail] = useState(() => user?.email || "");
   const [dataNascimento, setDataNascimento] = useState("");
@@ -359,7 +361,9 @@ export function ProviderKycWizardModal({
   const [arteTitularPix, setArteTitularPix] = useState("");
   const [arteDeclaracaoAceita, setArteDeclaracaoAceita] = useState(false);
 
-  // Rastreia documentos pessoais reaproveitados automaticamente do perfil/outras categorias
+  // Rastreia documentos pessoais estritamente isolados por tipo (CNH ≠ RG ≠ Passaporte ≠ RNE)
+  const [savedDocsByType, setSavedDocsByType] = useState<CanonicalDocsByTypeMap>({});
+  const [draftDocsByType, setDraftDocsByType] = useState<CanonicalDocsByTypeMap>({});
   const [reusedPersonalDocs, setReusedPersonalDocs] = useState({
     docFrente: false,
     docVerso: false,
@@ -368,6 +372,51 @@ export function ProviderKycWizardModal({
     cnhVerso: false,
     cnhSelfie: false,
   });
+
+  const hasSavedDocsForType = useCallback(
+    (tipo: DocTipoKey): boolean => {
+      const b = savedDocsByType[tipo];
+      return Boolean(b?.frente_url && b?.verso_url && b?.selfie_url);
+    },
+    [savedDocsByType],
+  );
+
+  const handleSelectDocTipo = useCallback(
+    (nextType: DocTipoKey) => {
+      if (nextType === docTipo) return;
+
+      // Salva rascunho atual do tipo anterior (caso usuário tenha enviado arquivos nesta sessão)
+      const nextDrafts: CanonicalDocsByTypeMap = { ...draftDocsByType };
+      if (docFrenteUrl || docVersoUrl || selfieDocUrl) {
+        nextDrafts[docTipo] = {
+          frente_url: docFrenteUrl,
+          verso_url: docVersoUrl,
+          selfie_url: selfieDocUrl,
+        };
+      }
+      setDraftDocsByType(nextDrafts);
+      setDocTipo(nextType);
+
+      // Carrega EXCLUSIVAMENTE os arquivos do tipo selecionado (rascunho da sessão ou salvo no perfil)
+      const savedBucket = savedDocsByType[nextType];
+      const draftBucket = nextDrafts[nextType];
+      const targetFrente = draftBucket?.frente_url || savedBucket?.frente_url || "";
+      const targetVerso = draftBucket?.verso_url || savedBucket?.verso_url || "";
+      const targetSelfie = draftBucket?.selfie_url || savedBucket?.selfie_url || "";
+
+      setDocFrenteUrl(targetFrente);
+      setDocVersoUrl(targetVerso);
+      setSelfieDocUrl(targetSelfie);
+
+      setReusedPersonalDocs((prev) => ({
+        ...prev,
+        docFrente: Boolean(savedBucket?.frente_url && targetFrente === savedBucket.frente_url),
+        docVerso: Boolean(savedBucket?.verso_url && targetVerso === savedBucket.verso_url),
+        selfieDoc: Boolean(savedBucket?.selfie_url && targetSelfie === savedBucket.selfie_url),
+      }));
+    },
+    [docTipo, docFrenteUrl, docVersoUrl, selfieDocUrl, draftDocsByType, savedDocsByType],
+  );
 
   useEffect(() => {
     if (!isOpen) return;
@@ -383,15 +432,16 @@ export function ProviderKycWizardModal({
     if (!isOpen) return;
     let cancelled = false;
 
-    // Garante e-mail e nome já no primeiro tick antes mesmo da RPC concluir
+    // Garante e-mail e nome real já no primeiro tick antes mesmo da RPC concluir (nunca 'Visitante')
     if (user?.email) setEmail((prev) => prev || user.email);
-    if (user?.name) setFullName((prev) => prev || user.name);
+    const cleanUserName = cleanNonPlaceholderName(user?.name);
+    if (cleanUserName) setFullName((prev) => cleanNonPlaceholderName(prev) || cleanUserName);
 
     const loadCanonicalPrefill = async () => {
       try {
         const prefill = await fetchCanonicalUserPrefill({
           uid: user?.uid,
-          name: user?.name,
+          name: cleanUserName,
           email: user?.email,
           phone: user?.phone,
         });
@@ -399,8 +449,9 @@ export function ProviderKycWizardModal({
         if (cancelled) return;
 
         // 1. Dados Pessoais
-        if (prefill.personal.nome_completo) {
-          setFullName((prev) => prev || prefill.personal.nome_completo);
+        const cleanCanonicalName = cleanNonPlaceholderName(prefill.personal.nome_completo);
+        if (cleanCanonicalName) {
+          setFullName((prev) => cleanNonPlaceholderName(prev) || cleanCanonicalName);
         }
         if (prefill.personal.cpf) {
           setCpf((prev) => prev || maskCPF(prefill.personal.cpf));
@@ -416,28 +467,50 @@ export function ProviderKycWizardModal({
         }
         setGenderLockedByKyc(Boolean(prefill.gender_locked_by_kyc));
 
-        // 2. Documentos Pessoais (CNH / RG / Passaporte / RNE)
+        // 2. Documentos Pessoais estritamente segregados por tipo (CNH ≠ RG ≠ Passaporte ≠ RNE)
         const docs = prefill.documents;
-        if (["rg", "cnh", "passaporte", "rne"].includes(docs.doc_tipo)) {
-          setDocTipo(docs.doc_tipo as DocTipoKey);
-        } else if (docs.cnh_frente_url) {
-          setDocTipo("cnh");
+        const byTypeMap: CanonicalDocsByTypeMap = { ...(docs.by_type || {}) };
+        if ((docs.cnh_frente_url || docs.cnh_verso_url || docs.cnh_selfie_url) && !byTypeMap.cnh) {
+          byTypeMap.cnh = {
+            frente_url: docs.cnh_frente_url,
+            verso_url: docs.cnh_verso_url,
+            selfie_url: docs.cnh_selfie_url,
+          };
         }
+        setSavedDocsByType(byTypeMap);
+
+        const initialDocTipo: DocTipoKey =
+          (["rg", "cnh", "passaporte", "rne"].includes(docs.doc_tipo) &&
+          byTypeMap[docs.doc_tipo as DocTipoKey]
+            ? (docs.doc_tipo as DocTipoKey)
+            : byTypeMap.cnh
+              ? "cnh"
+              : byTypeMap.rg
+                ? "rg"
+                : byTypeMap.passaporte
+                  ? "passaporte"
+                  : byTypeMap.rne
+                    ? "rne"
+                    : "rg");
+
+        setDocTipo(initialDocTipo);
         if (docs.ear_cnh) {
           setEarCnh(true);
         }
 
+        const primaryBucket = byTypeMap[initialDocTipo];
         if (docs.cnh_frente_url) setCnhFrenteUrl((prev) => prev || docs.cnh_frente_url);
         if (docs.cnh_verso_url) setCnhVersoUrl((prev) => prev || docs.cnh_verso_url);
         if (docs.cnh_selfie_url) setSelfieCnhUrl((prev) => prev || docs.cnh_selfie_url);
-        if (docs.doc_frente_url) setDocFrenteUrl((prev) => prev || docs.doc_frente_url);
-        if (docs.doc_verso_url) setDocVersoUrl((prev) => prev || docs.doc_verso_url);
-        if (docs.selfie_doc_url) setSelfieDocUrl((prev) => prev || docs.selfie_doc_url);
+
+        setDocFrenteUrl(primaryBucket?.frente_url || "");
+        setDocVersoUrl(primaryBucket?.verso_url || "");
+        setSelfieDocUrl(primaryBucket?.selfie_url || "");
 
         setReusedPersonalDocs({
-          docFrente: Boolean(docs.doc_frente_url),
-          docVerso: Boolean(docs.doc_verso_url),
-          selfieDoc: Boolean(docs.selfie_doc_url),
+          docFrente: Boolean(primaryBucket?.frente_url),
+          docVerso: Boolean(primaryBucket?.verso_url),
+          selfieDoc: Boolean(primaryBucket?.selfie_url),
           cnhFrente: Boolean(docs.cnh_frente_url),
           cnhVerso: Boolean(docs.cnh_verso_url),
           cnhSelfie: Boolean(docs.cnh_selfie_url),
@@ -495,20 +568,23 @@ export function ProviderKycWizardModal({
     };
   }, [isOpen, user?.uid, user?.name, user?.email, user?.phone]);
 
-  // Aproveita documentos do cofre KYC se ainda não preenchidos
+  // Aproveita documentos do cofre KYC respeitando estritamente o tipo selecionado (nunca mistura CNH em RG/Passaporte/RNE)
   useEffect(() => {
     if (!isOpen || !vault) return;
     if (!cnhFrenteUrl && vault.cnhFrenteUrl) setCnhFrenteUrl(vault.cnhFrenteUrl);
     if (!cnhVersoUrl && vault.cnhVersoUrl) setCnhVersoUrl(vault.cnhVersoUrl);
     if (!selfieCnhUrl && vault.selfieUrl) setSelfieCnhUrl(vault.selfieUrl);
-    if (!docFrenteUrl && (vault.rgCnhFrenteUrl || vault.cnhFrenteUrl)) {
-      setDocFrenteUrl(vault.rgCnhFrenteUrl || vault.cnhFrenteUrl || "");
+
+    if (docTipo === "cnh") {
+      if (!docFrenteUrl && vault.cnhFrenteUrl) setDocFrenteUrl(vault.cnhFrenteUrl);
+      if (!docVersoUrl && vault.cnhVersoUrl) setDocVersoUrl(vault.cnhVersoUrl);
+      if (!selfieDocUrl && vault.cnhFrenteUrl && vault.selfieUrl) setSelfieDocUrl(vault.selfieUrl);
+    } else if (docTipo === "rg" && !vault.cnhFrenteUrl && Object.keys(savedDocsByType).length === 0) {
+      if (!docFrenteUrl && vault.rgCnhFrenteUrl) setDocFrenteUrl(vault.rgCnhFrenteUrl);
+      if (!docVersoUrl && vault.rgCnhVersoUrl) setDocVersoUrl(vault.rgCnhVersoUrl);
+      if (!selfieDocUrl && vault.rgCnhFrenteUrl && vault.selfieUrl) setSelfieDocUrl(vault.selfieUrl);
     }
-    if (!docVersoUrl && (vault.rgCnhVersoUrl || vault.cnhVersoUrl)) {
-      setDocVersoUrl(vault.rgCnhVersoUrl || vault.cnhVersoUrl || "");
-    }
-    if (!selfieDocUrl && vault.selfieUrl) setSelfieDocUrl(vault.selfieUrl);
-  }, [isOpen, vault, cnhFrenteUrl, cnhVersoUrl, selfieCnhUrl, docFrenteUrl, docVersoUrl, selfieDocUrl]);
+  }, [isOpen, vault, docTipo, savedDocsByType, cnhFrenteUrl, cnhVersoUrl, selfieCnhUrl, docFrenteUrl, docVersoUrl, selfieDocUrl]);
 
   const handleUploadFile = useCallback(
     async (fieldKey: string, file: File, onUrl: (url: string) => void) => {
@@ -701,9 +777,6 @@ export function ProviderKycWizardModal({
         }
         if (arteDescricao.trim().length < 10) {
           return "Descreva brevemente a atuação cultural (mínimo de 10 caracteres).";
-        }
-        if (arteLinkRedeSocial.trim().length < 3) {
-          return "Informe um link público de rede social ou portfólio (prova social antifraude).";
         }
         const cnpjDigits = arteCnpj.replace(/\D/g, "");
         if (arteTipoAtuacao === "entidade_cnpj" && cnpjDigits.length !== 14) {
@@ -980,7 +1053,7 @@ export function ProviderKycWizardModal({
             tipo_atuacao: arteTipoAtuacao,
             segmento_cultural: arteSegmento,
             descricao: arteDescricao.trim(),
-            link_rede_social: arteLinkRedeSocial.trim(),
+            link_rede_social: arteLinkRedeSocial.trim() || null,
             cnpj_responsavel: cleanCnpj ? arteCnpj.trim() : null,
             cnpj_doc_url: arteCnpjDocUrl || null,
             chave_pix_doacao: arteChavePix.trim() || null,
@@ -1239,14 +1312,23 @@ export function ProviderKycWizardModal({
                         key={opt.value}
                         type="button"
                         data-testid={`kyc-arte-doc-tipo-${opt.value}`}
-                        onClick={() => setDocTipo(opt.value)}
-                        className={`py-2 px-2 rounded-xl text-xs font-bold border cursor-pointer transition-colors ${
+                        onClick={() => handleSelectDocTipo(opt.value)}
+                        className={`py-2 px-2 rounded-xl text-xs font-bold border cursor-pointer transition-colors inline-flex items-center justify-center gap-1 ${
                           docTipo === opt.value
                             ? "bg-[#00E676] text-[#09090B] border-[#00E676]"
                             : "bg-[#121215] text-zinc-300 border-zinc-800 hover:border-zinc-600"
                         }`}
                       >
-                        {opt.label}
+                        <span>{opt.label}</span>
+                        {hasSavedDocsForType(opt.value) && (
+                          <span
+                            data-testid={`kyc-arte-doc-tipo-saved-check-${opt.value}`}
+                            aria-label={`${opt.label} salvo`}
+                            className="text-[11px] font-black"
+                          >
+                            ✓
+                          </span>
+                        )}
                       </button>
                     ))}
                   </div>
@@ -1377,7 +1459,7 @@ export function ProviderKycWizardModal({
 
                 <label className="block space-y-1">
                   <span className="text-xs font-bold text-zinc-300">
-                    Link público de rede social ou portfólio * (prova social antifraude)
+                    Link público de rede social ou portfólio (Opcional)
                   </span>
                   <input
                     data-testid="kyc-arte-input-social-link"
@@ -1867,14 +1949,23 @@ export function ProviderKycWizardModal({
                         key={opt.value}
                         type="button"
                         data-testid={`kyc-doc-tipo-${opt.value}`}
-                        onClick={() => setDocTipo(opt.value)}
-                        className={`py-2 px-3 rounded-xl text-xs font-bold border cursor-pointer transition-colors ${
+                        onClick={() => handleSelectDocTipo(opt.value)}
+                        className={`py-2 px-3 rounded-xl text-xs font-bold border cursor-pointer transition-colors inline-flex items-center justify-center gap-1 ${
                           docTipo === opt.value
                             ? "bg-[#00E676] text-[#09090B] border-[#00E676]"
                             : "bg-[#121215] text-zinc-300 border-zinc-800 hover:border-zinc-600"
                         }`}
                       >
-                        {opt.label}
+                        <span>{opt.label}</span>
+                        {hasSavedDocsForType(opt.value) && (
+                          <span
+                            data-testid={`kyc-doc-tipo-saved-check-${opt.value}`}
+                            aria-label={`${opt.label} salvo`}
+                            className="text-[11px] font-black"
+                          >
+                            ✓
+                          </span>
+                        )}
                       </button>
                     ))}
                   </div>

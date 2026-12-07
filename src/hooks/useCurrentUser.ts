@@ -2,6 +2,7 @@ import { useState, useEffect } from "react";
 import { supabase } from "@/lib/supabase";
 import { RealUser, RealUserRole } from "@/types/database.types";
 import { normalizeGenero } from "@/lib/genderRules";
+import { cleanNonPlaceholderName } from "@/hooks/useCanonicalUserPrefill";
 
 export const useCurrentUser = (): RealUser => {
   const [user, setUser] = useState<RealUser>({
@@ -165,19 +166,24 @@ export const useCurrentUser = (): RealUser => {
         const resolvedDiaristaKycStatus: "approved" | "pending" | "none" | "rejected" =
           diaristaData?.kyc_status ? (diaristaData.kyc_status as any) : "none";
 
-        // Busca profiles.genero como SSOT de gênero do usuário (com fallback seguro)
+        // Busca profiles.name e profiles.genero como SSOT do usuário (com fallback seguro)
         let profileGenero: string | null = null;
+        let profileName: string | null = null;
         try {
           const { data: profRow } = await supabase
             .from("profiles")
-            .select("genero")
+            .select("name, genero")
             .eq("id", resolvedUid)
             .maybeSingle();
           if (profRow?.genero) {
             profileGenero = profRow.genero;
           }
+          if (profRow?.name) {
+            profileName = profRow.name;
+          }
         } catch {
           profileGenero = null;
+          profileName = null;
         }
 
         const resolvedGenero = normalizeGenero(
@@ -191,9 +197,18 @@ export const useCurrentUser = (): RealUser => {
             null,
         );
 
+        const resolvedName =
+          cleanNonPlaceholderName(dbUser?.nome) ||
+          cleanNonPlaceholderName(profileName) ||
+          cleanNonPlaceholderName(authUser.user_metadata?.full_name) ||
+          cleanNonPlaceholderName(authUser.user_metadata?.nome) ||
+          cleanNonPlaceholderName(authUser.user_metadata?.name) ||
+          authUser.email?.split("@")[0] ||
+          "Usuário";
+
         setUser({
           uid: resolvedUid,
-          name: dbUser?.nome || authUser.user_metadata?.full_name || authUser.email?.split('@')[0] || "Usuário",
+          name: resolvedName,
           email: authUser.email,
           role: authUser.email === "ubt.servicos@gmail.com" ? "admin" : ((dbUser?.role as RealUserRole) || "tomador"),
           kycStatus: resolvedKycStatus,
@@ -222,7 +237,18 @@ export const useCurrentUser = (): RealUser => {
       } catch (err) {
         console.error("Erro ao carregar perfil do db:", err);
         if (active) {
-          setUser((prev) => ({ ...prev, isLoading: false }));
+          const fallbackName =
+            cleanNonPlaceholderName(authUser?.user_metadata?.full_name) ||
+            cleanNonPlaceholderName(authUser?.user_metadata?.nome) ||
+            authUser?.email?.split("@")[0] ||
+            "Usuário";
+          setUser((prev) => ({
+            ...prev,
+            uid: prev.uid || authUser?.id || "",
+            email: prev.email || authUser?.email,
+            name: cleanNonPlaceholderName(prev.name) || fallbackName,
+            isLoading: false,
+          }));
         }
       }
     };
