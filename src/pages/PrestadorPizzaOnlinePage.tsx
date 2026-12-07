@@ -18,6 +18,7 @@ import {
 import { supabase } from "@/lib/supabase";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { PIZZA_TAMANHOS, formatBrl, type PizzaTamanhoKey } from "@/lib/pizzasCatalog";
+import { resolveOperationalProviderScope } from "@/lib/establishmentProviderScope";
 
 interface PizzaProfileState {
   nome_fantasia: string;
@@ -93,26 +94,31 @@ export default function PrestadorPizzaOnlinePage() {
   const [taxaInput, setTaxaInput] = useState("0,00");
   const [tempoInput, setTempoInput] = useState("40");
   const [orders, setOrders] = useState<PizzaOrderRow[]>([]);
+  const [effectiveProviderUid, setEffectiveProviderUid] = useState<string | null>(null);
 
   const loadData = useCallback(async () => {
     if (!user?.uid) return;
     setLoading(true);
     setErrorMsg(null);
     try {
+      const scope = await resolveOperationalProviderScope(user.uid, "pizzas");
+      const targetUid = scope.providerUid || user.uid;
+      setEffectiveProviderUid(targetUid);
+
       const [profRes, ordersRes] = await Promise.all([
         supabase
           .from("prestador_pizza")
           .select(
             "nome_fantasia, rua, numero, bairro, cidade, latitude, longitude, online, aceita_entrega, aceita_retirada, taxa_entrega, aviso_frete_ativo, tempo_medio_preparo_min, permite_meio_a_meio, tamanhos_ativos",
           )
-          .eq("user_id", user.uid)
+          .eq("user_id", targetUid)
           .maybeSingle(),
         supabase
           .from("pizza_pedidos")
           .select(
             "id, modalidade, endereco_entrega, delivery_lat, delivery_lng, subtotal, taxa_entrega, total, status, payment_status, created_at, pizza_pedido_itens(id, tipo_item, tamanho, is_meio_a_meio, sabor_1_nome, sabor_2_nome, borda_nome, quantidade, subtotal)",
           )
-          .eq("prestador_id", user.uid)
+          .eq("prestador_id", targetUid)
           .in("status", ["pending", "confirmed", "preparing", "out_for_delivery", "ready_for_pickup"])
           .order("created_at", { ascending: false }),
       ]);
@@ -189,7 +195,7 @@ export default function PrestadorPizzaOnlinePage() {
           tamanhos_ativos: next.tamanhos_ativos,
           updated_at: new Date().toISOString(),
         })
-        .eq("user_id", user.uid);
+        .eq("user_id", effectiveProviderUid || user.uid);
       if (error) throw error;
       setFeedback("Configurações da pizzaria salvas ✓");
     } catch (err: any) {

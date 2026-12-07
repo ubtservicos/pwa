@@ -1,4 +1,5 @@
 import { PRE_LAUNCH_MODE } from "@/config/verticalFlags";
+export { PRE_LAUNCH_MODE };
 
 export const GLOBAL_ROLES = [
   "usuario",

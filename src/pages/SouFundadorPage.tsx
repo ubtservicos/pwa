@@ -377,20 +377,23 @@ export default function SouFundadorPage() {
   const currentPixType = activationStatus?.tipo_chave_pix || profile?.tipo_chave_pix || null;
   const isMpConnected = Boolean(activationStatus?.step3_mp_connected);
 
-  const whatsAppMessage = `Olá! A UBT Serviços está chegando oficialmente em Ubatuba com Coleta Seletiva, Mototaxistas e Carros por app.\n\nFaça seu cadastro gratuito pelo meu link de apadrinhamento:\n${officialReferralUrl}`;
+  const whatsAppMessage = `Olá! A UBT Serviços está chegando oficialmente em Ubatuba com Mobilidade, Praia, Adegas, Pizzas, Diaristas, Arte & Cultura e Coleta Seletiva.\n\nFaça seu cadastro gratuito pelo meu link de apadrinhamento:\n${officialReferralUrl}`;
   const whatsAppShareUrl = `https://wa.me/?text=${encodeURIComponent(whatsAppMessage)}`;
 
   return (
-    <div className="min-h-screen bg-[#09090B] text-zinc-50 flex flex-col selection:bg-[#00E676] selection:text-zinc-950">
+    <div
+      data-testid="sou-fundador-root"
+      className="min-h-screen w-full max-w-full overflow-x-hidden bg-[#09090B] text-zinc-50 flex flex-col selection:bg-[#00E676] selection:text-zinc-950"
+    >
       {/* Glow sutil Dark Gamer / Bets */}
-      <div className="fixed top-0 left-1/2 -translate-x-1/2 w-[720px] h-[320px] bg-[#00E676]/10 blur-[130px] pointer-events-none rounded-full" />
+      <div className="fixed top-0 left-1/2 -translate-x-1/2 w-[min(720px,100vw)] h-[320px] bg-[#00E676]/10 blur-[130px] pointer-events-none rounded-full" />
 
       {/* Cabeçalho */}
-      <header className="relative z-30 border-b border-zinc-800 bg-[#09090B]/95 backdrop-blur-md sticky top-0 px-4 sm:px-8 py-4 flex items-center justify-between gap-3">
-        <div className="flex items-center gap-3 min-w-0">
-          <Link to="/" className="flex items-center gap-2 shrink-0">
-            <span className="font-display font-extrabold text-lg tracking-wider text-zinc-50">
-              UBT <span className="text-[#00E676] text-sm font-sans font-semibold">SERVIÇOS</span>
+      <header className="relative z-30 w-full max-w-full border-b border-zinc-800 bg-[#09090B]/95 backdrop-blur-md sticky top-0 px-3.5 sm:px-8 py-3.5 sm:py-4 flex items-center justify-between gap-2">
+        <div className="flex items-center gap-2 sm:gap-3 min-w-0 flex-1">
+          <Link to="/" className="flex items-center gap-1.5 shrink-0 min-w-0">
+            <span className="font-display font-extrabold text-base sm:text-lg tracking-wider text-zinc-50 whitespace-nowrap">
+              UBT <span className="text-[#00E676] text-xs sm:text-sm font-sans font-semibold">SERVIÇOS</span>
             </span>
           </Link>
           {profile && (
@@ -401,7 +404,7 @@ export default function SouFundadorPage() {
           )}
         </div>
 
-        <div className="flex items-center gap-2 shrink-0">
+        <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
           {accessCtx?.has_admin_access && (
             <>
               <AreaSwitcherDropdown accessContext={accessCtx} desktopOnly />
@@ -409,9 +412,9 @@ export default function SouFundadorPage() {
                 type="button"
                 data-testid="founder-go-admin-mobile-btn"
                 onClick={() => navigate(resolveAdminDestination(accessCtx))}
-                className="md:hidden h-9 px-3 rounded-xl bg-[#00E676]/15 border border-[#00E676]/40 text-[#00E676] text-xs font-display font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                className="md:hidden h-9 px-2.5 sm:px-3 rounded-xl bg-[#00E676]/15 border border-[#00E676]/40 text-[#00E676] text-xs font-display font-bold inline-flex items-center gap-1 cursor-pointer shrink-0"
               >
-                <Shield className="w-3.5 h-3.5" />
+                <Shield className="w-3.5 h-3.5 shrink-0" />
                 <span>Admin</span>
               </button>
             </>
@@ -421,17 +424,17 @@ export default function SouFundadorPage() {
             type="button"
             data-testid="founder-signout-btn"
             onClick={() => void handleSignOut()}
-            className="h-9 px-3.5 rounded-xl border border-zinc-700 hover:border-zinc-500 bg-zinc-900 hover:bg-zinc-800 text-zinc-100 text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+            className="h-9 px-2.5 sm:px-3.5 rounded-xl border border-zinc-700 hover:border-zinc-500 bg-zinc-900 hover:bg-zinc-800 text-zinc-100 text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer shrink-0"
             title="Sair desta conta"
           >
-            <LogOut className="w-3.5 h-3.5" />
+            <LogOut className="w-3.5 h-3.5 shrink-0" />
             <span>Sair</span>
           </button>
         </div>
       </header>
 
       {/* Conteúdo Principal */}
-      <main className="relative z-10 flex-1 max-w-2xl mx-auto w-full px-4 sm:px-6 pt-7 sm:pt-10 pb-32 sm:pb-16 flex flex-col gap-6">
+      <main className="relative z-10 flex-1 max-w-2xl mx-auto w-full min-w-0 px-3.5 sm:px-6 pt-6 sm:pt-10 pb-20 sm:pb-16 flex flex-col gap-5 sm:gap-6">
         {authState === "loading" ? (
           <div className="flex flex-col items-center justify-center py-24 gap-3 my-auto">
             <Loader2 className="w-9 h-9 text-[#00E676] animate-spin" />
@@ -442,18 +445,18 @@ export default function SouFundadorPage() {
         ) : (
           <>
             {/* Saudação compacta mobile */}
-            <div className="flex flex-col gap-1">
-              <p className="text-[11px] font-mono uppercase tracking-widest text-[#00E676] font-bold m-0">
+            <div className="flex flex-col gap-1 min-w-0">
+              <p className="text-[11px] font-mono uppercase tracking-widest text-[#00E676] font-bold m-0 break-words">
                 Espaço do Fundador • Pré-Lançamento
               </p>
               <h1
                 data-testid="founder-greeting-heading"
-                className="font-display font-extrabold text-2xl sm:text-3xl text-white m-0 tracking-tight"
+                className="font-display font-extrabold text-2xl sm:text-3xl leading-tight text-white m-0 tracking-tight break-words"
               >
                 Olá, {firstName}!
               </h1>
               {profile?.email && (
-                <p className="text-xs font-mono text-zinc-400 m-0">{profile.email}</p>
+                <p className="text-xs font-mono text-zinc-400 m-0 break-all">{profile.email}</p>
               )}
             </div>
 
@@ -502,32 +505,32 @@ export default function SouFundadorPage() {
             {/* ============================================================== */}
             <section
               data-testid="section-lancamento-ubt"
-              className="rounded-3xl bg-gradient-to-br from-[#121215] via-[#121215] to-[#00E676]/10 border border-[#00E676]/30 p-6 shadow-xl space-y-4"
+              className="rounded-3xl bg-gradient-to-br from-[#121215] via-[#121215] to-[#00E676]/10 border border-[#00E676]/30 p-4 sm:p-6 shadow-xl space-y-4 min-w-0"
             >
-              <div className="flex items-center gap-2.5">
+              <div className="flex items-center gap-2.5 min-w-0">
                 <div className="w-10 h-10 rounded-2xl bg-[#00E676]/15 border border-[#00E676]/35 flex items-center justify-center text-[#00E676] shrink-0">
                   <Rocket className="w-5 h-5" />
                 </div>
-                <div>
+                <div className="min-w-0">
                   <span className="text-[10px] font-mono uppercase tracking-widest text-[#00E676] font-bold block">
                     Seção 1 · Em breve em Ubatuba
                   </span>
-                  <h2 className="font-display font-extrabold text-lg sm:text-xl text-white m-0">
+                  <h2 className="font-display font-extrabold text-lg sm:text-xl leading-tight text-white m-0 break-words">
                     Lançamento UBT
                   </h2>
                 </div>
               </div>
 
-              <p className="text-sm text-zinc-300 leading-relaxed m-0">
+              <p className="text-sm text-zinc-300 leading-relaxed m-0 break-words">
                 Falta muito pouco para a abertura oficial da{" "}
                 <strong className="text-white">UBT Serviços</strong> em Ubatuba! Estamos nos
                 ajustes finais para entregar uma plataforma feita para fortalecer a economia
                 caiçara, valorizando quem trabalha e beneficiando quem mora ou visita a cidade.
               </p>
 
-              <div className="space-y-2">
-                <p className="text-[11px] font-mono uppercase tracking-wider text-zinc-400 font-bold m-0">
-                  Já chegaremos com 3 frentes ativadas no lançamento:
+              <div className="space-y-2.5 min-w-0">
+                <p className="text-[11px] font-mono uppercase tracking-wider text-zinc-400 font-bold m-0 break-words leading-relaxed">
+                  Frentes já preparadas para Ubatuba: Mobilidade, Praia, Adegas, Pizzas, Diaristas, Arte &amp; Cultura e Coleta Seletiva
                 </p>
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
                   <div className="rounded-2xl bg-[#09090B]/90 border border-zinc-800 p-3.5 flex items-center gap-3">
@@ -568,7 +571,7 @@ export default function SouFundadorPage() {
             {/* ============================================================== */}
             <section
               data-testid="section-apadrinhamento"
-              className="rounded-3xl bg-[#121215] border border-zinc-800 p-6 shadow-xl space-y-5"
+              className="rounded-3xl bg-[#121215] border border-zinc-800 p-4 sm:p-6 shadow-xl space-y-5 min-w-0"
             >
               <div className="flex items-center gap-2.5">
                 <div className="w-10 h-10 rounded-2xl bg-[#00E676]/15 border border-[#00E676]/35 flex items-center justify-center text-[#00E676] shrink-0">
@@ -597,14 +600,14 @@ export default function SouFundadorPage() {
                   <form onSubmit={handleSaveSlug} className="space-y-2.5">
                     <label
                       htmlFor="founder-slug-input"
-                      className="text-xs font-mono uppercase tracking-wider text-zinc-400 font-bold block"
+                      className="text-xs font-mono uppercase tracking-wider text-zinc-400 font-bold block break-words"
                     >
-                      Personalize seu link oficial (/:slug)
+                      Personalize seu link oficial (/?ref=slug)
                     </label>
-                    <div className="flex flex-col sm:flex-row gap-2">
-                      <div className="flex-1 flex items-center rounded-xl bg-[#09090B] border border-zinc-700 focus-within:border-[#00E676] px-3 h-11 overflow-hidden">
-                        <span className="text-xs font-mono text-zinc-500 shrink-0 select-none">
-                          {appOrigin.replace(/^https?:\/\//, "")}/
+                    <div className="flex flex-col sm:flex-row gap-2 min-w-0">
+                      <div className="flex-1 min-w-0 flex items-center rounded-xl bg-[#09090B] border border-zinc-700 focus-within:border-[#00E676] px-3 h-11 overflow-hidden">
+                        <span className="text-xs font-mono text-zinc-500 shrink-0 select-none truncate max-w-[48%]">
+                          {appOrigin.replace(/^https?:\/\//, "")}/?ref=
                         </span>
                         <input
                           id="founder-slug-input"
@@ -738,7 +741,7 @@ export default function SouFundadorPage() {
             {/* ============================================================== */}
             <section
               data-testid="section-atualizacao-cadastral"
-              className="rounded-3xl bg-[#121215] border border-zinc-800 p-6 shadow-xl space-y-5"
+              className="rounded-3xl bg-[#121215] border border-zinc-800 p-4 sm:p-6 shadow-xl space-y-5 min-w-0"
             >
               <div className="flex items-center gap-2.5">
                 <div className="w-10 h-10 rounded-2xl bg-[#00E676]/15 border border-[#00E676]/35 flex items-center justify-center text-[#00E676] shrink-0">

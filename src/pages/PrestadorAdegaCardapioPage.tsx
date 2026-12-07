@@ -14,6 +14,7 @@ import {
 } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
+import { resolveOperationalProviderScope } from "@/lib/establishmentProviderScope";
 import {
   ADEGA_SECOES,
   formatBrl,
@@ -51,23 +52,28 @@ export default function PrestadorAdegaCardapioPage() {
   // Modal Resetar Cardápio Padrão (zero window.confirm)
   const [showResetModal, setShowResetModal] = useState(false);
   const [resetting, setResetting] = useState(false);
+  const [effectiveProviderUid, setEffectiveProviderUid] = useState<string | null>(null);
 
   const loadMenu = useCallback(async () => {
     if (!user?.uid) return;
     setLoading(true);
     setErrorMsg(null);
     try {
+      const scope = await resolveOperationalProviderScope(user.uid, "adegas");
+      const targetUid = scope.providerUid || user.uid;
+      setEffectiveProviderUid(targetUid);
+
       const [itemsRes, cfgRes] = await Promise.all([
         supabase
           .from("adega_catalogo_itens")
           .select("*")
-          .or(`prestador_id.is.null,prestador_id.eq.${user.uid}`)
+          .or(`prestador_id.is.null,prestador_id.eq.${targetUid}`)
           .order("ordem", { ascending: true })
           .order("nome", { ascending: true }),
         supabase
           .from("prestador_adega_cardapio_config")
           .select("*")
-          .eq("prestador_id", user.uid),
+          .eq("prestador_id", targetUid),
       ]);
 
       if (itemsRes.error) throw itemsRes.error;
@@ -127,7 +133,7 @@ export default function PrestadorAdegaCardapioPage() {
     setErrorMsg(null);
     try {
       const payload = {
-        prestador_id: user.uid,
+        prestador_id: effectiveProviderUid || user.uid,
         item_id: row.item.id,
         preco_venda:
           patch.preco_venda !== undefined ? patch.preco_venda : row.effectivePreco,
@@ -226,7 +232,7 @@ export default function PrestadorAdegaCardapioPage() {
         const { data: inserted, error } = await supabase
           .from("adega_catalogo_itens")
           .insert({
-            prestador_id: user.uid,
+            prestador_id: effectiveProviderUid || user.uid,
             secao: itemSecao,
             tipo_produto: itemTipo.trim(),
             marca: itemMarca.trim(),
@@ -244,7 +250,7 @@ export default function PrestadorAdegaCardapioPage() {
         if (inserted?.id) {
           await supabase.from("prestador_adega_cardapio_config").upsert(
             {
-              prestador_id: user.uid,
+              prestador_id: effectiveProviderUid || user.uid,
               item_id: inserted.id,
               preco_venda: Number(parsed.toFixed(2)),
               ativo: true,
@@ -271,13 +277,13 @@ export default function PrestadorAdegaCardapioPage() {
       const { error: delCfgErr } = await supabase
         .from("prestador_adega_cardapio_config")
         .delete()
-        .eq("prestador_id", user.uid);
+        .eq("prestador_id", effectiveProviderUid || user.uid);
       if (delCfgErr) throw delCfgErr;
 
       const { error: delOwnErr } = await supabase
         .from("adega_catalogo_itens")
         .delete()
-        .eq("prestador_id", user.uid);
+        .eq("prestador_id", effectiveProviderUid || user.uid);
       if (delOwnErr) throw delOwnErr;
 
       setShowResetModal(false);

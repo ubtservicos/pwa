@@ -98,12 +98,12 @@ describe("Sistema Unificado de Link de Apadrinhamento (/:slug + Fonte Única + T
     localStorage.clear();
   });
 
-  it("1. buildReferralLink normaliza slugs e gera URL curta canônica sem /cadastro?ref=", () => {
+  it("1. buildReferralLink normaliza slugs e gera URL canônica /?ref=<slug>", () => {
     expect(buildReferralLink("@pedro-maroso", "https://ubtservicos.vercel.app")).toBe(
-      "https://ubtservicos.vercel.app/pedro-maroso",
+      "https://ubtservicos.vercel.app/?ref=pedro-maroso",
     );
     expect(buildReferralLink("  CocoEcia  ", "https://ubtservicos.vercel.app/")).toBe(
-      "https://ubtservicos.vercel.app/cocoecia",
+      "https://ubtservicos.vercel.app/?ref=cocoecia",
     );
     expect(normalizeReferralSlug("@Cooperativa_014")).toBe("cooperativa-014");
     expect(isValidVanitySlugFormat("pedro-maroso")).toBe(true);
@@ -111,7 +111,7 @@ describe("Sistema Unificado de Link de Apadrinhamento (/:slug + Fonte Única + T
     expect(isValidVanitySlugFormat("ab")).toBe(false);
   });
 
-  it("2. /:slug válido e ativo redireciona para /cadastro?ref=<canonical_slug> e grava sessionStorage", async () => {
+  it("2. /:slug válido e ativo redireciona para /?ref=<canonical_slug> e grava sessionStorage", async () => {
     mockRpc.mockResolvedValueOnce({
       data: {
         found: true,
@@ -126,14 +126,14 @@ describe("Sistema Unificado de Link de Apadrinhamento (/:slug + Fonte Única + T
     render(
       <MemoryRouter initialEntries={["/pedro-maroso"]}>
         <Routes>
-          <Route path="/cadastro" element={<LocationProbe />} />
+          <Route path="/" element={<LocationProbe />} />
           <Route path="/:slug" element={<VanitySlugRedirectPage />} />
         </Routes>
       </MemoryRouter>,
     );
 
     await waitFor(() => {
-      expect(screen.getByTestId("location-probe")).toHaveTextContent("/cadastro?ref=pedro-maroso");
+      expect(screen.getByTestId("location-probe")).toHaveTextContent("/?ref=pedro-maroso");
     });
     expect(sessionStorage.getItem(PENDING_REF_STORAGE_KEY)).toBe("pedro-maroso");
   });
@@ -254,7 +254,7 @@ describe("Sistema Unificado de Link de Apadrinhamento (/:slug + Fonte Única + T
     );
 
     await waitFor(() => {
-      expect(screen.getByText("https://ubtservicos.vercel.app/pedro-maroso")).toBeInTheDocument();
+      expect(screen.getByText("https://ubtservicos.vercel.app/?ref=pedro-maroso")).toBeInTheDocument();
     });
     const cpfToggle = screen.getByRole("switch", { name: /Permitido link de apadrinhamento/i });
     expect(cpfToggle).toBeChecked();
@@ -285,7 +285,7 @@ describe("Sistema Unificado de Link de Apadrinhamento (/:slug + Fonte Única + T
     );
 
     await waitFor(() => {
-      expect(screen.getByText("https://ubtservicos.vercel.app/cocoecia")).toBeInTheDocument();
+      expect(screen.getByText("https://ubtservicos.vercel.app/?ref=cocoecia")).toBeInTheDocument();
     });
     const cnpjToggle = screen.getByRole("switch", { name: /Permitido link de apadrinhamento/i });
     expect(cnpjToggle).toBeChecked();
@@ -336,7 +336,7 @@ describe("Sistema Unificado de Link de Apadrinhamento (/:slug + Fonte Única + T
     );
 
     await waitFor(() => {
-      const linkInput = screen.getByDisplayValue("https://ubtservicos.vercel.app/cocoecia");
+      const linkInput = screen.getByDisplayValue("https://ubtservicos.vercel.app/?ref=cocoecia");
       expect(linkInput).toBeInTheDocument();
     });
   });

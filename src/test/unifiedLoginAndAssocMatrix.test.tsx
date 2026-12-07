@@ -482,6 +482,7 @@ describe("Nova Arquitetura de Acessos, Login Único (/login) e Matriz N:N (v1.16
   it("4. Switcher Mobile (BottomNav aba Admin) e Desktop (AreaSwitcherDropdown): PF vê App + áreas; CNPJ nunca vê opção App", async () => {
     const pfMulti = makeCtx({
       user_id: "pf-multi",
+      email: "fepasantander@gmail.com",
       is_cnpj: false,
       global_role: "admin",
       memberships: [

@@ -14,6 +14,7 @@ import {
 } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
+import { resolveOperationalProviderScope } from "@/lib/establishmentProviderScope";
 import {
   PIZZA_INGREDIENTES_PRINCIPAIS,
   PIZZA_INGREDIENTE_LABELS,
@@ -57,23 +58,28 @@ export default function PrestadorPizzaCardapioPage() {
   // Modal Resetar Cardápio Padrão (modal customizado)
   const [showResetModal, setShowResetModal] = useState(false);
   const [resetting, setResetting] = useState(false);
+  const [effectiveProviderUid, setEffectiveProviderUid] = useState<string | null>(null);
 
   const loadMenu = useCallback(async () => {
     if (!user?.uid) return;
     setLoading(true);
     setErrorMsg(null);
     try {
+      const scope = await resolveOperationalProviderScope(user.uid, "pizzas");
+      const targetUid = scope.providerUid || user.uid;
+      setEffectiveProviderUid(targetUid);
+
       const [itemsRes, cfgRes] = await Promise.all([
         supabase
           .from("pizza_catalogo_itens")
           .select("*")
-          .or(`prestador_id.is.null,prestador_id.eq.${user.uid}`)
+          .or(`prestador_id.is.null,prestador_id.eq.${targetUid}`)
           .order("ordem", { ascending: true })
           .order("nome", { ascending: true }),
         supabase
           .from("prestador_pizza_cardapio_config")
           .select("*")
-          .eq("prestador_id", user.uid),
+          .eq("prestador_id", targetUid),
       ]);
 
       if (itemsRes.error) throw itemsRes.error;
@@ -130,7 +136,7 @@ export default function PrestadorPizzaCardapioPage() {
     setFeedback(null);
     try {
       const payload = {
-        prestador_id: user.uid,
+        prestador_id: effectiveProviderUid || user.uid,
         item_id: row.item.id,
         nome_custom:
           patch.nome_custom !== undefined ? patch.nome_custom : row.effectiveNome !== row.item.nome ? row.effectiveNome : null,
@@ -226,7 +232,7 @@ export default function PrestadorPizzaCardapioPage() {
         const { data: created, error } = await supabase
           .from("pizza_catalogo_itens")
           .insert({
-            prestador_id: user.uid,
+            prestador_id: effectiveProviderUid || user.uid,
             secao: itemSecao,
             ingrediente_principal: itemIngrediente,
             nome: itemNome.trim(),
@@ -247,7 +253,7 @@ export default function PrestadorPizzaCardapioPage() {
         if (created?.id) {
           await supabase.from("prestador_pizza_cardapio_config").upsert(
             {
-              prestador_id: user.uid,
+              prestador_id: effectiveProviderUid || user.uid,
               item_id: created.id,
               preco_venda: Number(parsedPrice.toFixed(2)),
               ativo: true,
@@ -275,13 +281,13 @@ export default function PrestadorPizzaCardapioPage() {
       const { error: delCfgErr } = await supabase
         .from("prestador_pizza_cardapio_config")
         .delete()
-        .eq("prestador_id", user.uid);
+        .eq("prestador_id", effectiveProviderUid || user.uid);
       if (delCfgErr) throw delCfgErr;
 
       const { error: delOwnErr } = await supabase
         .from("pizza_catalogo_itens")
         .delete()
-        .eq("prestador_id", user.uid);
+        .eq("prestador_id", effectiveProviderUid || user.uid);
       if (delOwnErr) throw delOwnErr;
 
       setShowResetModal(false);

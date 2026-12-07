@@ -1,8 +1,13 @@
 import { useState } from "react";
-import { NavLink, useNavigate } from "react-router-dom";
-import { Home, BarChart2, Settings, Shield, Building2, X } from "lucide-react";
+import { NavLink, useLocation, useNavigate } from "react-router-dom";
+import { Home, BarChart2, Settings, ShieldCheck, Building2, Store, X } from "lucide-react";
 import { useAccessContext } from "@/hooks/useAccessContext";
-import { getAvailableAreas } from "@/lib/accessControl";
+import { PRE_LAUNCH_MODE } from "@/lib/accessControl";
+import {
+  canBypassPreLaunchAppLock,
+  getBottomNavAdminAreas,
+  isAppNavEligiblePath,
+} from "@/lib/preLaunchAccess";
 
 const items = [
   { to: "/app/prestador/home", label: "Início", Icon: Home },
@@ -12,13 +17,27 @@ const items = [
 
 const BottomNavLight = () => {
   const navigate = useNavigate();
+  const loc = useLocation();
   const { context } = useAccessContext();
   const [sheetOpen, setSheetOpen] = useState(false);
 
-  const adminAreas =
-    context && context.has_admin_access && !context.is_cnpj
-      ? getAvailableAreas(context).filter((a) => a.kind !== "app")
-      : [];
+  if (!isAppNavEligiblePath(loc.pathname)) {
+    return null;
+  }
+
+  if (PRE_LAUNCH_MODE) {
+    if (!context?.user_id) return null;
+    if (
+      !canBypassPreLaunchAppLock({
+        email: context.email,
+        isSuperAdmin: context.global_role === "super_admin",
+      })
+    ) {
+      return null;
+    }
+  }
+
+  const adminAreas = getBottomNavAdminAreas(context);
 
   const handleAdminClick = () => {
     if (adminAreas.length === 1) {
@@ -56,9 +75,9 @@ const BottomNavLight = () => {
             type="button"
             onClick={handleAdminClick}
             data-testid="bottom-nav-admin-tab"
-            className="flex flex-col items-center justify-center gap-1 flex-1 h-full bg-transparent border-0 cursor-pointer text-[#00E676] md:hidden"
+            className="flex flex-col items-center justify-center gap-1 flex-1 h-full bg-transparent border-0 cursor-pointer text-[#00E676]"
           >
-            <Shield size={22} strokeWidth={2} />
+            <ShieldCheck size={22} strokeWidth={2} />
             <span className="font-sans text-[10px] font-semibold">Admin</span>
           </button>
         )}
@@ -102,10 +121,12 @@ const BottomNavLight = () => {
                   className="w-full text-left p-3 rounded-2xl bg-[#09090B] hover:bg-zinc-900 border border-zinc-800 hover:border-[#00E676]/40 flex items-center gap-3 cursor-pointer"
                 >
                   <div className="w-9 h-9 rounded-xl bg-[#00E676]/15 border border-[#00E676]/30 flex items-center justify-center text-[#00E676] shrink-0">
-                    {area.kind === "association" ? (
+                    {area.kind === "establishment" ? (
+                      <Store className="w-4 h-4" />
+                    ) : area.kind === "association" ? (
                       <Building2 className="w-4 h-4" />
                     ) : (
-                      <Shield className="w-4 h-4" />
+                      <ShieldCheck className="w-4 h-4" />
                     )}
                   </div>
                   <div className="min-w-0">

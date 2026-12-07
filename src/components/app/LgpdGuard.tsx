@@ -2,7 +2,8 @@ import { useEffect, useState } from "react";
 import { useNavigate, useLocation, Outlet } from "react-router-dom";
 import { supabase } from "@/lib/supabase";
 import { fetchAccessContext } from "@/hooks/useAccessContext";
-import { resolveAdminDestination } from "@/lib/accessControl";
+import { PRE_LAUNCH_MODE, resolveAdminDestination } from "@/lib/accessControl";
+import { canBypassPreLaunchAppLock } from "@/lib/preLaunchAccess";
 
 interface LgpdGuardProps {
   children?: React.ReactNode;
@@ -33,11 +34,12 @@ export default function LgpdGuard({ children }: LgpdGuardProps) {
         const { data: { user: authUser }, error: authError } = await supabase.auth.getUser();
 
         if (authError || !authUser) {
-          // User not authenticated -> redirect to /login
+          // User not authenticated -> em PRE_LAUNCH_MODE volta para Home (/); caso contrário /login
           if (active) {
             setChecking(false);
-            if (location.pathname !== "/login") {
-              navigate("/login", { replace: true });
+            const target = PRE_LAUNCH_MODE ? "/" : "/login";
+            if (location.pathname !== target) {
+              navigate(target, { replace: true });
             }
           }
           return;
@@ -75,6 +77,22 @@ export default function LgpdGuard({ children }: LgpdGuardProps) {
           if (active) {
             setChecking(false);
             navigate(resolveAdminDestination(accessCtx), { replace: true });
+          }
+          return;
+        }
+
+        // Trava estrita de Pré-Lançamento (v1.34.0): enquanto PRE_LAUNCH_MODE = true,
+        // apenas Super Admin ou e-mails na allowlist (fepasantander@gmail.com) acessam /app/*
+        const canEnterApp = canBypassPreLaunchAppLock({
+          email: authUser.email || accessCtx?.email,
+          isSuperAdmin: accessCtx?.global_role === "super_admin",
+        });
+        if (!canEnterApp) {
+          if (active) {
+            setChecking(false);
+            if (location.pathname !== "/sou-fundador") {
+              navigate("/sou-fundador", { replace: true });
+            }
           }
           return;
         }

@@ -188,6 +188,8 @@ const PrestadorHome = () => {
   const [adegaKycStatus, setAdegaKycStatus] = useState<string | null>(null);
   const [pizzaKycStatus, setPizzaKycStatus] = useState<string | null>(null);
   const [arteCulturaKycStatus, setArteCulturaKycStatus] = useState<string | null>(null);
+  const [adegaProviderUid, setAdegaProviderUid] = useState<string | null>(null);
+  const [pizzaProviderUid, setPizzaProviderUid] = useState<string | null>(null);
 
   const hasMototaxi = !!registeredServices.mototaxi;
   const isMototaxiPending = user.kycStatus === "pending";
@@ -231,7 +233,9 @@ const PrestadorHome = () => {
           { data: cocoColab },
           { data: adegaPerfil },
           { data: pizzaPerfil },
-          { data: artePerfil }
+          { data: artePerfil },
+          adegaEstabRes,
+          pizzaEstabRes,
         ] = await Promise.all([
           supabase.from("mototaxi_sessoes").select("is_online").eq("prestador_id", user.uid).maybeSingle(),
           supabase.from("prestador_mototaxi").select("user_id, kyc_status").eq("user_id", user.uid).maybeSingle(),
@@ -249,15 +253,53 @@ const PrestadorHome = () => {
             .maybeSingle(),
           supabase.from("prestador_adega").select("user_id, kyc_status, online").eq("user_id", user.uid).maybeSingle(),
           supabase.from("prestador_pizza").select("user_id, kyc_status, online").eq("user_id", user.uid).maybeSingle(),
-          supabase.from("arte_cultura_organizacoes").select("user_id, kyc_status").eq("user_id", user.uid).maybeSingle()
+          supabase.from("arte_cultura_organizacoes").select("user_id, kyc_status").eq("user_id", user.uid).maybeSingle(),
+          typeof (supabase as any).rpc === "function"
+            ? (supabase as any)
+                .rpc("get_my_operational_establishment_provider", { p_categoria: "adegas" })
+                .catch(() => ({ data: null }))
+            : Promise.resolve({ data: null }),
+          typeof (supabase as any).rpc === "function"
+            ? (supabase as any)
+                .rpc("get_my_operational_establishment_provider", { p_categoria: "pizzas" })
+                .catch(() => ({ data: null }))
+            : Promise.resolve({ data: null }),
         ]);
+
+        const adegaEstab = adegaEstabRes?.data?.found ? adegaEstabRes.data : null;
+        const pizzaEstab = pizzaEstabRes?.data?.found ? pizzaEstabRes.data : null;
+
+        let effectiveAdegaOnline = !!adegaPerfil?.online;
+        let effectivePizzaOnline = !!pizzaPerfil?.online;
+
+        if (!adegaPerfil && adegaEstab?.provider_user_id) {
+          const { data: ownerAdega } = await supabase
+            .from("prestador_adega")
+            .select("online")
+            .eq("user_id", adegaEstab.provider_user_id)
+            .maybeSingle();
+          effectiveAdegaOnline = !!ownerAdega?.online;
+        }
+        if (!pizzaPerfil && pizzaEstab?.provider_user_id) {
+          const { data: ownerPizza } = await supabase
+            .from("prestador_pizza")
+            .select("online")
+            .eq("user_id", pizzaEstab.provider_user_id)
+            .maybeSingle();
+          effectivePizzaOnline = !!ownerPizza?.online;
+        }
+
+        const resolvedAdegaUid = adegaPerfil?.user_id || adegaEstab?.provider_user_id || user.uid;
+        const resolvedPizzaUid = pizzaPerfil?.user_id || pizzaEstab?.provider_user_id || user.uid;
+        setAdegaProviderUid(resolvedAdegaUid);
+        setPizzaProviderUid(resolvedPizzaUid);
 
         const hasMoto = !!motoPerfil || !!motoData || user.role === "mototaxista" || user.role === "mototaxi" || user.kycStatus === "approved" || localStorage.getItem(`moto_session_${user.uid}`) === "1";
         const hasCar = Boolean(carroPerfil?.kyc_status === "approved" || carroData || user.carroKycStatus === "approved");
         const hasAmb = Boolean(ambPerfil?.kyc_status === "approved" || user.ambulanteKycStatus === "approved");
         const hasDia = Boolean(diaData?.kyc_status === "approved" || user.diaristaKycStatus === "approved");
-        const hasAdg = Boolean(adegaPerfil?.kyc_status === "approved");
-        const hasPiz = Boolean(pizzaPerfil?.kyc_status === "approved");
+        const hasAdg = Boolean(adegaPerfil?.kyc_status === "approved" || adegaEstab);
+        const hasPiz = Boolean(pizzaPerfil?.kyc_status === "approved" || pizzaEstab);
         const hasArte = Boolean(artePerfil?.kyc_status === "approved");
         setAdegaKycStatus(adegaPerfil?.kyc_status ?? null);
         setPizzaKycStatus(pizzaPerfil?.kyc_status ?? null);
@@ -300,8 +342,8 @@ const PrestadorHome = () => {
           carro: !!carroData?.is_online,
           ambulante: !!ambData?.is_online,
           diarista: !!diaData?.is_online,
-          adega: !!adegaPerfil?.online,
-          pizza: !!pizzaPerfil?.online,
+          adega: effectiveAdegaOnline,
+          pizza: effectivePizzaOnline,
         }));
       } catch (err) {
         console.error("Erro ao sincronizar status dos serviços do prestador:", err);
@@ -472,13 +514,13 @@ const PrestadorHome = () => {
         const { error } = await supabase
           .from('prestador_adega')
           .update({ online: nextStatus, updated_at: new Date().toISOString() })
-          .eq('user_id', user.uid);
+          .eq('user_id', adegaProviderUid || user.uid);
         if (error) throw error;
       } else if (key === 'pizza') {
         const { error } = await supabase
           .from('prestador_pizza')
           .update({ online: nextStatus, updated_at: new Date().toISOString() })
-          .eq('user_id', user.uid);
+          .eq('user_id', pizzaProviderUid || user.uid);
         if (error) throw error;
       }
     } catch (err) {
@@ -667,6 +709,7 @@ const PrestadorHome = () => {
                 subtitle: "Bebidas, entrega e retirada",
                 Icon: Wine,
                 to: "/app/prestador/adegas/online",
+                cardapioTo: "/app/prestador/adegas/cardapio",
                 available: true,
               },
               hasAmbulante && {
@@ -724,6 +767,7 @@ const PrestadorHome = () => {
                 subtitle: "Pizzaria, entrega e retirada",
                 Icon: Pizza,
                 to: "/app/prestador/pizzas/online",
+                cardapioTo: "/app/prestador/pizzas/cardapio",
                 available: true,
               },
             ].filter(Boolean) as Array<{
@@ -732,44 +776,69 @@ const PrestadorHome = () => {
               subtitle: string;
               Icon: typeof Bike;
               to: string;
+              cardapioTo?: string;
               available: boolean;
               hideToggle?: boolean;
             }>,
-          ).map(({ key, label, subtitle, Icon, to, hideToggle }) => (
+          ).map(({ key, label, subtitle, Icon, to, cardapioTo, hideToggle }) => (
             <div
               key={key}
               data-testid={`prestador-active-card-${key}`}
-              className="flex items-center w-full rounded-[20px] p-4 text-left"
+              className="flex flex-col w-full rounded-[20px] p-4 text-left gap-3"
               style={{ background: theme.surface, border: `1px solid ${theme.border}` }}
             >
-              <div className="w-12 h-12 rounded-2xl flex items-center justify-center flex-shrink-0" style={{ background: "rgba(13,184,126,0.15)" }}>
-                <Icon size={24} color="#0DB87E" />
+              <div className="flex items-center w-full">
+                <div className="w-12 h-12 rounded-2xl flex items-center justify-center flex-shrink-0" style={{ background: "rgba(13,184,126,0.15)" }}>
+                  <Icon size={24} color="#0DB87E" />
+                </div>
+                <div className="ml-4 flex-1 cursor-pointer" onClick={() => handleServiceNavigate(to)}>
+                  <h3 className="font-display text-[16px] font-bold" style={{ color: theme.text }}>{label}</h3>
+                  <p className="font-sans text-[13px]" style={{ color: theme.subtle, marginTop: 2 }}>{subtitle}</p>
+                </div>
+                {hideToggle ? (
+                  <button
+                    type="button"
+                    onClick={() => handleServiceNavigate(to)}
+                    aria-label={`Abrir ${label}`}
+                    className="p-2 rounded-xl bg-transparent border-0 cursor-pointer"
+                  >
+                    <ChevronRight size={20} color="#0DB87E" />
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    data-testid={`prestador-active-toggle-${key}`}
+                    onClick={(e) => toggleService(e, key)}
+                    className="w-[52px] h-[28px] rounded-full relative transition-colors"
+                    style={{ background: activeServices[key] ? "#0DB87E" : theme.border }}
+                  >
+                    <span
+                      className="block w-6 h-6 bg-white rounded-full absolute top-[2px] transition-transform"
+                      style={{ transform: activeServices[key] ? "translateX(24px)" : "translateX(2px)", boxShadow: "0 2px 4px rgba(0,0,0,0.2)" }}
+                    />
+                  </button>
+                )}
               </div>
-              <div className="ml-4 flex-1 cursor-pointer" onClick={() => handleServiceNavigate(to)}>
-                <h3 className="font-display text-[16px] font-bold" style={{ color: theme.text }}>{label}</h3>
-                <p className="font-sans text-[13px]" style={{ color: theme.subtle, marginTop: 2 }}>{subtitle}</p>
-              </div>
-              {hideToggle ? (
-                <button
-                  type="button"
-                  onClick={() => handleServiceNavigate(to)}
-                  aria-label={`Abrir ${label}`}
-                  className="p-2 rounded-xl bg-transparent border-0 cursor-pointer"
-                >
-                  <ChevronRight size={20} color="#0DB87E" />
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  onClick={(e) => toggleService(e, key)}
-                  className="w-[52px] h-[28px] rounded-full relative transition-colors"
-                  style={{ background: activeServices[key] ? "#0DB87E" : theme.border }}
-                >
-                  <span
-                    className="block w-6 h-6 bg-white rounded-full absolute top-[2px] transition-transform"
-                    style={{ transform: activeServices[key] ? "translateX(24px)" : "translateX(2px)", boxShadow: "0 2px 4px rgba(0,0,0,0.2)" }}
-                  />
-                </button>
+
+              {cardapioTo && (
+                <div className="grid grid-cols-2 gap-2 pt-2 border-t border-zinc-800/70">
+                  <button
+                    type="button"
+                    data-testid={`prestador-card-${key}-cardapio`}
+                    onClick={() => handleServiceNavigate(cardapioTo)}
+                    className="h-9 px-3 rounded-xl bg-[#09090B] hover:bg-zinc-900 border border-zinc-700 hover:border-[#00E676]/50 text-xs font-bold text-zinc-100 cursor-pointer transition-colors"
+                  >
+                    Editar Cardápio
+                  </button>
+                  <button
+                    type="button"
+                    data-testid={`prestador-card-${key}-online`}
+                    onClick={() => handleServiceNavigate(to)}
+                    className="h-9 px-3 rounded-xl bg-[#00E676] hover:bg-[#00d46c] text-[#09090B] text-xs font-extrabold cursor-pointer border-0 transition-colors"
+                  >
+                    Painel &amp; Pedidos
+                  </button>
+                </div>
               )}
             </div>
           ))}

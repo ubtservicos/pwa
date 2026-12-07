@@ -738,6 +738,8 @@ export function CadastroForm({
         }
       }
 
+      const generatedRefSlug = generateReferralSlug(nomeFinal, cleanCpf || cleanCnpj || values.email);
+
       // Payload estrito para public.waitlist
       const waitlistPayload: any = {
         tipo_pessoa: values.tipoPessoa,
@@ -754,6 +756,7 @@ export function CadastroForm({
         role: userRole,
         perfil: perfilArray,
         perfis: perfilArray,
+        referral_code: generatedRefSlug || null,
         padrinho_id: finalPadrinhoId || null,
         indicado_por_estabelecimento_id: finalEstabReferral?.id || null,
         origem: finalPadrinhoId || finalEstabReferral?.id ? "indicacao" : "direto",
@@ -1728,13 +1731,19 @@ export function CadastroForm({
       {/* Modais auxiliares pós-cadastro */}
       <WelcomeFundadorModal
         isOpen={showWelcomeModal}
-        onClose={() => setShowWelcomeModal(false)}
+        onClose={() => {
+          setShowWelcomeModal(false);
+          navigate("/sou-fundador");
+        }}
         userName={registeredUser?.nome}
         userEmail={registeredUser?.email}
         userId={registeredUser?.id}
         referralCode={registeredUser?.referral_code}
         ctaText="Concluir"
-        onCtaClick={() => setShowWelcomeModal(false)}
+        onCtaClick={() => {
+          setShowWelcomeModal(false);
+          navigate("/sou-fundador");
+        }}
       />
 
       <IosInstallModal

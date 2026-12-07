@@ -1372,3 +1372,28 @@ Na **Fase 3**, o motor financeiro e o webhook de liquidação consultarão `publ
 - **Página Única `/admin/estabelecimentos/:id` (`AdminEstabelecimentoDetailPage.tsx`, `EstablishmentCollaboratorsTab.tsx`, `EstablishmentMarketingTab.tsx`, `establishmentMarketingPdf.ts`):**
   - **4 Abas:** `Dados do Estabelecimento` (ViaCEP + `BAIRROS_UBATUBA`, edição/exclusão e seção **`Gestão de senha`** via `updateUser`/`resetPasswordForEmail` **exclusivamente renderizadas no DOM para `gestao` e `Super Admin`**), `Colaboradores` (hierarquia espelhada de Côco & Cia), `Dashboard (Em breve)` (honesto, zero mocks) e `Marketing` (stats reais via `admin_get_establishment_marketing_stats`, QR Code `QRCodeCanvas` + link `?ref=` + download PNG, 3 templates editáveis de WhatsApp com `wa.me`, legenda Instagram e gerador de **Display de Balcão / Cartaz PDF** via `jsPDF`).
 - **Service Worker & Testes:** SW atualizado para `v29` (`ubt-v29-prod-20261206`) e nova suíte `src/test/establishmentsPhase2AdminAndMarketing.test.tsx`.
+
+
+
+---
+
+### v1.34.0 — Release Consolidada de Correções da Bateria de Testes: Trava Pré-Lançamento + Allowlist, Correção 404 Apadrinhamento, iPhone 16, Reuso Automático de Docs KYC e Botão `Admin` na `BottomNav` + Operação Adegas/Pizzas (`v1.34.0-prelaunch-guard-referral-fix-kyc-doc-reuse-and-admin-nav`)
+- **Banco de Dados (`20261206040000_profile_kyc_docs_reuse_and_establishment_provider_link.sql` — HML & PROD):**
+  - Colunas canônicas em `public.profiles`: `doc_tipo` (`rg`/`cnh`/`passaporte`/`rne`), `doc_frente_url`, `doc_verso_url`, `selfie_doc_url`, `cnh_frente_url`, `cnh_verso_url`, `cnh_selfie_url`, `kyc_docs_updated_at` + backfill seguro via `COALESCE` a partir das 10 tabelas de prestador (priorizando CNH de Moto/Carro);
+  - RPC `SECURITY DEFINER` `public.get_my_saved_kyc_personal_docs()` isolada em `auth.uid()` (prova atômica `ROLLBACK` aprovada em HML, `leftover_proof_users = 0`);
+  - Evolução retrocompatível de `resolve_referral_slug_details()` com fallback em `public.waitlist.referral_code`;
+  - RPC `public.get_my_operational_establishment_provider(p_categoria)` + helper/policies RLS `is_establishment_operator_for_owner` liberando operação de Adegas e Pizzas para membros ativos em `estabelecimento_memberships`.
+- **Trava Estrita `PRE_LAUNCH_MODE` + Blindagem `BottomNav` + Botão `Admin` (`preLaunchAccess.ts`, `LgpdGuard.tsx`, `GlobalBottomNav.tsx`, `BottomNav.tsx`, `BottomNavLight.tsx`):**
+  - `PRE_LAUNCH_ALLOWED_EMAILS = ["fepasantander@gmail.com"]` e `canBypassPreLaunchAppLock({ email, isSuperAdmin })`;
+  - Rotas `/app/*` redirecionam não-autenticados para `/` e autenticados fora da allowlist estritamente para `/sou-fundador`;
+  - `GlobalBottomNav` convertida para allowlist estrita `/app/*` + trava `PRE_LAUNCH_MODE` (zero vazamento na Home `/`, `/sou-fundador`, `/admin/*` e página 404);
+  - Botão `Admin` restaurado na `BottomNav`/`BottomNavLight` **exclusivamente** para Super Admin, `gestao` e `gerencia` (oculto para `colaborador`, `prestador` e tomadores), com roteamento inteligente.
+- **Pós-Cadastro → `/sou-fundador`, Fim do 404 de Apadrinhamento & Responsividade iPhone 16 (`CadastroForm.tsx`, `referralLink.ts`, `VanitySlugRedirectPage.tsx`, `SouFundadorPage.tsx`):**
+  - `CadastroForm` persiste `referral_code` na `waitlist` e direciona **`Concluir →`** do `WelcomeFundadorModal` diretamente para `/sou-fundador`;
+  - Links padronizados em `https://<origem>/?ref=<slug>` + rota `/:slug` (`VanitySlugRedirectPage.tsx`) resolvendo fundadores (`usuarios`/`waitlist`) e estabelecimentos (`resolve_establishment_referral_code`) → `/?ref=<slug>` sem 404;
+  - `SouFundadorPage` ajustada para `393×852` (`overflow-x-hidden`, `max-w-full`, `min-w-0`, `break-words`) e texto atualizado das frentes de Ubatuba.
+- **Reuso Automático de Documentos Pessoais KYC (`ProviderKycWizardModal.tsx`):**
+  - Consulta `get_my_saved_kyc_personal_docs()` ao abrir em qualquer categoria, exibe card verde **`Documento já cadastrado no seu perfil`** + badges **`Já cadastrado ✓`**, libera `Próximo →` imediatamente sem reupload e sincroniza documentos pessoais em `public.profiles` ao finalizar.
+- **Operação Adegas/Pizzas & Atalho Admin→App (`PrestadorHome.tsx`, `establishmentProviderScope.ts`, `PrestadorAdega*Page.tsx`, `PrestadorPizza*Page.tsx`, `AdminEstabelecimentoDetailPage.tsx`):**
+  - Botões diretos **`Editar Cardápio`** e **`Painel & Pedidos`** nos cards ativos de Adegas/Pizzas em `PrestadorHome.tsx` (incluindo vínculo via `estabelecimento_memberships`) + atalho **`Ir para o App (Gerenciar)`** em `/admin/estabelecimentos/:id`.
+- **Service Worker & Testes:** SW atualizado para `v30` (`ubt-v30-prod-20261207`) e nova suíte `src/test/prelaunchGuardReferralKycReuseAndAdminNav.test.tsx`.

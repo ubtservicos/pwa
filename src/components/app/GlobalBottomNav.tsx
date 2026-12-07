@@ -2,29 +2,33 @@ import { useLocation } from "react-router-dom";
 import BottomNav from "@/components/app/BottomNav";
 import BottomNavLight from "@/components/prestador/BottomNavLight";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
+import { useAccessContext } from "@/hooks/useAccessContext";
+import {
+  canBypassPreLaunchAppLock,
+  isAppNavEligiblePath,
+} from "@/lib/preLaunchAccess";
+import { PRE_LAUNCH_MODE } from "@/lib/accessControl";
 
 const GlobalBottomNav = () => {
   const loc = useLocation();
   const path = loc.pathname;
   const user = useCurrentUser();
+  const { context: accessCtx } = useAccessContext();
 
-  // No nav for admin, login, register, index, onboarding, agendamentos, or checkouts
-  if (
-    path.startsWith("/admin") ||
-    path === "/" ||
-    path === "/login" ||
-    path === "/cadastro" ||
-    path === "/recuperar-senha" ||
-    path === "/onboarding" ||
-    path.includes("/agendar") ||
-    path.includes("/agendamento") ||
-    path.includes("/corrida") ||
-    path.includes("/transacao") ||
-    path.includes("/pedido") ||
-    path.includes("/suporte/ticket") ||
-    (path.includes("/servico/") && !path.startsWith("/app/config"))
-  ) {
+  // Allowlist estrita: NUNCA renderizar BottomNav fora de /app/* (jamais em /, /sou-fundador, /cadastro, /admin/* ou 404)
+  if (!isAppNavEligiblePath(path)) {
     return null;
+  }
+
+  // Durante PRE_LAUNCH_MODE = true, renderiza EXCLUSIVAMENTE para autenticado na allowlist ou Super Admin
+  const isAuthenticated = Boolean(accessCtx?.user_id || user?.uid);
+  if (PRE_LAUNCH_MODE) {
+    if (!isAuthenticated) return null;
+    const allowed = canBypassPreLaunchAppLock({
+      email: accessCtx?.email || user?.email,
+      isSuperAdmin: accessCtx?.global_role === "super_admin",
+    });
+    if (!allowed) return null;
   }
 
   const isPrestador =
@@ -50,7 +54,6 @@ const GlobalBottomNav = () => {
     return <BottomNavLight />;
   }
 
-  // Padrão para Tomador
   return <BottomNav />;
 };
 

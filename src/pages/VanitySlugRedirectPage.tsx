@@ -40,6 +40,7 @@ export default function VanitySlugRedirectPage() {
 
     const resolveSlug = async () => {
       try {
+        // 1. Tenta resolver slug de fundador (usuarios / coco_config / waitlist)
         const { data, error } = await (supabase as any).rpc(
           "resolve_referral_slug_details",
           { p_slug: rawClean },
@@ -47,40 +48,62 @@ export default function VanitySlugRedirectPage() {
 
         if (!active) return;
 
-        if (error || !data || typeof data !== "object") {
-          setState({ status: "not_found" });
-          return;
+        if (!error && data && typeof data === "object") {
+          const details = data as ReferralSlugDetails;
+          if (details.found) {
+            if (!details.allowed) {
+              try {
+                sessionStorage.removeItem(PENDING_REF_STORAGE_KEY);
+              } catch {
+                // ignore storage errors
+              }
+              setState({ status: "disabled", canonicalSlug: details.canonical_slug });
+              return;
+            }
+
+            const canonical = String(details.canonical_slug || rawClean).trim();
+            try {
+              sessionStorage.setItem(PENDING_REF_STORAGE_KEY, canonical);
+            } catch {
+              // ignore storage errors
+            }
+            setState({ status: "redirect", canonicalSlug: canonical });
+            return;
+          }
         }
 
-        const details = data as ReferralSlugDetails;
-        if (!details.found) {
-          setState({ status: "not_found" });
-          return;
-        }
+        // 2. Fallback: tenta resolver codigo_apadrinhamento de Estabelecimento (PJ)
+        const { data: estabData, error: estabErr } = await (supabase as any).rpc(
+          "resolve_establishment_referral_code",
+          { p_code: rawClean },
+        );
 
-        if (!details.allowed) {
+        if (!active) return;
+
+        if (
+          !estabErr &&
+          estabData &&
+          typeof estabData === "object" &&
+          estabData.found &&
+          estabData.codigo_apadrinhamento
+        ) {
+          const canonicalEstab = String(estabData.codigo_apadrinhamento).trim();
           try {
-            sessionStorage.removeItem(PENDING_REF_STORAGE_KEY);
+            sessionStorage.setItem(PENDING_REF_STORAGE_KEY, canonicalEstab);
           } catch {
             // ignore storage errors
           }
-          setState({ status: "disabled", canonicalSlug: details.canonical_slug });
+          setState({ status: "redirect", canonicalSlug: canonicalEstab });
           return;
         }
 
-        const canonical = String(details.canonical_slug || rawClean).trim();
-        try {
-          sessionStorage.setItem(PENDING_REF_STORAGE_KEY, canonical);
-        } catch {
-          // ignore storage errors
-        }
-        setState({ status: "redirect", canonicalSlug: canonical });
+        setState({ status: "not_found" });
       } catch {
         if (active) setState({ status: "not_found" });
       }
     };
 
-    resolveSlug();
+    void resolveSlug();
     return () => {
       active = false;
     };
@@ -100,7 +123,7 @@ export default function VanitySlugRedirectPage() {
   if (state.status === "redirect") {
     return (
       <Navigate
-        to={`/cadastro?ref=${encodeURIComponent(state.canonicalSlug)}`}
+        to={`/?ref=${encodeURIComponent(state.canonicalSlug)}`}
         replace
       />
     );

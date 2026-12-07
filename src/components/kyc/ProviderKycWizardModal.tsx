@@ -160,6 +160,7 @@ interface KycUploadSlotProps {
   hint?: string;
   valueUrl: string;
   uploading: boolean;
+  reusedFromProfile?: boolean;
   onSelectFile: (file: File) => void;
 }
 
@@ -169,6 +170,7 @@ function KycUploadSlot({
   hint,
   valueUrl,
   uploading,
+  reusedFromProfile = false,
   onSelectFile,
 }: KycUploadSlotProps) {
   const inputRef = useRef<HTMLInputElement>(null);
@@ -213,12 +215,24 @@ function KycUploadSlot({
           )}
         </div>
         <div className="flex-1 min-w-0">
-          <p className="text-sm font-bold text-white m-0 truncate">{label}</p>
+          <div className="flex items-center gap-2 flex-wrap">
+            <p className="text-sm font-bold text-white m-0 truncate">{label}</p>
+            {hasFile && reusedFromProfile && (
+              <span
+                data-testid={`${testId}-reused-badge`}
+                className="inline-flex items-center px-2 py-0.5 rounded-full bg-[#00E676]/15 border border-[#00E676]/40 text-[10px] font-bold text-[#00E676] shrink-0"
+              >
+                Já cadastrado ✓
+              </span>
+            )}
+          </div>
           <p className="text-xs text-zinc-400 m-0 mt-0.5">
             {uploading
               ? "Enviando documento..."
               : hasFile
-                ? "Arquivo enviado · Toque para substituir"
+                ? reusedFromProfile
+                  ? "Já cadastrado no seu perfil · Toque para substituir se desejar"
+                  : "Arquivo enviado · Toque para substituir"
                 : hint || "Toque para enviar foto ou PDF (câmera/galeria)"}
           </p>
         </div>
@@ -341,6 +355,16 @@ export function ProviderKycWizardModal({
   const [arteTitularPix, setArteTitularPix] = useState("");
   const [arteDeclaracaoAceita, setArteDeclaracaoAceita] = useState(false);
 
+  // Rastreia documentos pessoais reaproveitados automaticamente do perfil/outras categorias
+  const [reusedPersonalDocs, setReusedPersonalDocs] = useState({
+    docFrente: false,
+    docVerso: false,
+    selfieDoc: false,
+    cnhFrente: false,
+    cnhVerso: false,
+    cnhSelfie: false,
+  });
+
   useEffect(() => {
     if (!isOpen) return;
     setStep(Math.min(Math.max(initialStep, 1), totalSteps));
@@ -362,10 +386,12 @@ export function ProviderKycWizardModal({
         const authEmail = user?.email || authRes.data.user?.email || "";
         if (!uid || cancelled) return;
 
-        const [profRes, motoRes, carroRes] = await Promise.all([
+        const [profRes, motoRes, carroRes, savedDocsRes] = await Promise.all([
           supabase
             .from("profiles")
-            .select("name, cpf, data_nascimento, genero")
+            .select(
+              "name, cpf, data_nascimento, genero, doc_tipo, doc_frente_url, doc_verso_url, selfie_doc_url, cnh_frente_url, cnh_verso_url, cnh_selfie_url",
+            )
             .eq("id", uid)
             .maybeSingle(),
           supabase
@@ -378,6 +404,11 @@ export function ProviderKycWizardModal({
             .select("kyc_status")
             .eq("user_id", uid)
             .maybeSingle(),
+          typeof (supabase as any).rpc === "function"
+            ? (supabase as any)
+                .rpc("get_my_saved_kyc_personal_docs")
+                .catch(() => ({ data: null, error: null }))
+            : Promise.resolve({ data: null, error: null }),
         ]);
 
         if (cancelled) return;
@@ -392,6 +423,47 @@ export function ProviderKycWizardModal({
           String((motoRes.data as any)?.kyc_status || "") === "approved" ||
           String((carroRes.data as any)?.kyc_status || "") === "approved";
         setGenderLockedByKyc(locked);
+
+        // Pré-preenche documentos pessoais já cadastrados (RPC canônica + fallback profiles)
+        const rpcDocs =
+          savedDocsRes?.data && typeof savedDocsRes.data === "object"
+            ? (savedDocsRes.data as Record<string, any>)
+            : {};
+        const savedDocTipo = (rpcDocs.doc_tipo || p.doc_tipo || "") as string;
+        const savedCnhFrente = String(rpcDocs.cnh_frente_url || p.cnh_frente_url || "").trim();
+        const savedCnhVerso = String(rpcDocs.cnh_verso_url || p.cnh_verso_url || "").trim();
+        const savedCnhSelfie = String(rpcDocs.cnh_selfie_url || p.cnh_selfie_url || "").trim();
+        const savedDocFrente = String(
+          rpcDocs.doc_frente_url || p.doc_frente_url || savedCnhFrente || "",
+        ).trim();
+        const savedDocVerso = String(
+          rpcDocs.doc_verso_url || p.doc_verso_url || savedCnhVerso || "",
+        ).trim();
+        const savedSelfieDoc = String(
+          rpcDocs.selfie_doc_url || p.selfie_doc_url || savedCnhSelfie || "",
+        ).trim();
+
+        if (["rg", "cnh", "passaporte", "rne"].includes(savedDocTipo)) {
+          setDocTipo(savedDocTipo as DocTipoKey);
+        } else if (savedCnhFrente) {
+          setDocTipo("cnh");
+        }
+
+        if (savedCnhFrente) setCnhFrenteUrl((prev) => prev || savedCnhFrente);
+        if (savedCnhVerso) setCnhVersoUrl((prev) => prev || savedCnhVerso);
+        if (savedCnhSelfie) setSelfieCnhUrl((prev) => prev || savedCnhSelfie);
+        if (savedDocFrente) setDocFrenteUrl((prev) => prev || savedDocFrente);
+        if (savedDocVerso) setDocVersoUrl((prev) => prev || savedDocVerso);
+        if (savedSelfieDoc) setSelfieDocUrl((prev) => prev || savedSelfieDoc);
+
+        setReusedPersonalDocs({
+          docFrente: Boolean(savedDocFrente),
+          docVerso: Boolean(savedDocVerso),
+          selfieDoc: Boolean(savedSelfieDoc),
+          cnhFrente: Boolean(savedCnhFrente),
+          cnhVerso: Boolean(savedCnhVerso),
+          cnhSelfie: Boolean(savedCnhSelfie),
+        });
       } catch (err) {
         console.warn("[ProviderKycWizard] Erro ao carregar dados pessoais:", err);
       }
@@ -899,6 +971,34 @@ export function ProviderKycWizardModal({
         if (error) throw error;
       }
 
+      // Sincroniza documentos pessoais canônicos em public.profiles para reuso automático futuro em todas as verticais
+      try {
+        const isDriverCat = category === "mototaxi" || category === "carros";
+        const effectiveDocTipo: DocTipoKey = isDriverCat ? "cnh" : docTipo;
+        const effectiveFrente = isDriverCat ? cnhFrenteUrl : docFrenteUrl;
+        const effectiveVerso = isDriverCat ? cnhVersoUrl : docVersoUrl;
+        const effectiveSelfie = isDriverCat ? selfieCnhUrl : selfieDocUrl;
+
+        const docsProfilePatch: Record<string, any> = {
+          doc_tipo: effectiveDocTipo,
+          kyc_docs_updated_at: new Date().toISOString(),
+          updated_at: new Date().toISOString(),
+        };
+        if (effectiveFrente) docsProfilePatch.doc_frente_url = effectiveFrente;
+        if (effectiveVerso) docsProfilePatch.doc_verso_url = effectiveVerso;
+        if (effectiveSelfie) docsProfilePatch.selfie_doc_url = effectiveSelfie;
+
+        if (isDriverCat || effectiveDocTipo === "cnh") {
+          if (effectiveFrente) docsProfilePatch.cnh_frente_url = effectiveFrente;
+          if (effectiveVerso) docsProfilePatch.cnh_verso_url = effectiveVerso;
+          if (effectiveSelfie) docsProfilePatch.cnh_selfie_url = effectiveSelfie;
+        }
+
+        await supabase.from("profiles").update(docsProfilePatch).eq("id", uid);
+      } catch (syncDocsErr) {
+        console.warn("[ProviderKycWizard] Sincronização não-bloqueante de profiles KYC docs:", syncDocsErr);
+      }
+
       clearKycWizardResume();
       onComplete?.(category);
     } catch (e: any) {
@@ -1082,27 +1182,56 @@ export function ProviderKycWizardModal({
                 </div>
 
                 <div className="space-y-2.5">
+                  {reusedPersonalDocs.docFrente && reusedPersonalDocs.docVerso && reusedPersonalDocs.selfieDoc && (
+                    <div
+                      data-testid="kyc-reused-docs-banner"
+                      className="rounded-2xl bg-[#00E676]/12 border border-[#00E676]/45 p-3.5 flex items-start gap-2.5 text-xs text-zinc-100"
+                    >
+                      <CheckCircle2 size={16} className="text-[#00E676] shrink-0 mt-0.5" />
+                      <p className="m-0 leading-relaxed">
+                        <strong className="text-[#00E676]">Documento já cadastrado no seu perfil</strong> · Confira abaixo e toque em <strong className="text-white">Próximo</strong> para reutilizar (ou substitua se desejar).
+                      </p>
+                    </div>
+                  )}
                   <KycUploadSlot
                     testId="kyc-upload-arte-doc-frente"
                     label={`${docTipo.toUpperCase()} — Frente *`}
                     valueUrl={docFrenteUrl}
+                    reusedFromProfile={reusedPersonalDocs.docFrente}
                     uploading={uploadingField === "doc_frente"}
-                    onSelectFile={(f) => void handleUploadFile("doc_frente", f, setDocFrenteUrl)}
+                    onSelectFile={(f) =>
+                      void handleUploadFile("doc_frente", f, (url) => {
+                        setDocFrenteUrl(url);
+                        setReusedPersonalDocs((prev) => ({ ...prev, docFrente: false }));
+                      })
+                    }
                   />
                   <KycUploadSlot
                     testId="kyc-upload-arte-doc-verso"
                     label={`${docTipo.toUpperCase()} — Verso *`}
                     valueUrl={docVersoUrl}
+                    reusedFromProfile={reusedPersonalDocs.docVerso}
                     uploading={uploadingField === "doc_verso"}
-                    onSelectFile={(f) => void handleUploadFile("doc_verso", f, setDocVersoUrl)}
+                    onSelectFile={(f) =>
+                      void handleUploadFile("doc_verso", f, (url) => {
+                        setDocVersoUrl(url);
+                        setReusedPersonalDocs((prev) => ({ ...prev, docVerso: false }));
+                      })
+                    }
                   />
                   <KycUploadSlot
                     testId="kyc-upload-arte-selfie-doc"
                     label={`Selfie segurando o ${docTipo.toUpperCase()} *`}
                     hint="Garante segurança antifraude para o público de Ubatuba"
                     valueUrl={selfieDocUrl}
+                    reusedFromProfile={reusedPersonalDocs.selfieDoc}
                     uploading={uploadingField === "selfie_doc"}
-                    onSelectFile={(f) => void handleUploadFile("selfie_doc", f, setSelfieDocUrl)}
+                    onSelectFile={(f) =>
+                      void handleUploadFile("selfie_doc", f, (url) => {
+                        setSelfieDocUrl(url);
+                        setReusedPersonalDocs((prev) => ({ ...prev, selfieDoc: false }));
+                      })
+                    }
                   />
                 </div>
               </div>
@@ -1459,27 +1588,56 @@ export function ProviderKycWizardModal({
             {/* MOTO & CARRO — PASSO 4: DOCS DO CONDUTOR */}
             {currentStepMeta.id === "driver_docs" && (
               <div data-testid="kyc-step-driver-docs" className="space-y-3">
+                {reusedPersonalDocs.cnhFrente && reusedPersonalDocs.cnhVerso && reusedPersonalDocs.cnhSelfie && (
+                  <div
+                    data-testid="kyc-reused-docs-banner"
+                    className="rounded-2xl bg-[#00E676]/12 border border-[#00E676]/45 p-3.5 flex items-start gap-2.5 text-xs text-zinc-100"
+                  >
+                    <CheckCircle2 size={16} className="text-[#00E676] shrink-0 mt-0.5" />
+                    <p className="m-0 leading-relaxed">
+                      <strong className="text-[#00E676]">Documento já cadastrado no seu perfil</strong> · Confira abaixo e toque em <strong className="text-white">Próximo</strong> para reutilizar (ou substitua se desejar).
+                    </p>
+                  </div>
+                )}
                 <KycUploadSlot
                   testId="kyc-upload-cnh-frente"
                   label="CNH — Frente"
                   valueUrl={cnhFrenteUrl}
+                  reusedFromProfile={reusedPersonalDocs.cnhFrente}
                   uploading={uploadingField === "cnh_frente"}
-                  onSelectFile={(f) => void handleUploadFile("cnh_frente", f, setCnhFrenteUrl)}
+                  onSelectFile={(f) =>
+                    void handleUploadFile("cnh_frente", f, (url) => {
+                      setCnhFrenteUrl(url);
+                      setReusedPersonalDocs((prev) => ({ ...prev, cnhFrente: false }));
+                    })
+                  }
                 />
                 <KycUploadSlot
                   testId="kyc-upload-cnh-verso"
                   label="CNH — Verso"
                   valueUrl={cnhVersoUrl}
+                  reusedFromProfile={reusedPersonalDocs.cnhVerso}
                   uploading={uploadingField === "cnh_verso"}
-                  onSelectFile={(f) => void handleUploadFile("cnh_verso", f, setCnhVersoUrl)}
+                  onSelectFile={(f) =>
+                    void handleUploadFile("cnh_verso", f, (url) => {
+                      setCnhVersoUrl(url);
+                      setReusedPersonalDocs((prev) => ({ ...prev, cnhVerso: false }));
+                    })
+                  }
                 />
                 <KycUploadSlot
                   testId="kyc-upload-selfie-cnh"
                   label="Foto segurando a CNH"
                   hint="Tire uma selfie nítida segurando sua CNH aberta ao lado do rosto"
                   valueUrl={selfieCnhUrl}
+                  reusedFromProfile={reusedPersonalDocs.cnhSelfie}
                   uploading={uploadingField === "selfie_cnh"}
-                  onSelectFile={(f) => void handleUploadFile("selfie_cnh", f, setSelfieCnhUrl)}
+                  onSelectFile={(f) =>
+                    void handleUploadFile("selfie_cnh", f, (url) => {
+                      setSelfieCnhUrl(url);
+                      setReusedPersonalDocs((prev) => ({ ...prev, cnhSelfie: false }));
+                    })
+                  }
                 />
               </div>
             )}
@@ -1615,9 +1773,21 @@ export function ProviderKycWizardModal({
               </div>
             )}
 
-            {/* DOCUMENTO PESSOAL GENÉRICO (AMBULANTES, DIARISTAS, BELEZA, ESPORTES, CASA, ADEGAS) */}
+            {/* DOCUMENTO PESSOAL GENÉRICO (AMBULANTES, DIARISTAS, BELEZA, ESPORTES, CASA, ADEGAS, PIZZAS) */}
             {currentStepMeta.id === "id_docs" && (
               <div data-testid="kyc-step-id-docs" className="space-y-3.5">
+                {reusedPersonalDocs.docFrente && reusedPersonalDocs.docVerso && reusedPersonalDocs.selfieDoc && (
+                  <div
+                    data-testid="kyc-reused-docs-banner"
+                    className="rounded-2xl bg-[#00E676]/12 border border-[#00E676]/45 p-3.5 flex items-start gap-2.5 text-xs text-zinc-100"
+                  >
+                    <CheckCircle2 size={16} className="text-[#00E676] shrink-0 mt-0.5" />
+                    <p className="m-0 leading-relaxed">
+                      <strong className="text-[#00E676]">Documento já cadastrado no seu perfil</strong> · Confira abaixo e toque em <strong className="text-white">Próximo</strong> para reutilizar (ou substitua se desejar).
+                    </p>
+                  </div>
+                )}
+
                 <div className="space-y-1.5">
                   <span className="text-xs font-bold text-zinc-300">Tipo de Documento *</span>
                   <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
@@ -1643,23 +1813,41 @@ export function ProviderKycWizardModal({
                   testId="kyc-upload-doc-frente"
                   label={`${docTipo.toUpperCase()} — Frente`}
                   valueUrl={docFrenteUrl}
+                  reusedFromProfile={reusedPersonalDocs.docFrente}
                   uploading={uploadingField === "doc_frente"}
-                  onSelectFile={(f) => void handleUploadFile("doc_frente", f, setDocFrenteUrl)}
+                  onSelectFile={(f) =>
+                    void handleUploadFile("doc_frente", f, (url) => {
+                      setDocFrenteUrl(url);
+                      setReusedPersonalDocs((prev) => ({ ...prev, docFrente: false }));
+                    })
+                  }
                 />
                 <KycUploadSlot
                   testId="kyc-upload-doc-verso"
                   label={`${docTipo.toUpperCase()} — Verso`}
                   valueUrl={docVersoUrl}
+                  reusedFromProfile={reusedPersonalDocs.docVerso}
                   uploading={uploadingField === "doc_verso"}
-                  onSelectFile={(f) => void handleUploadFile("doc_verso", f, setDocVersoUrl)}
+                  onSelectFile={(f) =>
+                    void handleUploadFile("doc_verso", f, (url) => {
+                      setDocVersoUrl(url);
+                      setReusedPersonalDocs((prev) => ({ ...prev, docVerso: false }));
+                    })
+                  }
                 />
                 <KycUploadSlot
                   testId="kyc-upload-selfie-doc"
                   label="Foto segurando o documento apresentado"
                   hint="Tire uma selfie nítida segurando o mesmo documento ao lado do rosto"
                   valueUrl={selfieDocUrl}
+                  reusedFromProfile={reusedPersonalDocs.selfieDoc}
                   uploading={uploadingField === "selfie_doc"}
-                  onSelectFile={(f) => void handleUploadFile("selfie_doc", f, setSelfieDocUrl)}
+                  onSelectFile={(f) =>
+                    void handleUploadFile("selfie_doc", f, (url) => {
+                      setSelfieDocUrl(url);
+                      setReusedPersonalDocs((prev) => ({ ...prev, selfieDoc: false }));
+                    })
+                  }
                 />
               </div>
             )}

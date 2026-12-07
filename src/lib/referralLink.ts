@@ -62,7 +62,7 @@ export function buildReferralLink(slug?: string | null, origin?: string): string
 
   const cleanSlug = normalizeReferralSlug(slug);
   if (!cleanSlug) {
-    return `${baseOrigin}/cadastro`;
+    return `${baseOrigin}/#cadastro`;
   }
-  return `${baseOrigin}/${cleanSlug}`;
+  return `${baseOrigin}/?ref=${encodeURIComponent(cleanSlug)}`;
 }

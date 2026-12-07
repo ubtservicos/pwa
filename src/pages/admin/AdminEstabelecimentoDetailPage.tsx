@@ -30,6 +30,7 @@ import {
   type AccessContextData,
   type AssociationRole,
 } from "@/lib/accessControl";
+import { canBypassPreLaunchAppLock } from "@/lib/preLaunchAccess";
 import { maskCEP, maskCNPJ, maskCPF, maskPhone } from "@/utils/masks";
 import {
   ESTABLISHMENT_CATEGORIES,
@@ -406,15 +407,33 @@ export default function AdminEstabelecimentoDetailPage({
     <div className="p-5 sm:p-8 max-w-[1280px] mx-auto space-y-6 text-zinc-100">
       {/* Cabeçalho */}
       <div className="space-y-4">
-        <button
-          type="button"
-          data-testid="estab-detail-back-btn"
-          onClick={() => navigate("/admin/estabelecimentos")}
-          className="inline-flex items-center gap-1.5 text-xs font-semibold text-zinc-400 hover:text-[#00E676] bg-transparent border-0 p-0 cursor-pointer transition-colors"
-        >
-          <ArrowLeft className="w-4 h-4" />
-          <span>Voltar para Estabelecimentos</span>
-        </button>
+        <div className="flex items-center justify-between gap-3 flex-wrap">
+          <button
+            type="button"
+            data-testid="estab-detail-back-btn"
+            onClick={() => navigate("/admin/estabelecimentos")}
+            className="inline-flex items-center gap-1.5 text-xs font-semibold text-zinc-400 hover:text-[#00E676] bg-transparent border-0 p-0 cursor-pointer transition-colors"
+          >
+            <ArrowLeft className="w-4 h-4" />
+            <span>Voltar para Estabelecimentos</span>
+          </button>
+
+          {!accessCtx?.is_cnpj &&
+            canBypassPreLaunchAppLock({
+              email: accessCtx?.email,
+              isSuperAdmin,
+            }) && (
+              <button
+                type="button"
+                data-testid="estab-go-app-btn"
+                onClick={() => navigate("/app/prestador/home")}
+                className="h-9 px-3.5 rounded-xl bg-[#00E676]/12 hover:bg-[#00E676]/20 border border-[#00E676]/40 text-[#00E676] text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+              >
+                <Store className="w-3.5 h-3.5" />
+                <span>Ir para o App (Gerenciar)</span>
+              </button>
+            )}
+        </div>
 
         <div className="rounded-2xl bg-[#121215] border border-zinc-800/90 p-5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
           <div className="flex items-start gap-3.5">

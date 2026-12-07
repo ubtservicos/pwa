@@ -17,6 +17,7 @@ import {
 import { supabase } from "@/lib/supabase";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { formatBrl } from "@/lib/adegasCatalog";
+import { resolveOperationalProviderScope } from "@/lib/establishmentProviderScope";
 
 interface AdegaProfileState {
   nome_fantasia: string;
@@ -72,26 +73,31 @@ export default function PrestadorAdegaOnlinePage() {
   });
   const [taxaInput, setTaxaInput] = useState("0,00");
   const [orders, setOrders] = useState<AdegaOrderRow[]>([]);
+  const [effectiveProviderUid, setEffectiveProviderUid] = useState<string | null>(null);
 
   const loadData = useCallback(async () => {
     if (!user?.uid) return;
     setLoading(true);
     setErrorMsg(null);
     try {
+      const scope = await resolveOperationalProviderScope(user.uid, "adegas");
+      const targetUid = scope.providerUid || user.uid;
+      setEffectiveProviderUid(targetUid);
+
       const [profRes, ordersRes] = await Promise.all([
         supabase
           .from("prestador_adega")
           .select(
             "nome_fantasia, rua, numero, bairro, cidade, latitude, longitude, online, aceita_entrega, aceita_retirada, taxa_entrega, aviso_frete_ativo",
           )
-          .eq("user_id", user.uid)
+          .eq("user_id", targetUid)
           .maybeSingle(),
         supabase
           .from("adega_pedidos")
           .select(
             "id, modalidade, endereco_entrega, delivery_lat, delivery_lng, subtotal, taxa_entrega, total, status, payment_status, created_at",
           )
-          .eq("prestador_id", user.uid)
+          .eq("prestador_id", targetUid)
           .in("status", ["pending", "confirmed", "preparing", "out_for_delivery", "ready_for_pickup"])
           .order("created_at", { ascending: false }),
       ]);
@@ -99,7 +105,7 @@ export default function PrestadorAdegaOnlinePage() {
       if (profRes.data) {
         const d = profRes.data as any;
         const resolved: AdegaProfileState = {
-          nome_fantasia: d.nome_fantasia || user.name || "Minha Adega",
+          nome_fantasia: d.nome_fantasia || scope.establishmentName || user.name || "Minha Adega",
           rua: d.rua || "",
           numero: d.numero || "",
           bairro: d.bairro || "",
@@ -154,7 +160,7 @@ export default function PrestadorAdegaOnlinePage() {
           aviso_frete_ativo: true,
           updated_at: new Date().toISOString(),
         })
-        .eq("user_id", user.uid);
+        .eq("user_id", effectiveProviderUid || user.uid);
       if (error) throw error;
       setFeedback("Configurações salvas ✓");
     } catch (err: any) {
