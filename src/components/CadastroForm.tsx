@@ -50,6 +50,10 @@ import {
   PENDING_REF_STORAGE_KEY,
   type ReferralSlugDetails,
 } from "@/lib/referralLink";
+import {
+  RECENT_FOUNDER_SIGNUP_KEY,
+  type RecentFounderSignupState,
+} from "@/lib/preLaunchAccess";
 
 /* ==============================================================================
    CONSTANTES GEOGRÁFICAS E PERFIS DE ATUAÇÃO (PRESERVADAS PARA FLUXOS COMPLEMENTARES)
@@ -950,10 +954,28 @@ export function CadastroForm({
         wData?.referral_code ||
         generateReferralSlug(wData?.nome || nomeFinal, resolvedUserId || undefined);
 
-      setRegisteredUser({
-        id: resolvedUserId || undefined,
+      const recentFounderPayload: RecentFounderSignupState = {
+        id: resolvedUserId || targetLeadId || "recent-founder",
+        waitlistId: targetLeadId || null,
         nome: wData?.nome || nomeFinal,
         email: wData?.email || values.email.trim().toLowerCase(),
+        referral_code: refCode,
+        createdAt: Date.now(),
+      };
+
+      try {
+        sessionStorage.setItem(
+          RECENT_FOUNDER_SIGNUP_KEY,
+          JSON.stringify(recentFounderPayload),
+        );
+      } catch {
+        // ignore storage errors
+      }
+
+      setRegisteredUser({
+        id: resolvedUserId || undefined,
+        nome: recentFounderPayload.nome,
+        email: recentFounderPayload.email,
         referral_code: refCode,
       });
 

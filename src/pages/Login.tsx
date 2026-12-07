@@ -13,8 +13,13 @@ import { supabase } from "@/lib/supabase";
 import { trackEvent } from "@/services/AnalyticsService";
 import { logSystem } from "@/services/LoggingService";
 import { clearAccessContextCache, fetchAccessContext } from "@/hooks/useAccessContext";
-import { resolvePostLoginDestination } from "@/lib/accessControl";
+import {
+  resolveAdminDestination,
+  resolvePostLoginDestination,
+  type AccessContextData,
+} from "@/lib/accessControl";
 import { PRE_LAUNCH_MODE } from "@/config/verticalFlags";
+import { canBypassPreLaunchAppLock } from "@/lib/preLaunchAccess";
 import {
   getStoredBiometricHints,
   isPlatformBiometricsAvailable,
@@ -32,6 +37,27 @@ const Login = () => {
   const [loading, setLoading] = useState(false);
   const [biometricLoading, setBiometricLoading] = useState(false);
 
+  const resolveLoginRedirect = (
+    authEmail?: string | null,
+    accessCtx?: AccessContextData | null,
+  ): string => {
+    if (accessCtx?.is_cnpj) {
+      return resolveAdminDestination(accessCtx);
+    }
+    const bypassPreLaunch = canBypassPreLaunchAppLock({
+      email: authEmail || accessCtx?.email,
+      isSuperAdmin: accessCtx?.global_role === "super_admin",
+    });
+    if (bypassPreLaunch) {
+      return "/app/home";
+    }
+    return accessCtx
+      ? resolvePostLoginDestination(accessCtx)
+      : PRE_LAUNCH_MODE
+        ? "/sou-fundador"
+        : "/app/home";
+  };
+
   // Se o usuário já possui sessão autenticada persistida no Supabase (ex.: PWA instalado),
   // redireciona automaticamente sem exigir novo login.
   useEffect(() => {
@@ -46,11 +72,7 @@ const Login = () => {
         const accessCtx = await fetchAccessContext(true);
         if (cancelled) return;
 
-        const dest = accessCtx
-          ? resolvePostLoginDestination(accessCtx)
-          : PRE_LAUNCH_MODE
-            ? "/sou-fundador"
-            : "/app/home";
+        const dest = resolveLoginRedirect(data.session.user.email, accessCtx);
         navigate(dest, { replace: true });
       } catch {
         // Permanece na tela de login
@@ -121,21 +143,16 @@ const Login = () => {
         trackEvent("login", "ux", { user_id: data.user.id });
         logSystem("INFO", "AUTH", "login_submit", "success", duration, undefined, undefined, { email });
 
-        // Resolução unificada via get_my_access_context() (Fonte Única de Verdade)
+        // Resolução unificada via get_my_access_context() + exceção pré-lançamento
         clearAccessContextCache();
         const accessCtx = await fetchAccessContext(true);
-
-        if (accessCtx) {
-          const dest = resolvePostLoginDestination(accessCtx);
-          console.log("[Login] Autenticado com sucesso.", {
-            role: accessCtx.global_role,
-            is_cnpj: accessCtx.is_cnpj,
-            dest,
-          });
-          navigate(dest, { replace: true });
-        } else {
-          navigate(PRE_LAUNCH_MODE ? "/sou-fundador" : "/app/home", { replace: true });
-        }
+        const dest = resolveLoginRedirect(data.user.email || email, accessCtx);
+        console.log("[Login] Autenticado com sucesso.", {
+          role: accessCtx?.global_role ?? "usuario",
+          is_cnpj: accessCtx?.is_cnpj ?? false,
+          dest,
+        });
+        navigate(dest, { replace: true });
       }
     } catch (error: any) {
       const duration = Date.now() - startTime;
@@ -164,11 +181,7 @@ const Login = () => {
       trackEvent("login", "ux", { method: "webauthn_biometrics", email: result.email });
       clearAccessContextCache();
       const accessCtx = await fetchAccessContext(true);
-      const dest = accessCtx
-        ? resolvePostLoginDestination(accessCtx)
-        : PRE_LAUNCH_MODE
-          ? "/sou-fundador"
-          : "/app/home";
+      const dest = resolveLoginRedirect(result.email, accessCtx);
       navigate(dest, { replace: true });
     } catch (err: any) {
       showToast(

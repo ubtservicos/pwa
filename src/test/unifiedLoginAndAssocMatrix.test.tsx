@@ -143,7 +143,7 @@ describe("Nova Arquitetura de Acessos, Login Único (/login) e Matriz N:N (v1.16
     expect(resolvePostLoginDestination(assocPj)).toBe("/admin/coco");
     expect(assocPj.has_app_access).toBe(false);
 
-    // Teste integrado no componente Login.tsx com CPF super_admin -> /sou-fundador (PRE_LAUNCH_MODE = true)
+    // Teste integrado no componente Login.tsx com CPF super_admin -> /app/home (bypass de pré-lançamento v1.34.1)
     mocks.signInWithPassword.mockResolvedValue({
       data: { user: { id: "pf-super", email: "super@ubt.com" } },
       error: null,
@@ -175,7 +175,7 @@ describe("Nova Arquitetura de Acessos, Login Único (/login) e Matriz N:N (v1.16
     fireEvent.click(screen.getByRole("button", { name: /^Entrar$/i }));
 
     await waitFor(() => {
-      expect(screen.getByText("Sou Fundador PF")).toBeInTheDocument();
+      expect(screen.getByText("App Home PF")).toBeInTheDocument();
     });
     unmount();
 

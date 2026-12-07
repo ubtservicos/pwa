@@ -7,6 +7,7 @@ const {
   mockFrom,
   mockGetUser,
   mockGetSession,
+  mockSignInWithPassword,
   mockAccessCtxRef,
   mockCurrentUserRef,
 } = vi.hoisted(() => ({
@@ -14,6 +15,7 @@ const {
   mockFrom: vi.fn(),
   mockGetUser: vi.fn(),
   mockGetSession: vi.fn(),
+  mockSignInWithPassword: vi.fn(),
   mockAccessCtxRef: { current: null as any },
   mockCurrentUserRef: {
     current: {
@@ -43,6 +45,7 @@ vi.mock("@/lib/supabase", () => ({
     auth: {
       getUser: mockGetUser,
       getSession: mockGetSession,
+      signInWithPassword: mockSignInWithPassword,
       signOut: vi.fn().mockResolvedValue({ error: null }),
       onAuthStateChange: vi.fn(() => ({
         data: { subscription: { unsubscribe: vi.fn() } },
@@ -93,16 +96,19 @@ vi.mock("sonner", () => ({
 vi.mock("react-confetti", () => ({ default: () => null }));
 vi.mock("canvas-confetti", () => ({ default: vi.fn() }));
 vi.mock("@/services/AnalyticsService", () => ({ trackEvent: vi.fn() }));
+vi.mock("@/services/LoggingService", () => ({ logSystem: vi.fn() }));
 
 import {
   canBypassPreLaunchAppLock,
   getBottomNavAdminAreas,
   PRE_LAUNCH_ALLOWED_EMAILS,
+  RECENT_FOUNDER_SIGNUP_KEY,
 } from "@/lib/preLaunchAccess";
 import { buildReferralLink, PENDING_REF_STORAGE_KEY } from "@/lib/referralLink";
 import LgpdGuard from "@/components/app/LgpdGuard";
 import GlobalBottomNav from "@/components/app/GlobalBottomNav";
 import BottomNav from "@/components/app/BottomNav";
+import Login from "@/pages/Login";
 import VanitySlugRedirectPage from "@/pages/VanitySlugRedirectPage";
 import SouFundadorPage from "@/pages/SouFundadorPage";
 import { ProviderKycWizardModal } from "@/components/kyc/ProviderKycWizardModal";
@@ -253,9 +259,9 @@ describe("v1.34.0 — Trava PRE_LAUNCH_MODE, BottomNav + Admin RBAC, 404 Apadrin
     expect(screen.queryByTestId("bottom-nav")).not.toBeInTheDocument();
     unmountBlocked();
 
-    // 2C: Botão Admin na BottomNav — gestao/gerencia/Super Admin VEEM; colaborador/prestador NÃO VEEM
+    // 2C: Botão Admin na BottomNav — gestao/gerencia/Super Admin/allowlist VEEM; colaborador/prestador NÃO VEEM
     const gestorCtx = makeCtx({
-      email: "fepasantander@gmail.com",
+      email: "gestor@adegapg.com",
       establishment_memberships: [
         {
           membership_id: "m1",
@@ -268,7 +274,12 @@ describe("v1.34.0 — Trava PRE_LAUNCH_MODE, BottomNav + Admin RBAC, 404 Apadrin
     expect(getBottomNavAdminAreas(gestorCtx)).toHaveLength(1);
     expect(getBottomNavAdminAreas(gestorCtx)[0].path).toBe("/admin/estabelecimentos/estab-1");
 
-    mockAccessCtxRef.current = gestorCtx;
+    const fepaGestorCtx = makeCtx({
+      email: "fepasantander@gmail.com",
+      establishment_memberships: gestorCtx.establishment_memberships,
+    });
+    mockAccessCtxRef.current = fepaGestorCtx;
+    mockCurrentUserRef.current = { ...mockCurrentUserRef.current, uid: "user-1", email: "fepasantander@gmail.com" };
     const { unmount: unmountGestor } = render(
       <MemoryRouter initialEntries={["/app/home"]}>
         <BottomNav />
@@ -278,7 +289,7 @@ describe("v1.34.0 — Trava PRE_LAUNCH_MODE, BottomNav + Admin RBAC, 404 Apadrin
     unmountGestor();
 
     const colabCtx = makeCtx({
-      email: "fepasantander@gmail.com",
+      email: "colab@adegapg.com",
       establishment_memberships: [
         {
           membership_id: "m2",
@@ -291,12 +302,12 @@ describe("v1.34.0 — Trava PRE_LAUNCH_MODE, BottomNav + Admin RBAC, 404 Apadrin
     expect(getBottomNavAdminAreas(colabCtx)).toHaveLength(0);
 
     mockAccessCtxRef.current = colabCtx;
+    mockCurrentUserRef.current = { ...mockCurrentUserRef.current, uid: "user-colab", email: "colab@adegapg.com" };
     const { unmount: unmountColab } = render(
       <MemoryRouter initialEntries={["/app/home"]}>
         <BottomNav />
       </MemoryRouter>,
     );
-    expect(screen.getByTestId("bottom-nav")).toBeInTheDocument();
     expect(screen.queryByTestId("bottom-nav-admin-tab")).not.toBeInTheDocument();
     unmountColab();
   });
@@ -506,6 +517,156 @@ describe("v1.34.0 — Trava PRE_LAUNCH_MODE, BottomNav + Admin RBAC, 404 Apadrin
       expect(screen.getByTestId("prestador-card-adega-online")).toHaveTextContent("Painel & Pedidos");
       expect(screen.getByTestId("prestador-card-pizza-cardapio")).toHaveTextContent("Editar Cardápio");
       expect(screen.getByTestId("prestador-card-pizza-online")).toHaveTextContent("Painel & Pedidos");
+    });
+  });
+
+  it("7. v1.34.1 — /login renderiza normalmente em PRE_LAUNCH_MODE, autentica fepasantander@gmail.com e redireciona para /app/home (não /sou-fundador)", async () => {
+    mockGetSession.mockResolvedValue({ data: { session: null }, error: null });
+    mockSignInWithPassword.mockResolvedValue({
+      data: {
+        user: { id: "user-fepa", email: "fepasantander@gmail.com" },
+        session: { access_token: "tok" },
+      },
+      error: null,
+    });
+    mockAccessCtxRef.current = makeCtx({
+      user_id: "user-fepa",
+      email: "fepasantander@gmail.com",
+      global_role: "usuario",
+    });
+
+    render(
+      <MemoryRouter initialEntries={["/login"]}>
+        <Routes>
+          <Route path="/login" element={<Login />} />
+          <Route path="/app/home" element={<LocationProbe />} />
+          <Route path="/sou-fundador" element={<LocationProbe />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+
+    const emailInput = screen.getByPlaceholderText("seu@email.com");
+    const pwdInput = screen.getByPlaceholderText("••••••••");
+    fireEvent.change(emailInput, { target: { value: "fepasantander@gmail.com" } });
+    fireEvent.change(pwdInput, { target: { value: "senhaSegura123" } });
+    fireEvent.submit(emailInput.closest("form")!);
+
+    await waitFor(() => {
+      expect(screen.getByTestId("location-probe")).toHaveTextContent("/app/home");
+    });
+  });
+
+  it("8. v1.34.1 — fepasantander@gmail.com em /app/home vê BottomNav com o 4º botão Admin imediatamente mesmo com context=null (RPC ainda carregando)", () => {
+    mockAccessCtxRef.current = null;
+    mockCurrentUserRef.current = {
+      ...mockCurrentUserRef.current,
+      uid: "user-fepa",
+      email: "fepasantander@gmail.com",
+    };
+
+    const areas = getBottomNavAdminAreas(null, "fepasantander@gmail.com");
+    expect(areas).toHaveLength(1);
+    expect(areas[0].path).toBe("/admin");
+
+    render(
+      <MemoryRouter initialEntries={["/app/home"]}>
+        <BottomNav />
+      </MemoryRouter>,
+    );
+
+    expect(screen.getByTestId("bottom-nav")).toBeInTheDocument();
+    expect(screen.getByTestId("bottom-nav-admin-tab")).toBeInTheDocument();
+    expect(screen.getByTestId("bottom-nav-admin-tab")).toHaveTextContent("Admin");
+  });
+
+  it("9. v1.34.1 — Usuário comum logado em /login durante PRE_LAUNCH_MODE vai para /sou-fundador e NÃO vê BottomNav", async () => {
+    mockGetSession.mockResolvedValue({ data: { session: null }, error: null });
+    mockSignInWithPassword.mockResolvedValue({
+      data: {
+        user: { id: "user-comum", email: "comum@ubatuba.app" },
+        session: { access_token: "tok" },
+      },
+      error: null,
+    });
+    mockAccessCtxRef.current = makeCtx({
+      user_id: "user-comum",
+      email: "comum@ubatuba.app",
+      global_role: "usuario",
+    });
+    mockCurrentUserRef.current = {
+      ...mockCurrentUserRef.current,
+      uid: "user-comum",
+      email: "comum@ubatuba.app",
+    };
+
+    render(
+      <MemoryRouter initialEntries={["/login"]}>
+        <GlobalBottomNav />
+        <Routes>
+          <Route path="/login" element={<Login />} />
+          <Route path="/app/home" element={<LocationProbe />} />
+          <Route path="/sou-fundador" element={<LocationProbe />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+
+    const emailInput = screen.getByPlaceholderText("seu@email.com");
+    const pwdInput = screen.getByPlaceholderText("••••••••");
+    fireEvent.change(emailInput, { target: { value: "comum@ubatuba.app" } });
+    fireEvent.change(pwdInput, { target: { value: "senhaSegura123" } });
+    fireEvent.submit(emailInput.closest("form")!);
+
+    await waitFor(() => {
+      expect(screen.getByTestId("location-probe")).toHaveTextContent("/sou-fundador");
+    });
+    expect(screen.queryByTestId("bottom-nav")).not.toBeInTheDocument();
+  });
+
+  it("10. v1.34.1 — Pós-cadastro recente em /sou-fundador (sem sessão Auth imediata) mantém o fundador na página, exibe aviso de persistência de indicações e permite renomear slug", async () => {
+    mockGetSession.mockResolvedValue({ data: { session: null }, error: null });
+    mockGetUser.mockResolvedValue({ data: { user: null }, error: null });
+    mockFrom.mockImplementation(() => makeQueryChain({ data: null, error: null }));
+
+    sessionStorage.setItem(
+      RECENT_FOUNDER_SIGNUP_KEY,
+      JSON.stringify({
+        id: "wl-founder-1",
+        waitlistId: "wl-founder-1",
+        nome: "Marina Caiçara",
+        email: "marina@ubatuba.app",
+        referral_code: "marina-caicara",
+        createdAt: Date.now(),
+      }),
+    );
+
+    render(
+      <MemoryRouter initialEntries={["/sou-fundador"]}>
+        <Routes>
+          <Route path="/login" element={<LocationProbe />} />
+          <Route path="/" element={<LocationProbe />} />
+          <Route path="/sou-fundador" element={<SouFundadorPage />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByTestId("sou-fundador-root")).toBeInTheDocument();
+    });
+
+    // Não foi chutado para /login nem /
+    expect(screen.queryByTestId("location-probe")).not.toBeInTheDocument();
+    expect(screen.getByTestId("official-referral-url")).toHaveTextContent("/?ref=marina-caicara");
+    expect(screen.getByTestId("slug-persistence-notice")).toHaveTextContent(
+      /100% garantidos pelo seu ID de fundador/i,
+    );
+
+    // Renomeia o slug sem erro
+    const slugInput = screen.getByPlaceholderText("seu-nome-ubatuba");
+    fireEvent.change(slugInput, { target: { value: "marina-ubt" } });
+    fireEvent.click(screen.getByTestId("save-slug-btn"));
+
+    await waitFor(() => {
+      expect(screen.getByTestId("official-referral-url")).toHaveTextContent("/?ref=marina-ubt");
     });
   });
 });

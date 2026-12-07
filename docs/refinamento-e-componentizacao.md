@@ -1397,3 +1397,20 @@ Na **Fase 3**, o motor financeiro e o webhook de liquidação consultarão `publ
 - **Operação Adegas/Pizzas & Atalho Admin→App (`PrestadorHome.tsx`, `establishmentProviderScope.ts`, `PrestadorAdega*Page.tsx`, `PrestadorPizza*Page.tsx`, `AdminEstabelecimentoDetailPage.tsx`):**
   - Botões diretos **`Editar Cardápio`** e **`Painel & Pedidos`** nos cards ativos de Adegas/Pizzas em `PrestadorHome.tsx` (incluindo vínculo via `estabelecimento_memberships`) + atalho **`Ir para o App (Gerenciar)`** em `/admin/estabelecimentos/:id`.
 - **Service Worker & Testes:** SW atualizado para `v30` (`ubt-v30-prod-20261207`) e nova suíte `src/test/prelaunchGuardReferralKycReuseAndAdminNav.test.tsx`.
+
+
+
+---
+
+### v1.34.1 — Hotfix Cirúrgico: Destravamento de `/login` + Exceção `fepasantander@gmail.com`, Restauração Imediata de `BottomNav` & Botão `Admin`, Pós-Cadastro Direto para `/sou-fundador` e Garantia de Persistência ao Renomear Slug (`v1.34.1-fix-login-prelaunch-exception-bottomnav-admin-and-fundador-flow`)
+- **Destravamento de `/login` e Bypass Imediato da Allowlist (`preLaunchAccess.ts`, `Login.tsx`, `LgpdGuard.tsx`):**
+  - `isPreLaunchAllowedEmail(email)` + `canBypassPreLaunchAppLock({ email, isSuperAdmin })` avaliam `email === "fepasantander@gmail.com"` de forma síncrona (sem depender de RPC assíncrona);
+  - `Login.tsx` (`resolveLoginRedirect`) mantém `/login` sempre acessível pela URL (mesmo com `SHOW_PUBLIC_LOGIN_BUTTON = false` e `PRE_LAUNCH_MODE = true`) e direciona `fepasantander@gmail.com` e `super_admin` diretamente para `/app/home`, mantendo usuários comuns PF em `/sou-fundador` e PJ em `resolveAdminDestination`;
+  - `LgpdGuard.tsx` avalia `instantEmailBypass` imediatamente após `supabase.auth.getUser()`, eliminando redirects falsos durante hidratação.
+- **Restauração de `BottomNav` e Botão `Admin` (`BottomNav.tsx`, `BottomNavLight.tsx`, `preLaunchAccess.ts`):**
+  - `BottomNav` e `BottomNavLight` leem também `useCurrentUser()` (`effectiveEmail = context?.email || user?.email`) para renderizar imediatamente em `/app/*` mesmo antes da RPC `get_my_access_context()` concluir, preservando ocultação total em `/`, `/login`, `/cadastro`, `/sou-fundador`, `/admin/*` e `404`;
+  - `getBottomNavAdminAreas(ctx, fallbackEmail)` libera o 4º botão `Admin` (`/admin`) imediatamente para `fepasantander@gmail.com` e `super_admin`/`admin`, além de `gestao`/`gerencia` em `establishment_memberships` e `association_memberships`, mantendo oculto para `colaborador`, `prestador` e tomadores comuns.
+- **Pós-Cadastro → `/sou-fundador` e Garantia de Persistência de Apadrinhamento (`CadastroForm.tsx`, `SouFundadorPage.tsx`):**
+  - `CadastroForm.tsx` grava estado transitório `RECENT_FOUNDER_SIGNUP_KEY` em `sessionStorage` ao concluir cadastro; `SouFundadorPage.tsx` reconhece o estado recém-criado (válido por 30 min) evitando bounce para `/login` ou `/` quando o Supabase Auth ainda aguarda confirmação de e-mail, permitindo renomear o slug de imediato;
+  - Confirmado via `public.update_my_referral_slug(p_slug)` que apadrinhamentos já concluídos ficam vinculados ao UUID imutável (`padrinho_id` / `estabelecimento_id`) e adicionado aviso explícito (`data-testid="slug-persistence-notice"`) abaixo do campo de slug.
+- **Service Worker & Testes (Frontend-only, zero migration SQL):** SW atualizado para `v31` (`ubt-v31-prod-20261207` / `/sw.js?v=20261207_v31`) e 4 novos testes adicionados em `src/test/prelaunchGuardReferralKycReuseAndAdminNav.test.tsx`.

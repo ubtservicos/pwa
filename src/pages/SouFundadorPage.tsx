@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback } from "react";
-import { Link, Navigate, useNavigate } from "react-router-dom";
+import { Link, Navigate, useLocation, useNavigate } from "react-router-dom";
 import {
   AlertCircle,
   Bike,
@@ -39,6 +39,10 @@ import {
   resolvePostLoginDestination,
   type AccessContextData,
 } from "@/lib/accessControl";
+import {
+  RECENT_FOUNDER_SIGNUP_KEY,
+  type RecentFounderSignupState,
+} from "@/lib/preLaunchAccess";
 import { AreaSwitcherDropdown } from "@/components/AreaSwitcherDropdown";
 import { PixKeyQuickModal } from "@/components/PixKeyQuickModal";
 import { MercadoPagoConnectModal } from "@/components/MercadoPagoConnectModal";
@@ -83,11 +87,14 @@ function sanitizeSlugInput(raw: string): string {
 
 export default function SouFundadorPage() {
   const navigate = useNavigate();
+  const location = useLocation();
   const { status: activationStatus, refresh: refreshActivationStatus } = useActivationStatus();
 
   const [authState, setAuthState] = useState<"loading" | "unauthenticated" | "authenticated">(
     "loading",
   );
+  const [isRecentSignupMode, setIsRecentSignupMode] = useState(false);
+  const [recentWaitlistId, setRecentWaitlistId] = useState<string | null>(null);
   const [accessCtx, setAccessCtx] = useState<AccessContextData | null>(null);
   const [profile, setProfile] = useState<FounderProfile | null>(null);
 
@@ -250,6 +257,48 @@ export default function SouFundadorPage() {
         }
 
         if (!authUser) {
+          // Suporte seguro para fundador recém-cadastrado na Home (mesmo quando Auth aguarda confirmação de e-mail)
+          let recentFounder: RecentFounderSignupState | null =
+            ((location.state as any)?.recentFounder as RecentFounderSignupState | null) || null;
+
+          if (!recentFounder) {
+            try {
+              const raw = sessionStorage.getItem(RECENT_FOUNDER_SIGNUP_KEY);
+              if (raw) {
+                const parsed = JSON.parse(raw) as RecentFounderSignupState;
+                if (
+                  parsed &&
+                  parsed.email &&
+                  parsed.referral_code &&
+                  Date.now() - Number(parsed.createdAt || 0) < 30 * 60 * 1000
+                ) {
+                  recentFounder = parsed;
+                }
+              }
+            } catch {
+              recentFounder = null;
+            }
+          }
+
+          if (recentFounder && !cancelled) {
+            setIsRecentSignupMode(true);
+            setRecentWaitlistId(recentFounder.waitlistId ?? null);
+            setProfile({
+              id: recentFounder.id,
+              nome: recentFounder.nome || "Fundador UBT",
+              email: recentFounder.email,
+              referral_code: recentFounder.referral_code,
+              referral_link_enabled: true,
+              cadastro_completo: false,
+              chave_pix: null,
+              tipo_chave_pix: null,
+              possui_chave_pix: false,
+            });
+            setSlugInput(recentFounder.referral_code);
+            setAuthState("authenticated");
+            return;
+          }
+
           if (!cancelled) setAuthState("unauthenticated");
           return;
         }
@@ -282,6 +331,11 @@ export default function SouFundadorPage() {
   const handleSignOut = async () => {
     clearAccessContextCache();
     clearActivationStatusCache();
+    try {
+      sessionStorage.removeItem(RECENT_FOUNDER_SIGNUP_KEY);
+    } catch {
+      // ignore
+    }
     await supabase.auth.signOut().catch(() => {});
     navigate("/login", { replace: true });
   };
@@ -329,18 +383,43 @@ export default function SouFundadorPage() {
 
     setIsSavingSlug(true);
     try {
-      const { data: res, error: rpcErr } = await (supabase as any).rpc("update_my_referral_slug", {
-        p_slug: normalizedDraftSlug,
-      });
+      let savedSlug = normalizedDraftSlug;
 
-      if (rpcErr) throw rpcErr;
+      if (isRecentSignupMode) {
+        if (recentWaitlistId) {
+          const { error: wlErr } = await supabase
+            .from("waitlist")
+            .update({ referral_code: normalizedDraftSlug })
+            .eq("id", recentWaitlistId);
+          if (wlErr) throw wlErr;
+        }
+        try {
+          const raw = sessionStorage.getItem(RECENT_FOUNDER_SIGNUP_KEY);
+          if (raw) {
+            const parsed = JSON.parse(raw);
+            sessionStorage.setItem(
+              RECENT_FOUNDER_SIGNUP_KEY,
+              JSON.stringify({ ...parsed, referral_code: normalizedDraftSlug }),
+            );
+          }
+        } catch {
+          // ignore
+        }
+      } else {
+        const { data: res, error: rpcErr } = await (supabase as any).rpc("update_my_referral_slug", {
+          p_slug: normalizedDraftSlug,
+        });
 
-      if (!res?.success) {
-        setSlugError(res?.error || "Este slug já está em uso. Escolha outro identificador.");
-        return;
+        if (rpcErr) throw rpcErr;
+
+        if (!res?.success) {
+          setSlugError(res?.error || "Este slug já está em uso. Escolha outro identificador.");
+          return;
+        }
+
+        savedSlug = String(res.slug || normalizedDraftSlug);
       }
 
-      const savedSlug = String(res.slug || normalizedDraftSlug);
       setProfile((prev) => (prev ? { ...prev, referral_code: savedSlug } : prev));
       setSlugInput(savedSlug);
       setSlugSavedFeedback(true);
@@ -646,10 +725,16 @@ export default function SouFundadorPage() {
                       </p>
                     )}
                     {isSlugDirty && !slugError && (
-                      <p className="text-[11px] font-mono text-zinc-400 m-0">
+                      <p className="text-[11px] font-mono text-zinc-400 m-0 break-all">
                         Prévia: <span className="text-zinc-200">{previewReferralUrl}</span>
                       </p>
                     )}
+                    <p
+                      data-testid="slug-persistence-notice"
+                      className="text-[11px] text-zinc-400 leading-relaxed m-0 break-words"
+                    >
+                      Apadrinhamentos já concluídos permanecem <strong className="text-zinc-200">100% garantidos</strong> pelo seu ID de fundador. Ao renomear seu slug, lembre-se de compartilhar o novo link atualizado.
+                    </p>
                   </form>
 
                   {/* Link Oficial + Copiar + WhatsApp */}

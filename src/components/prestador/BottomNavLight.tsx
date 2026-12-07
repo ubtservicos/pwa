@@ -2,6 +2,7 @@ import { useState } from "react";
 import { NavLink, useLocation, useNavigate } from "react-router-dom";
 import { Home, BarChart2, Settings, ShieldCheck, Building2, Store, X } from "lucide-react";
 import { useAccessContext } from "@/hooks/useAccessContext";
+import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { PRE_LAUNCH_MODE } from "@/lib/accessControl";
 import {
   canBypassPreLaunchAppLock,
@@ -19,25 +20,29 @@ const BottomNavLight = () => {
   const navigate = useNavigate();
   const loc = useLocation();
   const { context } = useAccessContext();
+  const user = useCurrentUser();
   const [sheetOpen, setSheetOpen] = useState(false);
 
   if (!isAppNavEligiblePath(loc.pathname)) {
     return null;
   }
 
+  const effectiveEmail = context?.email || user?.email || null;
+  const isAuthenticated = Boolean(context?.user_id || user?.uid);
+
   if (PRE_LAUNCH_MODE) {
-    if (!context?.user_id) return null;
+    if (!isAuthenticated) return null;
     if (
       !canBypassPreLaunchAppLock({
-        email: context.email,
-        isSuperAdmin: context.global_role === "super_admin",
+        email: effectiveEmail,
+        isSuperAdmin: context?.global_role === "super_admin",
       })
     ) {
       return null;
     }
   }
 
-  const adminAreas = getBottomNavAdminAreas(context);
+  const adminAreas = getBottomNavAdminAreas(context, effectiveEmail);
 
   const handleAdminClick = () => {
     if (adminAreas.length === 1) {

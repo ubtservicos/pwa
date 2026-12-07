@@ -71,7 +71,13 @@ export default function LgpdGuard({ children }: LgpdGuardProps) {
 
         const userStatus = dbUser?.status || "active";
 
-        // Regra estrita CPF vs. CNPJ: contas CNPJ (PJ) nunca acessam /app/* -> redireciona direto para área Admin
+        // Regra estrita CPF vs. CNPJ + Trava de Pré-Lançamento (v1.34.1):
+        // Exceção de e-mail (fepasantander@gmail.com) libera imediatamente sem depender de RPC lenta
+        const instantEmailBypass = canBypassPreLaunchAppLock({
+          email: authUser.email,
+          isSuperAdmin: false,
+        });
+
         const accessCtx = await fetchAccessContext(false);
         if (accessCtx?.is_cnpj) {
           if (active) {
@@ -81,12 +87,12 @@ export default function LgpdGuard({ children }: LgpdGuardProps) {
           return;
         }
 
-        // Trava estrita de Pré-Lançamento (v1.34.0): enquanto PRE_LAUNCH_MODE = true,
-        // apenas Super Admin ou e-mails na allowlist (fepasantander@gmail.com) acessam /app/*
-        const canEnterApp = canBypassPreLaunchAppLock({
-          email: authUser.email || accessCtx?.email,
-          isSuperAdmin: accessCtx?.global_role === "super_admin",
-        });
+        const canEnterApp =
+          instantEmailBypass ||
+          canBypassPreLaunchAppLock({
+            email: authUser.email || accessCtx?.email,
+            isSuperAdmin: accessCtx?.global_role === "super_admin",
+          });
         if (!canEnterApp) {
           if (active) {
             setChecking(false);

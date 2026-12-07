@@ -13,6 +13,23 @@ export const PRE_LAUNCH_ALLOWED_EMAILS: readonly string[] = [
   "fepasantander@gmail.com",
 ];
 
+export const RECENT_FOUNDER_SIGNUP_KEY = "ubt_recent_founder_signup";
+
+export interface RecentFounderSignupState {
+  id: string;
+  waitlistId?: string | null;
+  nome: string;
+  email: string;
+  referral_code: string;
+  createdAt: number;
+}
+
+export function isPreLaunchAllowedEmail(email?: string | null): boolean {
+  const normalized = String(email || "").trim().toLowerCase();
+  if (!normalized) return false;
+  return PRE_LAUNCH_ALLOWED_EMAILS.includes(normalized);
+}
+
 export interface PreLaunchBypassInput {
   email?: string | null;
   isSuperAdmin?: boolean;
@@ -21,7 +38,8 @@ export interface PreLaunchBypassInput {
 
 /**
  * Enquanto PRE_LAUNCH_MODE === true, libera acesso às rotas /app/* e à BottomNav
- * exclusivamente para Super Admin ou e-mails na allowlist de testes/operação.
+ * imediatamente para e-mails na allowlist (ex.: fepasantander@gmail.com) ou Super Admin,
+ * sem depender de RPC lenta para evitar redirect falso durante o loading.
  */
 export function canBypassPreLaunchAppLock({
   email,
@@ -29,28 +47,35 @@ export function canBypassPreLaunchAppLock({
   preLaunchMode = PRE_LAUNCH_MODE,
 }: PreLaunchBypassInput): boolean {
   if (!preLaunchMode) return true;
+  if (isPreLaunchAllowedEmail(email)) return true;
   if (isSuperAdmin) return true;
-  const normalized = String(email || "").trim().toLowerCase();
-  if (!normalized) return false;
-  return PRE_LAUNCH_ALLOWED_EMAILS.includes(normalized);
+  return false;
 }
 
 /**
  * Retorna os destinos administrativos elegíveis para o 4º botão "Admin" na BottomNav.
- * Regra estrita v1.34.0:
- * - Super Admin -> /admin
+ * Regra estrita v1.34.1:
+ * - Super Admin / Admin / allowlist (fepasantander@gmail.com) -> /admin
  * - gestao / gerencia de Estabelecimento -> /admin/estabelecimentos/:id (se 1) ou /admin/estabelecimentos (>1)
  * - gestao / gerencia de Associação -> dashboard da categoria (/admin/:categoria/dashboard)
  * - colaborador, prestador e tomador comum -> [] (botão Admin oculto)
  */
 export function getBottomNavAdminAreas(
   ctx: AccessContextData | null | undefined,
+  fallbackEmail?: string | null,
 ): SwitchableArea[] {
-  if (!ctx || !ctx.user_id || ctx.is_cnpj) return [];
+  if (ctx?.is_cnpj) return [];
+
+  const effectiveEmail = ctx?.email || fallbackEmail || null;
+  const isAllowedEmail = isPreLaunchAllowedEmail(effectiveEmail);
+  const hasGlobalAdminRole =
+    ctx?.global_role === "super_admin" || ctx?.global_role === "admin";
+
+  if (!ctx?.user_id && !isAllowedEmail) return [];
 
   const areas: SwitchableArea[] = [];
 
-  if (ctx.global_role === "super_admin" || ctx.global_role === "admin") {
+  if (hasGlobalAdminRole && ctx) {
     areas.push({
       id: `admin-${ctx.global_role}`,
       label: "Admin UBT",
@@ -58,9 +83,17 @@ export function getBottomNavAdminAreas(
       path: resolveGlobalAdminHomeRoute(ctx.global_role),
       kind: "admin_ubt",
     });
+  } else if (isAllowedEmail) {
+    areas.push({
+      id: "admin-allowlist",
+      label: "Admin UBT",
+      sublabel: "Painel Administrativo",
+      path: "/admin",
+      kind: "admin_ubt",
+    });
   }
 
-  const eligibleEstabs = (ctx.establishment_memberships || []).filter(
+  const eligibleEstabs = (ctx?.establishment_memberships || []).filter(
     (m) => Boolean(m?.estabelecimento_id) && (m.role === "gestao" || m.role === "gerencia"),
   );
 
@@ -84,7 +117,7 @@ export function getBottomNavAdminAreas(
     });
   }
 
-  const eligibleAssocs = (ctx.memberships || []).filter(
+  const eligibleAssocs = (ctx?.memberships || []).filter(
     (m) => Boolean(m?.associacao_id) && (m.role === "gestao" || m.role === "gerencia"),
   );
 
