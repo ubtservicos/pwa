@@ -19,7 +19,86 @@ export type VerticalKey =
   | "adegas"
   | "pizzas"
   | "arte_cultura"
-  | "pets";
+  | "pets"
+  | "beleza"
+  | "casa_reparos"
+  | "esportes_bem_estar";
+
+export const ALL_VERTICAL_KEYS: VerticalKey[] = [
+  "adegas",
+  "ambulantes",
+  "arte_cultura",
+  "beleza",
+  "carros",
+  "casa_reparos",
+  "coco_cia",
+  "diaristas",
+  "esportes_bem_estar",
+  "mototaxi",
+  "pets",
+  "pizzas",
+];
+
+export const VERTICAL_DEFAULT_LABELS: Record<VerticalKey, string> = {
+  adegas: "Adegas",
+  ambulantes: "Ambulantes",
+  arte_cultura: "Arte & Cultura",
+  beleza: "Beleza",
+  carros: "Carros",
+  casa_reparos: "Casa & Reparos",
+  coco_cia: "Côco & Cia",
+  diaristas: "Diaristas",
+  esportes_bem_estar: "Esportes & Bem-estar",
+  mototaxi: "Mototaxi",
+  pets: "Pets",
+  pizzas: "Pizzas",
+};
+
+export function normalizeVerticalKey(raw: string): VerticalKey {
+  const clean = String(raw || "").trim().toLowerCase();
+  switch (clean) {
+    case "coleta_seletiva":
+    case "coleta-seletiva":
+    case "coco":
+    case "cocoecia":
+    case "coco_cia":
+      return "coco_cia";
+    case "mototaxistas":
+    case "mototaxi":
+      return "mototaxi";
+    case "carro":
+    case "carros":
+      return "carros";
+    case "ambulante":
+    case "ambulantes":
+      return "ambulantes";
+    case "diarista":
+    case "diaristas":
+      return "diaristas";
+    case "adega":
+    case "adegas":
+      return "adegas";
+    case "pizza":
+    case "pizzas":
+      return "pizzas";
+    case "arte_cultura":
+    case "arte-cultura":
+      return "arte_cultura";
+    case "pet":
+    case "pets":
+      return "pets";
+    case "beleza":
+      return "beleza";
+    case "casa_reparos":
+    case "casa-reparos":
+      return "casa_reparos";
+    case "esportes_bem_estar":
+    case "esportes-bem-estar":
+      return "esportes_bem_estar";
+    default:
+      return clean as VerticalKey;
+  }
+}
 
 /**
  * Controle temporário de exibição do botão público de login ("FAZER LOGIN" / "Entrar")
@@ -118,20 +197,24 @@ const OVERRIDE_ENV_MAP: Record<VerticalKey, string> = {
   pizzas: "VITE_ENABLE_PIZZAS",
   arte_cultura: "VITE_ENABLE_ARTE_CULTURA",
   pets: "VITE_ENABLE_PETS",
+  beleza: "VITE_ENABLE_BELEZA",
+  casa_reparos: "VITE_ENABLE_CASA_REPAROS",
+  esportes_bem_estar: "VITE_ENABLE_ESPORTES_BEM_ESTAR",
 };
 
 /**
- * Indica se uma vertical está habilitada no ambiente atual.
+ * Indica se uma vertical está habilitada no ambiente atual (fallback síncrono).
  * - Produção e Homologação: `adegas`, `ambulantes`, `arte_cultura`, `carros`, `coco_cia`, `diaristas`, `mototaxi` e `pizzas` => `true`;
- *   `pets` => `false` ("Em breve").
+ *   `beleza`, `casa_reparos`, `esportes_bem_estar` e `pets` => `false` ("Em breve").
  * - Override opcional via `VITE_ENABLE_*`.
  */
 export function isVerticalEnabled(
   vertical: VerticalKey,
   ctx?: VerticalEnvContext,
 ): boolean {
+  const canonical = normalizeVerticalKey(vertical);
   const { envOverrides } = readRuntimeEnv(ctx);
-  const overrideKey = OVERRIDE_ENV_MAP[vertical];
+  const overrideKey = OVERRIDE_ENV_MAP[canonical];
   const rawOverride = String(envOverrides?.[overrideKey] ?? "")
     .trim()
     .toLowerCase();
@@ -139,7 +222,12 @@ export function isVerticalEnabled(
   if (rawOverride === "true" || rawOverride === "1") return true;
   if (rawOverride === "false" || rawOverride === "0") return false;
 
-  if (vertical === "pets") {
+  if (
+    canonical === "pets" ||
+    canonical === "beleza" ||
+    canonical === "casa_reparos" ||
+    canonical === "esportes_bem_estar"
+  ) {
     return false;
   }
 
@@ -162,18 +250,14 @@ export function sortVerticalItems<T extends { label: string; available: boolean 
 
 /**
  * Indica se uma vertical deve ficar acessível no Painel Administrativo (BackOffice).
- * Diferente do app público (`isVerticalEnabled`), `diaristas` e `ambulantes` permanecem
- * liberadas para o Admin/Superadmin tanto em Homologação quanto em Produção para gestão
- * pré-lançamento, mantendo o app público em modo "Em breve" em Produção.
+ * No Admin, todas as verticais permanecem sempre acessíveis para gestão, configuração
+ * e ativação/desativação pelo Super Admin (desativar uma vertical no App nunca remove o acesso no Admin).
  */
 export function isAdminVerticalEnabled(
-  vertical: VerticalKey,
-  ctx?: VerticalEnvContext,
+  _vertical: VerticalKey,
+  _ctx?: VerticalEnvContext,
 ): boolean {
-  if (vertical === "diaristas" || vertical === "ambulantes") {
-    return true;
-  }
-  return isVerticalEnabled(vertical, ctx);
+  return true;
 }
 
 export function getVerticalFlags(ctx?: VerticalEnvContext): Record<VerticalKey, boolean> {
@@ -187,5 +271,8 @@ export function getVerticalFlags(ctx?: VerticalEnvContext): Record<VerticalKey, 
     pizzas: isVerticalEnabled("pizzas", ctx),
     arte_cultura: isVerticalEnabled("arte_cultura", ctx),
     pets: isVerticalEnabled("pets", ctx),
+    beleza: isVerticalEnabled("beleza", ctx),
+    casa_reparos: isVerticalEnabled("casa_reparos", ctx),
+    esportes_bem_estar: isVerticalEnabled("esportes_bem_estar", ctx),
   };
 }

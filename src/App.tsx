@@ -6,6 +6,7 @@ import { Toaster } from "@/components/ui/toaster";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { RideProvider } from "@/contexts/RideContext";
 import { AmbulantePedidoProvider } from "@/contexts/AmbulantePedidoContext";
+import { VerticalFlagsProvider } from "@/hooks/useVerticalFlags";
 import VerticalRouteGuard from "@/components/VerticalRouteGuard";
 import GlobalBottomNav from "@/components/app/GlobalBottomNav";
 import { useNetworkStatus } from "@/hooks/useNetworkStatus";
@@ -221,8 +222,9 @@ const App = () => (
       <Sonner />
       <OfflineBanner />
       <BrowserRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
-        <RideProvider>
-          <AmbulantePedidoProvider>
+        <VerticalFlagsProvider>
+          <RideProvider>
+            <AmbulantePedidoProvider>
             <Routes>
               <Route path="/" element={<Index />} />
               <Route path="/saiba-mais" element={<SaibaMaisPage />} />
@@ -241,7 +243,7 @@ const App = () => (
               <Route element={<LgpdGuard />}>
                 <Route path="/app/pendente" element={<PendingApprovalPage />} />
                 <Route path="/app/home" element={<AppHome />} />
-                <Route path="/app/mototaxi" element={<MototaxiErrorBoundary fallbackPath="/app/home" fallbackLabel="Voltar para o Início"><MototaxiTomador /></MototaxiErrorBoundary>} />
+                <Route path="/app/mototaxi" element={<VerticalRouteGuard vertical="mototaxi" redirectTo="/app/home"><MototaxiErrorBoundary fallbackPath="/app/home" fallbackLabel="Voltar para o Início"><MototaxiTomador /></MototaxiErrorBoundary></VerticalRouteGuard>} />
                 <Route path="/app/prestador/home" element={<PrestadorHome />} />
                 <Route path="/app/prestador/mototaxi/onboarding" element={<ProviderActivationGate verticalName="Mototáxi" returnTo="/app/prestador/mototaxi/onboarding"><MototaxiErrorBoundary fallbackPath="/app/prestador/home" fallbackLabel="Voltar para Home"><PrestadorMototaxiOnboarding /></MototaxiErrorBoundary></ProviderActivationGate>} />
                 <Route path="/app/prestador/mototaxi/config" element={<ProviderActivationGate verticalName="Mototáxi" returnTo="/app/prestador/mototaxi/config"><MototaxiErrorBoundary fallbackPath="/app/prestador/home" fallbackLabel="Voltar para Home"><PrestadorMototaxiOnboarding /></MototaxiErrorBoundary></ProviderActivationGate>} />
@@ -354,15 +356,15 @@ const App = () => (
               <Route path="/admin/preco" element={<Navigate to="/admin/mototaxistas/preco-dinamico" replace />} />
               <Route path="/admin/arbitragem" element={adminGuard(<AdminArbitragemPage />, ["moderador", "admin", "super_admin"])} />
               <Route path="/admin/conteudo" element={adminGuard(<AdminConteudoPage />, ["operator", "admin", "super_admin"])} />
-              <Route path="/admin/coco" element={<VerticalRouteGuard vertical="coco_cia" redirectTo="/admin">{adminGuard(<AdminCocoPage />, ["cocoecia", "cocoecia-dirigentes", "admin", "super_admin", "superadmin"])}</VerticalRouteGuard>} />
-              <Route path="/admin/coco/mapa-operacional" element={<VerticalRouteGuard vertical="coco_cia" redirectTo="/admin">{adminGuard(<AdminCocoMapa />, ["cocoecia-colaborador", "cocoecia", "cocoecia-dirigentes", "operator", "admin", "super_admin", "superadmin"])}</VerticalRouteGuard>} />
-              <Route path="/admin/coco/agenda" element={<VerticalRouteGuard vertical="coco_cia" redirectTo="/admin">{adminGuard(<AdminCocoAgenda />, ["cocoecia-colaborador", "cocoecia", "cocoecia-dirigentes", "operator", "admin", "super_admin", "superadmin"])}</VerticalRouteGuard>} />
-              <Route path="/admin/coco/manuais" element={<VerticalRouteGuard vertical="coco_cia" redirectTo="/admin">{adminGuard(<AdminCocoManuais />, ["cocoecia-colaborador", "cocoecia", "cocoecia-dirigentes", "operator", "admin", "super_admin", "superadmin"])}</VerticalRouteGuard>} />
-              <Route path="/admin/coco/captacao" element={<VerticalRouteGuard vertical="coco_cia" redirectTo="/admin">{adminGuard(<AdminCocoCaptacao />, ["cocoecia", "cocoecia-dirigentes", "admin", "super_admin", "superadmin"])}</VerticalRouteGuard>} />
-              <Route path="/admin/coco/frota" element={<VerticalRouteGuard vertical="coco_cia" redirectTo="/admin">{adminGuard(<AdminCocoFrota />, ["cocoecia-colaborador", "cocoecia", "cocoecia-dirigentes", "operator", "admin", "super_admin", "superadmin"])}</VerticalRouteGuard>} />
+              <Route path="/admin/coco" element={adminGuard(<AdminCocoPage />, ["cocoecia", "cocoecia-dirigentes", "admin", "super_admin", "superadmin"])} />
+              <Route path="/admin/coco/mapa-operacional" element={adminGuard(<AdminCocoMapa />, ["cocoecia-colaborador", "cocoecia", "cocoecia-dirigentes", "operator", "admin", "super_admin", "superadmin"])} />
+              <Route path="/admin/coco/agenda" element={adminGuard(<AdminCocoAgenda />, ["cocoecia-colaborador", "cocoecia", "cocoecia-dirigentes", "operator", "admin", "super_admin", "superadmin"])} />
+              <Route path="/admin/coco/manuais" element={adminGuard(<AdminCocoManuais />, ["cocoecia-colaborador", "cocoecia", "cocoecia-dirigentes", "operator", "admin", "super_admin", "superadmin"])} />
+              <Route path="/admin/coco/captacao" element={adminGuard(<AdminCocoCaptacao />, ["cocoecia", "cocoecia-dirigentes", "admin", "super_admin", "superadmin"])} />
+              <Route path="/admin/coco/frota" element={adminGuard(<AdminCocoFrota />, ["cocoecia-colaborador", "cocoecia", "cocoecia-dirigentes", "operator", "admin", "super_admin", "superadmin"])} />
               <Route path="/admin/coco/prestadores" element={<Navigate to="/admin/coco/colaboradores" replace />} />
-              <Route path="/admin/coco/colaboradores" element={<VerticalRouteGuard vertical="coco_cia" redirectTo="/admin">{adminGuard(<AdminCocoColaboradores />, ["cocoecia-colaborador", "cocoecia", "cocoecia-dirigentes", "operator", "admin", "super_admin", "superadmin"])}</VerticalRouteGuard>} />
-              <Route path="/admin/coco/config" element={<VerticalRouteGuard vertical="coco_cia" redirectTo="/admin">{adminGuard(<AdminCocoSettings />, ["cocoecia", "cocoecia-dirigentes", "admin", "super_admin", "superadmin"])}</VerticalRouteGuard>} />
+              <Route path="/admin/coco/colaboradores" element={adminGuard(<AdminCocoColaboradores />, ["cocoecia-colaborador", "cocoecia", "cocoecia-dirigentes", "operator", "admin", "super_admin", "superadmin"])} />
+              <Route path="/admin/coco/config" element={adminGuard(<AdminCocoSettings />, ["cocoecia", "cocoecia-dirigentes", "admin", "super_admin", "superadmin"])} />
               <Route path="/admin/diaristas" element={<Navigate to="/admin/diaristas/dashboard" replace />} />
               <Route path="/admin/diaristas/dashboard" element={adminGuard(<AdminDiaristasDashboardPage />, ["operator", "admin", "super_admin", "superadmin", "associacao", "associacao_lider"], undefined, "diarista")} />
               <Route path="/admin/diaristas/materiais" element={adminGuard(<AdminDiaristasMateriaisPage />, ["operator", "admin", "super_admin", "superadmin"])} />
@@ -373,11 +375,11 @@ const App = () => (
               <Route path="/admin/mototaxistas/preco-dinamico" element={adminGuard(<AdminPrecoPage />, ["admin", "super_admin", "superadmin"])} />
               <Route path="/admin/mototaxistas/associacao" element={adminGuard(<AdminMototaxiAssociacaoPage />, ["operator", "admin", "super_admin", "superadmin", "associacao", "associacao_lider"], undefined, "mototaxi")} />
               <Route path="/admin/mototaxistas/colaboradores" element={adminGuard(<AssociationCollaboratorsPanel categoria="mototaxi" title="Colaboradores — Associação de Mototaxistas" />, ["operator", "admin", "super_admin", "superadmin", "associacao", "associacao_lider"], undefined, "mototaxi")} />
-              <Route path="/admin/carros" element={<VerticalRouteGuard vertical="carros" redirectTo="/admin">{adminGuard(<AdminCarrosDashboardPage />, ["operator", "admin", "super_admin", "superadmin", "associacao", "associacao_lider"], undefined, "carro")}</VerticalRouteGuard>} />
+              <Route path="/admin/carros" element={adminGuard(<AdminCarrosDashboardPage />, ["operator", "admin", "super_admin", "superadmin", "associacao", "associacao_lider"], undefined, "carro")} />
               <Route path="/admin/carros/dashboard" element={<Navigate to="/admin/carros" replace />} />
-              <Route path="/admin/carros/preco-dinamico" element={<VerticalRouteGuard vertical="carros" redirectTo="/admin">{adminGuard(<AdminCarrosPrecoPage />, ["admin", "super_admin", "superadmin"])}</VerticalRouteGuard>} />
-              <Route path="/admin/carros/associacao" element={<VerticalRouteGuard vertical="carros" redirectTo="/admin">{adminGuard(<AdminCarrosAssociacaoPage />, ["operator", "admin", "super_admin", "superadmin", "associacao", "associacao_lider"], undefined, "carro")}</VerticalRouteGuard>} />
-              <Route path="/admin/carros/colaboradores" element={<VerticalRouteGuard vertical="carros" redirectTo="/admin">{adminGuard(<AssociationCollaboratorsPanel categoria="carros" title="Colaboradores — Associação de Carros" />, ["operator", "admin", "super_admin", "superadmin", "associacao", "associacao_lider"], undefined, "carro")}</VerticalRouteGuard>} />
+              <Route path="/admin/carros/preco-dinamico" element={adminGuard(<AdminCarrosPrecoPage />, ["admin", "super_admin", "superadmin"])} />
+              <Route path="/admin/carros/associacao" element={adminGuard(<AdminCarrosAssociacaoPage />, ["operator", "admin", "super_admin", "superadmin", "associacao", "associacao_lider"], undefined, "carro")} />
+              <Route path="/admin/carros/colaboradores" element={adminGuard(<AssociationCollaboratorsPanel categoria="carros" title="Colaboradores — Associação de Carros" />, ["operator", "admin", "super_admin", "superadmin", "associacao", "associacao_lider"], undefined, "carro")} />
               <Route path="/admin/ambulantes" element={<Navigate to="/admin/ambulantes/dashboard" replace />} />
               <Route path="/admin/ambulantes/dashboard" element={adminGuard(<AdminAmbulantesDashboardPage />, ["operator", "admin", "super_admin", "superadmin", "associacao", "associacao_lider"], undefined, "ambulante")} />
               <Route path="/admin/ambulantes/produtos" element={adminGuard(<AdminAmbulantesProdutosPage />, ["operator", "admin", "super_admin", "superadmin", "associacao", "associacao_lider"], undefined, "ambulante")} />
@@ -417,6 +419,7 @@ const App = () => (
             <GlobalBottomNav />
           </AmbulantePedidoProvider>
         </RideProvider>
+        </VerticalFlagsProvider>
       </BrowserRouter>
     </TooltipProvider>
   </QueryClientProvider>

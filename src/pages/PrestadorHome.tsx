@@ -22,7 +22,8 @@ import {
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { cleanNonPlaceholderName } from "@/hooks/useCanonicalUserPrefill";
 import { supabase } from "@/lib/supabase";
-import { isVerticalEnabled, sortVerticalItems } from "@/config/verticalFlags";
+import { sortVerticalItems } from "@/config/verticalFlags";
+import { useVerticalFlags } from "@/hooks/useVerticalFlags";
 import { getStatusRules, STATUS_THEMES } from "@/lib/statusRules";
 import GuidedOnboarding from "@/components/app/GuidedOnboarding";
 import MototaxiIncomingRideListener from "@/components/prestador/MototaxiIncomingRideListener";
@@ -206,25 +207,34 @@ const PrestadorHome = () => {
   const [adegaProviderUid, setAdegaProviderUid] = useState<string | null>(null);
   const [pizzaProviderUid, setPizzaProviderUid] = useState<string | null>(null);
 
+  const { isVerticalActive } = useVerticalFlags();
+
+  const mototaxiEnabled = isVerticalActive("mototaxi");
+  const carrosEnabled = isVerticalActive("carros");
+  const ambulantesEnabled = isVerticalActive("ambulantes");
+  const diaristasEnabled = isVerticalActive("diaristas");
+  const adegasEnabled = isVerticalActive("adegas");
+  const pizzasEnabled = isVerticalActive("pizzas");
+  const arteCulturaEnabled = isVerticalActive("arte_cultura");
+  const cocoEnabled = isVerticalActive("coco_cia");
+  const belezaEnabled = isVerticalActive("beleza");
+  const casaReparosEnabled = isVerticalActive("casa_reparos");
+  const esportesEnabled = isVerticalActive("esportes_bem_estar");
+  const petsEnabled = isVerticalActive("pets");
+
   const hasMototaxi = !!registeredServices.mototaxi;
   const isMototaxiPending = (motoDbStatus || user.kycStatus) === "pending";
-  const carrosEnabled = isVerticalEnabled("carros");
-  const hasCarro = carrosEnabled && !!registeredServices.carro;
+  const hasCarro = !!registeredServices.carro;
   const isCarroPending = (carroDbStatus || user.carroKycStatus) === "pending";
-  const ambulantesEnabled = isVerticalEnabled("ambulantes");
-  const diaristasEnabled = isVerticalEnabled("diaristas");
-  const adegasEnabled = isVerticalEnabled("adegas");
-  const pizzasEnabled = isVerticalEnabled("pizzas");
-  const arteCulturaEnabled = isVerticalEnabled("arte_cultura");
-  const hasAmbulante = ambulantesEnabled && !!registeredServices.ambulante;
+  const hasAmbulante = !!registeredServices.ambulante;
   const isAmbulantePending = (ambDbStatus || user.ambulanteKycStatus) === "pending";
-  const hasDiarista = diaristasEnabled && !!registeredServices.diarista;
+  const hasDiarista = !!registeredServices.diarista;
   const isDiaristaPending = (diaDbStatus || user.diaristaKycStatus) === "pending";
-  const hasAdega = adegasEnabled && !!registeredServices.adega;
+  const hasAdega = !!registeredServices.adega;
   const isAdegaPending = adegaKycStatus === "pending";
-  const hasPizza = pizzasEnabled && !!registeredServices.pizza;
+  const hasPizza = !!registeredServices.pizza;
   const isPizzaPending = pizzaKycStatus === "pending";
-  const hasArteCultura = arteCulturaEnabled && !!registeredServices.arteCultura;
+  const hasArteCultura = !!registeredServices.arteCultura;
   const isArteCulturaPending = arteCulturaKycStatus === "pending";
   const hasCoco = !!registeredServices.coco;
 
@@ -777,10 +787,11 @@ const PrestadorHome = () => {
                 subtitle: isAdegaPending ? "Cadastro em análise KYC" : "Bebidas, entrega e retirada",
                 Icon: Wine,
                 to: "/app/prestador/adegas/online",
-                cardapioTo: isAdegaPending ? undefined : "/app/prestador/adegas/cardapio",
+                cardapioTo: isAdegaPending || !adegasEnabled ? undefined : "/app/prestador/adegas/cardapio",
                 available: true,
                 pending: isAdegaPending,
-                hideToggle: isAdegaPending,
+                paused: !adegasEnabled,
+                hideToggle: isAdegaPending || !adegasEnabled,
               },
               hasAmbulante && {
                 key: "ambulante",
@@ -790,7 +801,8 @@ const PrestadorHome = () => {
                 to: "/app/prestador/ambulantes/online",
                 available: true,
                 pending: isAmbulantePending,
-                hideToggle: isAmbulantePending,
+                paused: !ambulantesEnabled,
+                hideToggle: isAmbulantePending || !ambulantesEnabled,
               },
               hasArteCultura && {
                 key: "arte_cultura",
@@ -800,6 +812,7 @@ const PrestadorHome = () => {
                 to: "/app/prestador/arte-cultura/eventos",
                 available: true,
                 pending: isArteCulturaPending,
+                paused: !arteCulturaEnabled,
                 hideToggle: true,
               },
               hasCarro && {
@@ -810,15 +823,18 @@ const PrestadorHome = () => {
                 to: "/app/prestador/carros/online",
                 available: true,
                 pending: isCarroPending,
-                hideToggle: isCarroPending,
+                paused: !carrosEnabled,
+                hideToggle: isCarroPending || !carrosEnabled,
               },
-              isVerticalEnabled("coco_cia") && registeredServices.coco && {
+              hasCoco && {
                 key: "coco",
                 label: "Côco & Cia",
                 subtitle: "Coleta e Reciclagem",
                 Icon: Recycle,
                 to: "/app/prestador/coco/online",
                 available: true,
+                paused: !cocoEnabled,
+                hideToggle: !cocoEnabled,
               },
               hasDiarista && {
                 key: "diarista",
@@ -828,9 +844,10 @@ const PrestadorHome = () => {
                 to: "/app/prestador/diaristas/agenda",
                 available: true,
                 pending: isDiaristaPending,
-                hideToggle: isDiaristaPending,
+                paused: !diaristasEnabled,
+                hideToggle: isDiaristaPending || !diaristasEnabled,
               },
-              registeredServices.mototaxi && {
+              hasMototaxi && {
                 key: "mototaxi",
                 label: "Mototaxi",
                 subtitle: isMototaxiPending ? "Cadastro em análise KYC" : "Corridas e Entregas",
@@ -838,7 +855,8 @@ const PrestadorHome = () => {
                 to: "/app/prestador/mototaxi/online",
                 available: true,
                 pending: isMototaxiPending,
-                hideToggle: isMototaxiPending,
+                paused: !mototaxiEnabled,
+                hideToggle: isMototaxiPending || !mototaxiEnabled,
               },
               hasPizza && {
                 key: "pizza",
@@ -846,10 +864,11 @@ const PrestadorHome = () => {
                 subtitle: isPizzaPending ? "Cadastro em análise KYC" : "Pizzaria, entrega e retirada",
                 Icon: Pizza,
                 to: "/app/prestador/pizzas/online",
-                cardapioTo: isPizzaPending ? undefined : "/app/prestador/pizzas/cardapio",
+                cardapioTo: isPizzaPending || !pizzasEnabled ? undefined : "/app/prestador/pizzas/cardapio",
                 available: true,
                 pending: isPizzaPending,
-                hideToggle: isPizzaPending,
+                paused: !pizzasEnabled,
+                hideToggle: isPizzaPending || !pizzasEnabled,
               },
             ].filter(Boolean) as Array<{
               key: string;
@@ -860,23 +879,36 @@ const PrestadorHome = () => {
               cardapioTo?: string;
               available: boolean;
               pending?: boolean;
+              paused?: boolean;
               hideToggle?: boolean;
             }>,
-          ).map(({ key, label, subtitle, Icon, to, cardapioTo, pending, hideToggle }) => (
+          ).map(({ key, label, subtitle, Icon, to, cardapioTo, pending, paused, hideToggle }) => (
             <div
               key={key}
               data-testid={`prestador-active-card-${key}`}
               className="flex flex-col w-full rounded-[20px] p-4 text-left gap-3"
-              style={{ background: theme.surface, border: `1px solid ${theme.border}` }}
+              style={{
+                background: theme.surface,
+                border: `1px solid ${paused ? "rgba(245,158,11,0.35)" : theme.border}`,
+                opacity: paused ? 0.78 : 1,
+              }}
             >
               <div className="flex items-center w-full">
-                <div className="w-12 h-12 rounded-2xl flex items-center justify-center flex-shrink-0" style={{ background: "rgba(13,184,126,0.15)" }}>
-                  <Icon size={24} color="#0DB87E" />
+                <div className="w-12 h-12 rounded-2xl flex items-center justify-center flex-shrink-0" style={{ background: paused ? "rgba(245,158,11,0.12)" : "rgba(13,184,126,0.15)" }}>
+                  <Icon size={24} color={paused ? "#F59E0B" : "#0DB87E"} />
                 </div>
-                <div className="ml-4 flex-1 cursor-pointer" onClick={() => handleServiceNavigate(to)}>
+                <div className="ml-4 flex-1 cursor-pointer" onClick={() => !paused && handleServiceNavigate(to)}>
                   <div className="flex items-center gap-2 flex-wrap">
                     <h3 className="font-display text-[16px] font-bold" style={{ color: theme.text }}>{label}</h3>
-                    {pending && (
+                    {paused && (
+                      <span
+                        data-testid={`prestador-active-paused-badge-${key}`}
+                        className="px-2 py-0.5 rounded-full bg-amber-500/15 border border-amber-500/40 text-[10px] font-bold text-amber-300"
+                      >
+                        Categoria pausada pelo Admin
+                      </span>
+                    )}
+                    {!paused && pending && (
                       <span
                         data-testid={`prestador-active-pending-badge-${key}`}
                         className="px-2 py-0.5 rounded-full bg-amber-500/15 border border-amber-500/40 text-[10px] font-bold text-amber-300"
@@ -885,9 +917,11 @@ const PrestadorHome = () => {
                       </span>
                     )}
                   </div>
-                  <p className="font-sans text-[13px]" style={{ color: theme.subtle, marginTop: 2 }}>{subtitle}</p>
+                  <p className="font-sans text-[13px]" style={{ color: theme.subtle, marginTop: 2 }}>
+                    {paused ? "Seus dados e histórico estão preservados." : subtitle}
+                  </p>
                 </div>
-                {hideToggle ? (
+                {paused ? null : hideToggle ? (
                   <button
                     type="button"
                     onClick={() => handleServiceNavigate(to)}
@@ -1105,7 +1139,7 @@ const PrestadorHome = () => {
                 key: "mototaxi",
                 label: "Mototaxi",
                 Icon: Bike,
-                available: true,
+                available: mototaxiEnabled,
                 isPending: isMototaxiPending,
                 subtitle: "Configurar serviço",
                 to: isMototaxiPending
@@ -1143,36 +1177,36 @@ const PrestadorHome = () => {
                 key: "beleza",
                 label: "Beleza",
                 Icon: Scissors,
-                available: false,
+                available: belezaEnabled,
                 isPending: false,
-                subtitle: "Disponível em breve",
+                subtitle: "Configurar serviço",
                 to: null,
               },
               {
                 key: "casa_reparos",
                 label: "Casa & Reparos",
                 Icon: Wrench,
-                available: false,
+                available: casaReparosEnabled,
                 isPending: false,
-                subtitle: "Disponível em breve",
+                subtitle: "Configurar serviço",
                 to: null,
               },
               {
                 key: "esportes_bem_estar",
                 label: "Esportes & Bem-estar",
                 Icon: Dumbbell,
-                available: false,
+                available: esportesEnabled,
                 isPending: false,
-                subtitle: "Disponível em breve",
+                subtitle: "Configurar serviço",
                 to: null,
               },
               {
                 key: "pets",
                 label: "Pets",
                 Icon: PawPrint,
-                available: false,
+                available: petsEnabled,
                 isPending: false,
-                subtitle: "Disponível em breve",
+                subtitle: "Configurar serviço",
                 to: null,
               },
             ].filter(Boolean) as Array<{

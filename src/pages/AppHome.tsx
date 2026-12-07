@@ -29,6 +29,7 @@ import { AreaSwitcherDropdown } from "@/components/AreaSwitcherDropdown";
 import { useAccessContext } from "@/hooks/useAccessContext";
 import { resolveAdminDestination } from "@/lib/accessControl";
 import { isVerticalEnabled, sortVerticalItems, type VerticalKey } from "@/config/verticalFlags";
+import { useVerticalFlags } from "@/hooks/useVerticalFlags";
 
 interface ServiceItem {
   label: string;
@@ -53,10 +54,23 @@ const ALL_SERVICES: Array<ServiceItem & { vertical?: VerticalKey }> = [
   { label: "Pets", Icon: PawPrint, available: false, vertical: "pets" },
 ];
 
-export const getVisibleServices = (): ServiceItem[] =>
+const EXTRA_VERTICAL_KEY_BY_LABEL: Record<string, VerticalKey> = {
+  Beleza: "beleza",
+  "Casa & Reparos": "casa_reparos",
+  "Esportes & Bem-estar": "esportes_bem_estar",
+};
+
+export const getVisibleServices = (
+  checkActive?: (vertical: VerticalKey) => boolean,
+  hasOverride?: (vertical: VerticalKey) => boolean,
+): ServiceItem[] =>
   sortVerticalItems(
     ALL_SERVICES.map((s) => {
-      const enabled = s.available && (!s.vertical || isVerticalEnabled(s.vertical));
+      const verticalKey = s.vertical ?? EXTRA_VERTICAL_KEY_BY_LABEL[s.label];
+      const enabled =
+        verticalKey && hasOverride?.(verticalKey) && checkActive
+          ? checkActive(verticalKey)
+          : s.available && (!s.vertical || (checkActive ? checkActive(s.vertical) : isVerticalEnabled(s.vertical)));
       return {
         label: s.label,
         Icon: s.Icon,
@@ -81,7 +95,11 @@ const AppHome = () => {
   const navigate = useNavigate();
   const user = useCurrentUser();
   const { context: accessCtx } = useAccessContext();
-  const services = getVisibleServices();
+  const { isVerticalActive, hasFlagOverride } = useVerticalFlags();
+  const services = getVisibleServices(
+    (v) => isVerticalActive(v),
+    (v) => hasFlagOverride(v),
+  );
   const [showOnboarding, setShowOnboarding] = useState(false);
   const [activeOrders, setActiveOrders] = useState<ActiveOrder[]>([]);
   const [loadingOrders, setLoadingOrders] = useState(true);
@@ -116,11 +134,11 @@ const AppHome = () => {
       }
       try {
         setLoadingOrders(true);
-        const ambulantesActive = isVerticalEnabled("ambulantes");
-        const diaristasActive = isVerticalEnabled("diaristas");
-        const cocoActive = isVerticalEnabled("coco_cia");
-        const adegasActive = isVerticalEnabled("adegas");
-        const pizzasActive = isVerticalEnabled("pizzas");
+        const ambulantesActive = isVerticalActive("ambulantes");
+        const diaristasActive = isVerticalActive("diaristas");
+        const cocoActive = isVerticalActive("coco_cia");
+        const adegasActive = isVerticalActive("adegas");
+        const pizzasActive = isVerticalActive("pizzas");
         const [pedidosRes, carrosRes, diaristasRes, cocoRes, adegasRes, pizzasRes] = await Promise.all([
           ambulantesActive
             ? supabase

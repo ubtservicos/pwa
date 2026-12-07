@@ -21,6 +21,7 @@ vi.mock("@/config/verticalFlags", async () => {
     ...actual,
     isVerticalEnabled: (vertical: string) => {
       if (vertical === "diaristas") return !mockIsProd;
+      if (vertical === "pets") return false;
       return true;
     },
   };

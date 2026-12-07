@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { Navigate } from "react-router-dom";
-import { isVerticalEnabled, type VerticalKey } from "@/config/verticalFlags";
+import type { VerticalKey } from "@/config/verticalFlags";
+import { useVerticalFlags } from "@/hooks/useVerticalFlags";
 
 interface VerticalRouteGuardProps {
   vertical: VerticalKey;
@@ -13,7 +14,8 @@ export default function VerticalRouteGuard({
   redirectTo,
   children,
 }: VerticalRouteGuardProps) {
-  if (!isVerticalEnabled(vertical)) {
+  const { isVerticalActive } = useVerticalFlags();
+  if (!isVerticalActive(vertical)) {
     return <Navigate to={redirectTo} replace />;
   }
   return <>{children}</>;

@@ -1470,3 +1470,21 @@ Na **Fase 3**, o motor financeiro e o webhook de liquidação consultarão `publ
   - Atualizadas todas as mensagens da tela `Meus Eventos — Arte & Cultura` para linguagem neutra (*"Assim que a verificação do seu cadastro cultural ... for aprovada"* / *"Artista verificado na UBT"*), eliminando referência a `"troupe"` para artistas solo;
   - Adicionada consulta à tabela `arte_cultura_organizacoes` (`kyc_status = 'pending'`) em `/admin/kyc-pendentes`, filtro `Arte & Cultura`, abertura do dossiê em `/admin/clientes/:id` e aprovação/reprovação em 1 clique pelo Super Admin (`kyc_status: 'approved', ativo: true` / `rejected`) sem exigir nenhuma associação.
 - **Service Worker & Testes:** SW atualizado para `v34` (`ubt-v34-prod-20261207` / `/sw.js?v=20261207_v34`) e nova suíte `src/test/oopKycDocsRemoveGearAndArteSoloKyc.test.tsx`.
+
+
+
+---
+
+### v1.35.0 — Toggle de Ativação/Desativação de Categorias no Admin com Modal de Confirmação e Persistência em Banco (`v1.35.0-admin-vertical-activation-toggle-db-and-confirmation-modal`)
+- **Banco de Dados (`20261207040000_vertical_activation_flags_table_and_rpc.sql` — HML & PROD):**
+  - Criada tabela `public.vertical_feature_flags` (`vertical_key`, `label`, `is_active`, `updated_at`, `updated_by`) com seed idempotente das 12 verticais (8 ativas + 4 `Em breve`) e RLS ativa (`SELECT` público seguro; escrita direta bloqueada para usuários comuns);
+  - Criada RPC `SECURITY DEFINER` `public.admin_set_vertical_active_status(p_vertical_key text, p_is_active boolean)` restrita exclusivamente a `public.is_admin()` ou `fepasantander@gmail.com` (`permission_denied` para usuários comuns), com normalização de aliases (`coleta_seletiva` → `coco_cia`);
+  - Prova atômica com `ROLLBACK` aprovada em Homologação (`HML_PROOF_EXIT=0`, `leftover_proof_users=0`) e verificação live confirmada em HML e PROD (`rls_enabled=true`, `total_flags=12`, `active_flags=8`, `inactive_flags=4`).
+- **Estado Global Dinâmico (`src/config/verticalFlags.ts`, `src/hooks/useVerticalFlags.tsx`, `src/components/VerticalRouteGuard.tsx`, `src/App.tsx`):**
+  - `VerticalFlagsProvider` + `useVerticalFlags()` carregam `vertical_feature_flags` com fallback síncrono (zero flash/layout shift) e expõem `flagsMap`, `isVerticalActive` e `setVerticalActive`;
+  - Conectado em tempo real em `AppHome.tsx` (separação Ativas / Em breve A→Z + preservação dos cards sociais invertidos), `PrestadorHome.tsx` (bloqueio `"Em breve"` em `Mais Oportunidades` + badge discreto `"Categoria pausada pelo Admin"` para serviços já cadastrados sem apagar dados), `Services.tsx`, `SaibaMaisPage.tsx`, `AdminLayout.tsx` (badges dinâmicos na sidebar) e `AdminVerticalScaffoldDashboardPage.tsx`;
+  - Removido `<VerticalRouteGuard>` das rotas `/admin/coco/*` e `/admin/carros/*` garantindo acesso total do Admin para gerenciar e reativar qualquer categoria desativada no App.
+- **Componente Reutilizável + Modal de Confirmação (`src/components/admin/AdminVerticalActivationToggle.tsx`):**
+  - Renderizado automaticamente no topo de todas as 11 categorias acessadas via `AdminLayout.tsx` (`Adegas`, `Ambulantes`, `Arte & Cultura`, `Carros`, `Casa & Reparos`, `Coleta Seletiva`, `Diaristas`, `Esportes & Bem-estar`, `Mototaxistas`, `Pets` e `Pizzas`);
+  - Switch acessível (`role="switch"`, `aria-checked`) exclusivo para Super Admin / `fepasantander@gmail.com` abrindo sempre modal Dark Gamer/Bet (`z-[10050]`, zero `window.confirm()`) para confirmação de ativação ou desativação.
+- **Service Worker & Testes:** SW atualizado para `v35` (`ubt-v35-prod-20261207` / `/sw.js?v=20261207_v35`) e nova suíte `src/test/adminVerticalActivationToggle.test.tsx`.

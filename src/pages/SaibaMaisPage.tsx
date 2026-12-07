@@ -15,11 +15,11 @@ import { useNavigate } from "react-router-dom";
 import { trackEvent } from "@/services/AnalyticsService";
 import { usePwaInstall } from "@/hooks/usePwaInstall";
 import {
-  isVerticalEnabled,
   sortVerticalItems,
   SHOW_PUBLIC_LOGIN_BUTTON,
   type VerticalKey,
 } from "@/config/verticalFlags";
+import { useVerticalFlags } from "@/hooks/useVerticalFlags";
 import IosInstallModal from "@/components/IosInstallModal";
 import { CadastroForm } from "@/components/CadastroForm";
 import UbtVectorLogo from "@/components/landing/UbtVectorLogo";
@@ -187,6 +187,7 @@ const PROTAGONISTS: Array<{
 
 export default function SaibaMaisPage() {
   const { isIOS, install } = usePwaInstall();
+  const { isVerticalActive } = useVerticalFlags();
   const [showIosGuide, setShowIosGuide] = useState(false);
   const [showGenericGuide, setShowGenericGuide] = useState(false);
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
@@ -437,7 +438,7 @@ export default function SaibaMaisPage() {
             PROTAGONISTS.map((item) => ({
               ...item,
               label: item.title,
-              available: isVerticalEnabled(item.vertical),
+              available: isVerticalActive(item.vertical),
             })),
           ).map((item) => {
             const enabled = item.available;

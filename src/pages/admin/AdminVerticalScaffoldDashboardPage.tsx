@@ -22,6 +22,7 @@ import {
 } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import { useAssociationPermissions } from "@/hooks/useAssociationPermissions";
+import { useVerticalFlags } from "@/hooks/useVerticalFlags";
 import type { AssociationCategory } from "@/lib/accessControl";
 
 export type NewVerticalCategory =
@@ -95,6 +96,10 @@ export default function AdminVerticalScaffoldDashboardPage({
 }: AdminVerticalScaffoldDashboardProps) {
   const navigate = useNavigate();
   const perms = useAssociationPermissions(categoria as AssociationCategory);
+  const { isVerticalActive, hasFlagOverride } = useVerticalFlags();
+  const effectiveLiveInApp = hasFlagOverride(categoria)
+    ? isVerticalActive(categoria)
+    : isLiveInApp;
   const [kpis, setKpis] = useState<VerticalKpis>(INITIAL_KPIS);
   const [loading, setLoading] = useState(true);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -197,7 +202,7 @@ export default function AdminVerticalScaffoldDashboardPage({
           <div>
             <div className="flex flex-wrap items-center gap-2">
               <h1 className="font-sans text-xl font-bold text-white m-0">{title}</h1>
-              {isLiveInApp ? (
+              {effectiveLiveInApp ? (
                 <span
                   data-testid={`vertical-live-badge-${categoria}`}
                   className="px-2.5 py-0.5 rounded-full text-[10px] font-extrabold uppercase tracking-wider bg-[#00E676]/15 text-[#00E676] border border-[#00E676]/35"

@@ -47,8 +47,10 @@ import {
   Store,
 } from "lucide-react";
 import { AdminToastProvider } from "@/components/admin/AdminToast";
+import { AdminVerticalActivationToggle } from "@/components/admin/AdminVerticalActivationToggle";
 import { supabase } from "@/lib/supabase";
 import { isAdminVerticalEnabled } from "@/config/verticalFlags";
+import { useVerticalFlags } from "@/hooks/useVerticalFlags";
 import { clearAccessContextCache, useAccessContext } from "@/hooks/useAccessContext";
 import {
   ASSOCIATION_CATEGORY_LABELS,
@@ -293,6 +295,7 @@ const Sidebar = ({
 }) => {
   const navigate = useNavigate();
   const { pathname } = useLocation();
+  const { isVerticalActive } = useVerticalFlags();
 
   const adminName = context?.nome || context?.email || "Admin UBT";
   const roleBadgeLabel =
@@ -572,6 +575,10 @@ const Sidebar = ({
             { id: "pizzas", title: "Pizzas", Icon: Pizza, items: pizzasItems },
           ]
             .filter((g) => g.items.length > 0)
+            .map((g) => ({
+              ...g,
+              badge: isVerticalActive(g.id) ? undefined : "Em breve",
+            }))
             .sort((a, b) => a.title.localeCompare(b.title, "pt-BR", { sensitivity: "base" }));
 
           if (categoryGroups.length === 0) return null;
@@ -816,6 +823,13 @@ export const AdminLayout = ({ children }: { children: React.ReactNode }) => {
                   {ASSOCIATION_ROLE_LABELS[matchedMembership.role]}
                 </span>
               </div>
+            )}
+            {currentCategory && (
+              <AdminVerticalActivationToggle
+                verticalKey={currentCategory}
+                verticalLabel={ASSOCIATION_CATEGORY_LABELS[currentCategory]}
+                className="mx-4 sm:mx-6 mt-4"
+              />
             )}
             {children}
           </main>
