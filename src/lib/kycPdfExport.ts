@@ -5,6 +5,10 @@ import {
   type KycCategoryKey,
 } from "@/components/kyc/ProviderKycWizardModal";
 import { getSegmentoLabel, getTipoAtuacaoLabel } from "@/lib/arteCultura";
+import type {
+  CanonicalDocTypeKey,
+  CanonicalDocsByTypeMap,
+} from "@/hooks/useCanonicalUserPrefill";
 
 export interface KycDossierPersonalData {
   nome?: string | null;
@@ -28,6 +32,7 @@ export interface KycDossierPayload {
   categoria: KycCategoryKey;
   dados_pessoais: KycDossierPersonalData;
   mercado_pago: KycDossierMercadoPago;
+  kyc_docs_by_type?: CanonicalDocsByTypeMap | null;
   categoria_dados: Record<string, any> | null;
 }
 
@@ -71,13 +76,25 @@ export function formatGenderLabel(raw?: string | null): string {
 export function getCategoryDossierAttachments(
   categoria: KycCategoryKey,
   cat: Record<string, any> | null,
+  fallbackDocsByType?: CanonicalDocsByTypeMap | null,
 ): KycAttachmentDescriptor[] {
   if (!cat) return [];
+  const cnhBucket = fallbackDocsByType?.cnh;
+  const rawDocTipo = String(cat.doc_tipo || "").trim().toLowerCase();
+  const resolvedDocTipo: CanonicalDocTypeKey = (
+    ["rg", "cnh", "passaporte", "rne"].includes(rawDocTipo)
+      ? rawDocTipo
+      : fallbackDocsByType?.cnh
+        ? "cnh"
+        : "rg"
+  ) as CanonicalDocTypeKey;
+  const typedBucket = fallbackDocsByType?.[resolvedDocTipo];
+
   if (categoria === "mototaxi" || categoria === "carros") {
     return [
-      { key: "cnh_frente_url", label: "CNH — Frente", url: cat.cnh_frente_url || null },
-      { key: "cnh_verso_url", label: "CNH — Verso", url: cat.cnh_verso_url || null },
-      { key: "selfie_cnh_url", label: "Foto segurando a CNH", url: cat.selfie_cnh_url || null },
+      { key: "cnh_frente_url", label: "CNH — Frente", url: cat.cnh_frente_url || cnhBucket?.frente_url || null },
+      { key: "cnh_verso_url", label: "CNH — Verso", url: cat.cnh_verso_url || cnhBucket?.verso_url || null },
+      { key: "selfie_cnh_url", label: "Foto segurando a CNH", url: cat.selfie_cnh_url || cnhBucket?.selfie_url || null },
       { key: "crlv_url", label: "CRLV do Veículo", url: cat.crlv_url || null },
       {
         key: "foto_veiculo_placa_url",
@@ -88,9 +105,9 @@ export function getCategoryDossierAttachments(
   }
   if (categoria === "adegas" || categoria === "pizzas") {
     return [
-      { key: "doc_frente_url", label: "Documento Pessoal — Frente", url: cat.doc_frente_url || null },
-      { key: "doc_verso_url", label: "Documento Pessoal — Verso", url: cat.doc_verso_url || null },
-      { key: "selfie_doc_url", label: "Foto segurando Documento", url: cat.selfie_doc_url || null },
+      { key: "doc_frente_url", label: "Documento Pessoal — Frente", url: cat.doc_frente_url || typedBucket?.frente_url || null },
+      { key: "doc_verso_url", label: "Documento Pessoal — Verso", url: cat.doc_verso_url || typedBucket?.verso_url || null },
+      { key: "selfie_doc_url", label: "Foto segurando Documento", url: cat.selfie_doc_url || typedBucket?.selfie_url || null },
       { key: "cnpj_doc_url", label: "Comprovante / Cartão CNPJ", url: cat.cnpj_doc_url || null },
       {
         key: "inscricao_estadual_doc_url",
@@ -106,9 +123,9 @@ export function getCategoryDossierAttachments(
   }
   if (categoria === "arte_cultura") {
     const items: KycAttachmentDescriptor[] = [
-      { key: "doc_frente_url", label: "Documento do Responsável — Frente", url: cat.doc_frente_url || null },
-      { key: "doc_verso_url", label: "Documento do Responsável — Verso", url: cat.doc_verso_url || null },
-      { key: "selfie_doc_url", label: "Selfie segurando Documento", url: cat.selfie_doc_url || null },
+      { key: "doc_frente_url", label: "Documento do Responsável — Frente", url: cat.doc_frente_url || typedBucket?.frente_url || null },
+      { key: "doc_verso_url", label: "Documento do Responsável — Verso", url: cat.doc_verso_url || typedBucket?.verso_url || null },
+      { key: "selfie_doc_url", label: "Selfie segurando Documento", url: cat.selfie_doc_url || typedBucket?.selfie_url || null },
     ];
     if (cat.cnpj_doc_url || cat.cnpj_responsavel) {
       items.push({
@@ -121,9 +138,9 @@ export function getCategoryDossierAttachments(
   }
   // ambulantes, diaristas, beleza, esportes_bem_estar, casa_reparos
   const base: KycAttachmentDescriptor[] = [
-    { key: "doc_frente_url", label: "Documento — Frente", url: cat.doc_frente_url || null },
-    { key: "doc_verso_url", label: "Documento — Verso", url: cat.doc_verso_url || null },
-    { key: "selfie_doc_url", label: "Foto segurando Documento", url: cat.selfie_doc_url || null },
+    { key: "doc_frente_url", label: "Documento — Frente", url: cat.doc_frente_url || typedBucket?.frente_url || null },
+    { key: "doc_verso_url", label: "Documento — Verso", url: cat.doc_verso_url || typedBucket?.verso_url || null },
+    { key: "selfie_doc_url", label: "Foto segurando Documento", url: cat.selfie_doc_url || typedBucket?.selfie_url || null },
   ];
   if (categoria === "diaristas" && cat.comprovante_residencia_url) {
     base.push({
@@ -347,7 +364,11 @@ export async function exportKycDossierToSinglePdf(
 
   // Bloco 3: Documentos e Fotos Anexados
   drawSectionHeader("3. DOCUMENTOS E FOTOS ANEXADOS");
-  const attachments = getCategoryDossierAttachments(dossier.categoria, dossier.categoria_dados);
+  const attachments = getCategoryDossierAttachments(
+    dossier.categoria,
+    dossier.categoria_dados,
+    dossier.kyc_docs_by_type,
+  );
   if (attachments.length === 0) {
     drawFieldRow("Anexos", "Nenhum anexo registrado.");
   } else {

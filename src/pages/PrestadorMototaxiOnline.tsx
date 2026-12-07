@@ -6,7 +6,6 @@ import {
   Bike,
   Package,
   ArrowLeft,
-  Settings,
   Clock,
   ShieldAlert,
   CheckCircle2,
@@ -690,16 +689,6 @@ export default function PrestadorMototaxiOnline() {
             </div>
           </div>
         </div>
-
-        <button
-          type="button"
-          onClick={() => navigate("/app/prestador/mototaxi/config")}
-          className="w-9 h-9 rounded-xl bg-zinc-900 border border-zinc-800 flex items-center justify-center text-zinc-400 hover:text-white cursor-pointer transition"
-          aria-label="Configurações e Documentos"
-          title="Meus Documentos e Regras"
-        >
-          <Settings size={18} />
-        </button>
       </header>
 
       <main className="max-w-xl mx-auto px-4 pt-4 space-y-4">

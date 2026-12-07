@@ -1,4 +1,4 @@
-const CACHE_VERSION = 'ubt-v33-prod-20261207';
+const CACHE_VERSION = 'ubt-v34-prod-20261207';
 
 self.addEventListener('install', (e) => {
   self.skipWaiting();

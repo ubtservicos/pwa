@@ -151,7 +151,7 @@ export default function PrestadorArteCulturaEventosPage() {
         setEventos([]);
       }
     } catch (err: any) {
-      setErrorMsg(err?.message || "Não foi possível carregar os dados da sua troupe.");
+      setErrorMsg(err?.message || "Não foi possível carregar os dados do seu cadastro cultural.");
     } finally {
       setLoading(false);
     }
@@ -420,7 +420,7 @@ export default function PrestadorArteCulturaEventosPage() {
             </div>
             <div className="space-y-1">
               <h2 className="text-base font-bold text-white m-0">
-                Cadastre sua troupe ou trabalho cultural
+                Cadastre seu trabalho, coletivo ou evento cultural
               </h2>
               <p className="text-xs text-zinc-400 m-0">
                 O cadastro leva menos de 2 minutos (3 etapas, sem Mercado Pago) e protege a agenda cultural de Ubatuba contra fraudes.
@@ -449,7 +449,7 @@ export default function PrestadorArteCulturaEventosPage() {
                 : "Cadastro em verificação antifraude"}
             </h2>
             <p className="text-xs text-zinc-400 m-0 max-w-md mx-auto leading-relaxed">
-              Assim que a verificação da troupe <strong className="text-white">{org.nome_evento_ou_entidade}</strong> for aprovada, o botão para publicar eventos culturais será liberado automaticamente.
+              Assim que a verificação do seu cadastro cultural <strong className="text-white">{org.nome_evento_ou_entidade}</strong> for aprovada, o botão para publicar eventos culturais será liberado automaticamente.
             </p>
             <button
               type="button"
@@ -461,12 +461,16 @@ export default function PrestadorArteCulturaEventosPage() {
           </div>
         ) : (
           <>
-            {/* Barra de ação para troupe aprovada */}
+            {/* Barra de ação para cadastro cultural aprovado */}
             <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-[#121215] border border-zinc-800 p-4">
               <div className="flex items-center gap-2.5">
                 <CheckCircle2 size={18} className="text-[#00E676] shrink-0" />
                 <div>
-                  <p className="text-xs font-bold text-white m-0">Troupe verificada na UBT</p>
+                  <p className="text-xs font-bold text-white m-0">
+                    {org.tipo_atuacao === "artista_solo"
+                      ? "Artista verificado na UBT"
+                      : "Cadastro cultural verificado na UBT"}
+                  </p>
                   <p className="text-[11px] text-zinc-400 m-0">
                     {eventos.filter((e) => e.status === "published").length} evento(s) publicado(s) na agenda de Ubatuba
                   </p>

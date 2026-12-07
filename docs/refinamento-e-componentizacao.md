@@ -1451,3 +1451,22 @@ Na **Fase 3**, o motor financeiro e o webhook de liquidação consultarão `publ
   - Removida chamada `.rpc(...).catch(...)` sobre o builder thenable PostgREST em `PrestadorHome.tsx` que abortava `Promise.all` deixando `Meus Serviços Ativos` vazio;
   - `useCurrentUser.ts` e `PrestadorHome.tsx` filtram placeholders (`'Visitante'`), exibem o nome real (`Olá, Felipe 👋`) e listam todos os serviços aprovados e pendentes (`Em análise`) em `Meus Serviços Ativos` sem duplicar em `Mais Oportunidades`.
 - **Service Worker & Testes:** SW atualizado para `v33` (`ubt-v33-prod-20261207` / `/sw.js?v=20261207_v33`) e nova suíte `src/test/kycDossierDocTypeIsolationArteLinkAndPrestadorHome.test.tsx`.
+
+
+
+---
+
+### v1.34.4 — Hotfix Cirúrgico: Orientação a Objetos nos Documentos Pessoais KYC (`profiles.kyc_docs_by_type` como SSOT), Remoção da Engrenagem Legada em Moto/Carro e Arte & Cultura Artista Solo + Aprovação em `/admin/kyc-pendentes` (`v1.34.4-oop-canonical-kyc-docs-remove-legacy-gear-and-arte-cultura-solo-kyc`)
+- **Banco de Dados (`20261207030000_oop_unified_kyc_docs_resolution.sql` — HML & PROD):**
+  - Backfill reverso idempotente via `COALESCE` a partir de `public.profiles.kyc_docs_by_type` para colunas nulas de `prestador_mototaxi`, `prestador_carro`, `prestador_ambulante`, `prestador_adega`, `prestador_pizza`, `diarista_perfis`, `arte_cultura_organizacoes` e demais tabelas de prestador (respeitando estritamente o `doc_tipo` de cada registro);
+  - Evolução OOP de `public.admin_get_provider_category_kyc_dossier(uuid, text)`: retorna `kyc_docs_by_type` no payload e injeta via `COALESCE` os documentos pessoais do objeto `Usuário` (`profiles.kyc_docs_by_type`) nos campos da categoria quando nulos (sem nunca cruzar `cnh` ↔ `rg`), garantindo zero `"Não enviado"` falso no Admin e em `Config`;
+  - Prova atômica com `ROLLBACK` aprovada em Homologação (`HML_PROOF_EXIT=0`, `leftover_proof_users=0`) e verificação live em PROD e HML confirmando as 3 URLs de CNH preenchidas em `prestador_mototaxi` de `fepasantander@gmail.com`.
+- **Herança OOP no Frontend (`kycPdfExport.ts`, `ProviderKycDossierView.tsx`):**
+  - `getCategoryDossierAttachments` e `exportKycDossierToSinglePdf` recebem `fallbackDocsByType` e resolvem anexos pessoais direto de `kyc_docs_by_type` quando a coluna legada da categoria está vazia;
+  - `ProviderKycDossierView` conecta `useCanonicalUserPrefill` e aciona `syncCanonicalProfile(...)` em toda substituição de documento ou salvamento em `Config`, atualizando o objeto `Usuário` em uma única fonte de verdade para todas as categorias.
+- **Remoção da Engrenagem Legada (`PrestadorMototaxiOnline.tsx`, `PrestadorCarroOnline.tsx`):**
+  - Removido o ícone `<Settings size={18} />` do cabeçalho das telas operacionais de Mototáxi e Carros que levava às rotas legadas `/app/prestador/*/config`; acesso a documentos centralizado exclusivamente em `Config` na `BottomNav`.
+- **Arte & Cultura — Copy Neutra para Artista Solo & Fila `/admin/kyc-pendentes` (`PrestadorArteCulturaEventosPage.tsx`, `AdminKycListPage.tsx`):**
+  - Atualizadas todas as mensagens da tela `Meus Eventos — Arte & Cultura` para linguagem neutra (*"Assim que a verificação do seu cadastro cultural ... for aprovada"* / *"Artista verificado na UBT"*), eliminando referência a `"troupe"` para artistas solo;
+  - Adicionada consulta à tabela `arte_cultura_organizacoes` (`kyc_status = 'pending'`) em `/admin/kyc-pendentes`, filtro `Arte & Cultura`, abertura do dossiê em `/admin/clientes/:id` e aprovação/reprovação em 1 clique pelo Super Admin (`kyc_status: 'approved', ativo: true` / `rejected`) sem exigir nenhuma associação.
+- **Service Worker & Testes:** SW atualizado para `v34` (`ubt-v34-prod-20261207` / `/sw.js?v=20261207_v34`) e nova suíte `src/test/oopKycDocsRemoveGearAndArteSoloKyc.test.tsx`.

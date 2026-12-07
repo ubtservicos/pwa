@@ -42,6 +42,11 @@ import {
   type ArteCulturaSegmento,
   type ArteCulturaTipoAtuacao,
 } from "@/lib/arteCultura";
+import {
+  syncCanonicalProfile,
+  useCanonicalUserPrefill,
+  type CanonicalDocsByTypeMap,
+} from "@/hooks/useCanonicalUserPrefill";
 
 export type ProviderKycDossierMode = "self_edit" | "admin_full_tab" | "category_readonly";
 
@@ -63,6 +68,7 @@ export function ProviderKycDossierView({
   const isSelfEdit = mode === "self_edit";
   const isReadOnlyCategory = mode === "category_readonly";
   const canExportPdf = mode === "self_edit" || mode === "admin_full_tab";
+  const { prefill: canonicalPrefill } = useCanonicalUserPrefill(isSelfEdit);
 
   const [dossier, setDossier] = useState<KycDossierPayload | null>(initialDossier);
   const [loading, setLoading] = useState(!initialDossier);
@@ -171,7 +177,7 @@ export function ProviderKycDossierView({
     setArteTitularPix(cat.titular_pix_doacao || "");
 
     const nextUrls: Record<string, string> = {};
-    for (const att of getCategoryDossierAttachments(d.categoria, cat)) {
+    for (const att of getCategoryDossierAttachments(d.categoria, cat, d.kyc_docs_by_type)) {
       if (att.url) nextUrls[att.key] = att.url;
     }
     setDocUrls(nextUrls);
@@ -221,15 +227,24 @@ export function ProviderKycDossierView({
     void loadDossier();
   }, [initialDossier, isSelfEdit, hydrateEditableForm, loadDossier]);
 
+  const effectiveDocsByType = useMemo<CanonicalDocsByTypeMap | undefined>(() => {
+    const merged: CanonicalDocsByTypeMap = {
+      ...(isSelfEdit ? canonicalPrefill.documents.by_type : {}),
+      ...(dossier?.kyc_docs_by_type || {}),
+    };
+    return Object.keys(merged).length > 0 ? merged : undefined;
+  }, [dossier?.kyc_docs_by_type, isSelfEdit, canonicalPrefill.documents.by_type]);
+
   const attachments = useMemo(
     () =>
       dossier
         ? getCategoryDossierAttachments(
             dossier.categoria,
             isSelfEdit ? { ...(dossier.categoria_dados || {}), ...docUrls } : dossier.categoria_dados,
+            effectiveDocsByType,
           )
         : [],
-    [dossier, isSelfEdit, docUrls],
+    [dossier, isSelfEdit, docUrls, effectiveDocsByType],
   );
 
   const handleUploadReplacement = async (fieldKey: string, file: File) => {
@@ -245,7 +260,24 @@ export function ProviderKycDossierView({
       if (error) throw error;
       const { data: pubData } = supabase.storage.from("kyc-documents").getPublicUrl(storagePath);
       if (pubData?.publicUrl) {
-        setDocUrls((prev) => ({ ...prev, [fieldKey]: pubData.publicUrl }));
+        const nextUrl = pubData.publicUrl;
+        setDocUrls((prev) => ({ ...prev, [fieldKey]: nextUrl }));
+        // Propaga imediatamente para o objeto canônico Usuario (profiles.kyc_docs_by_type)
+        if (fieldKey === "cnh_frente_url" || fieldKey === "cnh_verso_url" || fieldKey === "selfie_cnh_url") {
+          void syncCanonicalProfile({
+            doc_tipo: "cnh",
+            ...(fieldKey === "cnh_frente_url" ? { cnh_frente_url: nextUrl } : {}),
+            ...(fieldKey === "cnh_verso_url" ? { cnh_verso_url: nextUrl } : {}),
+            ...(fieldKey === "selfie_cnh_url" ? { cnh_selfie_url: nextUrl } : {}),
+          });
+        } else if (fieldKey === "doc_frente_url" || fieldKey === "doc_verso_url" || fieldKey === "selfie_doc_url") {
+          void syncCanonicalProfile({
+            doc_tipo: docTipo,
+            ...(fieldKey === "doc_frente_url" ? { doc_frente_url: nextUrl } : {}),
+            ...(fieldKey === "doc_verso_url" ? { doc_verso_url: nextUrl } : {}),
+            ...(fieldKey === "selfie_doc_url" ? { selfie_doc_url: nextUrl } : {}),
+          });
+        }
       }
     } catch (err: any) {
       setErrorMsg(err?.message || "Erro ao reenviar documento.");
@@ -409,7 +441,7 @@ export function ProviderKycDossierView({
             tipo_atuacao: arteTipoAtuacao,
             segmento_cultural: arteSegmento,
             descricao: arteDescricao.trim(),
-            link_rede_social: arteLinkRedeSocial.trim(),
+            link_rede_social: arteLinkRedeSocial.trim() || null,
             cnpj_responsavel: cleanCnpj ? arteCnpj.trim() : null,
             chave_pix_doacao: arteChavePix.trim() || null,
             titular_pix_doacao: arteChavePix.trim() ? arteTitularPix.trim() : null,
@@ -442,6 +474,26 @@ export function ProviderKycDossierView({
         if (error) throw error;
       }
 
+      const isDriverCat = categoria === "mototaxi" || categoria === "carros";
+      await syncCanonicalProfile({
+        nome_completo: nome.trim(),
+        cpf: cpfDigits,
+        data_nascimento: dataNascimento || null,
+        sexo: !genderLockedByKyc && genero ? genero : null,
+        doc_tipo: isDriverCat ? "cnh" : docTipo,
+        ...(isDriverCat
+          ? {
+              cnh_frente_url: docUrls.cnh_frente_url || null,
+              cnh_verso_url: docUrls.cnh_verso_url || null,
+              cnh_selfie_url: docUrls.selfie_cnh_url || null,
+            }
+          : {
+              doc_frente_url: docUrls.doc_frente_url || null,
+              doc_verso_url: docUrls.doc_verso_url || null,
+              selfie_doc_url: docUrls.selfie_doc_url || null,
+            }),
+      });
+
       setSaveMsg("Alterações salvas com sucesso ✓");
       onSaved?.();
       if (!initialDossier) {
@@ -459,7 +511,10 @@ export function ProviderKycDossierView({
     setExportingPdf(true);
     setErrorMsg(null);
     try {
-      await exportKycDossierToSinglePdf(dossier);
+      await exportKycDossierToSinglePdf({
+        ...dossier,
+        kyc_docs_by_type: effectiveDocsByType,
+      });
     } catch (err: any) {
       setErrorMsg(err?.message || "Erro ao gerar o PDF do dossiê.");
     } finally {
