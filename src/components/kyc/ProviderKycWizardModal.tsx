@@ -116,17 +116,20 @@ export function getKycWizardSteps(
     ];
   }
   if (category === "adegas" || category === "pizzas") {
-    // Para Pessoa Física (CPF), a etapa "Documentos do Local" (CNPJ/IE/Alvará) é removida (6 etapas);
-    // documentos PJ do local pertencem à classe Estabelecimento (/admin/estabelecimentos/:id).
+    // Para Pessoa Física (CPF), removemos tanto "Documentos do Local" (CNPJ/IE/Alvará)
+    // quanto "Logística e Área de Atuação" (Bairros atendidos / Motos próprias) — 5 etapas limpas.
+    // Documentos PJ, bairros atendidos e frota pertencem exclusivamente à classe Estabelecimento.
     const includeLocalPjDocs = Boolean(options?.isEstablishmentAccount);
     return [
       ...COMMON_STEPS,
       { id: "id_docs", title: "Documentos Pessoais", shortTitle: "Docs Pessoais" },
       { id: "adega_location", title: "Localização", shortTitle: "Localização" },
       ...(includeLocalPjDocs
-        ? [{ id: "adega_business_docs", title: "Documentos do Local", shortTitle: "Docs do Local" }]
+        ? [
+            { id: "adega_business_docs", title: "Documentos do Local", shortTitle: "Docs do Local" },
+            { id: "adega_logistics", title: "Logística e Área de Atuação", shortTitle: "Logística" },
+          ]
         : []),
-      { id: "adega_logistics", title: "Logística e Área de Atuação", shortTitle: "Logística" },
     ];
   }
   // diaristas, beleza, esportes_bem_estar, casa_reparos
@@ -1059,9 +1062,12 @@ export function ProviderKycWizardModal({
             inscricao_estadual: resolvedIsEstablishmentAccount ? inscricaoEstadual.trim() || null : null,
             inscricao_estadual_doc_url: resolvedIsEstablishmentAccount ? inscricaoEstadualDocUrl || null : null,
             alvara_funcionamento_url: resolvedIsEstablishmentAccount ? alvaraFuncionamentoUrl || null : null,
-            bairros_atendidos: bairrosAtendidos,
-            possui_veiculo_entrega: deliveryVehicleChoice === "sim",
-            veiculos_entrega: deliveryVehicleChoice === "sim" ? veiculosEntrega : [],
+            bairros_atendidos: resolvedIsEstablishmentAccount ? bairrosAtendidos : [],
+            possui_veiculo_entrega: resolvedIsEstablishmentAccount ? deliveryVehicleChoice === "sim" : false,
+            veiculos_entrega:
+              resolvedIsEstablishmentAccount && deliveryVehicleChoice === "sim"
+                ? veiculosEntrega
+                : [],
             kyc_status: "pending",
             updated_at: new Date().toISOString(),
           },

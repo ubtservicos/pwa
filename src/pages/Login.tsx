@@ -41,9 +41,20 @@ const Login = () => {
     authEmail?: string | null,
     accessCtx?: AccessContextData | null,
   ): string => {
+    const activeEstabs = (accessCtx?.establishment_memberships || []).filter((m) =>
+      Boolean(m?.estabelecimento_id),
+    );
+    const activeAdminAssocs = (accessCtx?.memberships || []).filter(
+      (m) => m.role !== "prestador",
+    );
+
     if (accessCtx?.is_cnpj) {
+      if (activeAdminAssocs.length === 0 && activeEstabs.length > 0) {
+        return `/app/estabelecimento/${activeEstabs[0].estabelecimento_id}/home`;
+      }
       return resolveAdminDestination(accessCtx);
     }
+
     const bypassPreLaunch = canBypassPreLaunchAppLock({
       email: authEmail || accessCtx?.email,
       isSuperAdmin: accessCtx?.global_role === "super_admin",
@@ -51,6 +62,12 @@ const Login = () => {
     if (bypassPreLaunch) {
       return "/app/home";
     }
+
+    // Membro ativo de Estabelecimento entra direto no App do Estabelecimento mesmo em PRE_LAUNCH_MODE
+    if (activeEstabs.length > 0) {
+      return `/app/estabelecimento/${activeEstabs[0].estabelecimento_id}/home`;
+    }
+
     return accessCtx
       ? resolvePostLoginDestination(accessCtx)
       : PRE_LAUNCH_MODE

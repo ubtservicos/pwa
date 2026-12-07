@@ -146,7 +146,7 @@ describe("v1.27.0 — Motor Unificado de KYC em Modais (todas as categorias + Me
     expect(getKycWizardSteps("beleza").length).toBe(4);
     expect(getKycWizardSteps("esportes_bem_estar").length).toBe(4);
     expect(getKycWizardSteps("casa_reparos").length).toBe(4);
-    expect(getKycWizardSteps("adegas").length).toBe(6);
+    expect(getKycWizardSteps("adegas").length).toBe(5);
     expect(getKycWizardSteps("adegas", { isEstablishmentAccount: true }).length).toBe(7);
 
     expect(PRAIAS_UBATUBA.length).toBeGreaterThanOrEqual(50);
@@ -301,14 +301,15 @@ describe("v1.27.0 — Motor Unificado de KYC em Modais (todas as categorias + Me
         <ProviderKycWizardModal
           isOpen
           category="adegas"
-          initialStep={6}
+          initialStep={7}
+          isEstablishmentAccount
           onClose={vi.fn()}
           onComplete={onComplete}
         />
       </MemoryRouter>,
     );
 
-    expect(screen.getByTestId("kyc-wizard-progress-label").textContent).toBe("Etapa 6 de 6");
+    expect(screen.getByTestId("kyc-wizard-progress-label").textContent).toBe("Etapa 7 de 7");
     fireEvent.change(screen.getByTestId("kyc-adega-bairro-search"), { target: { value: "Itaguá" } });
     const checkbox = screen.getByTestId("kyc-adega-bairros-list").querySelector("input[type='checkbox']") as HTMLInputElement;
     fireEvent.click(checkbox);

@@ -981,27 +981,38 @@ export function ProviderKycDossierView({
                     className="px-3.5 py-2.5 rounded-xl bg-[#09090B] border border-zinc-800 text-sm text-white outline-none"
                   />
                 </div>
-                <div className="text-xs text-zinc-400">
-                  Bairros atendidos ({bairrosAtendidos.length}):{" "}
-                  <span className="text-white">{bairrosAtendidos.join(", ") || "Nenhum"}</span>
-                </div>
-                <div className="max-h-32 overflow-y-auto rounded-xl bg-[#09090B] border border-zinc-800 p-2 grid grid-cols-2 gap-1">
-                  {BAIRROS_UBATUBA.map((b) => (
-                    <label key={b} className="flex items-center gap-1.5 text-xs text-zinc-300 cursor-pointer">
-                      <input
-                        type="checkbox"
-                        checked={bairrosAtendidos.includes(b)}
-                        onChange={() =>
-                          setBairrosAtendidos((prev) =>
-                            prev.includes(b) ? prev.filter((x) => x !== b) : [...prev, b],
-                          )
-                        }
-                        className="accent-[#00E676]"
-                      />
-                      <span className="truncate">{b}</span>
-                    </label>
-                  ))}
-                </div>
+                {(Boolean(
+                  dossier.categoria_dados?.cnpj ||
+                    dossier.categoria_dados?.cnpj_doc_url ||
+                    dossier.categoria_dados?.inscricao_estadual ||
+                    dossier.categoria_dados?.inscricao_estadual_doc_url ||
+                    dossier.categoria_dados?.alvara_funcionamento_url,
+                ) ||
+                  bairrosAtendidos.length > 0) && (
+                  <>
+                    <div className="text-xs text-zinc-400">
+                      Bairros atendidos ({bairrosAtendidos.length}):{" "}
+                      <span className="text-white">{bairrosAtendidos.join(", ") || "Nenhum"}</span>
+                    </div>
+                    <div className="max-h-32 overflow-y-auto rounded-xl bg-[#09090B] border border-zinc-800 p-2 grid grid-cols-2 gap-1">
+                      {BAIRROS_UBATUBA.map((b) => (
+                        <label key={b} className="flex items-center gap-1.5 text-xs text-zinc-300 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={bairrosAtendidos.includes(b)}
+                            onChange={() =>
+                              setBairrosAtendidos((prev) =>
+                                prev.includes(b) ? prev.filter((x) => x !== b) : [...prev, b],
+                              )
+                            }
+                            className="accent-[#00E676]"
+                          />
+                          <span className="truncate">{b}</span>
+                        </label>
+                      ))}
+                    </div>
+                  </>
+                )}
               </>
             )}
 

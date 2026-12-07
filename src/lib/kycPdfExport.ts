@@ -231,6 +231,10 @@ export function getCategoryDossierFields(
         cat.inscricao_estadual_doc_url ||
         cat.alvara_funcionamento_url,
     );
+    const hasLogisticsData = Boolean(
+      (Array.isArray(cat.bairros_atendidos) && cat.bairros_atendidos.length > 0) ||
+        cat.possui_veiculo_entrega,
+    );
     return [
       { label: "Documento Pessoal", value: String(cat.doc_tipo || "rg").toUpperCase() },
       { label: "Endereço do Local", value: endereco || "—" },
@@ -240,8 +244,12 @@ export function getCategoryDossierFields(
             { label: "Inscrição Estadual", value: cat.inscricao_estadual || "—" },
           ]
         : [{ label: "Modalidade do Cadastro", value: "Pessoa Física (CPF)" }]),
-      { label: "Bairros Atendidos", value: bairros },
-      { label: "Veículo para Entregas", value: veiculos },
+      ...(hasAnyPjLocalDoc || hasLogisticsData
+        ? [
+            { label: "Bairros Atendidos", value: bairros },
+            { label: "Veículo para Entregas", value: veiculos },
+          ]
+        : []),
     ];
   }
   if (categoria === "arte_cultura") {

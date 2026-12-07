@@ -48,6 +48,7 @@ import {
   type AdminActionClientTarget,
 } from "@/components/admin/AdminClienteActionsModals";
 import { supabase } from "@/lib/supabase";
+import { syncAdminUserEmail } from "@/lib/adminEmailSync";
 import { getAppOrigin } from "@/lib/appUrl";
 import { buildReferralLink, normalizeReferralSlug } from "@/lib/referralLink";
 import { maskCPF, generateReferralSlug } from "@/utils/masks";
@@ -671,11 +672,27 @@ export default function AdminClienteDetailPage() {
     setSavingEdit(true);
     setEditError("");
     try {
+      const prevEmailClean = String(cleanPlaceholder(client.email) || "").trim().toLowerCase();
+      const nextEmailClean = editForm.email.trim().toLowerCase();
+
+      // Se o e-mail foi alterado, sincroniza auth.users + identidades ANTES de persistir demais campos
+      if (nextEmailClean && nextEmailClean !== prevEmailClean) {
+        const emailSync = await syncAdminUserEmail({
+          targetUserId: client.id,
+          newEmail: nextEmailClean,
+        });
+        if (!emailSync.success) {
+          setEditError(emailSync.message || "Não foi possível sincronizar o novo e-mail de login.");
+          toast.show(emailSync.message || "Erro ao sincronizar e-mail de login.");
+          return;
+        }
+      }
+
       const { data, error } = await (supabase as any).rpc("superadmin_update_cliente_details", {
         p_user_id: client.id,
         p_payload: {
           nome: editForm.nome.trim(),
-          email: editForm.email.trim().toLowerCase(),
+          email: nextEmailClean,
           cpf: editForm.cpf.trim(),
           data_nascimento: editForm.data_nascimento.trim(),
           telefone: editForm.telefone.trim(),

@@ -1510,3 +1510,19 @@ Na **Fase 3**, o motor financeiro e o webhook de liquidação consultarão `publ
   - **`EstabelecimentoCardapioPage` (`/app/estabelecimento/:id/cardapio`):** reuso direto de `PrestadorPizzaCardapioPage` / `PrestadorAdegaCardapioPage` vinculado ao `owner_user_id` do estabelecimento;
   - **`AdminEstabelecimentoDetailPage` (`/admin/estabelecimentos/:id`):** atalho **`Abrir App do Estabelecimento`** no cabeçalho + seção **`Dados de Pagamento & Recebimento`** com trava estrita (somente visualização para `gerencia`; edição financeira + `Gestão de senha` exclusivas de `gestao`/Super Admin).
 - **Service Worker & Testes:** SW atualizado para `v36` (`ubt-v36-prod-20261207` / `/sw.js?v=20261207_v36`) e nova suíte `src/test/pfKycNoLocalDocsAndEstablishmentAppShell.test.tsx`.
+
+
+
+---
+
+### v1.36.1 — Hotfix Cirúrgico: Remoção da Etapa de Bairros/Logística no KYC PF de Pizzas e Adegas (5 Etapas) + Edge Function `admin-sync-user-email` (HML & PROD) + Reparo de `estabelecimento.pizzas@ubt.com.br` (`v1.36.1-pf-kyc-remove-logistics-step-and-admin-auth-email-sync`)
+- **KYC PF em Pizzas & Adegas (`ProviderKycWizardModal.tsx`, `kycPdfExport.ts`, `ProviderKycDossierView.tsx`):**
+  - Removida também a etapa `adega_logistics` (*Bairros atendidos & Logística/Motos próprias*) para Pessoa Física (`!isEstablishmentAccount`), consolidando o fluxo PF em **5 etapas limpas** (enviando defaults seguros `bairros_atendidos: []`, `possui_veiculo_entrega: false`, `veiculos_entrega: []`), enquanto bairros atendidos e frota permanecem exclusivos da classe Estabelecimento (`/admin/estabelecimentos/:id` e `/app/estabelecimento/:id/gerenciar`);
+  - Dossiê e `Config` de PF em Pizzas/Adegas omitem blocos vazios de bairros atendidos e veículos de entrega.
+- **Sincronização Definitiva de E-mail Auth no Admin (`supabase/functions/admin-sync-user-email/index.ts`, `src/lib/adminEmailSync.ts`, `AdminClienteDetailPage.tsx`, `AdminEntidadeDetailPage.tsx`, `AdminEstabelecimentoDetailPage.tsx`):**
+  - Edge Function `admin-sync-user-email` publicada em **Homologação (`xqujubbqcfqxkfczbidq`)** e **Produção (`bfqidoduceusbqlnrsol`)** com validação estrita de JWT, RBAC (`Super Admin` ou `gestao` exclusivamente sobre o `owner_user_id` do próprio estabelecimento → `403` para os demais), validação de conflito (`409`), atualização oficial via `supabaseAdmin.auth.admin.updateUserById(..., { email, email_confirm: true })` e espelhamento em `profiles`, `usuarios`, `waitlist` e `estabelecimentos`;
+  - Conectada em `/admin/clientes/:id`, `/admin/entidades/:id` e `/admin/estabelecimentos/:id` (seção explícita **E-mail de Acesso / Login da Conta** + sincronização automática ao alterar `email_comercial`, abortando em caso de erro para impedir split-brain);
+  - Conta real `estabelecimento.pizzas@ubt.com.br` (`d59df33b-5b1f-492f-9e45-dd4fedbf177d` / `Teste Pizzaria`) reconciliada em Produção com alinhamento 100% verificado em `auth.users`, `auth.identities`, `profiles`, `usuarios`, `waitlist` e `estabelecimentos`.
+- **Login de Estabelecimento com `PRE_LAUNCH_MODE = true` (`Login.tsx`):**
+  - `resolveLoginRedirect` direciona contas de Estabelecimento (PJ ou membro ativo em `estabelecimento_memberships`) diretamente para `/app/estabelecimento/:id/home` mesmo em pré-lançamento, sem redirecionar para `/sou-fundador` ou `/`.
+- **Service Worker & Testes:** SW atualizado para `v37` (`ubt-v37-prod-20261207` / `/sw.js?v=20261207_v37`) e nova suíte `src/test/pfKycNoLogisticsAndAdminEmailSync.test.tsx`.

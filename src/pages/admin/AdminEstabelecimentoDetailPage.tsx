@@ -24,6 +24,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { supabase } from "@/lib/supabase";
+import { syncAdminUserEmail } from "@/lib/adminEmailSync";
 import { getAppOrigin } from "@/lib/appUrl";
 import { BAIRROS_UBATUBA } from "@/lib/ubatubaLocations";
 import { useAccessContext } from "@/hooks/useAccessContext";
@@ -130,7 +131,10 @@ export default function AdminEstabelecimentoDetailPage({
   const [showDeleteModal, setShowDeleteModal] = useState(false);
   const [deleting, setDeleting] = useState(false);
 
-  // Seção "Gestão de senha" (EXCLUSIVA DO GESTOR / SUPER ADMIN)
+  // Seção "Gestão de senha" e "E-mail de Acesso / Login" (EXCLUSIVAS DO GESTOR / SUPER ADMIN)
+  const [loginEmail, setLoginEmail] = useState("");
+  const [currentLoginEmail, setCurrentLoginEmail] = useState("");
+  const [syncingLoginEmail, setSyncingLoginEmail] = useState(false);
   const [newPassword, setNewPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [updatingPassword, setUpdatingPassword] = useState(false);
@@ -180,8 +184,26 @@ export default function AdminEstabelecimentoDetailPage({
         .maybeSingle();
       if (error) throw error;
       if (data) {
-        setEstablishment(data as EstablishmentRow);
-        hydrateForm(data as EstablishmentRow);
+        const row = data as EstablishmentRow;
+        setEstablishment(row);
+        hydrateForm(row);
+        let resolvedOwnerEmail = row.email_comercial || "";
+        if (row.owner_user_id) {
+          try {
+            const { data: ownerProf } = await (supabase as any)
+              .from("profiles")
+              .select("email")
+              .eq("id", row.owner_user_id)
+              .maybeSingle();
+            if (ownerProf?.email) {
+              resolvedOwnerEmail = String(ownerProf.email).trim().toLowerCase();
+            }
+          } catch {
+            // fallback para email_comercial
+          }
+        }
+        setCurrentLoginEmail(resolvedOwnerEmail);
+        setLoginEmail(resolvedOwnerEmail);
       } else {
         setEstablishment(null);
       }
@@ -264,6 +286,30 @@ export default function AdminEstabelecimentoDetailPage({
 
     setSaving(true);
     try {
+      const prevEmailComercial = String(establishment.email_comercial || "").trim().toLowerCase();
+      const nextEmailComercial = form.email_comercial.trim().toLowerCase();
+
+      // Se o e-mail comercial foi alterado e existe owner_user_id vinculado, sincroniza auth.users imediatamente
+      if (
+        establishment.owner_user_id &&
+        nextEmailComercial &&
+        nextEmailComercial.includes("@") &&
+        nextEmailComercial !== prevEmailComercial
+      ) {
+        const syncRes = await syncAdminUserEmail({
+          targetUserId: establishment.owner_user_id,
+          newEmail: nextEmailComercial,
+          estabelecimentoId: establishment.id,
+        });
+        if (!syncRes.success) {
+          toast.error(syncRes.message || "Não foi possível sincronizar o e-mail de login.");
+          setSaving(false);
+          return;
+        }
+        setCurrentLoginEmail(nextEmailComercial);
+        setLoginEmail(nextEmailComercial);
+      }
+
       const patch: Record<string, unknown> = {
         nome_fantasia: form.nome_fantasia.trim(),
         razao_social: form.razao_social.trim() || null,
@@ -310,6 +356,36 @@ export default function AdminEstabelecimentoDetailPage({
       toast.error(err?.message || "Não foi possível salvar as alterações.");
     } finally {
       setSaving(false);
+    }
+  };
+
+  const handleSyncLoginEmail = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!establishment || !canManageEstablishment || !establishment.owner_user_id) return;
+    const cleanEmail = loginEmail.trim().toLowerCase();
+    if (!cleanEmail || !cleanEmail.includes("@")) {
+      toast.error("Informe um e-mail de login válido.");
+      return;
+    }
+    setSyncingLoginEmail(true);
+    try {
+      const res = await syncAdminUserEmail({
+        targetUserId: establishment.owner_user_id,
+        newEmail: cleanEmail,
+        estabelecimentoId: establishment.id,
+      });
+      if (!res.success) {
+        toast.error(res.message || "Não foi possível atualizar o e-mail de login.");
+        return;
+      }
+      setCurrentLoginEmail(cleanEmail);
+      setLoginEmail(cleanEmail);
+      setForm((prev) => ({ ...prev, email_comercial: cleanEmail }));
+      setResetEmailTarget(cleanEmail);
+      setEstablishment((prev) => (prev ? { ...prev, email_comercial: cleanEmail } : prev));
+      toast.success("E-mail de login atualizado com sucesso");
+    } finally {
+      setSyncingLoginEmail(false);
     }
   };
 
@@ -1252,6 +1328,49 @@ export default function AdminEstabelecimentoDetailPage({
               data-testid="establishment-password-section"
               className="rounded-2xl bg-[#121215] border border-[#00E676]/30 p-5 space-y-5"
             >
+              {/* E-mail de Acesso / Login da Conta (sincroniza auth.users + identidades) */}
+              {establishment.owner_user_id && (
+                <form
+                  onSubmit={handleSyncLoginEmail}
+                  data-testid="estab-login-email-section"
+                  className="rounded-xl bg-[#09090B] border border-[#00E676]/25 p-4 space-y-3"
+                >
+                  <div className="flex items-center justify-between gap-2 flex-wrap">
+                    <div className="text-xs font-bold text-white flex items-center gap-1.5">
+                      <Mail className="w-4 h-4 text-[#00E676]" />
+                      <span>E-mail de Acesso / Login da Conta</span>
+                    </div>
+                    {currentLoginEmail && (
+                      <span className="text-[11px] font-mono text-zinc-400">
+                        Atual: <strong className="text-zinc-200">{currentLoginEmail}</strong>
+                      </span>
+                    )}
+                  </div>
+                  <p className="text-[11px] text-zinc-400 leading-relaxed m-0">
+                    Atualiza imediatamente o e-mail de autenticação (<code className="text-zinc-300">auth.users</code>) e espelha em <code className="text-zinc-300">profiles</code>, <code className="text-zinc-300">usuarios</code> e <code className="text-zinc-300">estabelecimentos</code> sem exigir reconfirmação pendente.
+                  </p>
+                  <div className="flex flex-col sm:flex-row gap-2">
+                    <input
+                      type="email"
+                      data-testid="estab-login-email-input"
+                      value={loginEmail}
+                      onChange={(e) => setLoginEmail(e.target.value)}
+                      placeholder="novo.login@estabelecimento.com.br"
+                      className="flex-1 h-10 px-3 rounded-xl bg-[#121215] border border-zinc-800 focus:border-[#00E676] text-xs text-white outline-none"
+                    />
+                    <button
+                      type="submit"
+                      data-testid="estab-btn-sync-login-email"
+                      disabled={syncingLoginEmail}
+                      className="h-10 px-4 rounded-xl bg-[#00E676] hover:bg-[#00d36b] text-[#09090B] font-extrabold text-xs inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-60 shrink-0"
+                    >
+                      {syncingLoginEmail && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                      <span>Atualizar E-mail de Login</span>
+                    </button>
+                  </div>
+                </form>
+              )}
+
               <div className="flex items-center gap-2.5">
                 <div className="w-9 h-9 rounded-xl bg-[#00E676]/15 border border-[#00E676]/30 flex items-center justify-center text-[#00E676]">
                   <KeyRound className="w-4 h-4" />

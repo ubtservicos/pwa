@@ -269,17 +269,17 @@ describe("v1.36.0 — PF KYC sem Documentos do Local (Pizzas/Adegas) + App & Bot
     });
   });
 
-  it("1. Pessoa Física em Pizzas e Adegas NÃO tem etapa 'Documentos do Local' (6 etapas, zero CNPJ/IE/Alvará) e dossiê PF não acusa falta", () => {
+  it("1. Pessoa Física em Pizzas e Adegas NÃO tem etapa 'Documentos do Local' nem 'Logística' (5 etapas, zero CNPJ/IE/Alvará) e dossiê PF não acusa falta", () => {
     const pizzaPfSteps = getKycWizardSteps("pizzas");
     const adegaPfSteps = getKycWizardSteps("adegas");
 
-    expect(pizzaPfSteps).toHaveLength(6);
-    expect(adegaPfSteps).toHaveLength(6);
-    expect(pizzaPfSteps.some((s) => s.id === "adega_business_docs")).toBe(false);
-    expect(adegaPfSteps.some((s) => s.id === "adega_business_docs")).toBe(false);
+    expect(pizzaPfSteps).toHaveLength(5);
+    expect(adegaPfSteps).toHaveLength(5);
+    expect(pizzaPfSteps.some((s) => s.id === "adega_business_docs" || s.id === "adega_logistics")).toBe(false);
+    expect(adegaPfSteps.some((s) => s.id === "adega_business_docs" || s.id === "adega_logistics")).toBe(false);
     expect(pizzaPfSteps.map((s) => s.title)).not.toContain("Documentos do Local");
 
-    // Modal PF em pizzas exibe "Etapa 1 de 6" e não exibe texto "Documentos do Local"
+    // Modal PF em pizzas exibe "Etapa 1 de 5" e não exibe texto "Documentos do Local"
     render(
       <ProviderKycWizardModal
         isOpen
@@ -289,7 +289,7 @@ describe("v1.36.0 — PF KYC sem Documentos do Local (Pizzas/Adegas) + App & Bot
       />,
     );
     const modal = screen.getByTestId("provider-kyc-wizard-modal");
-    expect(modal).toHaveAttribute("data-total-steps", "6");
+    expect(modal).toHaveAttribute("data-total-steps", "5");
     expect(modal.textContent).not.toContain("Documentos do Local");
     expect(modal.textContent).not.toContain("Alvará de Funcionamento");
 
