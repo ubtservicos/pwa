@@ -1609,3 +1609,25 @@ Na **Fase 3**, o motor financeiro e o webhook de liquidação consultarão `publ
   - `PrestadorHome.tsx` oculta `Editar Cardápio` para Entregador PF em Pizzas/Adegas (CTA único `Painel de Entregas (Online)`), mantendo `Editar Cardápio` para equipe PJ (`gestao`/`gerencia`/`colaborador`) e Super Admin;
   - Novo componente `EntregadorMultiStorePanel.tsx` em `/app/prestador/pizzas/online` e `/app/prestador/adegas/online`: seletor multi-loja `"Trabalhando agora em"` com turno exclusivo, modal `+ Vincular a outra Pizzaria/Adega` com busca e solicitação de aprovação, e fila `"Entregas Designadas para Você"` exibindo exclusivamente entregas designadas com frete em `#00E676`, itens/observações completos, endereço, distância Haversine km/min, link Google Maps, `Sair para Entrega` → `Finalizar Entrega` e modal `Cancelar Designação`.
 - **Service Worker & Testes:** SW atualizado para `v41` (`ubt-v41-prod-20261208` / `/sw.js?v=20261208_v41`) e nova suíte `src/test/gerenciarFixColaboradorAndEntregadorDispatch.test.tsx`.
+
+
+
+
+---
+
+### v1.37.0 — Infraestrutura Fiscal NFS-e Padrão Nacional em Homologação (`v1.37.0-nfse-nacional-homologacao-infrastructure`)
+- **Trava Estrita de Ambiente:** aplicado **EXCLUSIVAMENTE em Homologação (`main` / `xqujubbqcfqxkfczbidq`)** apontando para a **Produção Restrita** oficial (`tpAmb = 2`, `sefin.producaorestrita.nfse.gov.br` e `adn.producaorestrita.nfse.gov.br`). Branch `prod` e projeto Produção (`bfqidoduceusbqlnrsol`) **100% intocados**.
+- **Banco de Dados & Storage Privado (`20261208030000_nfse_nacional_homologacao_infrastructure.sql` — SOMENTE HML):**
+  - Criada tabela singleton `public.nfse_config_fiscal` (RLS ativo, seed oficial UBT `68394558000132`, Ubatuba/SP `3555406`, CNAE `7490104`, `cTribNac = 100202`, `cNBS = 102010000`, `aliquota_simples_nacional = 15.50`, `taxa_intermediacao_padrao_pct = 10.00`, `categorias_isentas = ['arte_cultura']`, `serie_dps = '900'`, ambiente travado em `'homologacao'`);
+  - Criada tabela auditável `public.nfse_emissoes` (RLS ativo, `idempotency_key UNIQUE`, `dps_id UNIQUE`, colunas de auditoria `valor_transacao_bruta`, `valor_frete_retido` e `valor_servico_nfse > 0`);
+  - Criadas RPCs `SECURITY DEFINER`: `public.nfse_next_dps_number()` (sequência atômica `UPDATE ... RETURNING`) e `public.admin_update_nfse_config(p_config)` (restrita a admin, trava dura contra `'producao'`, validação de faixas);
+  - Criado bucket privado `nfse-docs` (`public = false`) com acesso restrito a Super Admin / `service_role`;
+  - Prova atômica com `ROLLBACK` aprovada em Homologação (`HML_PROOF_EXIT=0`, `ultimo_numero_dps = 0` preservado após rollback).
+- **Motor Fiscal & 4 Edge Functions em Homologação (`supabase/functions/_shared/nfseNacional.ts`, `nfse-cert-health`, `nfse-emitir`, `nfse-consultar`, `nfse-cancelar`):**
+  - Trava dura `production_locked_in_v1370` contra qualquer tentativa fora de `'homologacao'`;
+  - Carregamento exclusivo em memória do Certificado A1 via Secrets `NFSE_CERT_PFX_B64` e `NFSE_CERT_PASSWORD` (zero logs de senha/chave, zero `.pfx` em código/banco/frontend);
+  - Suporte mTLS (`Deno.createHttpClient`) + assinatura **XML-DSig Enveloped + Inclusive C14N** para DPS v1.00 (`Id` 45 chars, `tpAmb = 2`) e Cancelamento (`e101101`), compressão GZip Base64 (`dpsXmlGZipB64`) e download automático de DANFSe PDF na ADN;
+  - Todas as 4 Edge Functions implantadas exclusivamente em `xqujubbqcfqxkfczbidq` e `nfse-cert-health` validada ao vivo retornando HTTP `200` (`configured: false`, `ambiente: "homologacao"`) antes da subida dos Secrets e `401` para chamadas anônimas.
+- **Painel Fiscal no Admin (`/admin/financeiro/nfse` — Exclusivo Super Admin):**
+  - Nova página `src/pages/admin/AdminNfseNacionalPage.tsx` (Dark Gamer/Bet `#09090B` / `#121215` / `#00E676`), vinculada ao grupo Financeiro (`AdminLayout.tsx`, `AdminFinanceiroPage.tsx`, `App.tsx`, `accessControl.ts`) com faixa fixa de Homologação, Card Saúde do Certificado A1 (alertas 30/15/7 dias), Parâmetros Fiscais Dinâmicos, Emissão de Teste Controlada (bloqueando `Arte & Cultura` 0% e excluindo frete da base), Tabela Auditável com download assinado (60s) de XML/DANFSe e Modal de Cancelamento (mín. 15 caracteres, zero `window.confirm()`).
+- **Service Worker & Testes:** SW atualizado para `v42` (`ubt-v42-prod-20261208` / `/sw.js?v=20261208_v42`) e nova suíte `src/test/nfseHomologacaoInfrastructure.test.tsx`.

@@ -1,0 +1,332 @@
+import { describe, it, expect, vi, beforeEach } from "vitest";
+import { render, screen, fireEvent, waitFor } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
+import fs from "node:fs";
+import path from "node:path";
+
+const { mockFrom, mockRpc, mockFunctionsInvoke, mockStorageCreateSignedUrl } = vi.hoisted(() => ({
+  mockFrom: vi.fn(),
+  mockRpc: vi.fn(),
+  mockFunctionsInvoke: vi.fn(),
+  mockStorageCreateSignedUrl: vi.fn(),
+}));
+
+vi.mock("@/lib/supabase", () => ({
+  supabase: {
+    from: mockFrom,
+    rpc: mockRpc,
+    functions: {
+      invoke: mockFunctionsInvoke,
+    },
+    storage: {
+      from: vi.fn(() => ({
+        createSignedUrl: mockStorageCreateSignedUrl,
+      })),
+    },
+  },
+}));
+
+vi.mock("sonner", () => ({
+  toast: {
+    success: vi.fn(),
+    error: vi.fn(),
+    info: vi.fn(),
+  },
+}));
+
+import {
+  NFSE_DEFAULT_CONFIG,
+  assertHomologacaoAmbiente,
+  buildDpsId,
+  buildDpsXml,
+  calculateNfseBase,
+  classifyCertExpiry,
+} from "@/lib/nfseNacional";
+import { canSeeAdminItem, type AccessContextData } from "@/lib/accessControl";
+import AdminNfseNacionalPage from "@/pages/admin/AdminNfseNacionalPage";
+
+function makeQueryChain(result: { data?: any; error?: any }) {
+  const chain: any = {
+    select: vi.fn(() => chain),
+    eq: vi.fn(() => chain),
+    order: vi.fn(() => chain),
+    limit: vi.fn(() => chain),
+    maybeSingle: vi.fn(() => Promise.resolve(result)),
+    single: vi.fn(() => Promise.resolve(result)),
+    then: (resolve: any, reject?: any) => Promise.resolve(result).then(resolve, reject),
+  };
+  return chain;
+}
+
+function makeAccessCtx(overrides: Partial<AccessContextData> = {}): AccessContextData {
+  return {
+    user_id: "u-1",
+    email: "financeiro@ubt.local",
+    nome: "Teste",
+    tipo_pessoa: "PF",
+    is_cnpj: false,
+    global_role: "financeiro",
+    has_admin_access: true,
+    has_app_access: true,
+    memberships: [],
+    establishment_memberships: [],
+    pending_unlink_requests: [],
+    ...overrides,
+  };
+}
+
+describe("v1.37.0 — Infraestrutura Fiscal NFS-e Padrão Nacional em Homologação", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it("1. calculateNfseBase: calcula taxa UBT exclusiva (10%, 15%, 20%), exclui frete retido da base e isenta arte_cultura (0%)", () => {
+    // 10% sobre R$ 100,00 com R$ 15,00 de frete retido -> base = R$ 10,00 (NUNCA R$ 11,50 nem R$ 25,00)
+    const r10 = calculateNfseBase({
+      categoria: "pizzas",
+      valorTransacaoBruta: 100,
+      valorFreteRetido: 15,
+      taxaIntermediacaoPct: 10,
+    });
+    expect(r10.exempt).toBe(false);
+    expect(r10.valorServicoNfse).toBe(10);
+    expect(r10.valorFreteRetido).toBe(15);
+
+    // 15% futuro
+    const r15 = calculateNfseBase({
+      categoria: "adegas",
+      valorTransacaoBruta: 200,
+      valorFreteRetido: 20,
+      taxaIntermediacaoPct: 15,
+    });
+    expect(r15.exempt).toBe(false);
+    expect(r15.valorServicoNfse).toBe(30);
+
+    // 20% futuro
+    const r20 = calculateNfseBase({
+      categoria: "mototaxi",
+      valorTransacaoBruta: 50,
+      valorFreteRetido: 8,
+      taxaIntermediacaoPct: 20,
+    });
+    expect(r20.exempt).toBe(false);
+    expect(r20.valorServicoNfse).toBe(10);
+
+    // Arte & Cultura -> isento (0%) sem disparar emissão
+    const arte = calculateNfseBase({
+      categoria: "arte_cultura",
+      valorTransacaoBruta: 500,
+      valorFreteRetido: 0,
+      taxaIntermediacaoPct: 10,
+    });
+    expect(arte.exempt).toBe(true);
+    expect(arte.reason).toBe("skipped_exempt");
+    expect(arte.valorServicoNfse).toBe(0);
+
+    // Taxa 0% em qualquer categoria -> isento
+    const zeroRate = calculateNfseBase({
+      categoria: "pizzas",
+      valorTransacaoBruta: 120,
+      valorFreteRetido: 10,
+      taxaIntermediacaoPct: 0,
+    });
+    expect(zeroRate.exempt).toBe(true);
+    expect(zeroRate.reason).toBe("skipped_exempt");
+  });
+
+  it("2. buildDpsId, buildDpsXml e assertHomologacaoAmbiente: Id de 45 chars, tpAmb=2, cTribNac=100202, cNBS=102010000 e trava dura contra produção", () => {
+    const dpsId = buildDpsId({
+      codigoMunicipioIbge: "3555406",
+      cnpjEmitente: "68.394.558/0001-32",
+      serieDps: "900",
+      numeroDps: 42,
+    });
+    expect(dpsId).toHaveLength(45);
+    expect(dpsId).toBe("DPS355540626839455800013200900000000000000042");
+
+    const built = buildDpsXml({
+      ambiente: "homologacao",
+      emitenteCnpj: NFSE_DEFAULT_CONFIG.emitente_cnpj,
+      emitenteInscricaoMunicipal: "12345",
+      codigoMunicipioIbge: NFSE_DEFAULT_CONFIG.emitente_codigo_municipio_ibge,
+      serieDps: "900",
+      numeroDps: 42,
+      tomadorTipo: "cpf",
+      tomadorDocumento: "12345678909",
+      tomadorNome: "João da Silva Teste",
+      codigoTributacaoNacional: NFSE_DEFAULT_CONFIG.codigo_tributacao_nacional,
+      codigoNbs: NFSE_DEFAULT_CONFIG.codigo_nbs,
+      descricaoServico: NFSE_DEFAULT_CONFIG.descricao_padrao,
+      valorServicoNfse: 10,
+      aliquotaSimplesNacional: 15.5,
+      dataEmissao: new Date("2026-12-08T15:00:00Z"),
+    });
+
+    expect(built.dpsId).toHaveLength(45);
+    expect(built.xml).toContain('versao="1.00"');
+    expect(built.xml).toContain("<tpAmb>2</tpAmb>");
+    expect(built.xml).toContain("<cLocEmi>3555406</cLocEmi>");
+    expect(built.xml).toContain("<cTribNac>100202</cTribNac>");
+    expect(built.xml).toContain("<cNBS>102010000</cNBS>");
+    expect(built.xml).toContain("<opSimpNac>3</opSimpNac>");
+    expect(built.xml).toContain("<vServ>10.00</vServ>");
+
+    // Trava dura contra qualquer tentativa fora de 'homologacao'
+    expect(() => assertHomologacaoAmbiente("producao", "homologacao")).toThrow(
+      /production_locked_in_v1370/,
+    );
+    expect(() => assertHomologacaoAmbiente("homologacao", "producao")).toThrow(
+      /production_locked_in_v1370/,
+    );
+    expect(() =>
+      buildDpsXml({
+        ambiente: "producao",
+        emitenteCnpj: "68394558000132",
+        codigoMunicipioIbge: "3555406",
+        serieDps: "900",
+        numeroDps: 1,
+        tomadorTipo: "cpf",
+        tomadorDocumento: "12345678909",
+        tomadorNome: "Bloqueado",
+        codigoTributacaoNacional: "100202",
+        codigoNbs: "102010000",
+        descricaoServico: "Teste",
+        valorServicoNfse: 10,
+        aliquotaSimplesNacional: 15.5,
+      }),
+    ).toThrow(/production_locked_in_v1370/);
+  });
+
+  it("3. classifyCertExpiry: classifica corretamente >30d (ok), <=30d, <=15d, <=7d e vencido", () => {
+    const baseNow = new Date("2026-12-08T12:00:00Z");
+    const addDays = (d: number) => new Date(baseNow.getTime() + d * 86400_000);
+
+    expect(classifyCertExpiry(addDays(90), baseNow).alertLevel).toBe("ok");
+    expect(classifyCertExpiry(addDays(31), baseNow).alertLevel).toBe("ok");
+    expect(classifyCertExpiry(addDays(30), baseNow).alertLevel).toBe("warning_30d");
+    expect(classifyCertExpiry(addDays(16), baseNow).alertLevel).toBe("warning_30d");
+    expect(classifyCertExpiry(addDays(15), baseNow).alertLevel).toBe("warning_15d");
+    expect(classifyCertExpiry(addDays(8), baseNow).alertLevel).toBe("warning_15d");
+    expect(classifyCertExpiry(addDays(7), baseNow).alertLevel).toBe("critical_7d");
+    expect(classifyCertExpiry(addDays(1), baseNow).alertLevel).toBe("critical_7d");
+    expect(classifyCertExpiry(addDays(0), baseNow).alertLevel).toBe("expired");
+    expect(classifyCertExpiry(addDays(-3), baseNow).alertLevel).toBe("expired");
+  });
+
+  it("4. /admin/financeiro/nfse: restrito exclusivamente a Super Admin, exibe banner Homologação, bloqueia Arte & Cultura e cancela via modal Dark Gamer/Bet sem window.confirm", async () => {
+    // RBAC estrito: somente super_admin / fundador acessa /admin/financeiro/nfse
+    expect(
+      canSeeAdminItem(makeAccessCtx({ global_role: "super_admin", email: "super@ubt.app" }), "/admin/financeiro/nfse"),
+    ).toBe(true);
+    expect(
+      canSeeAdminItem(makeAccessCtx({ global_role: "usuario", email: "fepasantander@gmail.com" }), "/admin/financeiro/nfse"),
+    ).toBe(true);
+    expect(
+      canSeeAdminItem(makeAccessCtx({ global_role: "admin", email: "admin2@ubt.app" }), "/admin/financeiro/nfse"),
+    ).toBe(false);
+    expect(
+      canSeeAdminItem(makeAccessCtx({ global_role: "financeiro", email: "fin@ubt.app" }), "/admin/financeiro/nfse"),
+    ).toBe(false);
+    expect(
+      canSeeAdminItem(makeAccessCtx({ global_role: "operator", email: "op@ubt.app" }), "/admin/financeiro/nfse"),
+    ).toBe(false);
+
+    mockFrom.mockImplementation((table: string) => {
+      if (table === "nfse_config_fiscal") {
+        return makeQueryChain({
+          data: { id: 1, ...NFSE_DEFAULT_CONFIG, cert_subject: null, cert_cnpj: null, cert_not_after: null, cert_checked_at: null },
+          error: null,
+        });
+      }
+      if (table === "nfse_emissoes") {
+        return makeQueryChain({
+          data: [
+            {
+              id: "emissao-1",
+              idempotency_key: "manual_test:1",
+              ambiente: "homologacao",
+              origem_tipo: "manual_teste",
+              origem_id: null,
+              categoria: "pizzas",
+              numero_dps: 1,
+              serie_dps: "900",
+              dps_id: "DPS355540626839455800013200900000000000000001",
+              tomador_tipo: "cpf",
+              tomador_documento: "12345678909",
+              tomador_nome: "Cliente Homologação",
+              tomador_email: null,
+              valor_transacao_bruta: 100,
+              valor_frete_retido: 12,
+              taxa_intermediacao_pct: 10,
+              valor_servico_nfse: 10,
+              codigo_tributacao_nacional: "100202",
+              codigo_nbs: "102010000",
+              descricao_servico: NFSE_DEFAULT_CONFIG.descricao_padrao,
+              status: "authorized",
+              chave_acesso: "35554062268394558000132000000000000000000000000001",
+              numero_nfse: "1",
+              protocolo: "PROT-1",
+              xml_dps_path: "homologacao/dps.xml",
+              xml_nfse_path: "homologacao/nfse.xml",
+              danfse_pdf_path: "homologacao/danfse.pdf",
+              erro_codigo: null,
+              erro_mensagem: null,
+              cancelamento_motivo: null,
+              cancelado_em: null,
+              created_at: "2026-12-08T15:00:00Z",
+            },
+          ],
+          error: null,
+        });
+      }
+      return makeQueryChain({ data: null, error: null });
+    });
+
+    mockFunctionsInvoke.mockResolvedValue({
+      data: { success: true, configured: false, ambiente: "homologacao" },
+      error: null,
+    });
+
+    render(
+      <MemoryRouter initialEntries={["/admin/financeiro/nfse"]}>
+        <AdminNfseNacionalPage />
+      </MemoryRouter>,
+    );
+
+    // 1. Banner de Homologação obrigatório
+    expect(screen.getByTestId("nfse-ambiente-banner")).toHaveTextContent(
+      /AMBIENTE DE HOMOLOGAÇÃO · PRODUÇÃO RESTRITA \(nfse\.gov\.br\) — NOTAS SEM VALIDADE FISCAL/i,
+    );
+
+    // 2. Card de Certificado A1 aguardando Secrets (sem upload de .pfx)
+    expect(screen.getByTestId("nfse-cert-awaiting-secrets")).toHaveTextContent("NFSE_CERT_PFX_B64");
+    expect(screen.getByTestId("nfse-cert-awaiting-secrets")).toHaveTextContent("NFSE_CERT_PASSWORD");
+
+    // 3. Selecionar Arte & Cultura bloqueia emissão de teste automaticamente
+    fireEvent.change(screen.getByTestId("nfse-test-categoria"), {
+      target: { value: "arte_cultura" },
+    });
+    expect(screen.getByTestId("nfse-exempt-warning")).toHaveTextContent(/Isento de NFS-e/i);
+    expect(screen.getByTestId("nfse-emit-test-btn")).toBeDisabled();
+
+    // 4. Botão Cancelar abre modal Dark Gamer/Bet exigindo justificativa >= 15 chars (zero window.confirm)
+    await waitFor(() => {
+      expect(screen.getByTestId("nfse-open-cancel-emissao-1")).toBeInTheDocument();
+    });
+    fireEvent.click(screen.getByTestId("nfse-open-cancel-emissao-1"));
+    expect(screen.getByTestId("nfse-cancel-modal")).toBeInTheDocument();
+    expect(screen.getByTestId("nfse-confirm-cancel-btn")).toBeDisabled();
+
+    fireEvent.change(screen.getByTestId("nfse-cancel-motivo-input"), {
+      target: { value: "Cancelamento controlado em homologação SEFIN." },
+    });
+    expect(screen.getByTestId("nfse-confirm-cancel-btn")).not.toBeDisabled();
+
+    // 5. Garantir zero window.confirm() no código-fonte da página
+    const pageSrc = fs.readFileSync(
+      path.resolve(process.cwd(), "src/pages/admin/AdminNfseNacionalPage.tsx"),
+      "utf8",
+    );
+    expect(pageSrc).not.toContain("window.confirm(");
+  });
+});

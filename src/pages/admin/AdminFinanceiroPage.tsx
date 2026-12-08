@@ -17,8 +17,11 @@ import {
   Sliders,
   DollarSign,
   CheckCircle2,
-  AlertCircle
+  AlertCircle,
+  FileText
 } from "lucide-react";
+import { useAccessContext } from "@/hooks/useAccessContext";
+import { canSeeAdminItem } from "@/lib/accessControl";
 import { Card, GhostButton, Pill } from "@/components/admin/ui";
 import { useAdminToast } from "@/components/admin/AdminToast";
 import { supabase } from "@/lib/supabase";
@@ -120,6 +123,7 @@ const PAGE_SIZE = 10;
 
 export default function AdminFinanceiroPage() {
   const toast = useAdminToast();
+  const { context: accessCtx } = useAccessContext();
   const [periodo, setPeriodo] = useState<Periodo>("mes");
   const [activeTab, setActiveTab] = useState<ActiveTab>("geral");
   const [page, setPage] = useState(0);
@@ -546,6 +550,28 @@ export default function AdminFinanceiroPage() {
           >
             <CheckCircle2 size={16} /> Fechamento &amp; Repasses
           </Link>
+          {canSeeAdminItem(accessCtx, "/admin/financeiro/nfse") && (
+            <Link
+              to="/admin/financeiro/nfse"
+              data-testid="financeiro-shortcut-nfse"
+              style={{
+                display: "inline-flex",
+                alignItems: "center",
+                gap: 8,
+                padding: "9px 14px",
+                borderRadius: 10,
+                background: "rgba(245,158,11,0.14)",
+                border: "1px solid rgba(245,158,11,0.45)",
+                color: "#FCD34D",
+                fontFamily: "Syne",
+                fontSize: 13,
+                fontWeight: 800,
+                textDecoration: "none",
+              }}
+            >
+              <FileText size={16} /> NFS-e Nacional (HML)
+            </Link>
+          )}
           <GhostButton onClick={exportCsv}>
             <span style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
               <Download size={16} /> Exportar Relatório CSV

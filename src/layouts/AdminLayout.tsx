@@ -28,6 +28,7 @@ import {
   Settings,
   BookOpen,
   FileCheck,
+  FileText,
   QrCode,
   MapPin,
   Calendar,
@@ -159,6 +160,7 @@ export const NAV_ITEMS = [
   { icon: RefreshCw, label: "Estornos", path: "/admin/refunds" },
   { icon: Divide, label: "Taxa de Serviço", path: "/admin/split" },
   { icon: Landmark, label: "Contas UBT & PIX", path: "/admin/financeiro/contas-ubt" },
+  { icon: FileText, label: "NFS-e Nacional (HML)", path: "/admin/financeiro/nfse" },
   // Compliance & Risco (sem Logs Financeiros)
   { icon: FileCheck, label: "Auditoria de Docs", path: "/app/admin/documentos" },
   { icon: ShieldAlert, label: "Mediações", path: "/admin/disputes" },
@@ -199,6 +201,7 @@ const GROUP_PATH_MAP: Record<
     "/admin/refunds",
     "/admin/split",
     "/admin/financeiro/contas-ubt",
+    "/admin/financeiro/nfse",
     "/admin/sorteio/1-5",
     "/admin/sorteio/1-11",
   ],
@@ -223,6 +226,7 @@ const GROUP_PATH_MAP: Record<
 
 const sectionTitle = (path: string) => {
   if (path === "/admin") return "Dashboard";
+  if (path === "/admin/financeiro/nfse") return "Financeiro › NFS-e Nacional (Homologação)";
   if (path === "/admin/estabelecimentos") return "Estabelecimentos";
   if (path.startsWith("/admin/estabelecimentos/")) return "Estabelecimentos › Detalhes";
   if (path.startsWith("/admin/carros")) {

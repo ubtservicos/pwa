@@ -83,6 +83,7 @@ import AdminKycDetailPage from "./pages/admin/AdminKycDetailPage.tsx";
 import AdminKycListPage from "./pages/admin/AdminKycListPage.tsx";
 import AdminFinanceiroPage from "./pages/admin/AdminFinanceiroPage.tsx";
 import AdminFechamentoRepassesPage from "./pages/admin/AdminFechamentoRepassesPage.tsx";
+import AdminNfseNacionalPage from "./pages/admin/AdminNfseNacionalPage.tsx";
 import AdminComplianceLogsFinanceirosPage from "./pages/admin/AdminComplianceLogsFinanceirosPage.tsx";
 import AdminSplitPage from "./pages/admin/AdminSplitPage.tsx";
 import AdminContasUbtPage from "./pages/admin/AdminContasUbtPage.tsx";
@@ -335,6 +336,7 @@ const App = () => (
               <Route path="/admin/kyc-pendentes" element={adminGuard(<AdminKycListPage />, ["operator", "admin", "super_admin"])} />
               <Route path="/admin/financeiro" element={adminGuard(<AdminFinanceiroPage />, ["financeiro", "admin", "super_admin"])} />
               <Route path="/admin/financeiro/fechamento" element={adminGuard(<AdminFechamentoRepassesPage />, ["financeiro", "admin", "super_admin"])} />
+              <Route path="/admin/financeiro/nfse" element={adminGuard(<AdminNfseNacionalPage />, ["super_admin"])} />
               <Route path="/admin/compliance/logs-financeiros" element={adminGuard(<AdminComplianceLogsFinanceirosPage />, ["financeiro", "compliance", "auditor", "admin", "super_admin"])} />
               <Route path="/admin/payments" element={adminGuard(<AdminPaymentsPage />, ["financeiro", "admin", "super_admin"])} />
               <Route path="/admin/payments/:id" element={adminGuard(<AdminPaymentDetailPage />, ["financeiro", "admin", "super_admin"])} />

@@ -581,6 +581,9 @@ export function canSeeAdminItem(
 
   if (r === "super_admin" || isPreLaunchAllowedEmail(ctx.email)) return true;
 
+  // Infraestrutura Fiscal NFS-e Nacional (Homologação · v1.37.0): exclusivo Super Admin
+  if (path === "/admin/financeiro/nfse") return false;
+
   // Rotas de Estabelecimentos (PJ): escopo estrito por estabelecimento vinculado para não-admins
   if (path === "/admin/estabelecimentos") {
     return (
