@@ -334,6 +334,22 @@ export default function EstabelecimentoHomePage({
           </div>
         </header>
 
+        {/* Banner informativo discreto quando estabelecimento ainda aguarda ativação pela UBT */}
+        {!loading && establishment && establishment.status && establishment.status !== "active" && (
+          <div
+            data-testid="estab-pending-status-banner"
+            className="rounded-2xl bg-amber-500/10 border border-amber-500/35 px-4 py-3 flex items-start gap-2.5 text-xs text-amber-200"
+          >
+            <Clock size={16} className="text-amber-400 shrink-0 mt-0.5" />
+            <div className="min-w-0 leading-relaxed">
+              <strong className="text-amber-100 font-bold">
+                Estabelecimento aguardando ativação pela UBT.
+              </strong>{" "}
+              Você já pode configurar seu cardápio, equipe, dados e marketing normalmente.
+            </div>
+          </div>
+        )}
+
         {/* Toggle destacado "Aberto para pedidos" */}
         <section
           data-testid="estab-open-status-card"
@@ -451,15 +467,17 @@ export default function EstabelecimentoHomePage({
                   aria-selected={active}
                   data-testid={`estab-orders-tab-${tab.key}`}
                   onClick={() => setActiveTab(tab.key)}
-                  className={`rounded-xl px-2 py-2.5 text-[11px] font-bold leading-tight transition-colors cursor-pointer border ${
+                  className={`rounded-xl px-1.5 py-2.5 flex flex-col items-center justify-between gap-1 text-[11px] font-bold leading-tight text-center transition-colors cursor-pointer border ${
                     active
                       ? "bg-[#00E676] text-[#09090B] border-[#00E676]"
                       : "bg-transparent text-zinc-400 border-transparent hover:text-zinc-200"
                   }`}
                 >
-                  <span className="block truncate">{tab.label}</span>
+                  <span className="block text-[11px] leading-tight text-center whitespace-normal break-words">
+                    {tab.label}
+                  </span>
                   <span
-                    className={`inline-block mt-1 px-1.5 py-0.5 rounded-full text-[10px] font-extrabold ${
+                    className={`inline-block px-1.5 py-0.5 rounded-full text-[10px] font-extrabold ${
                       active
                         ? "bg-[#09090B]/15 text-[#09090B]"
                         : "bg-zinc-900 text-zinc-300"

@@ -2,12 +2,21 @@ import { useNavigate } from "react-router-dom";
 import { ShieldAlert, LogOut, Clock } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
+import { useAccessContext, clearAccessContextCache } from "@/hooks/useAccessContext";
+import { cleanNonPlaceholderName } from "@/hooks/useCanonicalUserPrefill";
 
 export default function PendingApprovalPage() {
   const navigate = useNavigate();
   const user = useCurrentUser();
+  const { context: accessCtx } = useAccessContext();
+
+  const resolvedName =
+    cleanNonPlaceholderName(accessCtx?.nome) ||
+    cleanNonPlaceholderName(user.name) ||
+    "";
 
   const handleLogout = async () => {
+    clearAccessContextCache();
     await supabase.auth.signOut();
     navigate("/login", { replace: true });
   };
@@ -67,8 +76,17 @@ export default function PendingApprovalPage() {
           Cadastro em Análise ⚡
         </h1>
         
-        <p className="text-[15px] text-[#A1A1AA] leading-relaxed mb-6">
-          Olá, <strong className="text-white">{user.name || "parceiro"}</strong>! Recebemos seus dados com sucesso.
+        <p
+          data-testid="pending-approval-greeting"
+          className="text-[15px] text-[#A1A1AA] leading-relaxed mb-6"
+        >
+          {resolvedName ? (
+            <>
+              Olá, <strong className="text-white">{resolvedName}</strong>! Recebemos seus dados com sucesso.
+            </>
+          ) : (
+            <>Olá! Recebemos seus dados com sucesso.</>
+          )}
         </p>
 
         <div className="bg-[#18181B] border border-[#27272A] rounded-2xl p-5 w-full text-left">

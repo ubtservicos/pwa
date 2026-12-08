@@ -16,6 +16,17 @@ interface CacheEntry {
 
 const CACHE_TTL_MS = 15_000;
 let cachedAccessContext: CacheEntry | null = null;
+const accessContextListeners = new Set<(ctx: AccessContextData | null) => void>();
+
+function notifyAccessContextListeners(ctx: AccessContextData | null) {
+  accessContextListeners.forEach((listener) => {
+    try {
+      listener(ctx);
+    } catch {
+      // ignore subscriber errors
+    }
+  });
+}
 
 function isTestMode(): boolean {
   try {
@@ -27,6 +38,7 @@ function isTestMode(): boolean {
 
 export function clearAccessContextCache() {
   cachedAccessContext = null;
+  notifyAccessContextListeners(null);
 }
 
 export function normalizeAccessContextPayload(raw: any): AccessContextData | null {
@@ -104,6 +116,7 @@ export async function fetchAccessContext(force = false): Promise<AccessContextDa
         const normalized = normalizeAccessContextPayload(data);
         if (normalized) {
           cachedAccessContext = { data: normalized, ts: Date.now() };
+          notifyAccessContextListeners(normalized);
           return normalized;
         }
         return null;
@@ -223,6 +236,7 @@ export async function fetchAccessContext(force = false): Promise<AccessContextDa
       pending_unlink_requests: [],
     };
     cachedAccessContext = { data: derived, ts: Date.now() };
+    notifyAccessContextListeners(derived);
     return derived;
   } catch {
     return null;
@@ -254,6 +268,46 @@ export function useAccessContext() {
 
   useEffect(() => {
     void load(false);
+  }, [load]);
+
+  useEffect(() => {
+    const onContextChange = (nextCtx: AccessContextData | null) => {
+      setContext(nextCtx);
+      if (nextCtx) setLoading(false);
+    };
+    accessContextListeners.add(onContextChange);
+
+    let authSubscription: { unsubscribe: () => void } | null = null;
+    if (supabase?.auth && typeof supabase.auth.onAuthStateChange === "function") {
+      try {
+        const { data } = supabase.auth.onAuthStateChange((event) => {
+          if (event === "SIGNED_OUT") {
+            clearAccessContextCache();
+            setContext(null);
+            setLoading(false);
+          } else if (
+            event === "SIGNED_IN" ||
+            event === "TOKEN_REFRESHED" ||
+            event === "USER_UPDATED"
+          ) {
+            cachedAccessContext = null;
+            void load(true);
+          }
+        });
+        authSubscription = data?.subscription ?? null;
+      } catch {
+        // ignore in partial mocks
+      }
+    }
+
+    return () => {
+      accessContextListeners.delete(onContextChange);
+      try {
+        authSubscription?.unsubscribe();
+      } catch {
+        // ignore
+      }
+    };
   }, [load]);
 
   const refresh = useCallback(async () => {

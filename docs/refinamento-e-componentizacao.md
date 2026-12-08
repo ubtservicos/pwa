@@ -1546,3 +1546,20 @@ Na **Fase 3**, o motor financeiro e o webhook de liquidação consultarão `publ
   - **Gerenciar:** `gestao` (operação + pagamento editável), `gerencia` (operação + pagamento somente leitura), `colaborador` (turno operacional + Mototaxista UBT sem financeiro), `prestador` (resumo simples do turno + `Sair da conta`, sem controles de frete/financeiro);
   - **Cardápio:** quando `categoria_principal` estiver vazia ou `'outro'`, exibe seletor Dark Gamer/Bet (**`Pizzas (57 itens padrão)`** e **`Adegas (122 itens padrão)`**) persistindo via `admin_update_establishment`; permissões por perfil via `menuAccessMode`: `gestao`/`gerencia` (`"full"`), `colaborador` (`"stock_only"`, somente disponibilidade/estoque) e `prestador` (`"read_only"`, visualização somente leitura).
 - **Service Worker & Testes:** SW atualizado para `v38` (`ubt-v38-prod-20261207` / `/sw.js?v=20261207_v38`) e nova suíte `src/test/establishmentMobileFirstAnd4RoleUx.test.tsx`.
+
+
+
+
+---
+
+### v1.36.3 — Hotfix Cirúrgico: Fim do Loop `/app/estabelecimento/:id/home` ↔ `/app/pendente`, Visibilidade Garantida da `EstabelecimentoBottomNav` em `PRE_LAUNCH_MODE` e Polimento Mobile 375px nas 3 Abas (`v1.36.3-fix-establishment-pendente-loop-and-bottomnav-visibility`)
+- **Escopo 100% Frontend (Zero Migration SQL).**
+- **Fim Definitivo do Loop `/app/estabelecimento/:id/home` ↔ `/app/pendente` (`src/components/app/LgpdGuard.tsx`, `src/pages/PendingApprovalPage.tsx`, `src/pages/estabelecimento/EstabelecimentoHomePage.tsx`):**
+  - `LgpdGuard.tsx`: membros ativos de estabelecimento acessando `/app/estabelecimento/:id/*` (`isAllowedInEstabApp = true`) **nunca** são expulsos para `/app/pendente` por `usuarios.status = 'pending'/'pendente'` ou `estabelecimentos.status = 'pending'`, encerrando o ping-pong entre a linha de `userStatus === "pending"` e o redirect PJ de volta para `/app/estabelecimento/:id/home`;
+  - `EstabelecimentoHomePage.tsx`: exibe banner informativo discreto (*"Estabelecimento aguardando ativação pela UBT"*) quando `estabelecimentos.status !== 'active'`, permitindo configurar cardápio, equipe, dados e marketing normalmente;
+  - `PendingApprovalPage.tsx`: aplica `cleanNonPlaceholderName` eliminando o texto `"Olá, Visitante!"` (exibindo nome real ou saudação neutra `"Olá!"`).
+- **Visibilidade Garantida da `EstabelecimentoBottomNav` (`src/hooks/useAccessContext.ts`, `src/components/app/GlobalBottomNav.tsx`, `src/components/estabelecimento/EstabelecimentoBottomNav.tsx`):**
+  - `useAccessContext.ts` agora sincroniza todas as instâncias montadas via `accessContextListeners` e `supabase.auth.onAuthStateChange` (`SIGNED_IN`, `TOKEN_REFRESHED`, `USER_UPDATED`, `SIGNED_OUT`), garantindo que `<GlobalBottomNav />` (montado na raiz do App antes do login) hidrate `establishment_memberships` imediatamente após o login sem exigir reload;
+  - `GlobalBottomNav.tsx` renderiza `<EstabelecimentoBottomNav />` (`fixed bottom-0 inset-x-0 z-[1500]`) em `/app/estabelecimento/:id/*` para qualquer membro ativo ou Super Admin/Admin independentemente de `PRE_LAUNCH_MODE = true` (preservando o bloqueio estrito para PF comum em `/app/*`).
+- **Polimento Mobile 375px (`EstabelecimentoHomePage.tsx`):** removido `truncate` das 3 abas (`Pedidos na fila`, `Pedidos em entrega`, `Pedidos finalizados`), usando `text-[11px] leading-tight text-center whitespace-normal break-words` para leitura completa sem reticências.
+- **Service Worker & Testes:** SW atualizado para `v39` (`ubt-v39-prod-20261208` / `/sw.js?v=20261208_v39`) e testes de regressão adicionados em `src/test/establishmentMobileFirstAnd4RoleUx.test.tsx`.

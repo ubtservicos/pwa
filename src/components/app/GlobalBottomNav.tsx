@@ -1,3 +1,4 @@
+import { useEffect } from "react";
 import { useLocation } from "react-router-dom";
 import BottomNav from "@/components/app/BottomNav";
 import BottomNavLight from "@/components/prestador/BottomNavLight";
@@ -11,6 +12,7 @@ import {
 import {
   PRE_LAUNCH_MODE,
   getActiveEstablishmentMembership,
+  type AccessContextData,
 } from "@/lib/accessControl";
 
 function extractEstablishmentIdFromPath(path: string): string | null {
@@ -18,34 +20,71 @@ function extractEstablishmentIdFromPath(path: string): string | null {
   return match?.[1] || null;
 }
 
-const GlobalBottomNav = () => {
+export interface GlobalBottomNavProps {
+  accessContextOverride?: AccessContextData | null;
+}
+
+const GlobalBottomNav = ({ accessContextOverride }: GlobalBottomNavProps = {}) => {
   const loc = useLocation();
   const path = loc.pathname;
   const user = useCurrentUser();
-  const { context: accessCtx } = useAccessContext();
+  const accessHook = useAccessContext();
+  const accessCtx =
+    accessContextOverride !== undefined ? accessContextOverride : accessHook.context;
+
+  const estabIdFromPath = extractEstablishmentIdFromPath(path);
+  const isAuthenticated = Boolean(accessCtx?.user_id || user?.uid);
+
+  // Garante hidratação imediata do AccessContext quando o usuário faz login e navega
+  // para /app/estabelecimento/:id/* (GlobalBottomNav permanece montado na raiz do App).
+  useEffect(() => {
+    if (
+      accessContextOverride === undefined &&
+      estabIdFromPath &&
+      user?.uid &&
+      !accessHook.context &&
+      !accessHook.loading
+    ) {
+      void accessHook.refresh();
+    }
+  }, [
+    accessContextOverride,
+    estabIdFromPath,
+    user?.uid,
+    accessHook.context,
+    accessHook.loading,
+    accessHook.refresh,
+  ]);
 
   // Allowlist estrita: NUNCA renderizar BottomNav fora de /app/* (jamais em /, /sou-fundador, /cadastro, /admin/* ou 404)
   if (!isAppNavEligiblePath(path)) {
     return null;
   }
 
-  const estabIdFromPath = extractEstablishmentIdFromPath(path);
-  const isAuthenticated = Boolean(accessCtx?.user_id || user?.uid);
   const hasEstabMembership = Boolean(
     estabIdFromPath && getActiveEstablishmentMembership(accessCtx, estabIdFromPath),
   );
+  const isSuperAdminOrAdmin =
+    accessCtx?.global_role === "super_admin" || accessCtx?.global_role === "admin";
 
-  // Contexto dedicado de Estabelecimento (CNPJ) -> BottomNav exclusiva com Home / Gerenciar / Cardápio / Admin
+  // Contexto dedicado de Estabelecimento (CNPJ / equipe PJ) -> BottomNav exclusiva com Home / Gerenciar / Cardápio / Admin
+  // Totalmente independente da trava PRE_LAUNCH_MODE do App PF (aplica-se a qualquer membro ativo do estabelecimento ou Super Admin).
   if (estabIdFromPath) {
     if (!isAuthenticated) return null;
     const allowedForEstab =
       hasEstabMembership ||
+      isSuperAdminOrAdmin ||
       canBypassPreLaunchAppLock({
         email: accessCtx?.email || user?.email,
         isSuperAdmin: accessCtx?.global_role === "super_admin",
       });
     if (!allowedForEstab) return null;
-    return <EstabelecimentoBottomNav estabelecimentoId={estabIdFromPath} />;
+    return (
+      <EstabelecimentoBottomNav
+        estabelecimentoId={estabIdFromPath}
+        accessContextOverride={accessCtx}
+      />
+    );
   }
 
   // Durante PRE_LAUNCH_MODE = true, renderiza EXCLUSIVAMENTE para autenticado na allowlist ou Super Admin

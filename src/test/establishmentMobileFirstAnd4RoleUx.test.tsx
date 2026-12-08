@@ -3,17 +3,25 @@ import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 
 // ---- Hoisted mocks ----
-const { mockRpc, mockSignOut, mockToast, mockAuthUserRef, mockAccessCtxRef, mockEstabRef } =
-  vi.hoisted(() => ({
-    mockRpc: vi.fn(),
-    mockSignOut: vi.fn().mockResolvedValue({ error: null }),
-    mockToast: { success: vi.fn(), error: vi.fn(), info: vi.fn() },
-    mockAuthUserRef: {
-      current: { id: "estab-owner-1", email: "estabelecimento.pizzas@ubt.com.br" } as any,
-    },
-    mockAccessCtxRef: { current: null as any },
-    mockEstabRef: { current: null as any },
-  }));
+const {
+  mockRpc,
+  mockSignOut,
+  mockToast,
+  mockAuthUserRef,
+  mockAccessCtxRef,
+  mockEstabRef,
+  mockUsuarioStatusRef,
+} = vi.hoisted(() => ({
+  mockRpc: vi.fn(),
+  mockSignOut: vi.fn().mockResolvedValue({ error: null }),
+  mockToast: { success: vi.fn(), error: vi.fn(), info: vi.fn() },
+  mockAuthUserRef: {
+    current: { id: "estab-owner-1", email: "estabelecimento.pizzas@ubt.com.br" } as any,
+  },
+  mockAccessCtxRef: { current: null as any },
+  mockEstabRef: { current: null as any },
+  mockUsuarioStatusRef: { current: "active" as string },
+}));
 
 const BASE_ESTAB = {
   id: "estab-pizza-1",
@@ -145,7 +153,21 @@ vi.mock("@/lib/supabase", () => ({
           ]);
         }
         if (table === "usuarios") {
-          return makeQueryChain({ role: mockAccessCtxRef.current?.global_role || "usuario" });
+          return makeQueryChain({
+            role: mockAccessCtxRef.current?.global_role || "usuario",
+            status: mockUsuarioStatusRef.current || "active",
+            is_blocked: false,
+            blocked_until: null,
+            block_duration_label: null,
+            blocked_reason: null,
+          });
+        }
+        if (table === "user_consents") {
+          return makeQueryChain([
+            { document_type: "terms", document_version: "terms_v1" },
+            { document_type: "privacy", document_version: "privacy_v1" },
+            { document_type: "cookies", document_version: "cookies_v1" },
+          ]);
         }
         return makeQueryChain([]);
       },
@@ -213,6 +235,9 @@ import {
   type AssociationRole,
 } from "@/lib/accessControl";
 import { AdminRoute } from "@/components/admin/AdminRoute";
+import LgpdGuard from "@/components/app/LgpdGuard";
+import GlobalBottomNav from "@/components/app/GlobalBottomNav";
+import PendingApprovalPage from "@/pages/PendingApprovalPage";
 import { EstabelecimentoBottomNav } from "@/components/estabelecimento/EstabelecimentoBottomNav";
 import EstabelecimentoAdminMobilePage from "@/pages/estabelecimento/EstabelecimentoAdminMobilePage";
 import EstabelecimentoHomePage from "@/pages/estabelecimento/EstabelecimentoHomePage";
@@ -252,6 +277,7 @@ function LocationProbe() {
 describe("v1.36.2 — App Mobile-First de Estabelecimento, BottomNav 4 Abas e Matriz dos 4 Perfis", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mockUsuarioStatusRef.current = "active";
     mockEstabRef.current = { ...BASE_ESTAB };
     mockAuthUserRef.current = {
       id: "estab-owner-1",
@@ -609,5 +635,148 @@ describe("v1.36.2 — App Mobile-First de Estabelecimento, BottomNav 4 Abas e Ma
     expect(screen.queryByTestId("pizza-toggle-pizza-item-1")).toBeNull();
     expect(screen.queryByRole("button", { name: /Novo Sabor/i })).toBeNull();
     expect(screen.queryByRole("button", { name: /Resetar/i })).toBeNull();
+  });
+
+  it("5. (v1.36.3) LgpdGuard elimina o loop /app/estabelecimento/:id/home <-> /app/pendente mesmo com usuarios.status='pending' e estabelecimentos.status='pending', exibe banner discreto + abas sem truncate e remove 'Visitante' de /app/pendente", async () => {
+    const gestorCtx = makeEstabCtx("gestao");
+    mockAccessCtxRef.current = gestorCtx;
+    mockAuthUserRef.current = {
+      id: gestorCtx.user_id,
+      email: "estabelecimento.pizzas@ubt.com.br",
+    };
+    mockUsuarioStatusRef.current = "pending";
+    mockEstabRef.current = { ...BASE_ESTAB, status: "pending" as const };
+
+    const stabRender = render(
+      <MemoryRouter initialEntries={["/app/estabelecimento/estab-pizza-1/home"]}>
+        <Routes>
+          <Route element={<LgpdGuard />}>
+            <Route
+              path="/app/estabelecimento/:id/home"
+              element={
+                <>
+                  <LocationProbe />
+                  <EstabelecimentoHomePage accessContextOverride={gestorCtx} />
+                </>
+              }
+            />
+            <Route path="/app/pendente" element={<LocationProbe />} />
+          </Route>
+          <Route path="/sou-fundador" element={<LocationProbe />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+
+    // Permanece estável em /app/estabelecimento/estab-pizza-1/home (zero redirect para /app/pendente)
+    await screen.findByTestId("estab-pending-status-banner");
+    expect(screen.getByTestId("current-location")).toHaveTextContent(
+      "/app/estabelecimento/estab-pizza-1/home",
+    );
+    expect(screen.getByTestId("estab-pending-status-banner")).toHaveTextContent(
+      /Estabelecimento aguardando ativação pela UBT/i,
+    );
+
+    // As 3 abas não possuem 'truncate' para exibir título completo em 375px
+    const tabFila = screen.getByTestId("estab-orders-tab-fila");
+    const tabEntrega = screen.getByTestId("estab-orders-tab-entrega");
+    const tabFinalizados = screen.getByTestId("estab-orders-tab-finalizados");
+    expect(tabFila.innerHTML).not.toContain("truncate");
+    expect(tabEntrega.innerHTML).not.toContain("truncate");
+    expect(tabFinalizados.innerHTML).not.toContain("truncate");
+    stabRender.unmount();
+
+    // PendingApprovalPage nunca renderiza "Olá, Visitante!"
+    mockAccessCtxRef.current = {
+      ...gestorCtx,
+      nome: "Visitante",
+      establishment_memberships: [],
+      is_cnpj: false,
+    };
+    const pendingRender = render(
+      <MemoryRouter initialEntries={["/app/pendente"]}>
+        <PendingApprovalPage />
+      </MemoryRouter>,
+    );
+    const greeting = screen.getByTestId("pending-approval-greeting");
+    expect(greeting.textContent).not.toMatch(/Visitante/i);
+    expect(greeting.textContent).toMatch(/Olá!/i);
+    pendingRender.unmount();
+  });
+
+  it("6. (v1.36.3) GlobalBottomNav renderiza EstabelecimentoBottomNav visível em /app/estabelecimento/:id/* fora da allowlist PF em PRE_LAUNCH_MODE=true, e mantém PF comum bloqueado fora de /app/*", async () => {
+    // A) Conta PJ de estabelecimento fora da allowlist PF -> GlobalBottomNav renderiza EstabelecimentoBottomNav com 4 abas para gestao
+    const gestorCtx = makeEstabCtx("gestao");
+    mockAccessCtxRef.current = gestorCtx;
+    mockAuthUserRef.current = {
+      id: gestorCtx.user_id,
+      email: "estabelecimento.pizzas@ubt.com.br",
+    };
+
+    const gNavGestor = render(
+      <MemoryRouter initialEntries={["/app/estabelecimento/estab-pizza-1/home"]}>
+        <GlobalBottomNav accessContextOverride={gestorCtx} />
+      </MemoryRouter>,
+    );
+    const navEl = screen.getByTestId("estabelecimento-bottom-nav");
+    expect(navEl).toBeInTheDocument();
+    expect(navEl.className).toContain("fixed");
+    expect(navEl.className).toContain("bottom-0");
+    expect(navEl.className).toContain("z-[1500]");
+    expect(screen.getByTestId("estab-bottom-nav-home")).toBeInTheDocument();
+    expect(screen.getByTestId("estab-bottom-nav-gerenciar")).toBeInTheDocument();
+    expect(screen.getByTestId("estab-bottom-nav-cardapio")).toBeInTheDocument();
+    expect(screen.getByTestId("estab-bottom-nav-admin")).toBeInTheDocument();
+    gNavGestor.unmount();
+
+    // B) Colaborador em /app/estabelecimento/:id/home -> 3 abas (Admin oculto)
+    const colabCtx = makeEstabCtx("colaborador");
+    mockAccessCtxRef.current = colabCtx;
+    const gNavColab = render(
+      <MemoryRouter initialEntries={["/app/estabelecimento/estab-pizza-1/home"]}>
+        <GlobalBottomNav accessContextOverride={colabCtx} />
+      </MemoryRouter>,
+    );
+    expect(screen.getByTestId("estabelecimento-bottom-nav")).toBeInTheDocument();
+    expect(screen.queryByTestId("estab-bottom-nav-admin")).toBeNull();
+    gNavColab.unmount();
+
+    // C) PF comum sem vínculo de estabelecimento continua bloqueado em PRE_LAUNCH_MODE = true (LgpdGuard -> /sou-fundador e GlobalBottomNav -> null)
+    const pfComumCtx: AccessContextData = {
+      user_id: "pf-comum-1",
+      email: "cidadao.comum@gmail.com",
+      nome: "Cidadão Comum",
+      tipo_pessoa: "PF",
+      is_cnpj: false,
+      global_role: "usuario",
+      has_admin_access: false,
+      has_app_access: true,
+      memberships: [],
+      establishment_memberships: [],
+      pending_unlink_requests: [],
+    };
+    mockAccessCtxRef.current = pfComumCtx;
+    mockAuthUserRef.current = { id: "pf-comum-1", email: "cidadao.comum@gmail.com" };
+
+    const gNavPf = render(
+      <MemoryRouter initialEntries={["/app/home"]}>
+        <GlobalBottomNav accessContextOverride={pfComumCtx} />
+      </MemoryRouter>,
+    );
+    expect(screen.queryByTestId("estabelecimento-bottom-nav")).toBeNull();
+    expect(gNavPf.container.firstChild).toBeNull();
+    gNavPf.unmount();
+
+    render(
+      <MemoryRouter initialEntries={["/app/home"]}>
+        <Routes>
+          <Route element={<LgpdGuard />}>
+            <Route path="/app/home" element={<div data-testid="pf-app-home">App Home</div>} />
+          </Route>
+          <Route path="/sou-fundador" element={<LocationProbe />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+    expect(await screen.findByTestId("current-location")).toHaveTextContent("/sou-fundador");
+    expect(screen.queryByTestId("pf-app-home")).toBeNull();
   });
 });

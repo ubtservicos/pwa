@@ -131,7 +131,14 @@ export default function LgpdGuard({ children }: LgpdGuardProps) {
           return;
         }
 
-        if (userStatus === "pending") {
+        // Regra definitiva v1.36.3 (zero ping-pong /app/estabelecimento/:id/* <-> /app/pendente):
+        // Membro ativo de estabelecimento acessando a rota do próprio estabelecimento NUNCA é expulso
+        // para /app/pendente por causa de usuarios.status='pending'/'pendente' ou estabelecimentos.status='pending'.
+        const normalizedUserStatus = String(userStatus || "").trim().toLowerCase();
+        const isUserStatusPending =
+          normalizedUserStatus === "pending" || normalizedUserStatus === "pendente";
+
+        if (isUserStatusPending && !isAllowedInEstabApp) {
           if (location.pathname !== "/app/pendente") {
             if (active) {
               setChecking(false);
