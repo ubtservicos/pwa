@@ -263,7 +263,7 @@ export default function AdminVerticalScaffoldDashboardPage({
             className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#00E676] hover:bg-[#00d36b] text-[#09090B] text-xs font-extrabold border-0 cursor-pointer transition-colors"
           >
             <Users size={14} />
-            <span>Gerenciar Colaboradores</span>
+            <span>Gerenciar Equipe</span>
             <ArrowRight size={14} />
           </button>
         </div>
@@ -423,7 +423,7 @@ export default function AdminVerticalScaffoldDashboardPage({
           <div className="rounded-xl bg-[#09090B] border border-zinc-800 p-4 space-y-1.5">
             <div className="flex items-center gap-2 text-xs font-bold text-white">
               <Users size={14} className="text-[#00E676]" />
-              <span>Sync Automático de Colaboradores</span>
+              <span>Sync Automático de Equipe</span>
             </div>
             <p className="text-xs text-zinc-400 m-0 leading-relaxed">
               Todo prestador cadastrado é persistido automaticamente em{" "}
@@ -498,7 +498,7 @@ export default function AdminVerticalScaffoldDashboardPage({
             className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#18181B] hover:bg-zinc-800 border border-zinc-700 hover:border-[#00E676]/50 text-xs font-bold text-[#00E676] cursor-pointer transition-colors"
           >
             <Users size={14} />
-            <span>Abrir Gestão de Colaboradores de {title}</span>
+            <span>Abrir Gestão de Equipe de {title}</span>
             <ArrowRight size={14} />
           </button>
         </div>

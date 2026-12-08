@@ -26,8 +26,10 @@ import {
   calculatePizzaHalfAndHalfPrice,
   filterAndSortPizzas,
   formatBrl,
+  resolvePizzaPriceForSize,
   type PizzaIngredientePrincipalKey,
   type PizzaSecaoKey,
+  type PizzaSizePricesMap,
   type PizzaSortMode,
   type PizzaTamanhoKey,
 } from "@/lib/pizzasCatalog";
@@ -48,6 +50,7 @@ interface ProviderPizzaVitrineItem {
   descricao: string;
   ingredientes_tags: string[];
   preco_venda: number;
+  precos_tamanhos?: PizzaSizePricesMap | null;
   permite_meio_a_meio: boolean;
   ordem: number;
 }
@@ -103,7 +106,7 @@ export default function PizzaCatalogPage() {
           .maybeSingle(),
         supabase
           .from("prestador_pizza_cardapio_config")
-          .select("item_id, nome_custom, descricao_custom, preco_venda, ativo, em_estoque")
+          .select("item_id, nome_custom, descricao_custom, preco_venda, precos_tamanhos, ativo, em_estoque")
           .eq("prestador_id", prestadorId)
           .eq("ativo", true)
           .eq("em_estoque", true),
@@ -185,6 +188,10 @@ export default function PizzaCatalogPage() {
               : String(meta.descricao || ""),
           ingredientes_tags: Array.isArray(meta.ingredientes_tags) ? meta.ingredientes_tags : [],
           preco_venda: precoVenda,
+          precos_tamanhos:
+            cfg.precos_tamanhos && typeof cfg.precos_tamanhos === "object"
+              ? (cfg.precos_tamanhos as PizzaSizePricesMap)
+              : null,
           permite_meio_a_meio: Boolean(meta.permite_meio_a_meio),
           ordem: Number(meta.ordem || 0),
         });
@@ -287,10 +294,29 @@ export default function PizzaCatalogPage() {
 
   const builderPricing = useMemo(() => {
     if (!store || !builderFlavor1) return null;
-    const mult = getStoreSizeMultiplier(store, builderSize);
+    const multipliers = {
+      broto: store.multiplicador_broto,
+      media: store.multiplicador_media,
+      familia: store.multiplicador_familia,
+    };
+    const s1ForSize = resolvePizzaPriceForSize(
+      builderFlavor1.preco_venda,
+      builderSize,
+      builderFlavor1.precos_tamanhos,
+      multipliers,
+    );
+    const s2ForSize =
+      builderIsHalf && builderFlavor2
+        ? resolvePizzaPriceForSize(
+            builderFlavor2.preco_venda,
+            builderSize,
+            builderFlavor2.precos_tamanhos,
+            multipliers,
+          )
+        : s1ForSize;
     const bordaPrice = selectedBorda ? Number(selectedBorda.preco_venda) : 0;
-    const s2Price = builderIsHalf && builderFlavor2 ? builderFlavor2.preco_venda : builderFlavor1.preco_venda;
-    return calculatePizzaHalfAndHalfPrice(builderFlavor1.preco_venda, s2Price, mult, bordaPrice);
+    // Regra estrita: no Meio a Meio prevalece o maior valor entre os sabores no tamanho selecionado + borda
+    return calculatePizzaHalfAndHalfPrice(s1ForSize, s2ForSize, 1, bordaPrice);
   }, [store, builderFlavor1, builderFlavor2, builderIsHalf, builderSize, selectedBorda]);
 
   const filteredHalf2Options = useMemo(() => {

@@ -513,9 +513,9 @@ describe("v1.36.2 — App Mobile-First de Estabelecimento, BottomNav 4 Abas e Ma
     const tabButtons = Array.from(tabsContainer.querySelectorAll("button")).map((b) =>
       b.textContent?.trim(),
     );
-    expect(tabButtons[0]).toMatch(/Pedidos na fila/i);
-    expect(tabButtons[1]).toMatch(/Pedidos em entrega/i);
-    expect(tabButtons[2]).toMatch(/Pedidos finalizados/i);
+    expect(tabButtons[0]).toMatch(/Fila/i);
+    expect(tabButtons[1]).toMatch(/Entrega/i);
+    expect(tabButtons[2]).toMatch(/Finalizados/i);
     gestorHome.unmount();
 
     // B) colaborador na Home -> badge Colaborador, botão Sair no header, SEM Ganhos do dia, SEM toggle interativo

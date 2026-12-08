@@ -72,7 +72,7 @@ export const COCO_NAV_ITEMS = [
   { icon: BookOpen, label: "Dicas & Manuais", path: "/admin/coco/manuais" },
   { icon: QrCode, label: "Captação & Afiliados", path: "/admin/coco/captacao" },
   { icon: Truck, label: "Gestão de Frota", path: "/admin/coco/frota" },
-  { icon: Users, label: "Colaboradores", path: "/admin/coco/colaboradores" },
+  { icon: Users, label: "Equipe", path: "/admin/coco/colaboradores" },
   { icon: Settings, label: "Configurações", path: "/admin/coco/config" },
 ];
 
@@ -80,60 +80,60 @@ export const DIARISTAS_NAV_ITEMS = [
   { icon: LayoutDashboard, label: "Dashboard", path: "/admin/diaristas/dashboard" },
   { icon: Sparkles, label: "Materiais & Kit", path: "/admin/diaristas/materiais" },
   { icon: Building2, label: "Associação", path: "/admin/diaristas/associacao" },
-  { icon: Users, label: "Colaboradores", path: "/admin/diaristas/colaboradores" },
+  { icon: Users, label: "Equipe", path: "/admin/diaristas/colaboradores" },
 ];
 
 export const MOTOTAXI_NAV_ITEMS = [
   { icon: LayoutDashboard, label: "Dashboard", path: "/admin/mototaxistas/dashboard" },
   { icon: Zap, label: "Tarifas & Preço Dinâmico", path: "/admin/mototaxistas/preco-dinamico" },
   { icon: Building2, label: "Associação", path: "/admin/mototaxistas/associacao" },
-  { icon: Users, label: "Colaboradores", path: "/admin/mototaxistas/colaboradores" },
+  { icon: Users, label: "Equipe", path: "/admin/mototaxistas/colaboradores" },
 ];
 
 export const CARROS_NAV_ITEMS = [
   { icon: LayoutDashboard, label: "Dashboard", path: "/admin/carros" },
   { icon: Zap, label: "Tarifas & Preço Dinâmico", path: "/admin/carros/preco-dinamico" },
   { icon: Building2, label: "Associação", path: "/admin/carros/associacao" },
-  { icon: Users, label: "Colaboradores", path: "/admin/carros/colaboradores" },
+  { icon: Users, label: "Equipe", path: "/admin/carros/colaboradores" },
 ];
 
 export const AMBULANTES_NAV_ITEMS = [
   { icon: LayoutDashboard, label: "Dashboard", path: "/admin/ambulantes/dashboard" },
   { icon: Utensils, label: "Produtos & Catálogo", path: "/admin/ambulantes/produtos" },
   { icon: Building2, label: "Associação", path: "/admin/ambulantes/associacao" },
-  { icon: Users, label: "Colaboradores", path: "/admin/ambulantes/colaboradores" },
+  { icon: Users, label: "Equipe", path: "/admin/ambulantes/colaboradores" },
 ];
 
 export const ADEGAS_NAV_ITEMS = [
   { icon: LayoutDashboard, label: "Dashboard", path: "/admin/adegas/dashboard" },
   { icon: Utensils, label: "Produtos & Cardápio", path: "/admin/adegas/produtos" },
-  { icon: Users, label: "Colaboradores", path: "/admin/adegas/colaboradores" },
+  { icon: Users, label: "Equipe", path: "/admin/adegas/colaboradores" },
 ];
 
 export const PIZZAS_NAV_ITEMS = [
   { icon: LayoutDashboard, label: "Dashboard", path: "/admin/pizzas/dashboard" },
   { icon: Utensils, label: "Produtos & Cardápio", path: "/admin/pizzas/produtos" },
-  { icon: Users, label: "Colaboradores", path: "/admin/pizzas/colaboradores" },
+  { icon: Users, label: "Equipe", path: "/admin/pizzas/colaboradores" },
 ];
 
 export const ARTE_CULTURA_NAV_ITEMS = [
   { icon: LayoutDashboard, label: "Dashboard", path: "/admin/arte-cultura/dashboard" },
-  { icon: Users, label: "Colaboradores", path: "/admin/arte-cultura/colaboradores" },
+  { icon: Users, label: "Equipe", path: "/admin/arte-cultura/colaboradores" },
 ];
 
 export const PETS_NAV_ITEMS = [
   { icon: LayoutDashboard, label: "Dashboard", path: "/admin/pets/dashboard" },
-  { icon: Users, label: "Colaboradores", path: "/admin/pets/colaboradores" },
+  { icon: Users, label: "Equipe", path: "/admin/pets/colaboradores" },
 ];
 
 export const CASA_REPAROS_NAV_ITEMS = [
   { icon: LayoutDashboard, label: "Dashboard", path: "/admin/casa-reparos/dashboard" },
-  { icon: Users, label: "Colaboradores", path: "/admin/casa-reparos/colaboradores" },
+  { icon: Users, label: "Equipe", path: "/admin/casa-reparos/colaboradores" },
 ];
 
 export const ESPORTES_BEM_ESTAR_NAV_ITEMS = [
   { icon: LayoutDashboard, label: "Dashboard", path: "/admin/esportes-bem-estar/dashboard" },
-  { icon: Users, label: "Colaboradores", path: "/admin/esportes-bem-estar/colaboradores" },
+  { icon: Users, label: "Equipe", path: "/admin/esportes-bem-estar/colaboradores" },
 ];
 
 export const NAV_ITEMS = [

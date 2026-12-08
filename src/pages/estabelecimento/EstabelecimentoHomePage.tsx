@@ -20,6 +20,7 @@ import { clearAccessContextCache, useAccessContext } from "@/hooks/useAccessCont
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import {
   getActiveEstablishmentMembership,
+  getEstablishmentRoleLabel,
   type AccessContextData,
   type AssociationRole,
 } from "@/lib/accessControl";
@@ -99,14 +100,10 @@ export default function EstabelecimentoHomePage({
   const effectiveRole: AssociationRole = isSuperAdminOrAllowed
     ? "gestao"
     : myMembership?.role || "prestador";
-  const roleLabel =
-    effectiveRole === "gestao"
-      ? "Gestor"
-      : effectiveRole === "gerencia"
-        ? "Gerente"
-        : effectiveRole === "colaborador"
-          ? "Colaborador"
-          : "Operador";
+  const roleLabel = getEstablishmentRoleLabel(
+    effectiveRole,
+    establishment?.categoria_principal,
+  );
   const canToggleOpen = effectiveRole === "gestao" || effectiveRole === "gerencia";
   const canViewEarnings = effectiveRole === "gestao" || effectiveRole === "gerencia";
   const canOperateOrders =
@@ -281,22 +278,32 @@ export default function EstabelecimentoHomePage({
       className="min-h-dvh bg-[#09090B] text-white font-sans px-5 pt-5 pb-32 pb-[calc(8rem+env(safe-area-inset-bottom))]"
     >
       <div className="max-w-xl mx-auto space-y-5">
-        {/* Header idêntico ao PF: saudação + nome do estabelecimento + avatar/iniciais + categoria */}
+        {/* Header limpo mobile-first: logotipo (ou iniciais) + nome do estabelecimento (até 2 linhas) */}
         <header className="flex items-center justify-between gap-3">
-          <div className="flex items-center gap-3 min-w-0">
-            <div className="w-11 h-11 rounded-2xl bg-[#00E676]/15 border border-[#00E676]/35 text-[#00E676] font-display font-extrabold text-sm flex items-center justify-center shrink-0">
-              {initials || <Store size={18} />}
-            </div>
-            <div className="min-w-0">
-              <div className="flex items-center gap-2 flex-wrap">
-                <h1
-                  data-testid="estab-home-greeting"
-                  className="font-display text-lg sm:text-xl font-extrabold text-white m-0 truncate"
-                >
-                  Olá, {displayName}
-                </h1>
+          <div className="flex items-center gap-3 min-w-0 flex-1">
+            {establishment?.logo_url ? (
+              <img
+                src={establishment.logo_url}
+                alt={displayName}
+                data-testid="estab-home-logo-img"
+                className="w-11 h-11 rounded-2xl object-cover border border-[#00E676]/35 bg-[#121215] shrink-0"
+              />
+            ) : (
+              <div
+                data-testid="estab-home-logo-fallback"
+                className="w-11 h-11 rounded-2xl bg-[#00E676]/15 border border-[#00E676]/35 text-[#00E676] font-display font-extrabold text-sm flex items-center justify-center shrink-0"
+              >
+                {initials || <Store size={18} />}
               </div>
-              <div className="flex items-center gap-2 mt-0.5 flex-wrap">
+            )}
+            <div className="min-w-0 flex-1">
+              <h1
+                data-testid="estab-home-greeting"
+                className="font-display text-base sm:text-lg font-extrabold text-white m-0 leading-snug line-clamp-2"
+              >
+                {displayName}
+              </h1>
+              <div className="flex items-center gap-2 mt-1 flex-wrap">
                 <span
                   data-testid="estab-home-role-badge"
                   className="inline-flex items-center px-2 py-0.5 rounded-full bg-[#00E676]/15 border border-[#00E676]/35 text-[10px] font-bold text-[#00E676]"
@@ -444,7 +451,7 @@ export default function EstabelecimentoHomePage({
           </section>
         )}
 
-        {/* 3 Abas de Pedidos na ORDEM EXATA: Pedidos na fila -> Pedidos em entrega -> Pedidos finalizados */}
+        {/* 3 Abas de Pedidos na ORDEM EXATA: Fila -> Entrega -> Finalizados */}
         <section className="space-y-3">
           <div
             role="tablist"
@@ -453,9 +460,9 @@ export default function EstabelecimentoHomePage({
           >
             {(
               [
-                { key: "fila", label: "Pedidos na fila", count: queueOrders.length },
-                { key: "entrega", label: "Pedidos em entrega", count: deliveryOrders.length },
-                { key: "finalizados", label: "Pedidos finalizados", count: completedOrders.length },
+                { key: "fila", label: "Fila", count: queueOrders.length },
+                { key: "entrega", label: "Entrega", count: deliveryOrders.length },
+                { key: "finalizados", label: "Finalizados", count: completedOrders.length },
               ] as const
             ).map((tab) => {
               const active = activeTab === tab.key;

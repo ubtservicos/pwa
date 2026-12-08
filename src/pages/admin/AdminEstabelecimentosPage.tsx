@@ -29,6 +29,7 @@ export interface EstablishmentRow {
   inscricao_estadual: string | null;
   categoria_principal: string | null;
   descricao: string | null;
+  logo_url?: string | null;
   telefone: string | null;
   whatsapp: string | null;
   email_comercial: string | null;
@@ -381,7 +382,7 @@ export default function AdminEstabelecimentosPage() {
               Estabelecimentos (PJ)
             </h1>
             <p className="text-xs sm:text-sm text-zinc-400 mt-0.5">
-              Gestão de empresas parceiras, hierarquia de colaboradores e kits de apadrinhamento UBT.
+              Gestão de empresas parceiras, hierarquia de equipe e kits de apadrinhamento UBT.
             </p>
           </div>
         </div>
@@ -467,7 +468,7 @@ export default function AdminEstabelecimentosPage() {
         >
           <div>
             <p className="text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
-              Colaboradores Vinculados
+              Equipe Vinculada
             </p>
             <p className="font-display text-2xl font-extrabold text-sky-300 mt-1">
               {kpis.colaboradores}
@@ -942,7 +943,7 @@ export default function AdminEstabelecimentosPage() {
                   Excluir Estabelecimento
                 </h3>
                 <p className="text-xs text-zinc-400 mt-0.5">
-                  Esta ação remove o cadastro e os vínculos de colaboradores.
+                  Esta ação remove o cadastro e os vínculos da equipe.
                 </p>
               </div>
             </div>

@@ -1563,3 +1563,27 @@ Na **Fase 3**, o motor financeiro e o webhook de liquidação consultarão `publ
   - `GlobalBottomNav.tsx` renderiza `<EstabelecimentoBottomNav />` (`fixed bottom-0 inset-x-0 z-[1500]`) em `/app/estabelecimento/:id/*` para qualquer membro ativo ou Super Admin/Admin independentemente de `PRE_LAUNCH_MODE = true` (preservando o bloqueio estrito para PF comum em `/app/*`).
 - **Polimento Mobile 375px (`EstabelecimentoHomePage.tsx`):** removido `truncate` das 3 abas (`Pedidos na fila`, `Pedidos em entrega`, `Pedidos finalizados`), usando `text-[11px] leading-tight text-center whitespace-normal break-words` para leitura completa sem reticências.
 - **Service Worker & Testes:** SW atualizado para `v39` (`ubt-v39-prod-20261208` / `/sw.js?v=20261208_v39`) e testes de regressão adicionados em `src/test/establishmentMobileFirstAnd4RoleUx.test.tsx`.
+
+
+
+
+---
+
+### v1.36.4 — Refinamento do App de Estabelecimento: Auto-Provisionamento PJ, Logotipo, Abas Curtas, Preços por Tamanho em Pizzas, Gerenciar Editável e Nomenclatura `Equipe` / `Entregador` (`v1.36.4-estab-home-header-tabs-menu-sizes-manage-and-equipe-entregador`)
+- **Banco de Dados (`20261208010000_estab_logo_operational_provisioning_and_pizza_sizes_prices.sql` — HML & PROD):**
+  - `estabelecimentos.logo_url text` adicionada e liberada para atualização por `gestao`/`is_admin()` em `public.admin_update_establishment`;
+  - `prestador_pizza_cardapio_config.precos_tamanhos jsonb NOT NULL DEFAULT '{}'::jsonb` adicionada preservando sincronia de `preco_venda` com o tamanho padrão;
+  - Novas RPCs `SECURITY DEFINER`: `public.ensure_establishment_operational_profile(p_estabelecimento_id)` (provisiona automaticamente `prestador_pizza`/`prestador_adega` + semeia idempotentemente os `57` itens padrão de Pizzas ou `122` itens padrão de Adegas) e `public.establishment_update_operational_config(p_estabelecimento_id, p_config)` (acesso estrito a `gestao`/`gerencia`/`is_admin()`, bloqueando `colaborador` e `prestador` com `42501`);
+  - Prova atômica com `ROLLBACK` aprovada em Homologação (`HML_PROOF_EXIT=0`, `leftover_proof_users=0`, `57` itens semeados) e colunas/RPCs verificadas ao vivo em Produção (`has_logo_url=1`, `has_precos_tamanhos=1`, `rpc_count=2`).
+- **Home Mobile-First & Logotipo (`EstabelecimentoHomePage.tsx`, `AdminEstabelecimentoDetailPage.tsx`, `AdminEstabelecimentosPage.tsx`):**
+  - Header limpo exibindo apenas o nome do estabelecimento sem `"Olá, "` (`text-base sm:text-lg leading-snug line-clamp-2`) com foto/logotipo (`logo_url`, upload via bucket público `entidades` na aba Dados) e fallback de iniciais;
+  - 3 abas de pedidos padronizadas para **`Fila`**, **`Entrega`** e **`Finalizados`** (100% legíveis em 375px com contadores reais).
+- **Cardápio PJ Auto-Provisionado & Preços por Tamanho (`EstabelecimentoCardapioPage.tsx`, `PrestadorPizzaCardapioPage.tsx`, `PizzaCatalogPage.tsx`, `pizzasCatalog.ts`):**
+  - Auto-provisionamento via `ensure_establishment_operational_profile` ao abrir `/app/estabelecimento/:id/cardapio` e ao escolher segmento;
+  - Abas de grupo (**`Todos`**, **`Sabores`**, **`Bordas`**, **`Bebidas`**) e grade compacta com todos os tamanhos ativos (`Broto`, `Média`, `Grande`, `Família`) editáveis diretamente no card de cada sabor de pizza (`precos_tamanhos` + sincronia de `preco_venda`), refletindo na vitrine `/app/pizzas` preservando a regra do maior valor no Meio a Meio.
+- **Gerenciar Editável (`EstabelecimentoGerenciarPage.tsx`):**
+  - Controles interativos e persistentes para `gestao`/`gerencia` via `establishment_update_operational_config` (`Entrega`, `Retirada no balcão`, `Taxa de Entrega (Frete)`, `Aceitar Pizza Meio a Meio` e multi-seleção de `Tamanhos Disponíveis`), mantendo visão enxuta para `colaborador` e `entregador`.
+- **Padronização de Nomenclatura (`accessControl.ts`, `AdminLayout.tsx`, `App.tsx`, `AdminEstabelecimentosPage.tsx`, `AdminEstabelecimentoDetailPage.tsx`, `EstablishmentCollaboratorsTab.tsx`, `AdminCoco*.tsx`, `AdminVerticalScaffoldDashboardPage.tsx`):**
+  - Troca global dos rótulos de navegação/abas/seções `"Colaboradores"` → **`Equipe`** (mantendo todas as URLs `/colaboradores` e preservando integralmente o cargo **`Colaborador`**);
+  - Helper centralizado `getEstablishmentRoleLabel(role, categoria)` exibindo **`Entregador`** para `role = 'prestador'` em Pizzas e Adegas.
+- **Service Worker & Testes:** SW atualizado para `v40` (`ubt-v40-prod-20261208` / `/sw.js?v=20261208_v40`) e nova suíte `src/test/estabHomeMenuSizesManageAndEquipeLabels.test.tsx`.

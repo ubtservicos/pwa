@@ -394,7 +394,7 @@ describe("v1.33.1 — Release 2 Estabelecimentos (PJ): Menu Operações & Cadast
     const tabs = within(screen.getByTestId("estab-detail-tabs")).getAllByRole("tab");
     expect(tabs).toHaveLength(4);
     expect(tabs[0]).toHaveTextContent("Dados do Estabelecimento");
-    expect(tabs[1]).toHaveTextContent("Colaboradores");
+    expect(tabs[1]).toHaveTextContent("Equipe");
     expect(tabs[2]).toHaveTextContent(/Dashboard/i);
     expect(tabs[2]).toHaveTextContent(/Em breve/i);
     expect(tabs[3]).toHaveTextContent("Marketing");

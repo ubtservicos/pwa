@@ -631,7 +631,7 @@ export default function AdminCocoFrota() {
             <thead>
               <tr style={{ background: "var(--admin-bg)", borderBottom: "1px solid var(--admin-border)", color: "var(--admin-subtle)", fontSize: 12, textTransform: "uppercase" }}>
                 <th style={{ padding: "16px 20px" }}>Veículo / Placa</th>
-                <th style={{ padding: "16px 20px" }}>Colaboradores Vinculados</th>
+                <th style={{ padding: "16px 20px" }}>Equipe Vinculada</th>
                 <th style={{ padding: "16px 20px" }}>Rota Ordenada (Bairro a Bairro)</th>
                 <th style={{ padding: "16px 20px" }}>Saída / Retorno</th>
                 <th style={{ padding: "16px 20px" }}>Status Operacional</th>

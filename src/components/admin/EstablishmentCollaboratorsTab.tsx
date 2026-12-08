@@ -14,7 +14,7 @@ import {
 import { toast } from "sonner";
 import { supabase } from "@/lib/supabase";
 import {
-  ASSOCIATION_ROLE_LABELS,
+  getEstablishmentRoleLabel,
   type AssociationRole,
 } from "@/lib/accessControl";
 
@@ -44,6 +44,7 @@ interface SearchCandidate {
 export interface EstablishmentCollaboratorsTabProps {
   estabelecimentoId: string;
   estabelecimentoNome: string;
+  categoriaPrincipal?: string | null;
   isSuperAdmin: boolean;
   myEstablishmentRole: AssociationRole | null;
   currentUserId: string | null;
@@ -105,10 +106,15 @@ export function resolveEstablishmentCollaboratorPermissions(
 export function EstablishmentCollaboratorsTab({
   estabelecimentoId,
   estabelecimentoNome,
+  categoriaPrincipal,
   isSuperAdmin,
   myEstablishmentRole,
   currentUserId,
 }: EstablishmentCollaboratorsTabProps) {
+  const roleLabelFor = useCallback(
+    (r: AssociationRole) => getEstablishmentRoleLabel(r, categoriaPrincipal),
+    [categoriaPrincipal],
+  );
   const perms = useMemo(
     () => resolveEstablishmentCollaboratorPermissions(isSuperAdmin, myEstablishmentRole),
     [isSuperAdmin, myEstablishmentRole],
@@ -214,7 +220,7 @@ export function EstablishmentCollaboratorsTab({
       });
       if (error) throw error;
       toast.success(
-        `${selectedCandidate?.nome || identifier} vinculado(a) como ${ASSOCIATION_ROLE_LABELS[newRole]}!`,
+        `${selectedCandidate?.nome || identifier} vinculado(a) como ${roleLabelFor(newRole)}!`,
       );
       setShowAddModal(false);
       setSelectedCandidate(null);
@@ -249,7 +255,7 @@ export function EstablishmentCollaboratorsTab({
       setCollaborators((prev) =>
         prev.map((c) => (c.membership_id === row.membership_id ? { ...c, role: nextRole } : c)),
       );
-      toast.success(`Cargo de ${row.nome} atualizado para ${ASSOCIATION_ROLE_LABELS[nextRole]}.`);
+      toast.success(`Cargo de ${row.nome} atualizado para ${roleLabelFor(nextRole)}.`);
     } catch (err: any) {
       toast.error(err?.message || "Erro ao alterar cargo do colaborador.");
     } finally {
@@ -300,7 +306,7 @@ export function EstablishmentCollaboratorsTab({
                     : "bg-[#09090B] border-zinc-800 text-zinc-400 hover:text-zinc-200"
                 }`}
               >
-                {r === "todos" ? "Todos" : ASSOCIATION_ROLE_LABELS[r]} ({count})
+                {r === "todos" ? "Todos" : roleLabelFor(r)} ({count})
               </button>
             );
           })}
@@ -324,7 +330,7 @@ export function EstablishmentCollaboratorsTab({
               className="h-9 px-3.5 rounded-xl bg-[#00E676] hover:bg-[#00d46c] text-[#09090B] font-bold text-xs inline-flex items-center gap-1.5 cursor-pointer"
             >
               <UserPlus className="w-3.5 h-3.5" />
-              <span>Adicionar Colaborador</span>
+              <span>Adicionar à Equipe</span>
             </button>
           )}
         </div>
@@ -345,20 +351,20 @@ export function EstablishmentCollaboratorsTab({
         </div>
       )}
 
-      {/* Tabela de Colaboradores */}
+      {/* Tabela da Equipe */}
       <div className="rounded-2xl bg-[#121215] border border-zinc-800/90 overflow-hidden">
         {loading ? (
           <div className="p-10 flex items-center justify-center gap-2 text-sm text-zinc-400">
             <Loader2 className="w-4 h-4 animate-spin text-[#00E676]" />
-            <span>Carregando colaboradores...</span>
+            <span>Carregando equipe...</span>
           </div>
         ) : filteredCollaborators.length === 0 ? (
           <div className="p-10 text-center space-y-1.5">
             <Users className="w-7 h-7 text-zinc-600 mx-auto" />
-            <p className="text-sm font-semibold text-zinc-200">Nenhum colaborador encontrado.</p>
+            <p className="text-sm font-semibold text-zinc-200">Nenhum membro encontrado.</p>
             <p className="text-xs text-zinc-500">
               {perms.canAdd
-                ? "Use o botão 'Adicionar Colaborador' para vincular membros à equipe."
+                ? "Use o botão 'Adicionar à Equipe' para vincular membros à equipe."
                 : "Nenhum membro cadastrado para este filtro."}
             </p>
           </div>
@@ -367,7 +373,7 @@ export function EstablishmentCollaboratorsTab({
             <table className="w-full text-left border-collapse">
               <thead>
                 <tr className="border-b border-zinc-800 bg-[#09090B]/70 text-[11px] font-bold uppercase tracking-wider text-zinc-400">
-                  <th className="py-3 px-4">Colaborador</th>
+                  <th className="py-3 px-4">Membro</th>
                   <th className="py-3 px-4">Contato</th>
                   <th className="py-3 px-4">Cargo / Hierarquia</th>
                   <th className="py-3 px-4">Desde</th>
@@ -414,7 +420,7 @@ export function EstablishmentCollaboratorsTab({
                           >
                             {perms.assignableRoles.map((r) => (
                               <option key={r} value={r}>
-                                {ASSOCIATION_ROLE_LABELS[r]}
+                                {roleLabelFor(r)}
                               </option>
                             ))}
                           </select>
@@ -423,7 +429,7 @@ export function EstablishmentCollaboratorsTab({
                             data-testid={`estab-collab-role-badge-${row.user_id}`}
                             className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-bold border ${roleBadgeStyle(row.role)}`}
                           >
-                            {ASSOCIATION_ROLE_LABELS[row.role]}
+                            {roleLabelFor(row.role)}
                           </span>
                         )}
                       </td>
@@ -471,7 +477,7 @@ export function EstablishmentCollaboratorsTab({
                 </div>
                 <div>
                   <h3 className="font-display font-bold text-sm text-white">
-                    Vincular Colaborador
+                    Vincular à Equipe
                   </h3>
                   <p className="text-[11px] text-zinc-400">{estabelecimentoNome}</p>
                 </div>
@@ -535,7 +541,7 @@ export function EstablishmentCollaboratorsTab({
                         </div>
                         {cand.current_role && (
                           <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-zinc-800 text-zinc-300 shrink-0">
-                            Atual: {ASSOCIATION_ROLE_LABELS[cand.current_role]}
+                            Atual: {roleLabelFor(cand.current_role)}
                           </span>
                         )}
                       </button>
@@ -578,7 +584,7 @@ export function EstablishmentCollaboratorsTab({
                 >
                   {perms.assignableRoles.map((r) => (
                     <option key={r} value={r}>
-                      {ASSOCIATION_ROLE_LABELS[r]}
+                      {roleLabelFor(r)}
                     </option>
                   ))}
                 </select>
@@ -620,16 +626,16 @@ export function EstablishmentCollaboratorsTab({
                 <AlertTriangle className="w-5 h-5" />
               </div>
               <div>
-                <h3 className="font-display font-bold text-base text-white">Remover Colaborador</h3>
+                <h3 className="font-display font-bold text-base text-white">Remover da Equipe</h3>
                 <p className="text-xs text-zinc-400">
-                  O usuário perderá acesso administrativo a este estabelecimento.
+                  O usuário perderá acesso a este estabelecimento.
                 </p>
               </div>
             </div>
 
             <div className="p-3.5 rounded-xl bg-[#09090B] border border-zinc-800 text-xs text-zinc-300">
               Remover <strong className="text-white">{removeTarget.nome}</strong> (
-              {ASSOCIATION_ROLE_LABELS[removeTarget.role]}) da equipe de{" "}
+              {roleLabelFor(removeTarget.role)}) da equipe de{" "}
               <strong className="text-white">{estabelecimentoNome}</strong>?
             </div>
 

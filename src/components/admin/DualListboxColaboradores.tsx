@@ -66,7 +66,7 @@ export default function DualListboxColaboradores({
             margin: 0,
           }}
         >
-          Colaboradores Vinculados ao Caminhão ({linked.length})
+          Equipe Vinculada ao Caminhão ({linked.length})
         </label>
         {onManageClick && (
           <button
@@ -81,7 +81,7 @@ export default function DualListboxColaboradores({
               cursor: "pointer",
             }}
           >
-            + Gerenciar Colaboradores
+            + Gerenciar Equipe
           </button>
         )}
       </div>

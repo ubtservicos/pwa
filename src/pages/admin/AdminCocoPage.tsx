@@ -173,7 +173,7 @@ export default function AdminCocoPage() {
 
         <div className="rounded-2xl bg-[#121215] border border-zinc-800 p-5">
           <div className="flex items-center justify-between mb-3">
-            <span className="text-xs font-semibold text-zinc-400">Colaboradores Ativos</span>
+            <span className="text-xs font-semibold text-zinc-400">Equipe Ativa</span>
             <UserCheck className="w-4 h-4 text-emerald-400" />
           </div>
           <div className="font-display text-3xl font-extrabold text-zinc-50">

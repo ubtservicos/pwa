@@ -190,7 +190,7 @@ describe("Blindagem de Segurança, RLS e RBAC — Vertical Côco & Cia (Fase 1 �
       expect(screen.getByText("Escala de Bairros")).toBeInTheDocument();
       expect(screen.getByText("Dicas & Manuais")).toBeInTheDocument();
       expect(screen.getByText("Gestão de Frota")).toBeInTheDocument();
-      expect(screen.getByText("Colaboradores")).toBeInTheDocument();
+      expect(screen.getByText("Equipe")).toBeInTheDocument();
     });
 
     // Must NOT see Alta Gestão items
@@ -259,7 +259,7 @@ describe("Blindagem de Segurança, RLS e RBAC — Vertical Côco & Cia (Fase 1 �
         expect(screen.getByText("Dicas & Manuais")).toBeInTheDocument();
         expect(screen.getByText("Captação & Afiliados")).toBeInTheDocument();
         expect(screen.getByText("Gestão de Frota")).toBeInTheDocument();
-        expect(screen.getByText("Colaboradores")).toBeInTheDocument();
+        expect(screen.getByText("Equipe")).toBeInTheDocument();
       });
       expect(screen.getAllByText("Configurações").length).toBeGreaterThanOrEqual(1);
       unmount();

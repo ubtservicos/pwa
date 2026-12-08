@@ -42,7 +42,7 @@ export default function AdminCocoColaboradores() {
   return (
     <AssociationCollaboratorsPanel
       categoria="coleta_seletiva"
-      title="Colaboradores — Associação de Coleta Seletiva"
+      title="Equipe — Associação de Coleta Seletiva"
       headerActions={
         <button
           type="button"

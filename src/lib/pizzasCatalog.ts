@@ -102,6 +102,8 @@ export interface PizzaCatalogItem {
   total_prestadores_ativos?: number;
 }
 
+export type PizzaSizePricesMap = Partial<Record<PizzaTamanhoKey, number>>;
+
 export interface PizzaCardapioConfigRow {
   id?: string;
   prestador_id: string;
@@ -109,6 +111,7 @@ export interface PizzaCardapioConfigRow {
   nome_custom?: string | null;
   descricao_custom?: string | null;
   preco_venda: number;
+  precos_tamanhos?: PizzaSizePricesMap | null;
   ativo: boolean;
   em_estoque: boolean;
 }
@@ -119,9 +122,49 @@ export interface ResolvedPizzaProviderItem {
   effectiveNome: string;
   effectiveDescricao: string;
   effectivePreco: number;
+  effectivePrecosTamanhos: Record<PizzaTamanhoKey, number>;
   effectiveAtivo: boolean;
   effectiveEmEstoque: boolean;
   hasOverride: boolean;
+}
+
+export function isPizzaFlavorSecao(secao: PizzaSecaoKey): boolean {
+  return secao !== "bordas" && secao !== "bebidas";
+}
+
+export function resolvePizzaPriceForSize(
+  basePrice: number,
+  size: PizzaTamanhoKey,
+  precosTamanhos?: PizzaSizePricesMap | null,
+  multipliers?: { broto?: number; media?: number; familia?: number },
+): number {
+  const custom = precosTamanhos?.[size];
+  if (custom !== undefined && custom !== null && Number.isFinite(Number(custom)) && Number(custom) > 0) {
+    return round2(Number(custom));
+  }
+  const safeBase = Number.isFinite(Number(basePrice)) && Number(basePrice) > 0 ? Number(basePrice) : 0;
+  const mult =
+    size === "broto"
+      ? multipliers?.broto || 0.65
+      : size === "media"
+        ? multipliers?.media || 0.85
+        : size === "familia"
+          ? multipliers?.familia || 1.25
+          : 1.0;
+  return round2(safeBase * mult);
+}
+
+export function buildAllSizePrices(
+  basePrice: number,
+  precosTamanhos?: PizzaSizePricesMap | null,
+  multipliers?: { broto?: number; media?: number; familia?: number },
+): Record<PizzaTamanhoKey, number> {
+  return {
+    broto: resolvePizzaPriceForSize(basePrice, "broto", precosTamanhos, multipliers),
+    media: resolvePizzaPriceForSize(basePrice, "media", precosTamanhos, multipliers),
+    grande: resolvePizzaPriceForSize(basePrice, "grande", precosTamanhos, multipliers),
+    familia: resolvePizzaPriceForSize(basePrice, "familia", precosTamanhos, multipliers),
+  };
 }
 
 function round2(n: number): number {
@@ -278,6 +321,11 @@ export function mergePizzaProviderMenu(
 
   return catalogItems.map((item) => {
     const cfg = cfgByItem.get(item.id);
+    const effectivePreco = cfg ? Number(cfg.preco_venda) : Number(item.preco_sugerido || 0);
+    const rawSizes =
+      cfg?.precos_tamanhos && typeof cfg.precos_tamanhos === "object"
+        ? cfg.precos_tamanhos
+        : null;
     return {
       item,
       isCustomOwn: Boolean(item.prestador_id),
@@ -286,7 +334,8 @@ export function mergePizzaProviderMenu(
         cfg?.descricao_custom !== undefined && cfg?.descricao_custom !== null
           ? cfg.descricao_custom
           : item.descricao || "",
-      effectivePreco: cfg ? Number(cfg.preco_venda) : Number(item.preco_sugerido || 0),
+      effectivePreco,
+      effectivePrecosTamanhos: buildAllSizePrices(effectivePreco, rawSizes),
       effectiveAtivo: cfg ? Boolean(cfg.ativo) : Boolean(item.ativo_padrao),
       effectiveEmEstoque: cfg ? Boolean(cfg.em_estoque) : true,
       hasOverride: Boolean(cfg),

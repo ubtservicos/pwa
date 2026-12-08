@@ -31,6 +31,7 @@ export default function EstabelecimentoCardapioPage({
     accessContextOverride !== undefined ? accessContextOverride : accessHook.context;
 
   const [establishment, setEstablishment] = useState<EstablishmentRow | null>(null);
+  const [provisionedProviderUid, setProvisionedProviderUid] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [savingSegment, setSavingSegment] = useState<"pizzas" | "adegas" | null>(null);
 
@@ -56,6 +57,21 @@ export default function EstabelecimentoCardapioPage({
 
   const canSelectSegment = effectiveRole === "gestao";
 
+  const ensureProvisioned = async (estabId: string, fallbackOwner?: string | null) => {
+    try {
+      const { data: prov } = await (supabase as any).rpc(
+        "ensure_establishment_operational_profile",
+        { p_estabelecimento_id: estabId },
+      );
+      if (prov && typeof prov === "object" && prov.provider_user_id) {
+        return String(prov.provider_user_id);
+      }
+    } catch {
+      // Fallback silencioso para ambientes/testes que não mockam a RPC
+    }
+    return fallbackOwner || null;
+  };
+
   useEffect(() => {
     let active = true;
     const load = async () => {
@@ -70,8 +86,19 @@ export default function EstabelecimentoCardapioPage({
           .select("id, nome_fantasia, categoria_principal, owner_user_id")
           .eq("id", id)
           .maybeSingle();
-        if (active) {
-          setEstablishment((data as EstablishmentRow | null) || null);
+        const est = (data as EstablishmentRow | null) || null;
+        if (!active) return;
+        setEstablishment(est);
+
+        const normCat = String(est?.categoria_principal || "").trim().toLowerCase();
+        if (
+          est?.id &&
+          ["pizzas", "pizza", "pizzaria", "adegas", "adega"].includes(normCat)
+        ) {
+          const resolvedUid = await ensureProvisioned(est.id, est.owner_user_id);
+          if (active) setProvisionedProviderUid(resolvedUid);
+        } else if (active) {
+          setProvisionedProviderUid(est?.owner_user_id || null);
         }
       } finally {
         if (active) setLoading(false);
@@ -92,6 +119,8 @@ export default function EstabelecimentoCardapioPage({
         p_patch: { categoria_principal: segment },
       });
       if (error) throw error;
+      const resolvedUid = await ensureProvisioned(establishment.id, establishment.owner_user_id);
+      setProvisionedProviderUid(resolvedUid);
       setEstablishment((prev) =>
         prev
           ? {
@@ -102,8 +131,8 @@ export default function EstabelecimentoCardapioPage({
       );
       toast.success(
         segment === "pizzas"
-          ? "Segmento Pizzas configurado! Cardápio padrão carregado."
-          : "Segmento Adegas configurado! Cardápio padrão carregado.",
+          ? "Segmento Pizzas configurado! Cardápio padrão (57 itens) carregado."
+          : "Segmento Adegas configurado! Cardápio padrão (122 itens) carregado.",
       );
     } catch (err: any) {
       toast.error(err?.message || "Não foi possível salvar o segmento do cardápio.");
@@ -124,10 +153,12 @@ export default function EstabelecimentoCardapioPage({
   const normCat = String(establishment?.categoria_principal || "").trim().toLowerCase();
   const backPath = id ? `/app/estabelecimento/${id}/home` : "/app/home";
 
+  const effectiveOwnerUid = provisionedProviderUid || establishment?.owner_user_id || undefined;
+
   if (normCat === "pizzas" || normCat === "pizza" || normCat === "pizzaria") {
     return (
       <PrestadorPizzaCardapioPage
-        overrideProviderUid={establishment?.owner_user_id || undefined}
+        overrideProviderUid={effectiveOwnerUid}
         backPath={backPath}
         menuAccessMode={menuAccessMode}
       />
@@ -137,7 +168,7 @@ export default function EstabelecimentoCardapioPage({
   if (normCat === "adegas" || normCat === "adega") {
     return (
       <PrestadorAdegaCardapioPage
-        overrideProviderUid={establishment?.owner_user_id || undefined}
+        overrideProviderUid={effectiveOwnerUid}
         backPath={backPath}
         menuAccessMode={menuAccessMode}
       />

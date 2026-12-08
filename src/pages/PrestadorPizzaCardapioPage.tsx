@@ -19,13 +19,18 @@ import {
   PIZZA_INGREDIENTES_PRINCIPAIS,
   PIZZA_INGREDIENTE_LABELS,
   PIZZA_SECOES,
+  PIZZA_TAMANHOS,
+  buildAllSizePrices,
   filterAndSortPizzas,
   formatBrl,
+  isPizzaFlavorSecao,
   mergePizzaProviderMenu,
   type PizzaCardapioConfigRow,
   type PizzaCatalogItem,
   type PizzaIngredientePrincipalKey,
   type PizzaSecaoKey,
+  type PizzaSizePricesMap,
+  type PizzaTamanhoKey,
   type ResolvedPizzaProviderItem,
 } from "@/lib/pizzasCatalog";
 
@@ -51,10 +56,25 @@ export default function PrestadorPizzaCardapioPage({
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
 
+  const [activeGroup, setActiveGroup] = useState<"all" | "sabores" | "bordas" | "bebidas">("all");
   const [activeSecao, setActiveSecao] = useState<"all" | PizzaSecaoKey>("all");
   const [activeIngrediente, setActiveIngrediente] = useState<"all" | PizzaIngredientePrincipalKey>("all");
   const [search, setSearch] = useState("");
   const [priceDrafts, setPriceDrafts] = useState<Record<string, string>>({});
+  const [sizePriceDrafts, setSizePriceDrafts] = useState<
+    Record<string, Partial<Record<PizzaTamanhoKey, string>>>
+  >({});
+  const [activeSizes, setActiveSizes] = useState<PizzaTamanhoKey[]>([
+    "broto",
+    "media",
+    "grande",
+    "familia",
+  ]);
+  const [sizeMultipliers, setSizeMultipliers] = useState<{
+    broto: number;
+    media: number;
+    familia: number;
+  }>({ broto: 0.65, media: 0.85, familia: 1.25 });
   const [busyItemId, setBusyItemId] = useState<string | null>(null);
 
   // Modal Adicionar Sabor / Editar
@@ -83,7 +103,7 @@ export default function PrestadorPizzaCardapioPage({
         : (await resolveOperationalProviderScope(baseUid, "pizzas")).providerUid || baseUid;
       setEffectiveProviderUid(targetUid);
 
-      const [itemsRes, cfgRes] = await Promise.all([
+      const [itemsRes, cfgRes, storeCfgRes] = await Promise.all([
         supabase
           .from("pizza_catalogo_itens")
           .select("*")
@@ -94,6 +114,11 @@ export default function PrestadorPizzaCardapioPage({
           .from("prestador_pizza_cardapio_config")
           .select("*")
           .eq("prestador_id", targetUid),
+        supabase
+          .from("prestador_pizza")
+          .select("tamanhos_ativos, multiplicador_broto, multiplicador_media, multiplicador_familia")
+          .eq("user_id", targetUid)
+          .maybeSingle(),
       ]);
 
       if (itemsRes.error) throw itemsRes.error;
@@ -102,18 +127,50 @@ export default function PrestadorPizzaCardapioPage({
       setCatalogItems(loadedItems);
       setConfigs(loadedCfgs);
 
+      const storeRow = storeCfgRes?.data as any;
+      const resolvedSizes: PizzaTamanhoKey[] =
+        Array.isArray(storeRow?.tamanhos_ativos) && storeRow.tamanhos_ativos.length > 0
+          ? (storeRow.tamanhos_ativos as PizzaTamanhoKey[]).filter((s) =>
+              (["broto", "media", "grande", "familia"] as PizzaTamanhoKey[]).includes(s),
+            )
+          : ["broto", "media", "grande", "familia"];
+      const orderedSizes = PIZZA_TAMANHOS.map((t) => t.key).filter((k) =>
+        resolvedSizes.includes(k),
+      );
+      setActiveSizes(orderedSizes.length > 0 ? orderedSizes : ["grande"]);
+
+      const mults = {
+        broto: Number(storeRow?.multiplicador_broto || 0.65),
+        media: Number(storeRow?.multiplicador_media || 0.85),
+        familia: Number(storeRow?.multiplicador_familia || 1.25),
+      };
+      setSizeMultipliers(mults);
+
       const merged = mergePizzaProviderMenu(loadedItems, loadedCfgs);
       const nextDrafts: Record<string, string> = {};
+      const nextSizeDrafts: Record<string, Partial<Record<PizzaTamanhoKey, string>>> = {};
+      const cfgByItem = new Map<string, PizzaCardapioConfigRow>();
+      for (const c of loadedCfgs) cfgByItem.set(c.item_id, c);
+
       for (const row of merged) {
         nextDrafts[row.item.id] = row.effectivePreco.toFixed(2).replace(".", ",");
+        const rawSizes = cfgByItem.get(row.item.id)?.precos_tamanhos ?? null;
+        const computed = buildAllSizePrices(row.effectivePreco, rawSizes, mults);
+        nextSizeDrafts[row.item.id] = {
+          broto: computed.broto.toFixed(2).replace(".", ","),
+          media: computed.media.toFixed(2).replace(".", ","),
+          grande: computed.grande.toFixed(2).replace(".", ","),
+          familia: computed.familia.toFixed(2).replace(".", ","),
+        };
       }
       setPriceDrafts(nextDrafts);
+      setSizePriceDrafts(nextSizeDrafts);
     } catch (err: any) {
       setErrorMsg(err?.message || "Erro ao carregar cardápio da sua pizzaria.");
     } finally {
       setLoading(false);
     }
-  }, [user?.uid]);
+  }, [overrideProviderUid, user?.uid]);
 
   useEffect(() => {
     void loadMenu();
@@ -124,33 +181,52 @@ export default function PrestadorPizzaCardapioPage({
     [catalogItems, configs],
   );
 
-  const filteredItems = useMemo(
-    () =>
-      filterAndSortPizzas(mergedItems, {
-        secao: activeSecao,
-        ingredientePrincipal: activeIngrediente,
-        search,
-        sortMode: "alfabetica",
-      }),
-    [mergedItems, activeSecao, activeIngrediente, search],
-  );
+  const filteredItems = useMemo(() => {
+    const base = filterAndSortPizzas(mergedItems, {
+      secao: activeSecao,
+      ingredientePrincipal: activeIngrediente,
+      search,
+      sortMode: "alfabetica",
+    });
+    if (activeGroup === "sabores") {
+      return base.filter((r) => isPizzaFlavorSecao(r.item.secao));
+    }
+    if (activeGroup === "bordas") {
+      return base.filter((r) => r.item.secao === "bordas");
+    }
+    if (activeGroup === "bebidas") {
+      return base.filter((r) => r.item.secao === "bebidas");
+    }
+    return base;
+  }, [mergedItems, activeGroup, activeSecao, activeIngrediente, search]);
+
+  const defaultSizeKey: PizzaTamanhoKey = activeSizes.includes("grande")
+    ? "grande"
+    : activeSizes[0] || "grande";
 
   const upsertConfig = async (
     row: ResolvedPizzaProviderItem,
     patch: Partial<{
       preco_venda: number;
+      precos_tamanhos: PizzaSizePricesMap;
       ativo: boolean;
       nome_custom: string | null;
       descricao_custom: string | null;
     }>,
   ) => {
-    if (!user?.uid) return;
+    if (!effectiveProviderUid && !user?.uid) return;
     setBusyItemId(row.item.id);
     setErrorMsg(null);
     setFeedback(null);
     try {
-      const payload = {
-        prestador_id: effectiveProviderUid || user.uid,
+      const existingCfg = configs.find((c) => c.item_id === row.item.id);
+      const nextPrecosTamanhos =
+        patch.precos_tamanhos !== undefined
+          ? patch.precos_tamanhos
+          : existingCfg?.precos_tamanhos || {};
+
+      const payload: PizzaCardapioConfigRow & { updated_at: string } = {
+        prestador_id: effectiveProviderUid || user!.uid!,
         item_id: row.item.id,
         nome_custom:
           patch.nome_custom !== undefined ? patch.nome_custom : row.effectiveNome !== row.item.nome ? row.effectiveNome : null,
@@ -161,6 +237,7 @@ export default function PrestadorPizzaCardapioPage({
             ? row.effectiveDescricao
             : null,
         preco_venda: patch.preco_venda !== undefined ? patch.preco_venda : row.effectivePreco,
+        precos_tamanhos: nextPrecosTamanhos,
         ativo: patch.ativo !== undefined ? patch.ativo : row.effectiveAtivo,
         em_estoque: true,
         updated_at: new Date().toISOString(),
@@ -184,6 +261,31 @@ export default function PrestadorPizzaCardapioPage({
   };
 
   const handleSaveInlinePrice = (row: ResolvedPizzaProviderItem) => {
+    const isMultiSizeFlavor = isPizzaFlavorSecao(row.item.secao) && activeSizes.length > 1;
+    if (isMultiSizeFlavor) {
+      const drafts = sizePriceDrafts[row.item.id] || {};
+      const nextMap: PizzaSizePricesMap = {};
+      for (const sz of activeSizes) {
+        const raw = drafts[sz] ?? String(row.effectivePrecosTamanhos[sz] ?? row.effectivePreco);
+        const parsed = Number(raw.replace(",", ".").trim());
+        if (!Number.isFinite(parsed) || parsed < 0) {
+          setErrorMsg(`Informe um preço válido para o tamanho ${sz}.`);
+          return;
+        }
+        nextMap[sz] = Number(parsed.toFixed(2));
+      }
+      const syncedBasePrice = nextMap[defaultSizeKey] ?? nextMap[activeSizes[0]] ?? row.effectivePreco;
+      setPriceDrafts((prev) => ({
+        ...prev,
+        [row.item.id]: syncedBasePrice.toFixed(2).replace(".", ","),
+      }));
+      void upsertConfig(row, {
+        preco_venda: Number(syncedBasePrice.toFixed(2)),
+        precos_tamanhos: nextMap,
+      });
+      return;
+    }
+
     const raw = priceDrafts[row.item.id] ?? String(row.effectivePreco);
     const parsed = Number(raw.replace(",", ".").trim());
     if (!Number.isFinite(parsed) || parsed < 0) {
@@ -400,12 +502,52 @@ export default function PrestadorPizzaCardapioPage({
             />
           </div>
 
+          {/* Abas principais touch-friendly: Sabores / Bordas / Bebidas */}
+          <div
+            data-testid="pizza-group-tabs"
+            className="grid grid-cols-4 gap-1.5 rounded-2xl bg-[#121215] border border-zinc-800 p-1"
+          >
+            {(
+              [
+                { key: "all", label: "Todos" },
+                { key: "sabores", label: "Sabores" },
+                { key: "bordas", label: "Bordas" },
+                { key: "bebidas", label: "Bebidas" },
+              ] as const
+            ).map((grp) => {
+              const active = activeGroup === grp.key;
+              return (
+                <button
+                  key={grp.key}
+                  type="button"
+                  data-testid={`pizza-group-tab-${grp.key}`}
+                  onClick={() => {
+                    setActiveGroup(grp.key);
+                    if (grp.key === "bordas") setActiveSecao("bordas");
+                    else if (grp.key === "bebidas") setActiveSecao("bebidas");
+                    else setActiveSecao("all");
+                  }}
+                  className={`py-2 px-2 rounded-xl text-xs font-bold cursor-pointer border transition-colors ${
+                    active
+                      ? "bg-[#00E676] text-[#09090B] border-[#00E676]"
+                      : "bg-transparent text-zinc-400 border-transparent hover:text-zinc-200"
+                  }`}
+                >
+                  {grp.label}
+                </button>
+              );
+            })}
+          </div>
+
           <div className="flex items-center gap-2 overflow-x-auto pb-1">
             <button
               type="button"
-              onClick={() => setActiveSecao("all")}
+              onClick={() => {
+                setActiveGroup("all");
+                setActiveSecao("all");
+              }}
               className={`px-3 py-1.5 rounded-full text-xs font-bold whitespace-nowrap cursor-pointer border ${
-                activeSecao === "all"
+                activeSecao === "all" && activeGroup === "all"
                   ? "bg-[#00E676] border-[#00E676] text-[#09090B]"
                   : "bg-[#121215] border-zinc-800 text-zinc-400"
               }`}
@@ -416,7 +558,16 @@ export default function PrestadorPizzaCardapioPage({
               <button
                 key={sec.key}
                 type="button"
-                onClick={() => setActiveSecao(sec.key)}
+                onClick={() => {
+                  setActiveSecao(sec.key);
+                  setActiveGroup(
+                    sec.key === "bordas"
+                      ? "bordas"
+                      : sec.key === "bebidas"
+                        ? "bebidas"
+                        : "sabores",
+                  );
+                }}
                 className={`px-3 py-1.5 rounded-full text-xs font-bold whitespace-nowrap cursor-pointer border ${
                   activeSecao === sec.key
                     ? "bg-[#00E676] border-[#00E676] text-[#09090B]"
@@ -525,7 +676,94 @@ export default function PrestadorPizzaCardapioPage({
                     </div>
                   </div>
 
-                  {canEditPricesAndItems ? (
+                  {isPizzaFlavorSecao(row.item.secao) && activeSizes.length > 1 ? (
+                    <div
+                      data-testid={`pizza-size-prices-${row.item.id}`}
+                      className="space-y-2.5 pt-2 border-t border-zinc-800/70"
+                    >
+                      <div className="grid grid-cols-2 gap-2">
+                        {activeSizes.map((sz) => {
+                          const meta = PIZZA_TAMANHOS.find((t) => t.key === sz);
+                          const isDefaultSize = sz === defaultSizeKey;
+                          const valStr =
+                            sizePriceDrafts[row.item.id]?.[sz] ??
+                            buildAllSizePrices(
+                              row.effectivePreco,
+                              configs.find((c) => c.item_id === row.item.id)?.precos_tamanhos,
+                              sizeMultipliers,
+                            )[sz]
+                              .toFixed(2)
+                              .replace(".", ",");
+
+                          return (
+                            <div
+                              key={sz}
+                              className="rounded-xl bg-[#09090B] border border-zinc-800/90 px-2.5 py-2 space-y-1"
+                            >
+                              <div className="flex items-center justify-between text-[10px] font-bold">
+                                <span className="text-zinc-300">{meta?.label || sz}</span>
+                                <span className="text-zinc-500 font-mono">
+                                  {meta ? `${meta.fatias}f` : ""}
+                                </span>
+                              </div>
+                              {canEditPricesAndItems ? (
+                                <div className="relative">
+                                  <span className="absolute left-2 top-1/2 -translate-y-1/2 text-[11px] font-mono text-zinc-500">
+                                    R$
+                                  </span>
+                                  <input
+                                    data-testid={
+                                      isDefaultSize
+                                        ? `pizza-price-input-${row.item.id}`
+                                        : `pizza-size-price-input-${row.item.id}-${sz}`
+                                    }
+                                    aria-label={`Preço ${meta?.label || sz} ${row.effectiveNome}`}
+                                    type="text"
+                                    inputMode="decimal"
+                                    value={valStr}
+                                    onChange={(e) => {
+                                      const nextVal = e.target.value;
+                                      setSizePriceDrafts((prev) => ({
+                                        ...prev,
+                                        [row.item.id]: {
+                                          ...(prev[row.item.id] || {}),
+                                          [sz]: nextVal,
+                                        },
+                                      }));
+                                      if (isDefaultSize) {
+                                        setPriceDrafts((prev) => ({
+                                          ...prev,
+                                          [row.item.id]: nextVal,
+                                        }));
+                                      }
+                                    }}
+                                    className="w-full pl-7 pr-2 py-1.5 rounded-lg bg-[#121215] border border-zinc-800 focus:border-[#00E676] text-xs font-mono text-white outline-none"
+                                  />
+                                </div>
+                              ) : (
+                                <p className="text-xs font-mono font-bold text-[#00E676] m-0">
+                                  R$ {valStr}
+                                </p>
+                              )}
+                            </div>
+                          );
+                        })}
+                      </div>
+
+                      {canEditPricesAndItems && (
+                        <button
+                          type="button"
+                          data-testid={`pizza-price-save-${row.item.id}`}
+                          disabled={busy}
+                          onClick={() => handleSaveInlinePrice(row)}
+                          className="w-full py-2 px-3.5 rounded-xl bg-[#00E676] hover:bg-[#00d36b] text-[#09090B] border-0 text-xs font-extrabold inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
+                        >
+                          <Check size={13} />
+                          <span>Salvar preços</span>
+                        </button>
+                      )}
+                    </div>
+                  ) : canEditPricesAndItems ? (
                     <div className="flex items-center gap-2">
                       <div className="flex-1 relative">
                         <span className="absolute left-3 top-1/2 -translate-y-1/2 text-xs font-mono text-zinc-500">
@@ -574,7 +812,7 @@ export default function PrestadorPizzaCardapioPage({
           <button
             type="button"
             data-testid="pizza-cardapio-concluir-btn"
-            onClick={() => navigate("/app/prestador/pizzas/online")}
+            onClick={() => navigate(backPath)}
             className="w-full py-3.5 rounded-2xl bg-[#00E676] hover:bg-[#00d36b] text-[#09090B] border-0 shadow-2xl shadow-black/60 font-extrabold text-sm tracking-wide cursor-pointer"
           >
             CONCLUIR

@@ -5,6 +5,7 @@ import {
   ArrowLeft,
   BarChart3,
   Building2,
+  Camera,
   CreditCard,
   Eye,
   KeyRound,
@@ -143,6 +144,7 @@ export default function AdminEstabelecimentoDetailPage({
   const [updatingPassword, setUpdatingPassword] = useState(false);
   const [resetEmailTarget, setResetEmailTarget] = useState("");
   const [sendingResetEmail, setSendingResetEmail] = useState(false);
+  const [uploadingLogo, setUploadingLogo] = useState(false);
 
   const hydrateForm = useCallback((row: EstablishmentRow) => {
     setForm({
@@ -392,6 +394,51 @@ export default function AdminEstabelecimentoDetailPage({
     }
   };
 
+  const handleUploadLogo = async (file: File | null) => {
+    if (!file || !establishment || !canManageEstablishment || uploadingLogo) return;
+    if (!file.type.startsWith("image/")) {
+      toast.error("Envie um arquivo de imagem válido (PNG, JPG ou WEBP).");
+      return;
+    }
+    if (file.size > 5 * 1024 * 1024) {
+      toast.error("A imagem do logotipo deve ter no máximo 5 MB.");
+      return;
+    }
+    setUploadingLogo(true);
+    try {
+      const ext = (file.name.split(".").pop() || "png").toLowerCase().replace(/[^a-z0-9]/g, "") || "png";
+      const storagePath = `estabelecimentos/${establishment.id}/logo-${Date.now()}.${ext}`;
+      const { error: uploadErr } = await supabase.storage
+        .from("entidades")
+        .upload(storagePath, file, { upsert: true, contentType: file.type });
+      if (uploadErr) throw uploadErr;
+
+      const { data: pub } = supabase.storage.from("entidades").getPublicUrl(storagePath);
+      const publicUrl = pub?.publicUrl;
+      if (!publicUrl) throw new Error("Não foi possível obter a URL pública do logotipo.");
+
+      const { data: updated, error: rpcErr } = await (supabase as any).rpc(
+        "admin_update_establishment",
+        {
+          p_estabelecimento_id: establishment.id,
+          p_patch: { logo_url: publicUrl },
+        },
+      );
+      if (rpcErr) throw rpcErr;
+
+      if (updated && typeof updated === "object" && updated.id) {
+        setEstablishment(updated as EstablishmentRow);
+      } else {
+        setEstablishment((prev) => (prev ? { ...prev, logo_url: publicUrl } : prev));
+      }
+      toast.success("Logotipo do estabelecimento atualizado!");
+    } catch (err: any) {
+      toast.error(err?.message || "Erro ao enviar logotipo do estabelecimento.");
+    } finally {
+      setUploadingLogo(false);
+    }
+  };
+
   const handleConfirmDelete = async () => {
     if (!establishment || !canManageEstablishment) return;
     setDeleting(true);
@@ -573,9 +620,18 @@ export default function AdminEstabelecimentoDetailPage({
 
         <div className="rounded-2xl bg-[#121215] border border-zinc-800/90 p-5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
           <div className="flex items-start gap-3.5">
-            <div className="w-12 h-12 rounded-2xl bg-[#00E676]/15 border border-[#00E676]/30 flex items-center justify-center text-[#00E676] shrink-0">
-              <Store className="w-6 h-6" />
-            </div>
+            {establishment.logo_url ? (
+              <img
+                src={establishment.logo_url}
+                alt={establishment.nome_fantasia}
+                data-testid="estab-detail-logo-img"
+                className="w-12 h-12 rounded-2xl object-cover border border-[#00E676]/30 bg-[#09090B] shrink-0"
+              />
+            ) : (
+              <div className="w-12 h-12 rounded-2xl bg-[#00E676]/15 border border-[#00E676]/30 flex items-center justify-center text-[#00E676] shrink-0">
+                <Store className="w-6 h-6" />
+              </div>
+            )}
             <div>
               <div className="flex items-center gap-2.5 flex-wrap">
                 <h1 className="font-display text-xl sm:text-2xl font-extrabold text-white tracking-tight">
@@ -620,7 +676,7 @@ export default function AdminEstabelecimentoDetailPage({
           {(
             [
               { key: "dados", label: "Dados do Estabelecimento", icon: Building2 },
-              { key: "colaboradores", label: "Colaboradores", icon: Users },
+              { key: "colaboradores", label: "Equipe", icon: Users },
               { key: "dashboard", label: "Dashboard", badge: "Em breve", icon: BarChart3 },
               { key: "marketing", label: "Marketing", icon: Megaphone },
             ] as const
@@ -661,9 +717,42 @@ export default function AdminEstabelecimentoDetailPage({
             <form onSubmit={handleSave} className="space-y-5">
               {/* Bloco 1: Identificação PJ */}
               <div className="rounded-2xl bg-[#121215] border border-zinc-800/90 p-5 space-y-4">
-                <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-[#00E676]">
-                  <Building2 className="w-4 h-4" />
-                  <span>Identificação PJ</span>
+                <div className="flex items-center justify-between gap-2 flex-wrap">
+                  <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-[#00E676]">
+                    <Building2 className="w-4 h-4" />
+                    <span>Identificação PJ</span>
+                  </div>
+
+                  {/* Upload da Foto / Logotipo do Estabelecimento (aparece na Home mobile-first) */}
+                  <label
+                    data-testid="estab-logo-upload-label"
+                    className="h-9 px-3 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-[#00E676]/40 text-[#00E676] text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+                  >
+                    {uploadingLogo ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    ) : (
+                      <Camera className="w-3.5 h-3.5" />
+                    )}
+                    <span>
+                      {uploadingLogo
+                        ? "Enviando logotipo..."
+                        : establishment.logo_url
+                          ? "Alterar Logotipo"
+                          : "Enviar Logotipo"}
+                    </span>
+                    <input
+                      type="file"
+                      accept="image/png,image/jpeg,image/webp"
+                      data-testid="estab-logo-file-input"
+                      disabled={uploadingLogo}
+                      className="sr-only"
+                      onChange={(e) => {
+                        const f = e.target.files?.[0] || null;
+                        e.target.value = "";
+                        void handleUploadLogo(f);
+                      }}
+                    />
+                  </label>
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
@@ -1510,11 +1599,12 @@ export default function AdminEstabelecimentoDetailPage({
         </div>
       )}
 
-      {/* ABA B — COLABORADORES */}
+      {/* ABA B — EQUIPE */}
       {activeTab === "colaboradores" && (
         <EstablishmentCollaboratorsTab
           estabelecimentoId={establishment.id}
           estabelecimentoNome={establishment.nome_fantasia}
+          categoriaPrincipal={establishment.categoria_principal}
           isSuperAdmin={isSuperAdmin}
           myEstablishmentRole={myEstablishmentRole}
           currentUserId={accessCtx?.user_id ?? null}

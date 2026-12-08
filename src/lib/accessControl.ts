@@ -130,6 +130,30 @@ export const ASSOCIATION_ROLE_LABELS: Record<AssociationRole, string> = {
   prestador: "Prestador",
 };
 
+/**
+ * Rótulo canônico de cargo dentro de um Estabelecimento (PJ).
+ * Em Pizzarias e Adegas, o cargo base `prestador` é exibido como "Entregador".
+ * O cargo `colaborador` é preservado integralmente como "Colaborador".
+ */
+export function getEstablishmentRoleLabel(
+  role?: AssociationRole | string | null,
+  categoria?: string | null,
+): string {
+  const normRole = String(role || "").trim().toLowerCase();
+  const normCat = String(categoria || "").trim().toLowerCase();
+  const isDeliveryCategory =
+    normCat === "pizzas" ||
+    normCat === "pizza" ||
+    normCat === "pizzaria" ||
+    normCat === "adegas" ||
+    normCat === "adega";
+
+  if (normRole === "gestao") return "Gestor";
+  if (normRole === "gerencia") return "Gerente";
+  if (normRole === "colaborador") return "Colaborador";
+  return isDeliveryCategory ? "Entregador" : "Prestador";
+}
+
 export const ASSOCIATION_CATEGORY_LABELS: Record<AssociationCategory, string> = {
   mototaxi: "Mototaxistas",
   carros: "Carros",

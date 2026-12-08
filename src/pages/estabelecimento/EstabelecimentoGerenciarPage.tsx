@@ -21,11 +21,12 @@ import { supabase } from "@/lib/supabase";
 import { clearAccessContextCache, useAccessContext } from "@/hooks/useAccessContext";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import {
-  ASSOCIATION_ROLE_LABELS,
   getActiveEstablishmentMembership,
+  getEstablishmentRoleLabel,
   type AccessContextData,
 } from "@/lib/accessControl";
 import { isPreLaunchAllowedEmail } from "@/lib/preLaunchAllowlist";
+import { PIZZA_TAMANHOS, type PizzaTamanhoKey } from "@/lib/pizzasCatalog";
 import { formatCategoryLabel, type EstablishmentRow } from "@/pages/admin/AdminEstabelecimentosPage";
 
 interface ProviderOpsSummary {
@@ -33,7 +34,8 @@ interface ProviderOpsSummary {
   aceita_retirada: boolean;
   taxa_entrega: number;
   permite_meio_a_meio?: boolean;
-  tamanhos_ativos?: string[];
+  tamanhos_ativos?: PizzaTamanhoKey[];
+  tempo_medio_preparo_min?: number;
 }
 
 interface TeamMemberSummary {
@@ -92,10 +94,39 @@ export default function EstabelecimentoGerenciarPage({
   const [opsSummary, setOpsSummary] = useState<ProviderOpsSummary | null>(null);
   const [team, setTeam] = useState<TeamMemberSummary[]>([]);
   const [loading, setLoading] = useState(true);
+  const [savingOps, setSavingOps] = useState(false);
   const [savingPix, setSavingPix] = useState(false);
+
+  // Estados editáveis de Operação (gestao e gerencia)
+  const [fazEntrega, setFazEntrega] = useState(true);
+  const [fazRetirada, setFazRetirada] = useState(true);
+  const [taxaEntrega, setTaxaEntrega] = useState("0,00");
+  const [aceitaMeioAMeio, setAceitaMeioAMeio] = useState(true);
+  const [tamanhosAtivos, setTamanhosAtivos] = useState<PizzaTamanhoKey[]>([
+    "broto",
+    "media",
+    "grande",
+    "familia",
+  ]);
+  const [tempoPreparoMin, setTempoPreparoMin] = useState("40");
 
   const [chavePix, setChavePix] = useState("");
   const [titularPix, setTitularPix] = useState("");
+
+  const hydrateOpsForm = useCallback((ops: ProviderOpsSummary | null) => {
+    setFazEntrega(ops?.aceita_entrega !== false);
+    setFazRetirada(ops?.aceita_retirada !== false);
+    setTaxaEntrega(Number(ops?.taxa_entrega || 0).toFixed(2).replace(".", ","));
+    setAceitaMeioAMeio(ops?.permite_meio_a_meio !== false);
+    const validSizes =
+      Array.isArray(ops?.tamanhos_ativos) && ops.tamanhos_ativos.length > 0
+        ? (ops.tamanhos_ativos as PizzaTamanhoKey[]).filter((s) =>
+            (["broto", "media", "grande", "familia"] as PizzaTamanhoKey[]).includes(s),
+          )
+        : (["broto", "media", "grande", "familia"] as PizzaTamanhoKey[]);
+    setTamanhosAtivos(validSizes.length > 0 ? validSizes : ["grande"]);
+    setTempoPreparoMin(String(Number(ops?.tempo_medio_preparo_min || 40)));
+  }, []);
 
   const loadData = useCallback(async () => {
     if (!id) return;
@@ -114,13 +145,32 @@ export default function EstabelecimentoGerenciarPage({
       setTitularPix(est?.titular_pix || "");
 
       const normCat = String(est?.categoria_principal || "").toLowerCase();
-      const targetUid = est?.owner_user_id || user?.uid || null;
+      let targetUid = est?.owner_user_id || user?.uid || null;
+
+      if (
+        est?.id &&
+        ["pizzas", "pizza", "pizzaria", "adegas", "adega"].includes(normCat)
+      ) {
+        try {
+          const { data: prov } = await (supabase as any).rpc(
+            "ensure_establishment_operational_profile",
+            { p_estabelecimento_id: est.id },
+          );
+          if (prov && typeof prov === "object" && prov.provider_user_id) {
+            targetUid = String(prov.provider_user_id);
+          }
+        } catch {
+          // fallback silencioso em ambientes/testes
+        }
+      }
 
       const [opsRes, teamRes] = await Promise.all([
         targetUid && (normCat === "pizzas" || normCat === "pizza" || normCat === "pizzaria")
           ? (supabase as any)
               .from("prestador_pizza")
-              .select("aceita_entrega, aceita_retirada, taxa_entrega, permite_meio_a_meio, tamanhos_ativos")
+              .select(
+                "aceita_entrega, aceita_retirada, taxa_entrega, permite_meio_a_meio, tamanhos_ativos, tempo_medio_preparo_min",
+              )
               .eq("user_id", targetUid)
               .maybeSingle()
           : targetUid && (normCat === "adegas" || normCat === "adega")
@@ -137,18 +187,92 @@ export default function EstabelecimentoGerenciarPage({
           .eq("ativo", true),
       ]);
 
-      setOpsSummary((opsRes?.data as ProviderOpsSummary | null) || null);
+      const loadedOps = (opsRes?.data as ProviderOpsSummary | null) || null;
+      setOpsSummary(loadedOps);
+      hydrateOpsForm(loadedOps);
       setTeam(Array.isArray(teamRes?.data) ? (teamRes.data as TeamMemberSummary[]) : []);
     } catch (err: any) {
       toast.error(err?.message || "Erro ao carregar painel de gestão do estabelecimento.");
     } finally {
       setLoading(false);
     }
-  }, [id, user?.uid]);
+  }, [id, user?.uid, hydrateOpsForm]);
 
   useEffect(() => {
     void loadData();
   }, [loadData]);
+
+  const handleToggleSize = (size: PizzaTamanhoKey) => {
+    setTamanhosAtivos((prev) => {
+      if (prev.includes(size)) {
+        if (prev.length <= 1) {
+          toast.error("Mantenha pelo menos 1 tamanho ativo no cardápio.");
+          return prev;
+        }
+        return prev.filter((s) => s !== size);
+      }
+      const next = [...prev, size];
+      return PIZZA_TAMANHOS.map((t) => t.key).filter((k) => next.includes(k));
+    });
+  };
+
+  const handleSaveOpsConfig = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!establishment || !canManageOps || savingOps) return;
+
+    const parsedTaxa = Number(taxaEntrega.replace(",", ".").trim() || "0");
+    if (!Number.isFinite(parsedTaxa) || parsedTaxa < 0) {
+      toast.error("Informe uma taxa de entrega válida (maior ou igual a R$ 0,00).");
+      return;
+    }
+
+    const normCat = String(establishment.categoria_principal || "").toLowerCase();
+    const isPizzaCat = normCat === "pizzas" || normCat === "pizza" || normCat === "pizzaria";
+
+    const payload: Record<string, any> = {
+      faz_entrega: fazEntrega,
+      faz_retirada: fazRetirada,
+      taxa_entrega: Number(parsedTaxa.toFixed(2)),
+    };
+    if (isPizzaCat) {
+      payload.aceita_meio_a_meio = aceitaMeioAMeio;
+      payload.tamanhos_ativos = tamanhosAtivos;
+      const parsedPrep = Number(tempoPreparoMin.trim() || "40");
+      if (Number.isFinite(parsedPrep) && parsedPrep >= 5) {
+        payload.tempo_preparo_min = Math.round(parsedPrep);
+      }
+    }
+
+    setSavingOps(true);
+    try {
+      const { data, error } = await (supabase as any).rpc(
+        "establishment_update_operational_config",
+        {
+          p_estabelecimento_id: establishment.id,
+          p_config: payload,
+        },
+      );
+      if (error) throw error;
+      const updatedCfg = (data as any)?.config as ProviderOpsSummary | undefined;
+      if (updatedCfg) {
+        setOpsSummary(updatedCfg);
+        hydrateOpsForm(updatedCfg);
+      } else {
+        setOpsSummary({
+          aceita_entrega: fazEntrega,
+          aceita_retirada: fazRetirada,
+          taxa_entrega: Number(parsedTaxa.toFixed(2)),
+          permite_meio_a_meio: aceitaMeioAMeio,
+          tamanhos_ativos: tamanhosAtivos,
+        });
+      }
+      toast.success("Configurações operacionais salvas com sucesso!");
+    } catch (err: any) {
+      toast.error(err?.message || "Não foi possível salvar as configurações operacionais.");
+    } finally {
+      setSavingOps(false);
+    }
+  };
 
   const handleSavePayment = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -232,7 +356,9 @@ export default function EstabelecimentoGerenciarPage({
               </div>
               <div className="rounded-xl bg-[#09090B] border border-zinc-800 p-3 flex items-center justify-between">
                 <span className="text-zinc-400">Seu Perfil</span>
-                <span className="text-[#00E676] font-bold">Operador</span>
+                <span className="text-[#00E676] font-bold" data-testid="estab-gerenciar-prestador-role">
+                  {getEstablishmentRoleLabel(effectiveRole, establishment?.categoria_principal)}
+                </span>
               </div>
               <div className="rounded-xl bg-[#09090B] border border-zinc-800 p-3 flex items-center justify-between">
                 <span className="text-zinc-400">Conta</span>
@@ -282,48 +408,199 @@ export default function EstabelecimentoGerenciarPage({
                 </span>
               </div>
 
-              <div className="grid grid-cols-2 gap-3 text-xs">
-                <div className="rounded-xl bg-[#09090B] border border-zinc-800 p-3">
-                  <span className="text-[10px] font-bold uppercase text-zinc-500 block">
-                    Modalidades
-                  </span>
-                  <span className="text-white font-semibold mt-1 block">
-                    {opsSummary
-                      ? [
-                          opsSummary.aceita_entrega && "Entrega",
-                          opsSummary.aceita_retirada && "Retirada",
-                        ]
-                          .filter(Boolean)
-                          .join(" · ") || "Configurar no painel"
-                      : "Entrega · Retirada"}
-                  </span>
-                </div>
-                {canManageOps && (
+              {canManageOps ? (
+                <form
+                  onSubmit={handleSaveOpsConfig}
+                  data-testid="estab-gerenciar-ops-form"
+                  className="space-y-4"
+                >
+                  {/* Modalidades de Atendimento */}
+                  <div className="space-y-2.5">
+                    <span className="text-[11px] font-bold uppercase tracking-wider text-zinc-400 block">
+                      Modalidades de Atendimento
+                    </span>
+
+                    <div className="rounded-xl bg-[#09090B] border border-zinc-800 p-3 flex items-center justify-between gap-3">
+                      <div>
+                        <p className="text-xs font-bold text-white m-0">Entrega</p>
+                        <p className="text-[11px] text-zinc-400 m-0">
+                          Aceitar pedidos com entrega no endereço do cliente
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        role="switch"
+                        aria-checked={fazEntrega}
+                        aria-label="Entrega"
+                        data-testid="estab-gerenciar-switch-entrega"
+                        onClick={() => setFazEntrega((v) => !v)}
+                        className={`relative inline-flex h-7 w-12 items-center rounded-full border transition-colors cursor-pointer shrink-0 ${
+                          fazEntrega
+                            ? "bg-[#00E676] border-[#00E676]"
+                            : "bg-zinc-800 border-zinc-700"
+                        }`}
+                      >
+                        <span
+                          className={`inline-block h-5 w-5 transform rounded-full transition-transform ${
+                            fazEntrega
+                              ? "translate-x-6 bg-[#09090B]"
+                              : "translate-x-1 bg-zinc-300"
+                          }`}
+                        />
+                      </button>
+                    </div>
+
+                    <div className="rounded-xl bg-[#09090B] border border-zinc-800 p-3 flex items-center justify-between gap-3">
+                      <div>
+                        <p className="text-xs font-bold text-white m-0">Retirada no balcão</p>
+                        <p className="text-[11px] text-zinc-400 m-0">
+                          Permitir que o cliente retire o pedido na loja
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        role="switch"
+                        aria-checked={fazRetirada}
+                        aria-label="Retirada no balcão"
+                        data-testid="estab-gerenciar-switch-retirada"
+                        onClick={() => setFazRetirada((v) => !v)}
+                        className={`relative inline-flex h-7 w-12 items-center rounded-full border transition-colors cursor-pointer shrink-0 ${
+                          fazRetirada
+                            ? "bg-[#00E676] border-[#00E676]"
+                            : "bg-zinc-800 border-zinc-700"
+                        }`}
+                      >
+                        <span
+                          className={`inline-block h-5 w-5 transform rounded-full transition-transform ${
+                            fazRetirada
+                              ? "translate-x-6 bg-[#09090B]"
+                              : "translate-x-1 bg-zinc-300"
+                          }`}
+                        />
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Taxa de Entrega (Frete) quando Entrega estiver ativa */}
+                  {fazEntrega && (
+                    <div className="space-y-1">
+                      <label className="text-[11px] font-bold uppercase text-zinc-400">
+                        Taxa de Entrega (Frete em R$)
+                      </label>
+                      <div className="relative">
+                        <span className="absolute left-3 top-1/2 -translate-y-1/2 text-xs font-mono text-zinc-500">
+                          R$
+                        </span>
+                        <input
+                          type="text"
+                          inputMode="decimal"
+                          data-testid="estab-gerenciar-taxa-entrega-input"
+                          value={taxaEntrega}
+                          onChange={(e) => setTaxaEntrega(e.target.value)}
+                          placeholder="0,00"
+                          className="w-full h-10 pl-9 pr-3 rounded-xl bg-[#09090B] border border-zinc-800 focus:border-[#00E676] text-xs font-mono text-white outline-none"
+                        />
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Configurações exclusivas de Pizzaria */}
+                  {isPizza && (
+                    <div className="space-y-3 pt-2 border-t border-zinc-800/80">
+                      <div className="rounded-xl bg-[#09090B] border border-zinc-800 p-3 flex items-center justify-between gap-3">
+                        <div>
+                          <p className="text-xs font-bold text-white m-0">
+                            Aceitar Pizza Meio a Meio
+                          </p>
+                          <p className="text-[11px] text-zinc-400 m-0">
+                            Na combinação de 2 sabores, prevalece sempre o de maior valor.
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          role="switch"
+                          aria-checked={aceitaMeioAMeio}
+                          aria-label="Aceitar Pizza Meio a Meio"
+                          data-testid="estab-gerenciar-switch-meio-a-meio"
+                          onClick={() => setAceitaMeioAMeio((v) => !v)}
+                          className={`relative inline-flex h-7 w-12 items-center rounded-full border transition-colors cursor-pointer shrink-0 ${
+                            aceitaMeioAMeio
+                              ? "bg-[#00E676] border-[#00E676]"
+                              : "bg-zinc-800 border-zinc-700"
+                          }`}
+                        >
+                          <span
+                            className={`inline-block h-5 w-5 transform rounded-full transition-transform ${
+                              aceitaMeioAMeio
+                                ? "translate-x-6 bg-[#09090B]"
+                                : "translate-x-1 bg-zinc-300"
+                            }`}
+                          />
+                        </button>
+                      </div>
+
+                      <div className="space-y-1.5">
+                        <span className="text-[11px] font-bold uppercase text-zinc-400 block">
+                          Tamanhos Disponíveis (refletem no Cardápio)
+                        </span>
+                        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                          {PIZZA_TAMANHOS.map((sz) => {
+                            const selected = tamanhosAtivos.includes(sz.key);
+                            return (
+                              <button
+                                key={sz.key}
+                                type="button"
+                                data-testid={`estab-gerenciar-size-${sz.key}`}
+                                onClick={() => handleToggleSize(sz.key)}
+                                className={`py-2 px-2.5 rounded-xl border text-xs font-bold cursor-pointer transition-colors ${
+                                  selected
+                                    ? "bg-[#00E676]/15 border-[#00E676] text-[#00E676]"
+                                    : "bg-[#09090B] border-zinc-800 text-zinc-400 hover:text-zinc-200"
+                                }`}
+                              >
+                                <span className="block">{sz.label}</span>
+                                <span className="text-[10px] font-mono opacity-80">
+                                  {sz.fatias} fatias
+                                </span>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    </div>
+                  )}
+
+                  <button
+                    type="submit"
+                    data-testid="estab-gerenciar-save-ops-btn"
+                    disabled={savingOps}
+                    className="w-full h-10 px-4 rounded-xl bg-[#00E676] hover:bg-[#00d36b] text-[#09090B] border-0 text-xs font-extrabold inline-flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
+                  >
+                    {savingOps ? (
+                      <Loader2 size={14} className="animate-spin" />
+                    ) : (
+                      <Save size={14} />
+                    )}
+                    <span>Salvar Configurações</span>
+                  </button>
+                </form>
+              ) : (
+                <div className="grid grid-cols-1 gap-3 text-xs">
                   <div className="rounded-xl bg-[#09090B] border border-zinc-800 p-3">
                     <span className="text-[10px] font-bold uppercase text-zinc-500 block">
-                      Taxa de Entrega
+                      Modalidades
                     </span>
-                    <span className="text-[#00E676] font-extrabold mt-1 block">
-                      R$ {Number(opsSummary?.taxa_entrega || 0).toFixed(2).replace(".", ",")}
+                    <span className="text-white font-semibold mt-1 block">
+                      {opsSummary
+                        ? [
+                            opsSummary.aceita_entrega && "Entrega",
+                            opsSummary.aceita_retirada && "Retirada no balcão",
+                          ]
+                            .filter(Boolean)
+                            .join(" · ") || "Configurar no painel"
+                        : "Entrega · Retirada no balcão"}
                     </span>
                   </div>
-                )}
-              </div>
-
-              {isPizza && opsSummary && (
-                <div className="rounded-xl bg-[#09090B] border border-zinc-800 p-3 flex flex-wrap items-center justify-between gap-2 text-xs">
-                  <span className="text-zinc-400">
-                    Meio a Meio:{" "}
-                    <strong className="text-white">
-                      {opsSummary.permite_meio_a_meio !== false ? "Ativo" : "Desativado"}
-                    </strong>
-                  </span>
-                  <span className="text-zinc-400">
-                    Tamanhos:{" "}
-                    <strong className="text-white">
-                      {(opsSummary.tamanhos_ativos || ["broto", "media", "grande", "familia"]).join(", ")}
-                    </strong>
-                  </span>
                 </div>
               )}
 
@@ -333,10 +610,10 @@ export default function EstabelecimentoGerenciarPage({
                     type="button"
                     data-testid="estab-gerenciar-call-mototaxi"
                     onClick={() => navigate("/app/mototaxi?mode=entrega")}
-                    className="h-10 px-4 rounded-xl bg-[#00E676] hover:bg-[#00d36b] text-[#09090B] border-0 text-xs font-extrabold inline-flex items-center justify-center gap-2 cursor-pointer"
+                    className="h-10 px-4 rounded-xl bg-[#09090B] hover:bg-zinc-900 text-[#00E676] border border-[#00E676]/45 text-xs font-extrabold inline-flex items-center justify-center gap-2 cursor-pointer"
                   >
                     <Bike size={15} />
-                    <span>Chamar Mototaxista UBT</span>
+                    <span>Chamar Mototaxista UBT para Entrega</span>
                   </button>
                 )}
                 <button
@@ -366,9 +643,13 @@ export default function EstabelecimentoGerenciarPage({
               <p className="text-xs text-zinc-400 m-0">
                 {team.length > 0
                   ? `Perfis ativos: ${Array.from(
-                      new Set(team.map((m) => ASSOCIATION_ROLE_LABELS[m.role as keyof typeof ASSOCIATION_ROLE_LABELS] || m.role)),
+                      new Set(
+                        team.map((m) =>
+                          getEstablishmentRoleLabel(m.role, establishment?.categoria_principal),
+                        ),
+                      ),
                     ).join(", ")}.`
-                  : "Gerencie gestores, gerentes e colaboradores na aba Colaboradores do Admin do Estabelecimento."}
+                  : "Gerencie gestores, gerentes, colaboradores e entregadores na aba Equipe do Admin do Estabelecimento."}
               </p>
             </section>
 

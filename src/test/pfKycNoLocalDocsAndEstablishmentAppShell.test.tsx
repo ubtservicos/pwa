@@ -340,7 +340,7 @@ describe("v1.36.0 — PF KYC sem Documentos do Local (Pizzas/Adegas) + App & Bot
     );
 
     const greeting = await screen.findByTestId("estab-home-greeting");
-    expect(greeting.textContent).toBe("Olá, Pizzaria da Praia");
+    expect(greeting.textContent).toBe("Pizzaria da Praia");
     expect(greeting.textContent).not.toContain("Visitante");
 
     // Ganhos do dia = 75 + 90 + 55 = R$ 220,00
@@ -349,9 +349,9 @@ describe("v1.36.0 — PF KYC sem Documentos do Local (Pizzas/Adegas) + App & Bot
     // 3 Abas na ORDEM EXATA
     const tabs = Array.from(screen.getByTestId("estab-orders-tablist").querySelectorAll('[role="tab"]'));
     expect(tabs.map((t) => t.textContent?.replace(/\d+/g, "").trim())).toEqual([
-      "Pedidos na fila",
-      "Pedidos em entrega",
-      "Pedidos finalizados",
+      "Fila",
+      "Entrega",
+      "Finalizados",
     ]);
 
     // Toggle "Aberto para pedidos" chama establishment_set_open_status
