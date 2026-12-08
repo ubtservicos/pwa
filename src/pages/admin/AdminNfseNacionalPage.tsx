@@ -13,6 +13,7 @@ import {
   Send,
   ShieldAlert,
   ShieldCheck,
+  Wifi,
   X,
   XCircle,
 } from "lucide-react";
@@ -89,6 +90,7 @@ interface NfseEmissaoRow {
 interface CertHealthState {
   checked: boolean;
   configured: boolean;
+  relayConfigured?: boolean;
   subject?: string | null;
   cnpj?: string | null;
   notAfter?: string | null;
@@ -96,6 +98,16 @@ interface CertHealthState {
   alertLevel?: CertAlertLevel;
   missingSecrets?: string[];
   checkedAt?: string | null;
+}
+
+interface MtlsProbeResultState {
+  ok: boolean;
+  sefinStatus?: number;
+  tlsProtocol?: string | null;
+  tlsCipher?: string | null;
+  elapsedMs?: number;
+  error?: string;
+  message?: string;
 }
 
 const CATEGORIA_OPTIONS = [
@@ -227,11 +239,14 @@ export default function AdminNfseNacionalPage() {
   });
   const [emissoes, setEmissoes] = useState<NfseEmissaoRow[]>([]);
 
-  // Certificado A1 health
+  // Certificado A1 health + Relay mTLS OpenSSL
   const [checkingCert, setCheckingCert] = useState(false);
+  const [probingMtls, setProbingMtls] = useState(false);
+  const [mtlsProbeResult, setMtlsProbeResult] = useState<MtlsProbeResultState | null>(null);
   const [certHealth, setCertHealth] = useState<CertHealthState>({
     checked: false,
     configured: false,
+    relayConfigured: false,
   });
 
   // Form Parâmetros Fiscais
@@ -343,6 +358,7 @@ export default function AdminNfseNacionalPage() {
         setCertHealth({
           checked: true,
           configured: true,
+          relayConfigured: Boolean(data.relay_configured),
           subject: data.subject,
           cnpj: data.cnpj,
           notAfter: data.not_after,
@@ -356,6 +372,7 @@ export default function AdminNfseNacionalPage() {
         setCertHealth({
           checked: true,
           configured: false,
+          relayConfigured: Boolean(data?.relay_configured),
           missingSecrets: data?.missing_secrets || [
             "NFSE_CERT_PFX_B64",
             "NFSE_CERT_PASSWORD",
@@ -372,6 +389,79 @@ export default function AdminNfseNacionalPage() {
       );
     } finally {
       setCheckingCert(false);
+    }
+  };
+
+  const handleProbeSefinMtls = async () => {
+    setProbingMtls(true);
+    setOperationError(null);
+    try {
+      const { data, error } = await supabase.functions.invoke("nfse-cert-health", {
+        body: { probe_mtls: true },
+      });
+      if (error || !data?.success) {
+        const parsedErr = await extractEdgeFunctionError(
+          data,
+          error,
+          "Falha ao testar conexão mTLS com a SEFIN.",
+        );
+        setMtlsProbeResult({
+          ok: false,
+          error: parsedErr.code,
+          message: parsedErr.message,
+        });
+        setOperationError({
+          action: "nfse-cert-health (probe_mtls)",
+          code: parsedErr.code,
+          message: parsedErr.message,
+        });
+        toast.error(`[${parsedErr.code}] ${parsedErr.message}`);
+        return;
+      }
+
+      setCertHealth((prev) => ({
+        ...prev,
+        checked: true,
+        configured: Boolean(data.configured),
+        relayConfigured: Boolean(data.relay_configured),
+        ...(data.configured
+          ? {
+              subject: data.subject,
+              cnpj: data.cnpj,
+              notAfter: data.not_after,
+              daysRemaining: data.days_remaining,
+              alertLevel: data.alert_level,
+              checkedAt: data.checked_at,
+            }
+          : {}),
+      }));
+
+      const probe = data.mtls_probe;
+      if (probe?.ok) {
+        setMtlsProbeResult({
+          ok: true,
+          sefinStatus: probe.sefin_status,
+          tlsProtocol: probe.tls_protocol,
+          tlsCipher: probe.tls_cipher,
+          elapsedMs: probe.elapsed_ms,
+        });
+        toast.success(
+          `Conexão SEFIN mTLS OK · HTTP ${probe.sefin_status} (${probe.tls_protocol || "TLS 1.2"} · ${probe.elapsed_ms ?? 0} ms)`,
+        );
+      } else {
+        setMtlsProbeResult({
+          ok: false,
+          error: probe?.error || "mtls_probe_failed",
+          message: probe?.message || "Falha na sondagem mTLS com a SEFIN.",
+        });
+        toast.error(probe?.message || "Falha na sondagem mTLS com a SEFIN.");
+      }
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "Erro ao testar conexão SEFIN (mTLS).";
+      setMtlsProbeResult({ ok: false, error: "NETWORK_ERROR", message: msg });
+      toast.error(msg);
+    } finally {
+      setProbingMtls(false);
     }
   };
 
@@ -727,8 +817,8 @@ export default function AdminNfseNacionalPage() {
               </span>
             </div>
 
-            {certHealth.configured ? (
-              <div className="space-y-3">
+            <div className="flex flex-wrap items-center gap-2">
+              {certHealth.configured && (
                 <div
                   data-testid="nfse-cert-status-badge"
                   className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full border text-xs font-extrabold ${certAlert.bg}`}
@@ -736,6 +826,24 @@ export default function AdminNfseNacionalPage() {
                   <ShieldCheck className="w-4 h-4" />
                   {certAlert.label}
                 </div>
+              )}
+              <div
+                data-testid="nfse-relay-status-badge"
+                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-[11px] font-bold ${
+                  certHealth.relayConfigured
+                    ? "bg-[#00E676]/15 border-[#00E676]/40 text-[#00E676]"
+                    : "bg-amber-500/15 border-amber-500/40 text-amber-300"
+                }`}
+              >
+                <Wifi className="w-3.5 h-3.5" />
+                {certHealth.relayConfigured
+                  ? "Relay mTLS OpenSSL: Ativo"
+                  : "Relay mTLS: Aguardando Secrets"}
+              </div>
+            </div>
+
+            {certHealth.configured ? (
+              <div className="space-y-3">
                 <div className="rounded-xl bg-[#09090B] border border-zinc-800 p-3.5 space-y-1.5 text-xs">
                   <div className="flex justify-between gap-2">
                     <span className="text-zinc-500">Titular</span>
@@ -791,22 +899,69 @@ export default function AdminNfseNacionalPage() {
                 </p>
               </div>
             )}
+            {mtlsProbeResult && (
+              <div
+                data-testid="nfse-mtls-probe-result"
+                className={`rounded-xl border px-3 py-2 text-[11px] space-y-0.5 ${
+                  mtlsProbeResult.ok
+                    ? "bg-[#00E676]/10 border-[#00E676]/40 text-emerald-200"
+                    : "bg-amber-500/10 border-amber-500/40 text-amber-200"
+                }`}
+              >
+                {mtlsProbeResult.ok ? (
+                  <>
+                    <div className="font-extrabold text-[#00E676]">
+                      Handshake SEFIN mTLS OK · HTTP {mtlsProbeResult.sefinStatus}
+                    </div>
+                    <div className="font-mono text-[10px] text-zinc-300">
+                      {mtlsProbeResult.tlsProtocol || "TLSv1.2"}
+                      {mtlsProbeResult.tlsCipher ? ` · ${mtlsProbeResult.tlsCipher}` : ""} ·{" "}
+                      {mtlsProbeResult.elapsedMs ?? 0} ms
+                    </div>
+                  </>
+                ) : (
+                  <>
+                    <div className="font-extrabold text-amber-300">
+                      Sondagem mTLS [{mtlsProbeResult.error}]
+                    </div>
+                    <div className="text-amber-100/90">{mtlsProbeResult.message}</div>
+                  </>
+                )}
+              </div>
+            )}
           </div>
 
-          <button
-            type="button"
-            data-testid="nfse-check-cert-btn"
-            onClick={handleCheckCertificate}
-            disabled={checkingCert}
-            className="w-full h-10 rounded-xl bg-[#00E676] hover:bg-[#00d46c] disabled:opacity-60 text-[#09090B] text-xs font-extrabold inline-flex items-center justify-center gap-2 cursor-pointer border-0"
-          >
-            {checkingCert ? (
-              <Loader2 className="w-4 h-4 animate-spin" />
-            ) : (
-              <ShieldCheck className="w-4 h-4" />
-            )}
-            Verificar Certificado A1
-          </button>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+            <button
+              type="button"
+              data-testid="nfse-check-cert-btn"
+              onClick={handleCheckCertificate}
+              disabled={checkingCert || probingMtls}
+              className="w-full h-10 rounded-xl bg-[#00E676] hover:bg-[#00d46c] disabled:opacity-60 text-[#09090B] text-xs font-extrabold inline-flex items-center justify-center gap-2 cursor-pointer border-0"
+            >
+              {checkingCert ? (
+                <Loader2 className="w-4 h-4 animate-spin" />
+              ) : (
+                <ShieldCheck className="w-4 h-4" />
+              )}
+              Verificar Certificado A1
+            </button>
+
+            <button
+              type="button"
+              data-testid="nfse-test-mtls-btn"
+              onClick={handleProbeSefinMtls}
+              disabled={probingMtls || checkingCert}
+              className="w-full h-10 rounded-xl bg-[#09090B] hover:bg-zinc-900 disabled:opacity-60 border border-zinc-700 hover:border-[#00E676]/60 text-zinc-100 text-xs font-bold inline-flex items-center justify-center gap-2 cursor-pointer"
+            >
+              {probingMtls ? (
+                <Loader2 className="w-4 h-4 animate-spin" />
+              ) : (
+                <Wifi className="w-4 h-4 text-[#00E676]" />
+              )}
+              Testar Conexão SEFIN (mTLS)
+            </button>
+          </div>
         </section>
 
         {/* 3. Card Parâmetros Fiscais Dinâmicos */}

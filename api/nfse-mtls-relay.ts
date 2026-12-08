@@ -1,0 +1,455 @@
+import crypto from "node:crypto";
+import https from "node:https";
+import type { IncomingMessage, ServerResponse } from "node:http";
+import type { TLSSocket } from "node:tls";
+
+/**
+ * Micro-Relay mTLS OpenSSL (Node.js Runtime / Vercel) — v1.37.2 (EXCLUSIVO HOMOLOGAÇÃO)
+ *
+ * PROPÓSITO:
+ * - Executar handshake mTLS com Certificado Digital A1 e renegociação TLS 1.2 (RFC 5746 HelloRequest)
+ *   exigida pelo Microsoft-IIS/10.0 da SEFIN Nacional (`sefin.producaorestrita.nfse.gov.br`) e pela ADN
+ *   (`adn.producaorestrita.nfse.gov.br`), onde o motor rustls do Supabase Edge Runtime não suporta renegociação.
+ *
+ * SEGURANÇA:
+ * - Exclusivo ambiente 'homologacao' (`process.env.NFSE_AMBIENTE === 'homologacao'`, caso contrário 403).
+ * - Autenticação server-to-server obrigatória via `x-nfse-relay-secret` com `crypto.timingSafeEqual`.
+ * - Allowlist fechada anti-SSRF (nunca aceita URL arbitrária).
+ * - Validação estrita de cadeia TLS (`rejectUnauthorized: true` — `*.producaorestrita.nfse.gov.br` encadeia em
+ *   `AC SERPRO AR46 OV TLS CA 2025` -> `GlobalSign Root R46`, confiável nativamente no bundle OpenSSL do Node.js).
+ * - Zero exposição ou log de `.pfx`, senha ou segredo.
+ */
+
+export const ALLOWED_TARGETS = {
+  sefin: {
+    hostname: "sefin.producaorestrita.nfse.gov.br",
+    allowedPrefixes: ["/SefinNacional/"],
+  },
+  adn: {
+    hostname: "adn.producaorestrita.nfse.gov.br",
+    allowedPrefixes: ["/danfse/", "/DFe/", "/parametros_municipais/"],
+  },
+} as const;
+
+export type RelayTarget = keyof typeof ALLOWED_TARGETS;
+
+const PROBE_DUMMY_PATH =
+  "/SefinNacional/nfse/00000000000000000000000000000000000000000000000000";
+const REQUEST_TIMEOUT_MS = 15_000;
+const SAFE_FORWARD_HEADERS = new Set(["accept", "content-type"]);
+
+export interface RelayRequest extends IncomingMessage {
+  body?: unknown;
+}
+
+export interface RelayResponse extends ServerResponse {
+  status?: (code: number) => RelayResponse;
+  json?: (payload: unknown) => void;
+}
+
+export interface RelayPayload {
+  target?: string;
+  path?: string;
+  method?: string;
+  headers?: Record<string, string>;
+  body?: string | null;
+  expectBinary?: boolean;
+  probe?: boolean;
+}
+
+export interface ResolvedUpstream {
+  target: RelayTarget;
+  hostname: string;
+  path: string;
+  method: "GET" | "POST";
+  isProbe: boolean;
+}
+
+interface CachedAgentEntry {
+  fingerprint: string;
+  agent: https.Agent;
+}
+
+let cachedAgent: CachedAgentEntry | null = null;
+
+function sendJson(res: RelayResponse, statusCode: number, payload: Record<string, unknown>): void {
+  res.statusCode = statusCode;
+  res.setHeader("Content-Type", "application/json; charset=utf-8");
+  res.setHeader("Cache-Control", "no-store");
+  res.end(JSON.stringify(payload));
+}
+
+export function timingSafeSecretEquals(provided: string, expected: string): boolean {
+  if (!provided || !expected) return false;
+  const a = crypto.createHash("sha256").update(provided, "utf8").digest();
+  const b = crypto.createHash("sha256").update(expected, "utf8").digest();
+  return crypto.timingSafeEqual(a, b);
+}
+
+/**
+ * Validação estrita anti-SSRF: permite apenas os dois hosts de Produção Restrita e prefixos autorizados.
+ */
+export function resolveAllowedUpstream(payload: RelayPayload): ResolvedUpstream {
+  if (payload.probe === true || payload.path === "/__probe") {
+    return {
+      target: "sefin",
+      hostname: ALLOWED_TARGETS.sefin.hostname,
+      path: PROBE_DUMMY_PATH,
+      method: "GET",
+      isProbe: true,
+    };
+  }
+
+  const targetRaw = String(payload.target || "").trim().toLowerCase();
+  if (targetRaw !== "sefin" && targetRaw !== "adn") {
+    throw new Error("invalid_target: target deve ser 'sefin' ou 'adn'.");
+  }
+  const target: RelayTarget = targetRaw;
+
+  const methodRaw = String(payload.method || "GET").trim().toUpperCase();
+  if (methodRaw !== "GET" && methodRaw !== "POST") {
+    throw new Error("invalid_method: method deve ser 'GET' ou 'POST'.");
+  }
+  const method: "GET" | "POST" = methodRaw;
+
+  const rawPath = String(payload.path || "");
+  if (
+    !rawPath ||
+    !rawPath.startsWith("/") ||
+    rawPath.includes("..") ||
+    rawPath.includes("@") ||
+    rawPath.includes("\\") ||
+    rawPath.includes("://") ||
+    /[\r\n\s]/.test(rawPath)
+  ) {
+    throw new Error("invalid_path: path contém caracteres ou sequência proibida (anti-SSRF).");
+  }
+
+  const spec = ALLOWED_TARGETS[target];
+  const hasAllowedPrefix = spec.allowedPrefixes.some((prefix) => rawPath.startsWith(prefix));
+  if (!hasAllowedPrefix) {
+    throw new Error(
+      `forbidden_path_prefix: path '${rawPath}' não permitido para o destino '${target}'.`,
+    );
+  }
+
+  return {
+    target,
+    hostname: spec.hostname,
+    path: rawPath,
+    method,
+    isProbe: false,
+  };
+}
+
+function getOrCreateMtlsAgent(pfxB64: string, passphrase: string): https.Agent {
+  const cleanedB64 = pfxB64.replace(/\s+/g, "");
+  const fingerprint = crypto
+    .createHash("sha256")
+    .update(cleanedB64)
+    .update(":")
+    .update(passphrase)
+    .digest("hex");
+
+  if (cachedAgent && cachedAgent.fingerprint === fingerprint) {
+    return cachedAgent.agent;
+  }
+
+  const pfxBuffer = Buffer.from(cleanedB64, "base64");
+  const agent = new https.Agent({
+    pfx: pfxBuffer,
+    passphrase,
+    minVersion: "TLSv1.2",
+    maxVersion: "TLSv1.2",
+    rejectUnauthorized: true,
+    keepAlive: false,
+  });
+
+  cachedAgent = { fingerprint, agent };
+  return agent;
+}
+
+async function readJsonBody(req: RelayRequest): Promise<RelayPayload | null> {
+  if (req.body !== undefined && req.body !== null) {
+    if (typeof req.body === "object") {
+      return req.body as RelayPayload;
+    }
+    if (typeof req.body === "string") {
+      try {
+        return JSON.parse(req.body) as RelayPayload;
+      } catch {
+        return null;
+      }
+    }
+  }
+
+  const chunks: Buffer[] = [];
+  for await (const chunk of req) {
+    chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+  }
+  const raw = Buffer.concat(chunks).toString("utf8").trim();
+  if (!raw) return {};
+  try {
+    return JSON.parse(raw) as RelayPayload;
+  } catch {
+    return null;
+  }
+}
+
+export interface UpstreamDispatchResult {
+  upstream_status: number;
+  content_type: string;
+  server_header: string | null;
+  tls_protocol: string | null;
+  tls_cipher: string | null;
+  latency_ms: number;
+  bodyBuffer: Buffer;
+}
+
+function dispatchOpenSslMtls(
+  upstream: ResolvedUpstream,
+  agent: https.Agent,
+  headersInput: Record<string, string> | undefined,
+  body: string | null | undefined,
+): Promise<UpstreamDispatchResult> {
+  const t0 = Date.now();
+  const safeHeaders: Record<string, string | number> = {
+    "User-Agent": "UBT-NFSe-Relay/1.37.2",
+  };
+  if (headersInput && typeof headersInput === "object") {
+    for (const [key, val] of Object.entries(headersInput)) {
+      const lower = key.toLowerCase();
+      if (SAFE_FORWARD_HEADERS.has(lower) && typeof val === "string") {
+        safeHeaders[key] = val;
+      }
+    }
+  }
+  if (!safeHeaders.Accept && !safeHeaders.accept) {
+    safeHeaders.Accept = "application/json";
+  }
+
+  const bodyBuf =
+    upstream.method === "POST" && typeof body === "string" && body.length > 0
+      ? Buffer.from(body, "utf8")
+      : null;
+
+  if (bodyBuf) {
+    safeHeaders["Content-Length"] = bodyBuf.byteLength;
+  }
+
+  return new Promise<UpstreamDispatchResult>((resolve, reject) => {
+    const req = https.request(
+      {
+        protocol: "https:",
+        hostname: upstream.hostname,
+        port: 443,
+        path: upstream.path,
+        method: upstream.method,
+        headers: safeHeaders,
+        agent,
+        servername: upstream.hostname,
+        timeout: REQUEST_TIMEOUT_MS,
+      },
+      (res) => {
+        const tlsSocket = res.socket as TLSSocket | undefined;
+        let tlsProtocol: string | null = null;
+        let tlsCipher: string | null = null;
+        try {
+          tlsProtocol = typeof tlsSocket?.getProtocol === "function" ? tlsSocket.getProtocol() : null;
+          const cipherInfo =
+            typeof tlsSocket?.getCipher === "function" ? tlsSocket.getCipher() : null;
+          tlsCipher = cipherInfo?.standardName || cipherInfo?.name || null;
+        } catch {
+          // ignore
+        }
+
+        const chunks: Buffer[] = [];
+        res.on("data", (chunk: Buffer | Uint8Array) => {
+          chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+        });
+        res.on("end", () => {
+          const combined = Buffer.concat(chunks);
+          const contentType = String(res.headers["content-type"] || "application/octet-stream");
+          const serverHeader = res.headers["server"] ? String(res.headers["server"]) : null;
+          resolve({
+            upstream_status: res.statusCode ?? 0,
+            content_type: contentType,
+            server_header: serverHeader,
+            tls_protocol: tlsProtocol,
+            tls_cipher: tlsCipher,
+            latency_ms: Date.now() - t0,
+            bodyBuffer: combined,
+          });
+        });
+        res.on("error", (err) => reject(err));
+      },
+    );
+
+    req.on("timeout", () => {
+      req.destroy(new Error(`Upstream mTLS timeout after ${REQUEST_TIMEOUT_MS}ms`));
+    });
+    req.on("error", (err) => reject(err));
+
+    if (bodyBuf) {
+      req.write(bodyBuf);
+    }
+    req.end();
+  });
+}
+
+export async function handleNfseMtlsRelay(
+  req: RelayRequest,
+  res: RelayResponse,
+  deps?: {
+    env?: Record<string, string | undefined>;
+    dispatcher?: typeof dispatchOpenSslMtls;
+  },
+): Promise<void> {
+  const env = deps?.env ?? process.env;
+
+  // 1) Somente POST
+  if ((req.method || "").toUpperCase() !== "POST") {
+    sendJson(res, 405, {
+      ok: false,
+      error_code: "method_not_allowed",
+      message: "Método não permitido. Utilize POST.",
+    });
+    return;
+  }
+
+  // 2) Verificar env vars do segredo antes da autenticação (sem vazar valores)
+  const relaySecret = (env.NFSE_MTLS_RELAY_SECRET || "").trim();
+  const pfxB64 = (env.NFSE_CERT_PFX_B64 || "").trim();
+  const passphrase = env.NFSE_CERT_PASSWORD || "";
+  const ambiente = (env.NFSE_AMBIENTE || "").trim().toLowerCase();
+
+  if (!relaySecret) {
+    const missingEnv = ["NFSE_MTLS_RELAY_SECRET"];
+    if (!pfxB64) missingEnv.push("NFSE_CERT_PFX_B64");
+    if (!passphrase) missingEnv.push("NFSE_CERT_PASSWORD");
+    sendJson(res, 503, {
+      ok: false,
+      error_code: "relay_not_configured",
+      missing_env: missingEnv,
+      message: "Variáveis de ambiente obrigatórias do Relay mTLS não configuradas.",
+    });
+    return;
+  }
+
+  // 3) Autenticação Server-to-Server com timingSafeEqual (antes de expor estado interno)
+  const rawHeaderSecret = req.headers["x-nfse-relay-secret"];
+  const providedSecret = Array.isArray(rawHeaderSecret)
+    ? String(rawHeaderSecret[0] || "").trim()
+    : String(rawHeaderSecret || "").trim();
+
+  if (!timingSafeSecretEquals(providedSecret, relaySecret)) {
+    sendJson(res, 401, {
+      ok: false,
+      error_code: "unauthorized",
+      message: "Credencial do relay ausente ou inválida.",
+    });
+    return;
+  }
+
+  // 4) Trava dura de ambiente (exclusivo homologacao na v1.37.2)
+  if (ambiente !== "homologacao") {
+    sendJson(res, 403, {
+      ok: false,
+      error_code: "production_locked_in_v1372",
+      message: "Relay mTLS travado exclusivamente em ambiente 'homologacao' na v1.37.2.",
+    });
+    return;
+  }
+
+  // 5) Verificar credenciais do Certificado A1 no runtime Node.js
+  const missingCertEnv: string[] = [];
+  if (!pfxB64) missingCertEnv.push("NFSE_CERT_PFX_B64");
+  if (!passphrase) missingCertEnv.push("NFSE_CERT_PASSWORD");
+  if (missingCertEnv.length > 0) {
+    sendJson(res, 503, {
+      ok: false,
+      error_code: "relay_not_configured",
+      missing_env: missingCertEnv,
+      message: "Certificado A1 ainda não configurado nas variáveis do Relay mTLS.",
+    });
+    return;
+  }
+
+  // 4) Parse e validação anti-SSRF
+  const payload = await readJsonBody(req);
+  if (!payload || typeof payload !== "object") {
+    sendJson(res, 400, {
+      ok: false,
+      error_code: "invalid_json_body",
+      message: "Corpo JSON inválido.",
+    });
+    return;
+  }
+
+  let upstream: ResolvedUpstream;
+  try {
+    upstream = resolveAllowedUpstream(payload);
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : "Destino ou path inválido.";
+    const isForbidden = msg.startsWith("forbidden_path_prefix");
+    sendJson(res, isForbidden ? 403 : 400, {
+      ok: false,
+      error_code: isForbidden ? "forbidden_path" : "invalid_request",
+      message: msg,
+    });
+    return;
+  }
+
+  // 5) Dispatch mTLS OpenSSL (TLS 1.2 + renegociação IIS/SERPRO)
+  try {
+    const dispatcher = deps?.dispatcher ?? dispatchOpenSslMtls;
+    const agent = deps?.dispatcher
+      ? (null as unknown as https.Agent)
+      : getOrCreateMtlsAgent(pfxB64, passphrase);
+
+    const result = await dispatcher(upstream, agent, payload.headers, payload.body);
+
+    if (upstream.isProbe) {
+      sendJson(res, 200, {
+        ok: true,
+        probe: true,
+        ambiente: "homologacao",
+        upstream_host: upstream.hostname,
+        upstream_status: result.upstream_status,
+        latency_ms: result.latency_ms,
+        tls_protocol: result.tls_protocol,
+        tls_cipher: result.tls_cipher,
+        server_header: result.server_header,
+        body_preview: result.bodyBuffer.toString("utf8").slice(0, 300),
+      });
+      return;
+    }
+
+    const expectBinary = Boolean(payload.expectBinary);
+    sendJson(res, 200, {
+      ok: true,
+      upstream_status: result.upstream_status,
+      content_type: result.content_type,
+      latency_ms: result.latency_ms,
+      tls_protocol: result.tls_protocol,
+      tls_cipher: result.tls_cipher,
+      ...(expectBinary
+        ? { body_base64: result.bodyBuffer.toString("base64") }
+        : { body_text: result.bodyBuffer.toString("utf8") }),
+    });
+  } catch (err) {
+    const safeMsg =
+      err instanceof Error
+        ? `${err.name}: ${err.message}`.slice(0, 400)
+        : "Erro no transporte mTLS OpenSSL.";
+    sendJson(res, 502, {
+      ok: false,
+      error_code: "upstream_mtls_error",
+      message: safeMsg,
+    });
+  }
+}
+
+export default async function handler(req: RelayRequest, res: RelayResponse): Promise<void> {
+  await handleNfseMtlsRelay(req, res);
+}

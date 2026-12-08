@@ -44,6 +44,12 @@ import {
 } from "@/lib/nfseNacional";
 import { canSeeAdminItem, type AccessContextData } from "@/lib/accessControl";
 import AdminNfseNacionalPage from "@/pages/admin/AdminNfseNacionalPage";
+import {
+  handleNfseMtlsRelay,
+  resolveAllowedUpstream,
+  type RelayRequest,
+  type RelayResponse,
+} from "../../api/nfse-mtls-relay";
 
 function makeQueryChain(result: { data?: any; error?: any }) {
   const chain: any = {
@@ -341,8 +347,10 @@ describe("v1.37.0 — Infraestrutura Fiscal NFS-e Padrão Nacional em Homologaç
     expect(sharedSrc).toContain("crypto.pbkdf2Sync");
     expect(sharedSrc).toContain("crypto.createSign");
     expect(sharedSrc).toContain("zlib.gzipSync");
-    expect(sharedSrc).toContain("http2: false");
-    expect(sharedSrc).toContain("mtls_tls12_renegotiation_unsupported");
+    expect(sharedSrc).toContain("NFSE_MTLS_RELAY_URL");
+    expect(sharedSrc).toContain("NFSE_MTLS_RELAY_SECRET");
+    expect(sharedSrc).toContain("x-nfse-relay-secret");
+    expect(sharedSrc).toContain("expectBinary: true");
     // Nunca assinar RSA em JS puro com privateKeyObj.sign
     expect(sharedSrc).not.toContain("privateKeyObj.sign");
 
@@ -433,6 +441,191 @@ describe("v1.37.0 — Infraestrutura Fiscal NFS-e Padrão Nacional em Homologaç
         /nfse-emitir/i,
       );
       expect(emissoesCalls).toBeGreaterThan(callsBeforeEmit);
+    });
+  });
+
+  it("6. v1.37.2 — Micro-Relay mTLS OpenSSL (api/nfse-mtls-relay.ts), vercel.json anti-interceptação e botão 'Testar Conexão SEFIN (mTLS)' na UI", async () => {
+    // 6A. vercel.json exclui /api/ do rewrite de SPA
+    const vercelCfg = JSON.parse(
+      fs.readFileSync(path.resolve(process.cwd(), "vercel.json"), "utf8"),
+    );
+    expect(vercelCfg.rewrites[0].source).toContain("api/");
+
+    // Helper para invocar o handler Node.js do relay em memória
+    const invokeRelay = async (
+      opts: {
+        method?: string;
+        headers?: Record<string, string>;
+        body?: unknown;
+      },
+      env: Record<string, string | undefined>,
+      dispatcher?: any,
+    ) => {
+      let statusCode = 200;
+      let rawBody = "";
+      const resHeaders: Record<string, string> = {};
+      const req = {
+        method: opts.method ?? "POST",
+        headers: opts.headers ?? {},
+        body: opts.body,
+      } as unknown as RelayRequest;
+      const res = {
+        get statusCode() {
+          return statusCode;
+        },
+        set statusCode(code: number) {
+          statusCode = code;
+        },
+        setHeader(k: string, v: string) {
+          resHeaders[k.toLowerCase()] = v;
+        },
+        end(chunk?: string) {
+          rawBody = chunk || "";
+        },
+      } as unknown as RelayResponse;
+      await handleNfseMtlsRelay(req, res, { env, dispatcher });
+      return { statusCode, json: rawBody ? JSON.parse(rawBody) : null, headers: resHeaders };
+    };
+
+    const validEnv = {
+      NFSE_AMBIENTE: "homologacao",
+      NFSE_MTLS_RELAY_SECRET: "segredo-super-forte-homologacao",
+      NFSE_CERT_PFX_B64: "ZmFrZS1wZng=",
+      NFSE_CERT_PASSWORD: "senha",
+    };
+
+    // 6B. Rejeita método != POST (405)
+    const r405 = await invokeRelay({ method: "GET" }, validEnv);
+    expect(r405.statusCode).toBe(405);
+
+    // 6C. Rejeita segredo inválido (401)
+    const r401 = await invokeRelay(
+      { headers: { "x-nfse-relay-secret": "segredo-errado" }, body: { probe: true } },
+      validEnv,
+    );
+    expect(r401.statusCode).toBe(401);
+
+    // 6D. Trava ambiente != 'homologacao' (403)
+    const r403 = await invokeRelay(
+      { headers: { "x-nfse-relay-secret": validEnv.NFSE_MTLS_RELAY_SECRET }, body: { probe: true } },
+      { ...validEnv, NFSE_AMBIENTE: "producao" },
+    );
+    expect(r403.statusCode).toBe(403);
+    expect(r403.json.error_code).toBe("production_locked_in_v1372");
+
+    // 6E. Retorna 503 estruturado quando falta cert env (sem vazar valores)
+    const r503 = await invokeRelay(
+      { headers: { "x-nfse-relay-secret": validEnv.NFSE_MTLS_RELAY_SECRET }, body: { probe: true } },
+      { ...validEnv, NFSE_CERT_PFX_B64: "", NFSE_CERT_PASSWORD: "" },
+    );
+    expect(r503.statusCode).toBe(503);
+    expect(r503.json.error_code).toBe("relay_not_configured");
+    expect(r503.json.missing_env).toEqual(["NFSE_CERT_PFX_B64", "NFSE_CERT_PASSWORD"]);
+
+    // 6F. Proteção estrita anti-SSRF / allowlist
+    expect(() => resolveAllowedUpstream({ target: "evil", path: "/SefinNacional/nfse" })).toThrow(/invalid_target/);
+    expect(() => resolveAllowedUpstream({ target: "sefin", path: "/SefinNacional/../etc/passwd" })).toThrow(/invalid_path/);
+    expect(() => resolveAllowedUpstream({ target: "sefin", path: "/SefinNacional/@evil.com" })).toThrow(/invalid_path/);
+    expect(() => resolveAllowedUpstream({ target: "sefin", path: "/danfse/123" })).toThrow(/forbidden_path_prefix/);
+    expect(() => resolveAllowedUpstream({ target: "adn", path: "/SefinNacional/nfse" })).toThrow(/forbidden_path_prefix/);
+
+    const rSsrf = await invokeRelay(
+      {
+        headers: { "x-nfse-relay-secret": validEnv.NFSE_MTLS_RELAY_SECRET },
+        body: { target: "sefin", path: "/admin/hack", method: "GET" },
+      },
+      validEnv,
+    );
+    expect(rSsrf.statusCode).toBe(403);
+
+    // 6G. Modo probe e modo binário ADN (DANFSe PDF) funcionam com dispatcher OpenSSL
+    const fakeDispatcher = vi.fn(async (upstream: any) => ({
+      upstream_status: upstream.isProbe ? 404 : 200,
+      content_type: upstream.target === "adn" ? "application/pdf" : "application/json",
+      server_header: "Microsoft-IIS/10.0",
+      tls_protocol: "TLSv1.2",
+      tls_cipher: "TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384",
+      latency_ms: 142,
+      bodyBuffer: Buffer.from(upstream.target === "adn" ? "%PDF-1.7-DANFSE" : '{"ok":true}'),
+    }));
+
+    const rProbe = await invokeRelay(
+      { headers: { "x-nfse-relay-secret": validEnv.NFSE_MTLS_RELAY_SECRET }, body: { probe: true } },
+      validEnv,
+      fakeDispatcher,
+    );
+    expect(rProbe.statusCode).toBe(200);
+    expect(rProbe.json.ok).toBe(true);
+    expect(rProbe.json.upstream_status).toBe(404);
+    expect(rProbe.json.tls_protocol).toBe("TLSv1.2");
+    expect(rProbe.json.server_header).toBe("Microsoft-IIS/10.0");
+
+    const rDanfse = await invokeRelay(
+      {
+        headers: { "x-nfse-relay-secret": validEnv.NFSE_MTLS_RELAY_SECRET },
+        body: { target: "adn", path: "/danfse/35554062268394558000132", method: "GET", expectBinary: true },
+      },
+      validEnv,
+      fakeDispatcher,
+    );
+    expect(rDanfse.statusCode).toBe(200);
+    expect(Buffer.from(rDanfse.json.body_base64, "base64").toString("utf8")).toBe("%PDF-1.7-DANFSE");
+
+    // 6H. UI AdminNfseNacionalPage renderiza indicador Relay mTLS e botão Testar Conexão SEFIN (mTLS)
+    mockFrom.mockImplementation((table: string) => {
+      if (table === "nfse_config_fiscal") {
+        return makeQueryChain({
+          data: { id: 1, ...NFSE_DEFAULT_CONFIG, cert_subject: null, cert_cnpj: null, cert_not_after: null, cert_checked_at: null },
+          error: null,
+        });
+      }
+      return makeQueryChain({ data: [], error: null });
+    });
+
+    mockFunctionsInvoke.mockResolvedValue({
+      data: {
+        success: true,
+        configured: true,
+        relay_configured: true,
+        subject: "UBT PLATAFORMA DIGITAL LTDA:68394558000132",
+        cnpj: "68394558000132",
+        not_after: "2027-12-08T14:16:00Z",
+        days_remaining: 364,
+        alert_level: "ok",
+        checked_at: "2026-12-08T20:30:00Z",
+        mtls_probe: {
+          ok: true,
+          sefin_status: 404,
+          tls_protocol: "TLSv1.2",
+          tls_cipher: "TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384",
+          elapsed_ms: 148,
+        },
+      },
+      error: null,
+    });
+
+    render(
+      <MemoryRouter initialEntries={["/admin/financeiro/nfse"]}>
+        <AdminNfseNacionalPage />
+      </MemoryRouter>,
+    );
+
+    expect(screen.getByTestId("nfse-relay-status-badge")).toHaveTextContent(
+      /Relay mTLS: Aguardando Secrets/i,
+    );
+    fireEvent.click(screen.getByTestId("nfse-test-mtls-btn"));
+
+    await waitFor(() => {
+      expect(mockFunctionsInvoke).toHaveBeenCalledWith("nfse-cert-health", {
+        body: { probe_mtls: true },
+      });
+      expect(screen.getByTestId("nfse-relay-status-badge")).toHaveTextContent(
+        /Relay mTLS OpenSSL: Ativo/i,
+      );
+      expect(screen.getByTestId("nfse-mtls-probe-result")).toHaveTextContent(
+        /Handshake SEFIN mTLS OK · HTTP 404/i,
+      );
+      expect(screen.getByTestId("nfse-mtls-probe-result")).toHaveTextContent(/TLSv1\.2/i);
     });
   });
 });

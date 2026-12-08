@@ -38,6 +38,6 @@
     }
   ],
   "rewrites": [
-    { "source": "/((?!manifest-prod-v2\\.json|manifest\\.json|sw\\.js|assets/|favicon\\.ico).*)" , "destination": "/index.html" }
+    { "source": "/((?!api/|manifest-prod-v2\\.json|manifest\\.json|sw\\.js|assets/|favicon\\.ico).*)" , "destination": "/index.html" }
   ]
 }

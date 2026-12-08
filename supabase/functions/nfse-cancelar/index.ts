@@ -130,7 +130,7 @@ serve(async (req: Request): Promise<Response> => {
           Accept: "application/json",
         },
         body: JSON.stringify({ pedidoRegistroEventoXmlGZipB64 }),
-        timeoutMs: 15_000,
+        timeoutMs: 20_000,
       },
       cert,
     );

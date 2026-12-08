@@ -1649,3 +1649,22 @@ Na **Fase 3**, o motor financeiro e o webhook de liquidação consultarão `publ
   - Transporte mTLS via `Deno.createHttpClient({ cert, key, http2: false })` com timeout de 15s (`AbortController`), removendo `node:https` (evita crash `503`) e devolvendo erro estruturado `502 / mtls_tls12_renegotiation_unsupported` (zero `546` / `503`) quando o `rustls` recebe reset de renegociação TLS 1.2 do IIS.
 - **UI Admin (`AdminNfseNacionalPage.tsx`):** adicionado banner visual destacado `nfse-operation-error-banner` com código/mensagem reais para qualquer erro de `nfse-emitir`, `nfse-consultar` ou `nfse-cancelar` + recarga automática garantida da tabela `Notas Emitidas — Auditoria`.
 - **Service Worker & Testes:** SW atualizado para `v43` (`ubt-v43-prod-20261208` / `/sw.js?v=20261208_v43`) e suíte `src/test/nfseHomologacaoInfrastructure.test.tsx` expandida.
+
+
+
+
+---
+
+### v1.37.2 — Micro-Relay mTLS OpenSSL (Node.js / Vercel) para SEFIN & ADN Produção Restrita (`v1.37.2-nfse-mtls-openssl-relay-homologacao`)
+- **Trava Estrita de Ambiente:** aplicado **EXCLUSIVAMENTE em Homologação (`main` / `xqujubbqcfqxkfczbidq` / `ubt-homologacao.vercel.app`)**; `prod` e `bfqidoduceusbqlnrsol` permanecem **100% intocados**.
+- **Serverless Function Node.js & `vercel.json` (`api/nfse-mtls-relay.ts`, `vercel.json`):**
+  - `vercel.json`: rewrite SPA ajustado para `/((?!api/|manifest-prod-v2\.json|manifest\.json|sw\.js|assets/|favicon\.ico).*)`, impedindo interceptação de `/api/*`;
+  - Criado `api/nfse-mtls-relay.ts` (Node.js Runtime com `node:https` + `node:crypto` OpenSSL):
+    - Aceita somente `POST` (`405`), autentica header `x-nfse-relay-secret` com `crypto.timingSafeEqual` (`401`), exige `NFSE_AMBIENTE === 'homologacao'` (`403 / production_locked_in_v1372`) e retorna `503 / relay_not_configured` (somente nomes de env vars) se ausentes;
+    - Allowlist fechada anti-SSRF restrita a `sefin.producaorestrita.nfse.gov.br` (`/SefinNacional/*`) e `adn.producaorestrita.nfse.gov.br` (`/danfse/*`, `/DFe/*`, `/parametros_municipais/*`);
+    - `https.Agent` em cache por fingerprint SHA-256 com `minVersion: 'TLSv1.2'`, `maxVersion: 'TLSv1.2'`, `rejectUnauthorized: true` (cadeia `*.producaorestrita.nfse.gov.br` → `AC SERPRO AR46 OV TLS CA 2025` → `GlobalSign Root R46` confiável nativamente no OpenSSL do Node.js), timeout 15s, suporte binário (`body_base64`) para PDF DANFSe e modo `probe` (`/__probe` sem emitir nota).
+- **Integração nas 4 Edge Functions em Homologação (`_shared/nfseNacional.ts`, `nfse-cert-health`, `nfse-emitir`, `nfse-consultar`, `nfse-cancelar`):**
+  - Todas as chamadas `sefin` e `adn` passam pelo relay via Secrets `NFSE_MTLS_RELAY_URL` + `NFSE_MTLS_RELAY_SECRET` (timeout 20s, jamais trafegando `.pfx`/senha no corpo HTTP); sem os secrets configurados, devolvem erro limpo `502 / mtls_relay_not_configured`;
+  - Implantadas exclusivamente em `xqujubbqcfqxkfczbidq` e validadas ao vivo (`nfse-cert-health` HTTP `200`, `relay_configured: false`, `parse_ms: 0` warm).
+- **Painel Admin (`AdminNfseNacionalPage.tsx`):** badge de status **`Relay mTLS OpenSSL: Ativo`** / **`Relay mTLS: Aguardando Secrets`** e botão secundário **`Testar Conexão SEFIN (mTLS)`** exibindo HTTP status, `TLSv1.2`, cipher e latência ms.
+- **Service Worker & Testes:** SW atualizado para `v44` (`ubt-v44-prod-20261208` / `/sw.js?v=20261208_v44`) e suíte `src/test/nfseHomologacaoInfrastructure.test.tsx` expandida com testes de segurança do relay (`405`, `401`, `403`, `503`, anti-SSRF, probe, DANFSe binário e UI).

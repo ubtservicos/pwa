@@ -442,6 +442,8 @@ export interface MtlsRequestOptions {
   headers?: Record<string, string>;
   body?: string;
   timeoutMs?: number;
+  expectBinary?: boolean;
+  probe?: boolean;
 }
 
 export interface MtlsResponseResult {
@@ -449,8 +451,54 @@ export interface MtlsResponseResult {
   status: number;
   bodyText: string;
   bodyBytes: Uint8Array;
-  transport: "deno_http_client_h1";
+  transport: "openssl_mtls_relay";
   elapsedMs: number;
+  tlsProtocol?: string | null;
+  tlsCipher?: string | null;
+  serverHeader?: string | null;
+}
+
+export interface MtlsRelayConfig {
+  configured: boolean;
+  url: string;
+  secret: string;
+  missingSecrets: string[];
+}
+
+const DEFAULT_RELAY_TIMEOUT_MS = 20_000;
+
+export function getMtlsRelayConfig(): MtlsRelayConfig {
+  const url = Deno.env.get("NFSE_MTLS_RELAY_URL")?.trim() ?? "";
+  const secret = Deno.env.get("NFSE_MTLS_RELAY_SECRET")?.trim() ?? "";
+  const missingSecrets: string[] = [];
+  if (!url) missingSecrets.push("NFSE_MTLS_RELAY_URL");
+  if (!secret) missingSecrets.push("NFSE_MTLS_RELAY_SECRET");
+  return {
+    configured: missingSecrets.length === 0,
+    url,
+    secret,
+    missingSecrets,
+  };
+}
+
+function resolveRelayTargetFromUrl(urlStr: string): {
+  target: "sefin" | "adn";
+  path: string;
+} {
+  const parsed = new URL(urlStr);
+  const host = parsed.hostname.toLowerCase();
+  const path = `${parsed.pathname}${parsed.search}`;
+  if (host === "sefin.producaorestrita.nfse.gov.br") {
+    return { target: "sefin", path };
+  }
+  if (host === "adn.producaorestrita.nfse.gov.br") {
+    return { target: "adn", path };
+  }
+  throw new NfseHttpError(
+    403,
+    "production_locked_in_v1372",
+    `Destino '${host}' fora da allowlist de Produção Restrita.`,
+  );
 }
 
 function sanitizeRuntimeError(err: unknown): string {
@@ -458,97 +506,110 @@ function sanitizeRuntimeError(err: unknown): string {
   return raw.replace(/-----BEGIN[\s\S]*?END[^-]+-----/g, "[REDACTED_PEM]").slice(0, 600);
 }
 
-async function mtlsRequestViaDenoClientH1(
-  opts: MtlsRequestOptions,
-  certPem: string,
-  keyPem: string,
-): Promise<MtlsResponseResult> {
-  const createFn = (Deno as unknown as {
-    createHttpClient?: (cfg: Record<string, unknown>) => Deno.HttpClient;
-  }).createHttpClient;
-
-  if (typeof createFn !== "function") {
-    throw new Error("Deno.createHttpClient unavailable");
-  }
-
-  let client: Deno.HttpClient | null = null;
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), opts.timeoutMs ?? DEFAULT_MTLS_TIMEOUT_MS);
-  const t0 = Date.now();
-
-  try {
-    // SEFIN Nacional (Microsoft-IIS/10.0) rejeita HTTP/2 com HTTP_1_1_REQUIRED; forçamos http2: false
-    try {
-      client = createFn({ cert: certPem, key: keyPem, http2: false });
-    } catch {
-      client = createFn({ certChain: certPem, privateKey: keyPem, http2: false });
-    }
-
-    const res = await fetch(opts.url, {
-      method: opts.method,
-      headers: opts.headers,
-      body: opts.body,
-      signal: controller.signal,
-      // @ts-ignore Deno fetch supports client option
-      client,
-    });
-    const bodyBytes = new Uint8Array(await res.arrayBuffer());
-    const bodyText = new TextDecoder("utf-8").decode(bodyBytes);
-    return {
-      ok: res.ok,
-      status: res.status,
-      bodyText,
-      bodyBytes,
-      transport: "deno_http_client_h1",
-      elapsedMs: Date.now() - t0,
-    };
-  } finally {
-    clearTimeout(timer);
-    if (client) {
-      try {
-        client.close();
-      } catch {
-        // ignore
-      }
-    }
-  }
-}
-
 /**
- * Executa requisição mTLS HTTP/1.1 com timeout explícito (15s) via `Deno.createHttpClient({ cert, key, http2: false })`.
- * Nunca usa `node:https` no edge-runtime (que encerra o isolate com 503) e diagnostica explicitamente o reset de
- * renegociação TLS 1.2 (`os error 104`) do `rustls` contra o Microsoft-IIS/10.0 da SEFIN Nacional.
+ * Executa requisição mTLS OpenSSL (TLS 1.2 + renegociação IIS/SERPRO) via Micro-Relay Node.js/Vercel.
+ * - NUNCA trafega .pfx, chave privada ou senha no corpo HTTP (o relay lê exclusivamente do próprio process.env).
+ * - Quando NFSE_MTLS_RELAY_URL / NFSE_MTLS_RELAY_SECRET ainda não estiverem configurados, retorna erro
+ *   estruturado limpo `502 / mtls_relay_not_configured` (zero 546/503).
  */
 export async function mtlsRequest(
   opts: MtlsRequestOptions,
-  cert: LoadedCertificateA1,
+  _cert: LoadedCertificateA1,
 ): Promise<MtlsResponseResult> {
-  try {
-    return await mtlsRequestViaDenoClientH1(opts, cert.certPem, cert.keyPem);
-  } catch (err) {
-    const rawErr = sanitizeRuntimeError(err);
-    const isIisRenegReset =
-      /os error 104|connection reset/i.test(rawErr) && /nfse\.gov\.br/i.test(opts.url);
-
-    if (isIisRenegReset) {
-      throw new NfseHttpError(
-        502,
-        "mtls_tls12_renegotiation_unsupported",
-        "O servidor SEFIN Nacional (Microsoft-IIS/10.0) exige renegociação TLS 1.2 (HelloRequest) para receber o Certificado A1, recurso não suportado pelo motor rustls do Supabase Edge Runtime (os error 104). Requer proxy/relay mTLS OpenSSL (ex.: Node.js/Vercel).",
-        {
-          runtime_error: rawErr,
-          server_requirement: "HTTP/1.1 + TLS 1.2 server-initiated renegotiation (RFC 5746)",
-          edge_runtime_engine: "Deno rustls (sem suporte a TLS 1.2 renegotiation)",
-        },
-      );
-    }
-
+  const relay = getMtlsRelayConfig();
+  if (!relay.configured) {
     throw new NfseHttpError(
       502,
-      "mtls_transport_error",
-      `Falha no transporte mTLS HTTP/1.1 com SEFIN/ADN: ${rawErr}`,
+      "mtls_relay_not_configured",
+      "Relay mTLS OpenSSL ainda não configurado no servidor. Configure os Secrets NFSE_MTLS_RELAY_URL e NFSE_MTLS_RELAY_SECRET no projeto de Homologação.",
+      { missing_secrets: relay.missingSecrets },
+    );
+  }
+
+  const resolved = opts.probe
+    ? { target: "sefin" as const, path: "/__probe" }
+    : resolveRelayTargetFromUrl(opts.url);
+
+  const timeoutMs = opts.timeoutMs ?? DEFAULT_RELAY_TIMEOUT_MS;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  const t0 = Date.now();
+
+  try {
+    const relayRes = await fetch(relay.url, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Accept: "application/json",
+        "x-nfse-relay-secret": relay.secret,
+      },
+      body: JSON.stringify({
+        target: resolved.target,
+        path: resolved.path,
+        method: opts.method,
+        headers: opts.headers || {},
+        body: opts.body ?? null,
+        expectBinary: Boolean(opts.expectBinary),
+        probe: Boolean(opts.probe),
+      }),
+      signal: controller.signal,
+    });
+
+    const rawText = await relayRes.text();
+    let parsed: Record<string, unknown> | null = null;
+    try {
+      parsed = JSON.parse(rawText);
+    } catch {
+      parsed = null;
+    }
+
+    if (!relayRes.ok || !parsed?.ok) {
+      const errCode = String(parsed?.error_code || `RELAY_HTTP_${relayRes.status}`);
+      const errMsg = String(
+        parsed?.message ||
+          `Relay mTLS retornou HTTP ${relayRes.status}: ${rawText.slice(0, 300)}`,
+      );
+      throw new NfseHttpError(502, errCode, errMsg, {
+        relay_status: relayRes.status,
+        ...(parsed?.missing_env ? { missing_env: parsed.missing_env } : {}),
+      });
+    }
+
+    const upstreamStatus = Number(parsed.upstream_status ?? 0);
+    let bodyBytes: Uint8Array;
+    let bodyText: string;
+
+    if (opts.expectBinary && typeof parsed.body_base64 === "string") {
+      const buf = Buffer.from(parsed.body_base64, "base64");
+      bodyBytes = new Uint8Array(buf);
+      bodyText = "";
+    } else {
+      bodyText = String(parsed.body_text ?? parsed.body_preview ?? "");
+      bodyBytes = new TextEncoder().encode(bodyText);
+    }
+
+    return {
+      ok: upstreamStatus >= 200 && upstreamStatus < 300,
+      status: upstreamStatus,
+      bodyText,
+      bodyBytes,
+      transport: "openssl_mtls_relay",
+      elapsedMs: Number(parsed.latency_ms ?? Date.now() - t0),
+      tlsProtocol: parsed.tls_protocol ? String(parsed.tls_protocol) : null,
+      tlsCipher: parsed.tls_cipher ? String(parsed.tls_cipher) : null,
+      serverHeader: parsed.server_header ? String(parsed.server_header) : null,
+    };
+  } catch (err) {
+    if (err instanceof NfseHttpError) throw err;
+    const rawErr = sanitizeRuntimeError(err);
+    throw new NfseHttpError(
+      502,
+      "mtls_relay_network_error",
+      `Falha ao comunicar com o Relay mTLS OpenSSL: ${rawErr}`,
       { runtime_error: rawErr },
     );
+  } finally {
+    clearTimeout(timer);
   }
 }
 
@@ -909,7 +970,8 @@ export async function fetchDanfsePdfMtls(
         url: `${ADN_PRODUCAO_RESTRITA_BASE}/danfse/${cleanKey}`,
         method: "GET",
         headers: { Accept: "application/pdf" },
-        timeoutMs: DEFAULT_MTLS_TIMEOUT_MS,
+        timeoutMs: DEFAULT_RELAY_TIMEOUT_MS,
+        expectBinary: true,
       },
       cert,
     );

@@ -93,7 +93,7 @@ serve(async (req: Request): Promise<Response> => {
         url: `${SEFIN_PRODUCAO_RESTRITA_BASE}/nfse/${chaveAcesso}`,
         method: "GET",
         headers: { Accept: "application/json" },
-        timeoutMs: 15_000,
+        timeoutMs: 20_000,
       },
       cert,
     );

@@ -5,6 +5,7 @@ import {
   assertHomologacaoAmbiente,
   corsHeaders,
   getAdminSupabaseClient,
+  getMtlsRelayConfig,
   jsonResponse,
   loadCertificateA1FromEnv,
   mtlsRequest,
@@ -32,17 +33,21 @@ serve(async (req: Request): Promise<Response> => {
 
     const { data: cfg } = await supabaseAdmin
       .from("nfse_config_fiscal")
-      .select("ambiente, emitente_codigo_municipio_ibge")
+      .select("ambiente")
       .eq("id", 1)
       .maybeSingle();
 
     assertHomologacaoAmbiente(cfg?.ambiente);
 
+    const relayCfg = getMtlsRelayConfig();
     const cert = loadCertificateA1FromEnv();
+
     if (!cert.configured) {
       return jsonResponse(req, 200, {
         success: true,
         configured: false,
+        relay_configured: relayCfg.configured,
+        relay_missing_secrets: relayCfg.missingSecrets,
         ambiente: "homologacao",
         missing_secrets: cert.missingSecrets,
         message:
@@ -64,15 +69,15 @@ serve(async (req: Request): Promise<Response> => {
 
     let mtlsProbe: Record<string, unknown> | undefined;
     if (probeMtls) {
-      const ibge = String(cfg?.emitente_codigo_municipio_ibge || "3555406").replace(/\D/g, "") || "3555406";
-      const probeUrl = `${SEFIN_PRODUCAO_RESTRITA_BASE}/parametros_municipais/${ibge}/convenio`;
+      const probeUrl = `${SEFIN_PRODUCAO_RESTRITA_BASE}/nfse/00000000000000000000000000000000000000000000000000`;
       try {
         const res = await mtlsRequest(
           {
             url: probeUrl,
             method: "GET",
             headers: { Accept: "application/json" },
-            timeoutMs: 15_000,
+            timeoutMs: 20_000,
+            probe: true,
           },
           cert,
         );
@@ -81,6 +86,9 @@ serve(async (req: Request): Promise<Response> => {
           transport: res.transport,
           sefin_status: res.status,
           elapsed_ms: res.elapsedMs,
+          tls_protocol: res.tlsProtocol,
+          tls_cipher: res.tlsCipher,
+          server_header: res.serverHeader,
           endpoint: probeUrl,
           body_preview: res.bodyText.slice(0, 300),
         };
@@ -98,6 +106,8 @@ serve(async (req: Request): Promise<Response> => {
     return jsonResponse(req, 200, {
       success: true,
       configured: true,
+      relay_configured: relayCfg.configured,
+      relay_missing_secrets: relayCfg.missingSecrets,
       ambiente: "homologacao",
       subject: cert.subject,
       cnpj: cert.cnpj,
