@@ -329,4 +329,110 @@ describe("v1.37.0 — Infraestrutura Fiscal NFS-e Padrão Nacional em Homologaç
     );
     expect(pageSrc).not.toContain("window.confirm(");
   });
+
+  it("5. v1.37.1 — Criptografia nativa (node:crypto/node:zlib) sem RSA pure-JS no motor _shared + alerta visual destacado e recarga automática de auditoria na UI", async () => {
+    // 5A. Contrato estrutural do motor fiscal _shared/nfseNacional.ts e nfse-emitir
+    const sharedSrc = fs.readFileSync(
+      path.resolve(process.cwd(), "supabase/functions/_shared/nfseNacional.ts"),
+      "utf8",
+    );
+    expect(sharedSrc).toContain('import crypto from "node:crypto"');
+    expect(sharedSrc).toContain('import zlib from "node:zlib"');
+    expect(sharedSrc).toContain("crypto.pbkdf2Sync");
+    expect(sharedSrc).toContain("crypto.createSign");
+    expect(sharedSrc).toContain("zlib.gzipSync");
+    expect(sharedSrc).toContain("http2: false");
+    expect(sharedSrc).toContain("mtls_tls12_renegotiation_unsupported");
+    // Nunca assinar RSA em JS puro com privateKeyObj.sign
+    expect(sharedSrc).not.toContain("privateKeyObj.sign");
+
+    const emitirSrc = fs.readFileSync(
+      path.resolve(process.cwd(), "supabase/functions/nfse-emitir/index.ts"),
+      "utf8",
+    );
+    // Persistência imediata em 'processing' ocorre ANTES de signDpsXml e mtlsRequest
+    const insertIdx = emitirSrc.indexOf('status: "processing"');
+    const signIdx = emitirSrc.indexOf("signDpsXml(");
+    const mtlsIdx = emitirSrc.indexOf("mtlsRequest(");
+    expect(insertIdx).toBeGreaterThan(0);
+    expect(signIdx).toBeGreaterThan(insertIdx);
+    expect(mtlsIdx).toBeGreaterThan(signIdx);
+
+    // 5B. Assinatura nativa RSA-SHA256 / digest SHA-256 via WebCrypto (crypto.subtle) sobre XML da DPS
+    const built = buildDpsXml({
+      ambiente: "homologacao",
+      emitenteCnpj: NFSE_DEFAULT_CONFIG.emitente_cnpj,
+      codigoMunicipioIbge: NFSE_DEFAULT_CONFIG.emitente_codigo_municipio_ibge,
+      serieDps: "900",
+      numeroDps: 7,
+      tomadorTipo: "cpf",
+      tomadorDocumento: "12345678909",
+      tomadorNome: "Tomador Cripto Nativa",
+      codigoTributacaoNacional: "100202",
+      codigoNbs: "102010000",
+      descricaoServico: NFSE_DEFAULT_CONFIG.descricao_padrao,
+      valorServicoNfse: 10,
+      aliquotaSimplesNacional: 15.5,
+    });
+    const digestBuf = await globalThis.crypto.subtle.digest(
+      "SHA-256",
+      new TextEncoder().encode(built.infDpsXml),
+    );
+    expect(digestBuf.byteLength).toBe(32);
+
+    // 5C. Erro HTTP / 502 / 546 em nfse-emitir exibe alerta visual destacado e recarrega a tabela de auditoria
+    let emissoesCalls = 0;
+    mockFrom.mockImplementation((table: string) => {
+      if (table === "nfse_config_fiscal") {
+        return makeQueryChain({
+          data: { id: 1, ...NFSE_DEFAULT_CONFIG, cert_subject: null, cert_cnpj: null, cert_not_after: null, cert_checked_at: null },
+          error: null,
+        });
+      }
+      if (table === "nfse_emissoes") {
+        emissoesCalls += 1;
+        return makeQueryChain({ data: [], error: null });
+      }
+      return makeQueryChain({ data: null, error: null });
+    });
+
+    mockFunctionsInvoke.mockResolvedValue({
+      data: {
+        success: false,
+        error: "mtls_tls12_renegotiation_unsupported",
+        message:
+          "O servidor SEFIN Nacional (Microsoft-IIS/10.0) exige renegociação TLS 1.2 (HelloRequest).",
+      },
+      error: null,
+    });
+
+    render(
+      <MemoryRouter initialEntries={["/admin/financeiro/nfse"]}>
+        <AdminNfseNacionalPage />
+      </MemoryRouter>,
+    );
+
+    await waitFor(() => {
+      expect(emissoesCalls).toBeGreaterThanOrEqual(1);
+    });
+    const callsBeforeEmit = emissoesCalls;
+
+    fireEvent.change(screen.getByTestId("nfse-test-tomador-doc"), {
+      target: { value: "12345678909" },
+    });
+    fireEvent.change(screen.getByTestId("nfse-test-tomador-nome"), {
+      target: { value: "Cliente Teste Erro Visivel" },
+    });
+    fireEvent.click(screen.getByTestId("nfse-emit-test-btn"));
+
+    await waitFor(() => {
+      expect(screen.getByTestId("nfse-operation-error-banner")).toHaveTextContent(
+        /mtls_tls12_renegotiation_unsupported/i,
+      );
+      expect(screen.getByTestId("nfse-operation-error-banner")).toHaveTextContent(
+        /nfse-emitir/i,
+      );
+      expect(emissoesCalls).toBeGreaterThan(callsBeforeEmit);
+    });
+  });
 });

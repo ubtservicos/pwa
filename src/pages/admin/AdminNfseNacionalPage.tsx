@@ -182,6 +182,39 @@ function statusBadgeStyle(status: NfseEmissaoRow["status"]) {
   }
 }
 
+async function extractEdgeFunctionError(
+  data: any,
+  error: any,
+  fallbackMessage: string,
+): Promise<{ code: string; message: string }> {
+  if (data && typeof data === "object" && (data.message || data.error)) {
+    return {
+      code: String(data.error || "NFSE_ERROR"),
+      message: String(data.message || data.error || fallbackMessage),
+    };
+  }
+  if (error?.context && typeof error.context.json === "function") {
+    try {
+      const ctxBody = await error.context.json();
+      if (ctxBody && (ctxBody.message || ctxBody.error)) {
+        return {
+          code: String(ctxBody.error || `HTTP_${error.context.status || 500}`),
+          message: String(ctxBody.message || ctxBody.error),
+        };
+      }
+    } catch {
+      // ignore non-json error body
+    }
+  }
+  const statusCode = error?.context?.status
+    ? `HTTP_${error.context.status}`
+    : "EDGE_FUNCTION_ERROR";
+  return {
+    code: statusCode,
+    message: String(error?.message || fallbackMessage),
+  };
+}
+
 export default function AdminNfseNacionalPage() {
   const [loading, setLoading] = useState(true);
   const [config, setConfig] = useState<NfseConfigRow>({
@@ -229,6 +262,13 @@ export default function AdminNfseNacionalPage() {
   const [cancelTarget, setCancelTarget] = useState<NfseEmissaoRow | null>(null);
   const [cancelMotivo, setCancelMotivo] = useState("");
   const [cancelling, setCancelling] = useState(false);
+
+  // Alerta visual destacado de erro operacional (emissão, consulta ou cancelamento)
+  const [operationError, setOperationError] = useState<{
+    action: string;
+    code: string;
+    message: string;
+  } | null>(null);
 
   const loadData = useCallback(async () => {
     setLoading(true);
@@ -420,6 +460,7 @@ export default function AdminNfseNacionalPage() {
     }
 
     setEmittingTest(true);
+    setOperationError(null);
     try {
       const idempotencyKey = `manual_test:${
         typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
@@ -444,22 +485,35 @@ export default function AdminNfseNacionalPage() {
       });
 
       if (error || !data?.success) {
-        toast.error(
-          data?.message ||
-            error?.message ||
-            "Falha ao transmitir DPS em Produção Restrita.",
+        const parsedErr = await extractEdgeFunctionError(
+          data,
+          error,
+          "Falha ao transmitir DPS em Produção Restrita.",
         );
+        setOperationError({
+          action: "nfse-emitir",
+          code: parsedErr.code,
+          message: parsedErr.message,
+        });
+        toast.error(`[${parsedErr.code}] ${parsedErr.message}`);
       } else if (data?.skipped) {
         toast.info(data.message || "Operação isenta de emissão de NFS-e.");
       } else {
+        setOperationError(null);
         toast.success(
           `NFS-e autorizada em Homologação! Chave: ${data?.emissao?.chave_acesso || data?.emissao?.dps_id}`,
         );
       }
-      await loadData();
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Erro ao emitir NFS-e de teste.");
+      const msg = err instanceof Error ? err.message : "Erro ao emitir NFS-e de teste.";
+      setOperationError({
+        action: "nfse-emitir",
+        code: "NETWORK_ERROR",
+        message: msg,
+      });
+      toast.error(msg);
     } finally {
+      await loadData();
       setEmittingTest(false);
     }
   };
@@ -485,23 +539,41 @@ export default function AdminNfseNacionalPage() {
 
   const handleReconsultar = async (row: NfseEmissaoRow) => {
     setBusyRowId(row.id);
+    setOperationError(null);
     try {
       const { data, error } = await supabase.functions.invoke("nfse-consultar", {
         body: { emissao_id: row.id, chave_acesso: row.chave_acesso },
       });
       if (error || !data?.success) {
-        toast.error(data?.message || error?.message || "Falha ao reconsultar SEFIN.");
+        const parsedErr = await extractEdgeFunctionError(
+          data,
+          error,
+          "Falha ao reconsultar SEFIN.",
+        );
+        setOperationError({
+          action: "nfse-consultar",
+          code: parsedErr.code,
+          message: parsedErr.message,
+        });
+        toast.error(`[${parsedErr.code}] ${parsedErr.message}`);
       } else {
+        setOperationError(null);
         toast.success(
           data.danfse_synced
             ? "Nota reconsultada e DANFSe (PDF) sincronizada!"
             : "Nota reconsultada na SEFIN Produção Restrita.",
         );
-        await loadData();
       }
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Erro ao reconsultar SEFIN.");
+      const msg = err instanceof Error ? err.message : "Erro ao reconsultar SEFIN.";
+      setOperationError({
+        action: "nfse-consultar",
+        code: "NETWORK_ERROR",
+        message: msg,
+      });
+      toast.error(msg);
     } finally {
+      await loadData();
       setBusyRowId(null);
     }
   };
@@ -513,6 +585,7 @@ export default function AdminNfseNacionalPage() {
       return;
     }
     setCancelling(true);
+    setOperationError(null);
     try {
       const { data, error } = await supabase.functions.invoke("nfse-cancelar", {
         body: {
@@ -521,16 +594,33 @@ export default function AdminNfseNacionalPage() {
         },
       });
       if (error || !data?.success) {
-        toast.error(data?.message || error?.message || "Falha ao cancelar NFS-e.");
+        const parsedErr = await extractEdgeFunctionError(
+          data,
+          error,
+          "Falha ao cancelar NFS-e.",
+        );
+        setOperationError({
+          action: "nfse-cancelar",
+          code: parsedErr.code,
+          message: parsedErr.message,
+        });
+        toast.error(`[${parsedErr.code}] ${parsedErr.message}`);
         return;
       }
+      setOperationError(null);
       toast.success("Evento de cancelamento (e101101) registrado em Homologação.");
       setCancelTarget(null);
       setCancelMotivo("");
-      await loadData();
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Erro ao cancelar NFS-e.");
+      const msg = err instanceof Error ? err.message : "Erro ao cancelar NFS-e.";
+      setOperationError({
+        action: "nfse-cancelar",
+        code: "NETWORK_ERROR",
+        message: msg,
+      });
+      toast.error(msg);
     } finally {
+      await loadData();
       setCancelling(false);
     }
   };
@@ -565,6 +655,34 @@ export default function AdminNfseNacionalPage() {
           AMBIENTE DE HOMOLOGAÇÃO · PRODUÇÃO RESTRITA (nfse.gov.br) — NOTAS SEM VALIDADE FISCAL
         </p>
       </div>
+
+      {/* Alerta visual destacado de erro operacional (emissão, consulta ou cancelamento) */}
+      {operationError && (
+        <div
+          role="alert"
+          data-testid="nfse-operation-error-banner"
+          className="rounded-2xl border border-red-500/50 bg-red-500/10 px-4 py-3.5 flex items-start justify-between gap-3"
+        >
+          <div className="flex items-start gap-2.5">
+            <XCircle className="w-5 h-5 text-red-400 shrink-0 mt-0.5" />
+            <div className="space-y-1 text-xs">
+              <div className="font-extrabold text-red-300">
+                Erro na operação <code>{operationError.action}</code> ·{" "}
+                <span className="font-mono">[{operationError.code}]</span>
+              </div>
+              <p className="text-red-200/90 leading-relaxed">{operationError.message}</p>
+            </div>
+          </div>
+          <button
+            type="button"
+            aria-label="Fechar alerta de erro"
+            onClick={() => setOperationError(null)}
+            className="p-1 rounded-lg bg-red-500/15 border border-red-500/30 text-red-300 hover:text-red-100 cursor-pointer shrink-0"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+      )}
 
       {/* Header */}
       <div className="flex flex-wrap items-center justify-between gap-4">

@@ -1,11 +1,13 @@
 import { serve } from "https://deno.land/std@0.208.0/http/server.ts";
 import {
   NfseHttpError,
+  SEFIN_PRODUCAO_RESTRITA_BASE,
   assertHomologacaoAmbiente,
   corsHeaders,
   getAdminSupabaseClient,
   jsonResponse,
   loadCertificateA1FromEnv,
+  mtlsRequest,
   requireSuperAdminOrServiceRole,
 } from "../_shared/nfseNacional.ts";
 
@@ -25,9 +27,12 @@ serve(async (req: Request): Promise<Response> => {
     const supabaseAdmin = getAdminSupabaseClient();
     await requireSuperAdminOrServiceRole(req, supabaseAdmin);
 
+    const body = await req.json().catch(() => ({}));
+    const probeMtls = Boolean(body && typeof body === "object" && body.probe_mtls);
+
     const { data: cfg } = await supabaseAdmin
       .from("nfse_config_fiscal")
-      .select("ambiente")
+      .select("ambiente, emitente_codigo_municipio_ibge")
       .eq("id", 1)
       .maybeSingle();
 
@@ -57,6 +62,39 @@ serve(async (req: Request): Promise<Response> => {
       })
       .eq("id", 1);
 
+    let mtlsProbe: Record<string, unknown> | undefined;
+    if (probeMtls) {
+      const ibge = String(cfg?.emitente_codigo_municipio_ibge || "3555406").replace(/\D/g, "") || "3555406";
+      const probeUrl = `${SEFIN_PRODUCAO_RESTRITA_BASE}/parametros_municipais/${ibge}/convenio`;
+      try {
+        const res = await mtlsRequest(
+          {
+            url: probeUrl,
+            method: "GET",
+            headers: { Accept: "application/json" },
+            timeoutMs: 15_000,
+          },
+          cert,
+        );
+        mtlsProbe = {
+          ok: true,
+          transport: res.transport,
+          sefin_status: res.status,
+          elapsed_ms: res.elapsedMs,
+          endpoint: probeUrl,
+          body_preview: res.bodyText.slice(0, 300),
+        };
+      } catch (probeErr) {
+        mtlsProbe = {
+          ok: false,
+          endpoint: probeUrl,
+          error: probeErr instanceof NfseHttpError ? probeErr.code : "mtls_probe_failed",
+          message: probeErr instanceof Error ? probeErr.message : "Falha na sondagem mTLS.",
+          details: probeErr instanceof NfseHttpError ? probeErr.details : undefined,
+        };
+      }
+    }
+
     return jsonResponse(req, 200, {
       success: true,
       configured: true,
@@ -68,6 +106,9 @@ serve(async (req: Request): Promise<Response> => {
       days_remaining: cert.daysRemaining,
       alert_level: cert.alertLevel,
       checked_at: checkedAt,
+      parse_ms: cert.parseMs,
+      from_cache: cert.fromCache,
+      ...(mtlsProbe ? { mtls_probe: mtlsProbe } : {}),
     });
   } catch (err) {
     if (err instanceof NfseHttpError) {
@@ -75,6 +116,7 @@ serve(async (req: Request): Promise<Response> => {
         success: false,
         error: err.code,
         message: err.message,
+        ...(err.details ? { details: err.details } : {}),
       });
     }
     console.error("[nfse-cert-health] unexpected error");

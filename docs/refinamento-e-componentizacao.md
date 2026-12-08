@@ -1631,3 +1631,21 @@ Na **Fase 3**, o motor financeiro e o webhook de liquidação consultarão `publ
 - **Painel Fiscal no Admin (`/admin/financeiro/nfse` — Exclusivo Super Admin):**
   - Nova página `src/pages/admin/AdminNfseNacionalPage.tsx` (Dark Gamer/Bet `#09090B` / `#121215` / `#00E676`), vinculada ao grupo Financeiro (`AdminLayout.tsx`, `AdminFinanceiroPage.tsx`, `App.tsx`, `accessControl.ts`) com faixa fixa de Homologação, Card Saúde do Certificado A1 (alertas 30/15/7 dias), Parâmetros Fiscais Dinâmicos, Emissão de Teste Controlada (bloqueando `Arte & Cultura` 0% e excluindo frete da base), Tabela Auditável com download assinado (60s) de XML/DANFSe e Modal de Cancelamento (mín. 15 caracteres, zero `window.confirm()`).
 - **Service Worker & Testes:** SW atualizado para `v42` (`ubt-v42-prod-20261208` / `/sw.js?v=20261208_v42`) e nova suíte `src/test/nfseHomologacaoInfrastructure.test.tsx`.
+
+
+
+
+---
+
+### v1.37.1 — Fix `HTTP 546 (WORKER_LIMIT)` em `nfse-emitir`, Criptografia Nativa, Persistência Imediata de Auditoria e Diagnóstico mTLS TLS 1.2 (`v1.37.1-fix-nfse-emitir-546-native-crypto-mtls-and-audit-resilience`)
+- **Trava Estrita de Ambiente:** aplicado **EXCLUSIVAMENTE em Homologação (`main` / `xqujubbqcfqxkfczbidq`)**; `prod` e `bfqidoduceusbqlnrsol` permanecem **100% intocados**.
+- **Causa Raiz do `HTTP 546 (WORKER_LIMIT)` Diagnósticada ao Vivo:**
+  - `node-forge` em JS puro gastava ~1.588 ms de CPU só no PBKDF2 do `.pfx` somado à assinatura RSA-2048 em JS puro (`privateKeyObj.sign`), estourando o limite de CPU de 2s do Supabase Edge Runtime antes do `INSERT` em `nfse_emissoes`;
+  - Além disso, o transporte `Deno.createHttpClient` padrão negociava HTTP/2 (rejeitado pela SEFIN com `endpoint requires HTTP/1.1`), `node:https` no edge-runtime derrubava o isolate com `503` e o servidor governamental **Microsoft-IIS/10.0** (`sefin.producaorestrita.nfse.gov.br`) exige **renegociação TLS 1.2 (`HelloRequest`, RFC 5746)** após o request HTTP/1.1 para solicitar o Certificado A1 — recurso não suportado pelo motor `rustls` do Deno (`os error 104`).
+- **Correções no Motor Fiscal (`supabase/functions/_shared/nfseNacional.ts`, `nfse-cert-health`, `nfse-emitir`, `nfse-consultar`, `nfse-cancelar`):**
+  - Bridge PBKDF2 nativo (`node:crypto.pbkdf2Sync`) + cache em memória por isolate: abertura do `.pfx` caiu de **1.588 ms → 33 ms** (cold) e **0 ms** (warm);
+  - Assinatura XML-DSig e Digest migrados 100% para `node:crypto` nativo (`createHash`/`createSign`, `< 1 ms`) e GZip para `node:zlib.gzipSync` nativo;
+  - Persistência imediata em `nfse_emissoes` (`status = 'processing'`) logo após `nfse_next_dps_number()`, garantindo que qualquer falha subsequente atualize a linha para `status = 'error'` com `erro_codigo`, `erro_mensagem` e `resposta_bruta` (zero `nDPS` órfão);
+  - Transporte mTLS via `Deno.createHttpClient({ cert, key, http2: false })` com timeout de 15s (`AbortController`), removendo `node:https` (evita crash `503`) e devolvendo erro estruturado `502 / mtls_tls12_renegotiation_unsupported` (zero `546` / `503`) quando o `rustls` recebe reset de renegociação TLS 1.2 do IIS.
+- **UI Admin (`AdminNfseNacionalPage.tsx`):** adicionado banner visual destacado `nfse-operation-error-banner` com código/mensagem reais para qualquer erro de `nfse-emitir`, `nfse-consultar` ou `nfse-cancelar` + recarga automática garantida da tabela `Notas Emitidas — Auditoria`.
+- **Service Worker & Testes:** SW atualizado para `v43` (`ubt-v43-prod-20261208` / `/sw.js?v=20261208_v43`) e suíte `src/test/nfseHomologacaoInfrastructure.test.tsx` expandida.

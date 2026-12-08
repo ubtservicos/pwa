@@ -4,7 +4,6 @@ import {
   SEFIN_PRODUCAO_RESTRITA_BASE,
   assertHomologacaoAmbiente,
   corsHeaders,
-  createMtlsHttpClient,
   extractNumeroNfseFromXml,
   extractSefinError,
   fetchDanfsePdfMtls,
@@ -12,6 +11,7 @@ import {
   gunzipBase64ToString,
   jsonResponse,
   loadCertificateA1FromEnv,
+  mtlsRequest,
   onlyDigits,
   requireSuperAdminOrServiceRole,
   uploadNfseDocToStorage,
@@ -28,8 +28,6 @@ serve(async (req: Request): Promise<Response> => {
       message: "Use POST para consultar NFS-e.",
     });
   }
-
-  let httpClient: Deno.HttpClient | null = null;
 
   try {
     const supabaseAdmin = getAdminSupabaseClient();
@@ -90,21 +88,21 @@ serve(async (req: Request): Promise<Response> => {
       });
     }
 
-    httpClient = createMtlsHttpClient(cert.certPem, cert.keyPem);
+    const sefinRes = await mtlsRequest(
+      {
+        url: `${SEFIN_PRODUCAO_RESTRITA_BASE}/nfse/${chaveAcesso}`,
+        method: "GET",
+        headers: { Accept: "application/json" },
+        timeoutMs: 15_000,
+      },
+      cert,
+    );
 
-    const sefinRes = await fetch(`${SEFIN_PRODUCAO_RESTRITA_BASE}/nfse/${chaveAcesso}`, {
-      method: "GET",
-      headers: { Accept: "application/json" },
-      // @ts-ignore Deno mTLS client
-      client: httpClient,
-    });
-
-    const rawText = await sefinRes.text();
     let parsedJson: Record<string, unknown> | null = null;
     try {
-      parsedJson = JSON.parse(rawText);
+      parsedJson = JSON.parse(sefinRes.bodyText);
     } catch {
-      parsedJson = { raw_body: rawText.slice(0, 4000) };
+      parsedJson = { raw_body: sefinRes.bodyText.slice(0, 4000) };
     }
 
     if (!sefinRes.ok) {
@@ -114,6 +112,8 @@ serve(async (req: Request): Promise<Response> => {
         error: sefinErr.code,
         message: sefinErr.message,
         sefin_status: sefinRes.status,
+        transport: sefinRes.transport,
+        elapsed_ms: sefinRes.elapsedMs,
       });
     }
 
@@ -123,7 +123,7 @@ serve(async (req: Request): Promise<Response> => {
 
     if (!xmlNfsePath && typeof parsedJson?.nfseXmlGZipB64 === "string" && parsedJson.nfseXmlGZipB64) {
       try {
-        const nfseXml = await gunzipBase64ToString(parsedJson.nfseXmlGZipB64);
+        const nfseXml = gunzipBase64ToString(parsedJson.nfseXmlGZipB64);
         numeroNfse = numeroNfse || extractNumeroNfseFromXml(nfseXml);
         xmlNfsePath = await uploadNfseDocToStorage(
           supabaseAdmin,
@@ -138,7 +138,7 @@ serve(async (req: Request): Promise<Response> => {
 
     let danfsePdfPath = (emissaoRow?.danfse_pdf_path as string | null) ?? null;
     if (!danfsePdfPath) {
-      const pdfBytes = await fetchDanfsePdfMtls(chaveAcesso, httpClient);
+      const pdfBytes = await fetchDanfsePdfMtls(chaveAcesso, cert);
       if (pdfBytes) {
         danfsePdfPath = await uploadNfseDocToStorage(
           supabaseAdmin,
@@ -169,6 +169,8 @@ serve(async (req: Request): Promise<Response> => {
       success: true,
       emissao: updatedRow,
       sefin_status: sefinRes.status,
+      transport: sefinRes.transport,
+      elapsed_ms: sefinRes.elapsedMs,
       danfse_synced: Boolean(danfsePdfPath),
     });
   } catch (err) {
@@ -177,21 +179,15 @@ serve(async (req: Request): Promise<Response> => {
         success: false,
         error: err.code,
         message: err.message,
+        ...(err.details ? { details: err.details } : {}),
       });
     }
+    const safeMsg = err instanceof Error ? err.message.slice(0, 300) : "Erro interno.";
     console.error("[nfse-consultar] unexpected error");
     return jsonResponse(req, 500, {
       success: false,
       error: "internal_error",
-      message: "Erro interno ao consultar NFS-e na SEFIN.",
+      message: `Erro interno ao consultar NFS-e na SEFIN: ${safeMsg}`,
     });
-  } finally {
-    if (httpClient) {
-      try {
-        httpClient.close();
-      } catch {
-        // ignore
-      }
-    }
   }
 });

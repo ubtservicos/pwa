@@ -5,12 +5,12 @@ import {
   assertHomologacaoAmbiente,
   buildCancelEventXmlForSigning,
   corsHeaders,
-  createMtlsHttpClient,
   extractSefinError,
   getAdminSupabaseClient,
   gzipStringToBase64,
   jsonResponse,
   loadCertificateA1FromEnv,
+  mtlsRequest,
   onlyDigits,
   requireSuperAdminOrServiceRole,
   signCancelEventXml,
@@ -28,8 +28,6 @@ serve(async (req: Request): Promise<Response> => {
       message: "Use POST para cancelar NFS-e.",
     });
   }
-
-  let httpClient: Deno.HttpClient | null = null;
 
   try {
     const supabaseAdmin = getAdminSupabaseClient();
@@ -114,7 +112,7 @@ serve(async (req: Request): Promise<Response> => {
     });
 
     const signedEventXml = signCancelEventXml(evtBuild, cert);
-    const pedidoRegistroEventoXmlGZipB64 = await gzipStringToBase64(signedEventXml);
+    const pedidoRegistroEventoXmlGZipB64 = gzipStringToBase64(signedEventXml);
 
     await uploadNfseDocToStorage(
       supabaseAdmin,
@@ -123,28 +121,25 @@ serve(async (req: Request): Promise<Response> => {
       "application/xml",
     );
 
-    httpClient = createMtlsHttpClient(cert.certPem, cert.keyPem);
-
-    const sefinRes = await fetch(
-      `${SEFIN_PRODUCAO_RESTRITA_BASE}/nfse/${chaveAcesso}/eventos`,
+    const sefinRes = await mtlsRequest(
       {
+        url: `${SEFIN_PRODUCAO_RESTRITA_BASE}/nfse/${chaveAcesso}/eventos`,
         method: "POST",
         headers: {
           "Content-Type": "application/json",
           Accept: "application/json",
         },
         body: JSON.stringify({ pedidoRegistroEventoXmlGZipB64 }),
-        // @ts-ignore Deno mTLS client
-        client: httpClient,
+        timeoutMs: 15_000,
       },
+      cert,
     );
 
-    const rawText = await sefinRes.text();
     let parsedJson: Record<string, unknown> | null = null;
     try {
-      parsedJson = JSON.parse(rawText);
+      parsedJson = JSON.parse(sefinRes.bodyText);
     } catch {
-      parsedJson = { raw_body: rawText.slice(0, 4000) };
+      parsedJson = { raw_body: sefinRes.bodyText.slice(0, 4000) };
     }
 
     if (!sefinRes.ok) {
@@ -185,21 +180,15 @@ serve(async (req: Request): Promise<Response> => {
         success: false,
         error: err.code,
         message: err.message,
+        ...(err.details ? { details: err.details } : {}),
       });
     }
+    const safeMsg = err instanceof Error ? err.message.slice(0, 300) : "Erro interno.";
     console.error("[nfse-cancelar] unexpected error");
     return jsonResponse(req, 500, {
       success: false,
       error: "internal_error",
-      message: "Erro interno ao registrar evento de cancelamento (e101101).",
+      message: `Erro interno ao registrar evento de cancelamento (e101101): ${safeMsg}`,
     });
-  } finally {
-    if (httpClient) {
-      try {
-        httpClient.close();
-      } catch {
-        // ignore
-      }
-    }
   }
 });

@@ -3,10 +3,10 @@ import {
   NfseHttpError,
   SEFIN_PRODUCAO_RESTRITA_BASE,
   assertHomologacaoAmbiente,
+  buildDpsId,
   buildDpsXmlForSigning,
   calculateNfseBase,
   corsHeaders,
-  createMtlsHttpClient,
   extractNumeroNfseFromXml,
   extractSefinError,
   fetchDanfsePdfMtls,
@@ -15,6 +15,7 @@ import {
   gzipStringToBase64,
   jsonResponse,
   loadCertificateA1FromEnv,
+  mtlsRequest,
   onlyDigits,
   requireSuperAdminOrServiceRole,
   signDpsXml,
@@ -34,8 +35,6 @@ serve(async (req: Request): Promise<Response> => {
       message: "Use POST para emitir NFS-e.",
     });
   }
-
-  let httpClient: Deno.HttpClient | null = null;
 
   try {
     const supabaseAdmin = getAdminSupabaseClient();
@@ -94,7 +93,7 @@ serve(async (req: Request): Promise<Response> => {
       throw new NfseHttpError(400, "invalid_tomador_nome", "Nome/Razão Social do tomador obrigatório.");
     }
 
-    // 1) Idempotência: nunca duplicar nota já autorizada
+    // 1) Idempotência: nunca duplicar nota já autorizada; tentativas em error/rejected permitem novo disparo
     const { data: existingRow } = await supabaseAdmin
       .from("nfse_emissoes")
       .select("*")
@@ -140,7 +139,7 @@ serve(async (req: Request): Promise<Response> => {
       });
     }
 
-    // 3) Carregar Certificado A1 exclusivamente via Secrets em memória
+    // 3) Carregar Certificado A1 em memória (bridge PBKDF2 nativo + cache por isolate)
     const cert = loadCertificateA1FromEnv();
     if (!cert.configured) {
       return jsonResponse(req, 412, {
@@ -161,7 +160,8 @@ serve(async (req: Request): Promise<Response> => {
       );
     }
 
-    // 4) Reservar número atômico de DPS
+    // 4) Reservar número atômico de DPS e PERSISTIR IMEDIATAMENTE em nfse_emissoes (status='processing')
+    //    ANTES de assinatura, upload ou chamada mTLS (garante 100% de rastreabilidade mesmo em falha)
     const { data: seqData, error: seqErr } = await supabaseAdmin.rpc("nfse_next_dps_number");
     if (seqErr || !seqData) {
       throw new NfseHttpError(
@@ -173,6 +173,12 @@ serve(async (req: Request): Promise<Response> => {
 
     const serieDps = String(seqData.serie_dps || cfg.serie_dps || "900");
     const numeroDps = Number(seqData.numero_dps);
+    const dpsId = buildDpsId({
+      codigoMunicipioIbge: cfg.emitente_codigo_municipio_ibge,
+      cnpjEmitente: cfg.emitente_cnpj,
+      serieDps,
+      numeroDps,
+    });
 
     const refSuffix = [
       `Categoria: ${baseCalc.categoriaNormalizada}`,
@@ -183,38 +189,7 @@ serve(async (req: Request): Promise<Response> => {
       .join(" | ");
     const descricaoServico = `${cfg.descricao_padrao} ${refSuffix}`.trim();
 
-    // 5) Montar e assinar DPS (XML-DSig Enveloped + C14N)
-    const dpsBuild = buildDpsXmlForSigning({
-      ambiente: cfg.ambiente,
-      emitenteCnpj: cfg.emitente_cnpj,
-      emitenteInscricaoMunicipal: cfg.emitente_inscricao_municipal,
-      codigoMunicipioIbge: cfg.emitente_codigo_municipio_ibge,
-      serieDps,
-      numeroDps,
-      tomadorTipo: tomadorTipo as "cpf" | "cnpj",
-      tomadorDocumento,
-      tomadorNome,
-      tomadorEmail,
-      codigoTributacaoNacional: cfg.codigo_tributacao_nacional,
-      codigoNbs: cfg.codigo_nbs,
-      descricaoServico,
-      valorServicoNfse: baseCalc.valorServicoNfse,
-      aliquotaSimplesNacional: Number(cfg.aliquota_simples_nacional ?? 15.5),
-    });
-
-    const signedDpsXml = signDpsXml(dpsBuild, cert);
-    const dpsXmlGZipB64 = await gzipStringToBase64(signedDpsXml);
-
-    const safePrefix = `homologacao/${dpsBuild.dpsId}`;
-    const xmlDpsPath = await uploadNfseDocToStorage(
-      supabaseAdmin,
-      `${safePrefix}/dps.xml`,
-      signedDpsXml,
-      "application/xml",
-    );
-
-    // 6) Gravar registro em processing (ou atualizar tentativa anterior não-autorizada)
-    const basePayload = {
+    const initialPayload = {
       idempotency_key: idempotencyKey,
       ambiente: "homologacao",
       origem_tipo: origemTipo,
@@ -222,7 +197,7 @@ serve(async (req: Request): Promise<Response> => {
       categoria: baseCalc.categoriaNormalizada,
       numero_dps: numeroDps,
       serie_dps: serieDps,
-      dps_id: dpsBuild.dpsId,
+      dps_id: dpsId,
       tomador_tipo: tomadorTipo,
       tomador_documento: tomadorDocumento,
       tomador_nome: tomadorNome,
@@ -235,22 +210,23 @@ serve(async (req: Request): Promise<Response> => {
       codigo_nbs: cfg.codigo_nbs,
       descricao_servico: descricaoServico,
       status: "processing",
-      xml_dps_path: xmlDpsPath,
+      xml_dps_path: null,
       erro_codigo: null,
       erro_mensagem: null,
+      resposta_bruta: null,
       created_by: caller.userId,
     };
 
     const { data: savedRow, error: saveErr } = existingRow
       ? await supabaseAdmin
           .from("nfse_emissoes")
-          .update(basePayload)
+          .update(initialPayload)
           .eq("id", existingRow.id)
           .select("*")
           .single()
       : await supabaseAdmin
           .from("nfse_emissoes")
-          .insert(basePayload)
+          .insert(initialPayload)
           .select("*")
           .single();
 
@@ -262,136 +238,196 @@ serve(async (req: Request): Promise<Response> => {
       );
     }
 
-    // 7) Transmissão mTLS para SEFIN Produção Restrita (tpAmb = 2)
-    httpClient = createMtlsHttpClient(cert.certPem, cert.keyPem);
-
-    let sefinRes: Response;
-    let rawResponseText = "";
-    let parsedJson: Record<string, unknown> | null = null;
-
+    // 5) Daqui em diante, QUALQUER falha atualiza savedRow para status='error' com diagnóstico exato
     try {
-      sefinRes = await fetch(`${SEFIN_PRODUCAO_RESTRITA_BASE}/nfse`, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Accept: "application/json",
-        },
-        body: JSON.stringify({ dpsXmlGZipB64 }),
-        // @ts-ignore Deno mTLS client
-        client: httpClient,
+      const dpsBuild = buildDpsXmlForSigning({
+        ambiente: cfg.ambiente,
+        emitenteCnpj: cfg.emitente_cnpj,
+        emitenteInscricaoMunicipal: cfg.emitente_inscricao_municipal,
+        codigoMunicipioIbge: cfg.emitente_codigo_municipio_ibge,
+        serieDps,
+        numeroDps,
+        tomadorTipo: tomadorTipo as "cpf" | "cnpj",
+        tomadorDocumento,
+        tomadorNome,
+        tomadorEmail,
+        codigoTributacaoNacional: cfg.codigo_tributacao_nacional,
+        codigoNbs: cfg.codigo_nbs,
+        descricaoServico,
+        valorServicoNfse: baseCalc.valorServicoNfse,
+        aliquotaSimplesNacional: Number(cfg.aliquota_simples_nacional ?? 15.5),
       });
-      rawResponseText = await sefinRes.text();
-      try {
-        parsedJson = JSON.parse(rawResponseText);
-      } catch {
-        parsedJson = { raw_body: rawResponseText.slice(0, 4000) };
+
+      // Assinatura XML-DSig nativa (< 1ms) + GZip nativo (< 1ms)
+      const signedDpsXml = signDpsXml(dpsBuild, cert);
+      const dpsXmlGZipB64 = gzipStringToBase64(signedDpsXml);
+
+      const safePrefix = `homologacao/${dpsBuild.dpsId}`;
+      const xmlDpsPath = await uploadNfseDocToStorage(
+        supabaseAdmin,
+        `${safePrefix}/dps.xml`,
+        signedDpsXml,
+        "application/xml",
+      );
+
+      if (xmlDpsPath) {
+        await supabaseAdmin
+          .from("nfse_emissoes")
+          .update({ xml_dps_path: xmlDpsPath })
+          .eq("id", savedRow.id);
       }
-    } catch (netErr) {
-      const errMsg = netErr instanceof Error ? netErr.message : "Erro de rede/mTLS com SEFIN.";
+
+      // Transmissão mTLS resiliente com timeout explícito (15s)
+      const sefinRes = await mtlsRequest(
+        {
+          url: `${SEFIN_PRODUCAO_RESTRITA_BASE}/nfse`,
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Accept: "application/json",
+          },
+          body: JSON.stringify({ dpsXmlGZipB64 }),
+          timeoutMs: 15_000,
+        },
+        cert,
+      );
+
+      let parsedJson: Record<string, unknown> | null = null;
+      try {
+        parsedJson = JSON.parse(sefinRes.bodyText);
+      } catch {
+        parsedJson = { raw_body: sefinRes.bodyText.slice(0, 4000) };
+      }
+
+      if (!sefinRes.ok) {
+        const sefinErr = extractSefinError(parsedJson, sefinRes.status);
+        const nextStatus =
+          sefinRes.status >= 400 && sefinRes.status < 500 ? "rejected" : "error";
+        const { data: rejectedRow } = await supabaseAdmin
+          .from("nfse_emissoes")
+          .update({
+            status: nextStatus,
+            xml_dps_path: xmlDpsPath,
+            erro_codigo: sefinErr.code,
+            erro_mensagem: sefinErr.message.slice(0, 1500),
+            resposta_bruta: {
+              ...(parsedJson || {}),
+              _meta: { transport: sefinRes.transport, elapsed_ms: sefinRes.elapsedMs, http_status: sefinRes.status },
+            },
+          })
+          .eq("id", savedRow.id)
+          .select("*")
+          .single();
+
+        return jsonResponse(
+          req,
+          sefinRes.status >= 400 && sefinRes.status < 500 ? 422 : 502,
+          {
+            success: false,
+            error: sefinErr.code,
+            message: sefinErr.message,
+            emissao: rejectedRow || savedRow,
+          },
+        );
+      }
+
+      // Sucesso: extrair chaveAcesso, XML da NFS-e e baixar DANFSe PDF automaticamente na ADN
+      const chaveAcesso =
+        String(parsedJson?.chaveAcesso || parsedJson?.chNFSe || "").trim() || null;
+      const protocolo = String(
+        parsedJson?.idDps || parsedJson?.protocolo || dpsBuild.dpsId,
+      ).trim();
+
+      let xmlNfsePath: string | null = null;
+      let numeroNfse: string | null = parsedJson?.nNFSe ? String(parsedJson.nNFSe) : null;
+
+      if (typeof parsedJson?.nfseXmlGZipB64 === "string" && parsedJson.nfseXmlGZipB64) {
+        try {
+          const nfseXml = gunzipBase64ToString(parsedJson.nfseXmlGZipB64);
+          numeroNfse = numeroNfse || extractNumeroNfseFromXml(nfseXml);
+          xmlNfsePath = await uploadNfseDocToStorage(
+            supabaseAdmin,
+            `${safePrefix}/nfse.xml`,
+            nfseXml,
+            "application/xml",
+          );
+        } catch (e) {
+          console.error("[nfse-emitir] falha ao descompactar nfseXmlGZipB64:", e);
+        }
+      }
+
+      let danfsePdfPath: string | null = null;
+      if (chaveAcesso) {
+        const pdfBytes = await fetchDanfsePdfMtls(chaveAcesso, cert);
+        if (pdfBytes) {
+          danfsePdfPath = await uploadNfseDocToStorage(
+            supabaseAdmin,
+            `${safePrefix}/danfse.pdf`,
+            pdfBytes,
+            "application/pdf",
+          );
+        }
+      }
+
+      const { data: authorizedRow } = await supabaseAdmin
+        .from("nfse_emissoes")
+        .update({
+          status: "authorized",
+          chave_acesso: chaveAcesso,
+          numero_nfse: numeroNfse,
+          protocolo,
+          xml_dps_path: xmlDpsPath,
+          xml_nfse_path: xmlNfsePath,
+          danfse_pdf_path: danfsePdfPath,
+          erro_codigo: null,
+          erro_mensagem: null,
+          resposta_bruta: {
+            ...(parsedJson || {}),
+            _meta: { transport: sefinRes.transport, elapsed_ms: sefinRes.elapsedMs, cert_parse_ms: cert.parseMs },
+          },
+        })
+        .eq("id", savedRow.id)
+        .select("*")
+        .single();
+
+      return jsonResponse(req, 200, {
+        success: true,
+        idempotent: false,
+        emissao: authorizedRow || savedRow,
+      });
+    } catch (stageErr) {
+      const errCode =
+        stageErr instanceof NfseHttpError ? stageErr.code : "nfse_pipeline_error";
+      const errMsg =
+        stageErr instanceof Error
+          ? stageErr.message.slice(0, 1500)
+          : "Erro inesperado durante assinatura/transmissão da DPS.";
+      const errStatus = stageErr instanceof NfseHttpError ? stageErr.status : 502;
+      const errDetails = stageErr instanceof NfseHttpError ? stageErr.details : undefined;
+
       const { data: failedRow } = await supabaseAdmin
         .from("nfse_emissoes")
         .update({
           status: "error",
-          erro_codigo: "MTLS_NETWORK_ERROR",
-          erro_mensagem: errMsg.slice(0, 1000),
-          resposta_bruta: { network_error: errMsg.slice(0, 1000) },
+          erro_codigo: errCode,
+          erro_mensagem: errMsg,
+          resposta_bruta: {
+            stage_error: errCode,
+            message: errMsg,
+            ...(errDetails ? { details: errDetails } : {}),
+          },
         })
         .eq("id", savedRow.id)
         .select("*")
         .single();
 
-      return jsonResponse(req, 502, {
+      return jsonResponse(req, errStatus, {
         success: false,
-        error: "sefin_network_error",
+        error: errCode,
         message: errMsg,
         emissao: failedRow || savedRow,
       });
     }
-
-    if (!sefinRes.ok) {
-      const sefinErr = extractSefinError(parsedJson, sefinRes.status);
-      const nextStatus = sefinRes.status >= 400 && sefinRes.status < 500 ? "rejected" : "error";
-      const { data: rejectedRow } = await supabaseAdmin
-        .from("nfse_emissoes")
-        .update({
-          status: nextStatus,
-          erro_codigo: sefinErr.code,
-          erro_mensagem: sefinErr.message.slice(0, 1500),
-          resposta_bruta: parsedJson,
-        })
-        .eq("id", savedRow.id)
-        .select("*")
-        .single();
-
-      return jsonResponse(req, sefinRes.status >= 400 && sefinRes.status < 500 ? 422 : 502, {
-        success: false,
-        error: sefinErr.code,
-        message: sefinErr.message,
-        emissao: rejectedRow || savedRow,
-      });
-    }
-
-    // 8) Sucesso: extrair chaveAcesso, XML da NFS-e e baixar DANFSe PDF automaticamente na ADN
-    const chaveAcesso = String(
-      parsedJson?.chaveAcesso || parsedJson?.chNFSe || "",
-    ).trim() || null;
-    const protocolo = String(
-      parsedJson?.idDps || parsedJson?.protocolo || dpsBuild.dpsId,
-    ).trim();
-
-    let xmlNfsePath: string | null = null;
-    let numeroNfse: string | null = parsedJson?.nNFSe ? String(parsedJson.nNFSe) : null;
-
-    if (typeof parsedJson?.nfseXmlGZipB64 === "string" && parsedJson.nfseXmlGZipB64) {
-      try {
-        const nfseXml = await gunzipBase64ToString(parsedJson.nfseXmlGZipB64);
-        numeroNfse = numeroNfse || extractNumeroNfseFromXml(nfseXml);
-        xmlNfsePath = await uploadNfseDocToStorage(
-          supabaseAdmin,
-          `${safePrefix}/nfse.xml`,
-          nfseXml,
-          "application/xml",
-        );
-      } catch (e) {
-        console.error("[nfse-emitir] falha ao descompactar nfseXmlGZipB64:", e);
-      }
-    }
-
-    let danfsePdfPath: string | null = null;
-    if (chaveAcesso) {
-      const pdfBytes = await fetchDanfsePdfMtls(chaveAcesso, httpClient);
-      if (pdfBytes) {
-        danfsePdfPath = await uploadNfseDocToStorage(
-          supabaseAdmin,
-          `${safePrefix}/danfse.pdf`,
-          pdfBytes,
-          "application/pdf",
-        );
-      }
-    }
-
-    const { data: authorizedRow } = await supabaseAdmin
-      .from("nfse_emissoes")
-      .update({
-        status: "authorized",
-        chave_acesso: chaveAcesso,
-        numero_nfse: numeroNfse,
-        protocolo,
-        xml_nfse_path: xmlNfsePath,
-        danfse_pdf_path: danfsePdfPath,
-        erro_codigo: null,
-        erro_mensagem: null,
-        resposta_bruta: parsedJson,
-      })
-      .eq("id", savedRow.id)
-      .select("*")
-      .single();
-
-    return jsonResponse(req, 200, {
-      success: true,
-      idempotent: false,
-      emissao: authorizedRow || savedRow,
-    });
   } catch (err) {
     if (err instanceof NfseHttpError) {
       return jsonResponse(req, err.status, {
@@ -406,13 +442,5 @@ serve(async (req: Request): Promise<Response> => {
       error: "internal_error",
       message: "Erro interno ao emitir NFS-e em Produção Restrita.",
     });
-  } finally {
-    if (httpClient) {
-      try {
-        httpClient.close();
-      } catch {
-        // ignore
-      }
-    }
   }
 });
