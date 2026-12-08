@@ -16,8 +16,11 @@ import {
 } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
+import { useAccessContext } from "@/hooks/useAccessContext";
+import { isEntregadorOnlyAccount } from "@/lib/accessControl";
 import { formatBrl } from "@/lib/adegasCatalog";
 import { resolveOperationalProviderScope } from "@/lib/establishmentProviderScope";
+import { EntregadorMultiStorePanel } from "@/components/entregador/EntregadorMultiStorePanel";
 
 interface AdegaProfileState {
   nome_fantasia: string;
@@ -48,7 +51,32 @@ interface AdegaOrderRow {
   created_at: string;
 }
 
-export default function PrestadorAdegaOnlinePage() {
+export interface PrestadorAdegaOnlinePageProps {
+  forceEntregadorMode?: boolean;
+}
+
+export default function PrestadorAdegaOnlinePage({
+  forceEntregadorMode,
+}: PrestadorAdegaOnlinePageProps = {}) {
+  const { context: accessCtx } = useAccessContext();
+  const isPfEntregador =
+    Boolean(forceEntregadorMode) ||
+    isEntregadorOnlyAccount(accessCtx) ||
+    Boolean(
+      accessCtx?.user_id &&
+        !accessCtx.is_cnpj &&
+        accessCtx.global_role === "usuario" &&
+        !(accessCtx.establishment_memberships || []).some((m) => m.role !== "prestador"),
+    );
+
+  if (isPfEntregador) {
+    return <EntregadorMultiStorePanel categoria="adegas" />;
+  }
+
+  return <PrestadorAdegaStoreOnlineInner />;
+}
+
+function PrestadorAdegaStoreOnlineInner() {
   const navigate = useNavigate();
   const user = useCurrentUser();
 

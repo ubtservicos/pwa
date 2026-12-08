@@ -12,6 +12,7 @@ import {
 import {
   PRE_LAUNCH_MODE,
   getActiveEstablishmentMembership,
+  isEntregadorOnlyAccount,
   type AccessContextData,
 } from "@/lib/accessControl";
 
@@ -61,18 +62,21 @@ const GlobalBottomNav = ({ accessContextOverride }: GlobalBottomNavProps = {}) =
     return null;
   }
 
-  const hasEstabMembership = Boolean(
-    estabIdFromPath && getActiveEstablishmentMembership(accessCtx, estabIdFromPath),
+  const estabMembership = estabIdFromPath
+    ? getActiveEstablishmentMembership(accessCtx, estabIdFromPath)
+    : null;
+  const hasEstabStaffMembership = Boolean(
+    estabMembership && estabMembership.role !== "prestador",
   );
   const isSuperAdminOrAdmin =
     accessCtx?.global_role === "super_admin" || accessCtx?.global_role === "admin";
 
-  // Contexto dedicado de Estabelecimento (CNPJ / equipe PJ) -> BottomNav exclusiva com Home / Gerenciar / Cardápio / Admin
-  // Totalmente independente da trava PRE_LAUNCH_MODE do App PF (aplica-se a qualquer membro ativo do estabelecimento ou Super Admin).
+  // Contexto dedicado de Estabelecimento (CNPJ / equipe interna PJ: gestao/gerencia/colaborador)
+  // Entregador (role='prestador') nunca vê a BottomNav de loja com Cardápio/Admin.
   if (estabIdFromPath) {
     if (!isAuthenticated) return null;
     const allowedForEstab =
-      hasEstabMembership ||
+      hasEstabStaffMembership ||
       isSuperAdminOrAdmin ||
       canBypassPreLaunchAppLock({
         email: accessCtx?.email || user?.email,
@@ -87,13 +91,15 @@ const GlobalBottomNav = ({ accessContextOverride }: GlobalBottomNavProps = {}) =
     );
   }
 
-  // Durante PRE_LAUNCH_MODE = true, renderiza EXCLUSIVAMENTE para autenticado na allowlist ou Super Admin
+  // Durante PRE_LAUNCH_MODE = true, renderiza para allowlist/Super Admin OU Entregador aprovado
   if (PRE_LAUNCH_MODE) {
     if (!isAuthenticated) return null;
-    const allowed = canBypassPreLaunchAppLock({
-      email: accessCtx?.email || user?.email,
-      isSuperAdmin: accessCtx?.global_role === "super_admin",
-    });
+    const allowed =
+      isEntregadorOnlyAccount(accessCtx) ||
+      canBypassPreLaunchAppLock({
+        email: accessCtx?.email || user?.email,
+        isSuperAdmin: accessCtx?.global_role === "super_admin",
+      });
     if (!allowed) return null;
   }
 

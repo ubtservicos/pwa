@@ -17,8 +17,11 @@ import {
 } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
+import { useAccessContext } from "@/hooks/useAccessContext";
+import { isEntregadorOnlyAccount } from "@/lib/accessControl";
 import { PIZZA_TAMANHOS, formatBrl, type PizzaTamanhoKey } from "@/lib/pizzasCatalog";
 import { resolveOperationalProviderScope } from "@/lib/establishmentProviderScope";
+import { EntregadorMultiStorePanel } from "@/components/entregador/EntregadorMultiStorePanel";
 
 interface PizzaProfileState {
   nome_fantasia: string;
@@ -65,7 +68,32 @@ interface PizzaOrderRow {
   pizza_pedido_itens?: PizzaOrderItemRow[];
 }
 
-export default function PrestadorPizzaOnlinePage() {
+export interface PrestadorPizzaOnlinePageProps {
+  forceEntregadorMode?: boolean;
+}
+
+export default function PrestadorPizzaOnlinePage({
+  forceEntregadorMode,
+}: PrestadorPizzaOnlinePageProps = {}) {
+  const { context: accessCtx } = useAccessContext();
+  const isPfEntregador =
+    Boolean(forceEntregadorMode) ||
+    isEntregadorOnlyAccount(accessCtx) ||
+    Boolean(
+      accessCtx?.user_id &&
+        !accessCtx.is_cnpj &&
+        accessCtx.global_role === "usuario" &&
+        !(accessCtx.establishment_memberships || []).some((m) => m.role !== "prestador"),
+    );
+
+  if (isPfEntregador) {
+    return <EntregadorMultiStorePanel categoria="pizzas" />;
+  }
+
+  return <PrestadorPizzaStoreOnlineInner />;
+}
+
+function PrestadorPizzaStoreOnlineInner() {
   const navigate = useNavigate();
   const user = useCurrentUser();
 

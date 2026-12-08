@@ -1587,3 +1587,25 @@ Na **Fase 3**, o motor financeiro e o webhook de liquidação consultarão `publ
   - Troca global dos rótulos de navegação/abas/seções `"Colaboradores"` → **`Equipe`** (mantendo todas as URLs `/colaboradores` e preservando integralmente o cargo **`Colaborador`**);
   - Helper centralizado `getEstablishmentRoleLabel(role, categoria)` exibindo **`Entregador`** para `role = 'prestador'` em Pizzas e Adegas.
 - **Service Worker & Testes:** SW atualizado para `v40` (`ubt-v40-prod-20261208` / `/sw.js?v=20261208_v40`) e nova suíte `src/test/estabHomeMenuSizesManageAndEquipeLabels.test.tsx`.
+
+
+
+
+---
+
+### v1.36.5 — Fix 403 no Gerenciar PJ, Switches de Modalidade para Colaborador e Fluxo Multi-Loja + Despacho do Entregador (`v1.36.5-fix-gerenciar-403-colaborador-toggles-and-multi-store-entregador-dispatch`)
+- **Banco de Dados (`20261208020000_fix_estab_kyc_trigger_colaborador_and_entregador_dispatch.sql` — HML & PROD):**
+  - **Fix `403 / kyc_self_approval_forbidden`:** `public.trg_fn_guard_new_vertical_provider_kyc()` agora permite o auto-provisionamento operacional interno de estabelecimentos já `active` via contexto transacional local `current_setting('ubt.allow_estab_operational_provision', true) = '1'` definido exclusivamente dentro de `ensure_establishment_operational_profile` e `establishment_update_operational_config`, preservando 100% da trava antifraude para PF direta;
+  - **Permissão Granular de `Colaborador`:** `establishment_update_operational_config` libera apenas `faz_entrega` e `faz_retirada` para `colaborador`, bloqueando qualquer tentativa de alterar `taxa_entrega`, `aceita_meio_a_meio`, `tamanhos_ativos` ou `tempo_preparo_min` com `42501` (e bloqueando `prestador` por completo);
+  - **Vínculo Multi-Loja & Turno Exclusivo:** criada tabela `public.estabelecimento_entregador_vinculos` (RLS ativado) + 5 RPCs `SECURITY DEFINER` (`entregador_list_available_establishments`, `entregador_request_establishment_link`, `establishment_list_entregador_vinculos`, `establishment_review_entregador_link`, `entregador_set_active_shift`);
+  - **Despacho Bilateral por Pedido:** adicionadas 5 colunas em `pizza_pedidos` e `adega_pedidos` (`entregador_user_id`, `entregador_nome`, `entregador_assignment_status`, `entregador_assigned_at`, `entregador_frete_valor`) + 4 RPCs `SECURITY DEFINER` (`establishment_assign_order_entregador`, `cancel_order_entregador_assignment`, `entregador_list_my_assigned_orders`, `entregador_update_assigned_order_status`);
+  - Prova atômica com `ROLLBACK` aprovada em Homologação (`HML_PROOF_EXIT=0`, `leftover_proof_users=0`) e aplicada + verificada ao vivo em Produção (`PROD_MIG_EXIT=0`, `vinculos_rls=true`, `dispatch_cols_cnt=10`, `dispatch_rpcs_cnt=9`).
+- **Gerenciar, Home & Equipe do Estabelecimento (`EstabelecimentoGerenciarPage.tsx`, `EstabelecimentoHomePage.tsx`, `EstablishmentCollaboratorsTab.tsx`):**
+  - Removido completamente o botão geral `"Chamar Mototaxista UBT para Entrega"` de `EstabelecimentoGerenciarPage.tsx` (mantido exclusivamente dentro dos cards de pedidos de entrega na `EstabelecimentoHomePage.tsx`);
+  - `colaborador` passa a operar switches interativos `Entrega` e `Retirada no balcão` com botão `Salvar Modalidades` (sem frete, meio a meio ou financeiro);
+  - `EstabelecimentoHomePage.tsx` exibe contador de entregadores online no turno, card `"Solicitações de Entregadores"` com Aprovar/Recusar em 1 clique e despacho por pedido (`Designar Entregador`, `Trocar Entregador`, `Cancelar Designação` com modal Dark Gamer/Bet, zero `window.confirm()`); `EstablishmentCollaboratorsTab.tsx` adiciona gestão de vínculos de entregadores em Pizzas e Adegas.
+- **App PF do Entregador & Painel Multi-Loja Online (`accessControl.ts`, `Login.tsx`, `LgpdGuard.tsx`, `GlobalBottomNav.tsx`, `PrestadorHome.tsx`, `EntregadorMultiStorePanel.tsx`, `PrestadorPizzaOnlinePage.tsx`, `PrestadorAdegaOnlinePage.tsx`):**
+  - Contas exclusivas `Entregador` (`prestador`) entram no App normal de PF (`BottomNav`: `Início`, `Gerenciar`, `Config`; nunca `/app/estabelecimento/:id/*`, sem `Cardápio`, sem `Admin`), liberadas em `PRE_LAUNCH_MODE = true` sem flexibilizar o bloqueio estrito de PF comum em `/sou-fundador`;
+  - `PrestadorHome.tsx` oculta `Editar Cardápio` para Entregador PF em Pizzas/Adegas (CTA único `Painel de Entregas (Online)`), mantendo `Editar Cardápio` para equipe PJ (`gestao`/`gerencia`/`colaborador`) e Super Admin;
+  - Novo componente `EntregadorMultiStorePanel.tsx` em `/app/prestador/pizzas/online` e `/app/prestador/adegas/online`: seletor multi-loja `"Trabalhando agora em"` com turno exclusivo, modal `+ Vincular a outra Pizzaria/Adega` com busca e solicitação de aprovação, e fila `"Entregas Designadas para Você"` exibindo exclusivamente entregas designadas com frete em `#00E676`, itens/observações completos, endereço, distância Haversine km/min, link Google Maps, `Sair para Entrega` → `Finalizar Entrega` e modal `Cancelar Designação`.
+- **Service Worker & Testes:** SW atualizado para `v41` (`ubt-v41-prod-20261208` / `/sw.js?v=20261208_v41`) e nova suíte `src/test/gerenciarFixColaboradorAndEntregadorDispatch.test.tsx`.

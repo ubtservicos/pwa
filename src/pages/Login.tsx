@@ -14,6 +14,7 @@ import { trackEvent } from "@/services/AnalyticsService";
 import { logSystem } from "@/services/LoggingService";
 import { clearAccessContextCache, fetchAccessContext } from "@/hooks/useAccessContext";
 import {
+  isEntregadorOnlyAccount,
   resolveAdminDestination,
   resolvePostLoginDestination,
   type AccessContextData,
@@ -41,16 +42,16 @@ const Login = () => {
     authEmail?: string | null,
     accessCtx?: AccessContextData | null,
   ): string => {
-    const activeEstabs = (accessCtx?.establishment_memberships || []).filter((m) =>
-      Boolean(m?.estabelecimento_id),
+    const staffEstabs = (accessCtx?.establishment_memberships || []).filter(
+      (m) => Boolean(m?.estabelecimento_id) && m.role !== "prestador",
     );
     const activeAdminAssocs = (accessCtx?.memberships || []).filter(
       (m) => m.role !== "prestador",
     );
 
     if (accessCtx?.is_cnpj) {
-      if (activeAdminAssocs.length === 0 && activeEstabs.length > 0) {
-        return `/app/estabelecimento/${activeEstabs[0].estabelecimento_id}/home`;
+      if (activeAdminAssocs.length === 0 && staffEstabs.length > 0) {
+        return `/app/estabelecimento/${staffEstabs[0].estabelecimento_id}/home`;
       }
       return resolveAdminDestination(accessCtx);
     }
@@ -63,9 +64,14 @@ const Login = () => {
       return "/app/home";
     }
 
-    // Membro ativo de Estabelecimento entra direto no App do Estabelecimento mesmo em PRE_LAUNCH_MODE
-    if (activeEstabs.length > 0) {
-      return `/app/estabelecimento/${activeEstabs[0].estabelecimento_id}/home`;
+    // Membro de equipe interna (gestao/gerencia/colaborador) entra no App do Estabelecimento
+    if (staffEstabs.length > 0) {
+      return `/app/estabelecimento/${staffEstabs[0].estabelecimento_id}/home`;
+    }
+
+    // Entregador (role='prestador') entra no App PF padrão (Início / Gerenciar / Config), sem shell de loja
+    if (isEntregadorOnlyAccount(accessCtx)) {
+      return "/app/home";
     }
 
     return accessCtx

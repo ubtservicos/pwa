@@ -73,16 +73,13 @@ export default function EstabelecimentoGerenciarPage({
   // RBAC estrito de pagamento & operação:
   // - gestao e Super Admin: operação completa + pagamento editável
   // - gerencia: operação completa + pagamento SOMENTE visualização
-  // - colaborador: turno operacional (modalidades + Mototaxista UBT) sem financeiro
-  // - prestador: resumo simples do turno + Sair da conta (sem frete/controles/financeiro)
+  // - colaborador: switches Entrega e Retirada no balcão editáveis (sem frete/meio-a-meio/tamanhos/financeiro)
+  // - prestador (Entregador): resumo simples do turno + Sair da conta (sem frete/controles/financeiro)
   const canEditFinancial = effectiveRole === "gestao";
   const canViewFinancial = effectiveRole === "gestao" || effectiveRole === "gerencia";
   const isPrestadorOnly = effectiveRole === "prestador";
   const canManageOps = effectiveRole === "gestao" || effectiveRole === "gerencia";
-  const canDispatchMototaxi =
-    effectiveRole === "gestao" ||
-    effectiveRole === "gerencia" ||
-    effectiveRole === "colaborador";
+  const canEditModalitiesOnly = effectiveRole === "colaborador";
 
   const handleLogout = async () => {
     clearAccessContextCache();
@@ -218,28 +215,30 @@ export default function EstabelecimentoGerenciarPage({
 
   const handleSaveOpsConfig = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!establishment || !canManageOps || savingOps) return;
-
-    const parsedTaxa = Number(taxaEntrega.replace(",", ".").trim() || "0");
-    if (!Number.isFinite(parsedTaxa) || parsedTaxa < 0) {
-      toast.error("Informe uma taxa de entrega válida (maior ou igual a R$ 0,00).");
-      return;
-    }
-
-    const normCat = String(establishment.categoria_principal || "").toLowerCase();
-    const isPizzaCat = normCat === "pizzas" || normCat === "pizza" || normCat === "pizzaria";
+    if (!establishment || (!canManageOps && !canEditModalitiesOnly) || savingOps) return;
 
     const payload: Record<string, any> = {
       faz_entrega: fazEntrega,
       faz_retirada: fazRetirada,
-      taxa_entrega: Number(parsedTaxa.toFixed(2)),
     };
-    if (isPizzaCat) {
-      payload.aceita_meio_a_meio = aceitaMeioAMeio;
-      payload.tamanhos_ativos = tamanhosAtivos;
-      const parsedPrep = Number(tempoPreparoMin.trim() || "40");
-      if (Number.isFinite(parsedPrep) && parsedPrep >= 5) {
-        payload.tempo_preparo_min = Math.round(parsedPrep);
+
+    if (canManageOps) {
+      const parsedTaxa = Number(taxaEntrega.replace(",", ".").trim() || "0");
+      if (!Number.isFinite(parsedTaxa) || parsedTaxa < 0) {
+        toast.error("Informe uma taxa de entrega válida (maior ou igual a R$ 0,00).");
+        return;
+      }
+      payload.taxa_entrega = Number(parsedTaxa.toFixed(2));
+
+      const normCat = String(establishment.categoria_principal || "").toLowerCase();
+      const isPizzaCat = normCat === "pizzas" || normCat === "pizza" || normCat === "pizzaria";
+      if (isPizzaCat) {
+        payload.aceita_meio_a_meio = aceitaMeioAMeio;
+        payload.tamanhos_ativos = tamanhosAtivos;
+        const parsedPrep = Number(tempoPreparoMin.trim() || "40");
+        if (Number.isFinite(parsedPrep) && parsedPrep >= 5) {
+          payload.tempo_preparo_min = Math.round(parsedPrep);
+        }
       }
     }
 
@@ -258,15 +257,19 @@ export default function EstabelecimentoGerenciarPage({
         setOpsSummary(updatedCfg);
         hydrateOpsForm(updatedCfg);
       } else {
-        setOpsSummary({
+        setOpsSummary((prev) => ({
           aceita_entrega: fazEntrega,
           aceita_retirada: fazRetirada,
-          taxa_entrega: Number(parsedTaxa.toFixed(2)),
-          permite_meio_a_meio: aceitaMeioAMeio,
-          tamanhos_ativos: tamanhosAtivos,
-        });
+          taxa_entrega: canManageOps ? Number(payload.taxa_entrega ?? 0) : Number(prev?.taxa_entrega ?? 0),
+          permite_meio_a_meio: canManageOps ? aceitaMeioAMeio : prev?.permite_meio_a_meio,
+          tamanhos_ativos: canManageOps ? tamanhosAtivos : prev?.tamanhos_ativos,
+        }));
       }
-      toast.success("Configurações operacionais salvas com sucesso!");
+      toast.success(
+        canManageOps
+          ? "Configurações operacionais salvas com sucesso!"
+          : "Modalidades de atendimento salvas com sucesso!",
+      );
     } catch (err: any) {
       toast.error(err?.message || "Não foi possível salvar as configurações operacionais.");
     } finally {
@@ -584,6 +587,92 @@ export default function EstabelecimentoGerenciarPage({
                     <span>Salvar Configurações</span>
                   </button>
                 </form>
+              ) : canEditModalitiesOnly ? (
+                <form
+                  onSubmit={handleSaveOpsConfig}
+                  data-testid="estab-gerenciar-colaborador-modalities-form"
+                  className="space-y-4"
+                >
+                  <div className="space-y-2.5">
+                    <span className="text-[11px] font-bold uppercase tracking-wider text-zinc-400 block">
+                      Modalidades de Atendimento
+                    </span>
+
+                    <div className="rounded-xl bg-[#09090B] border border-zinc-800 p-3 flex items-center justify-between gap-3">
+                      <div>
+                        <p className="text-xs font-bold text-white m-0">Entrega</p>
+                        <p className="text-[11px] text-zinc-400 m-0">
+                          Aceitar pedidos com entrega no endereço do cliente
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        role="switch"
+                        aria-checked={fazEntrega}
+                        aria-label="Entrega"
+                        data-testid="estab-gerenciar-switch-entrega"
+                        onClick={() => setFazEntrega((v) => !v)}
+                        className={`relative inline-flex h-7 w-12 items-center rounded-full border transition-colors cursor-pointer shrink-0 ${
+                          fazEntrega
+                            ? "bg-[#00E676] border-[#00E676]"
+                            : "bg-zinc-800 border-zinc-700"
+                        }`}
+                      >
+                        <span
+                          className={`inline-block h-5 w-5 transform rounded-full transition-transform ${
+                            fazEntrega
+                              ? "translate-x-6 bg-[#09090B]"
+                              : "translate-x-1 bg-zinc-300"
+                          }`}
+                        />
+                      </button>
+                    </div>
+
+                    <div className="rounded-xl bg-[#09090B] border border-zinc-800 p-3 flex items-center justify-between gap-3">
+                      <div>
+                        <p className="text-xs font-bold text-white m-0">Retirada no balcão</p>
+                        <p className="text-[11px] text-zinc-400 m-0">
+                          Permitir que o cliente retire o pedido na loja
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        role="switch"
+                        aria-checked={fazRetirada}
+                        aria-label="Retirada no balcão"
+                        data-testid="estab-gerenciar-switch-retirada"
+                        onClick={() => setFazRetirada((v) => !v)}
+                        className={`relative inline-flex h-7 w-12 items-center rounded-full border transition-colors cursor-pointer shrink-0 ${
+                          fazRetirada
+                            ? "bg-[#00E676] border-[#00E676]"
+                            : "bg-zinc-800 border-zinc-700"
+                        }`}
+                      >
+                        <span
+                          className={`inline-block h-5 w-5 transform rounded-full transition-transform ${
+                            fazRetirada
+                              ? "translate-x-6 bg-[#09090B]"
+                              : "translate-x-1 bg-zinc-300"
+                          }`}
+                        />
+                      </button>
+                    </div>
+                  </div>
+
+                  <button
+                    type="submit"
+                    data-testid="estab-gerenciar-save-modalities-btn"
+                    disabled={savingOps}
+                    className="w-full h-10 px-4 rounded-xl bg-[#00E676] hover:bg-[#00d36b] text-[#09090B] border-0 text-xs font-extrabold inline-flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
+                  >
+                    {savingOps ? (
+                      <Loader2 size={14} className="animate-spin" />
+                    ) : (
+                      <Save size={14} />
+                    )}
+                    <span>Salvar Modalidades</span>
+                  </button>
+                </form>
               ) : (
                 <div className="grid grid-cols-1 gap-3 text-xs">
                   <div className="rounded-xl bg-[#09090B] border border-zinc-800 p-3">
@@ -604,22 +693,11 @@ export default function EstabelecimentoGerenciarPage({
                 </div>
               )}
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
-                {canDispatchMototaxi && (
-                  <button
-                    type="button"
-                    data-testid="estab-gerenciar-call-mototaxi"
-                    onClick={() => navigate("/app/mototaxi?mode=entrega")}
-                    className="h-10 px-4 rounded-xl bg-[#09090B] hover:bg-zinc-900 text-[#00E676] border border-[#00E676]/45 text-xs font-extrabold inline-flex items-center justify-center gap-2 cursor-pointer"
-                  >
-                    <Bike size={15} />
-                    <span>Chamar Mototaxista UBT para Entrega</span>
-                  </button>
-                )}
+              <div className="pt-1">
                 <button
                   type="button"
                   onClick={() => navigate(`/app/estabelecimento/${id}/cardapio`)}
-                  className="h-10 px-4 rounded-xl bg-[#09090B] hover:bg-zinc-900 border border-zinc-700 text-xs font-bold text-white inline-flex items-center justify-center gap-2 cursor-pointer"
+                  className="w-full h-10 px-4 rounded-xl bg-[#09090B] hover:bg-zinc-900 border border-zinc-700 text-xs font-bold text-white inline-flex items-center justify-center gap-2 cursor-pointer"
                 >
                   <Truck size={15} className="text-[#00E676]" />
                   <span>Abrir Cardápio da Loja</span>

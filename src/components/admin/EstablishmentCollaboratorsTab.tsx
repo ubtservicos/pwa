@@ -121,6 +121,17 @@ export function EstablishmentCollaboratorsTab({
   );
 
   const [collaborators, setCollaborators] = useState<EstablishmentCollaboratorRow[]>([]);
+  const [driverLinks, setDriverLinks] = useState<
+    Array<{
+      vinculo_id: string;
+      entregador_user_id: string;
+      status: "pending" | "approved" | "rejected" | "revoked";
+      is_online_shift: boolean;
+      entregador_nome: string;
+      entregador_telefone?: string;
+    }>
+  >([]);
+  const [reviewingLinkId, setReviewingLinkId] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [roleFilter, setRoleFilter] = useState<"todos" | AssociationRole>("todos");
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -147,6 +158,15 @@ export function EstablishmentCollaboratorsTab({
     }
   }, [perms.assignableRoles, newRole]);
 
+  const isDeliveryCategory = ["pizzas", "pizza", "pizzaria", "adegas", "adega"].includes(
+    String(categoriaPrincipal || "").trim().toLowerCase(),
+  );
+  const canReviewDriverLinks =
+    isSuperAdmin ||
+    myEstablishmentRole === "gestao" ||
+    myEstablishmentRole === "gerencia" ||
+    myEstablishmentRole === "colaborador";
+
   const fetchCollaborators = useCallback(async () => {
     setLoading(true);
     try {
@@ -156,6 +176,18 @@ export function EstablishmentCollaboratorsTab({
       );
       if (error) throw error;
       setCollaborators(Array.isArray(data) ? data : []);
+
+      if (isDeliveryCategory && canReviewDriverLinks) {
+        try {
+          const { data: links } = await (supabase as any).rpc(
+            "establishment_list_entregador_vinculos",
+            { p_estabelecimento_id: estabelecimentoId },
+          );
+          if (Array.isArray(links)) setDriverLinks(links);
+        } catch {
+          // fallback silencioso
+        }
+      }
     } catch (err: any) {
       console.error("[EstablishmentCollaboratorsTab] Erro ao listar colaboradores:", err);
       toast.error(err?.message || "Não foi possível carregar os colaboradores.");
@@ -163,7 +195,37 @@ export function EstablishmentCollaboratorsTab({
     } finally {
       setLoading(false);
     }
-  }, [estabelecimentoId]);
+  }, [estabelecimentoId, isDeliveryCategory, canReviewDriverLinks]);
+
+  const handleReviewDriverLink = async (
+    vinculoId: string,
+    status: "approved" | "rejected" | "revoked",
+  ) => {
+    setReviewingLinkId(vinculoId);
+    try {
+      const { error } = await (supabase as any).rpc("establishment_review_entregador_link", {
+        p_vinculo_id: vinculoId,
+        p_status: status,
+      });
+      if (error) throw error;
+      setDriverLinks((prev) =>
+        status === "approved"
+          ? prev.map((v) => (v.vinculo_id === vinculoId ? { ...v, status: "approved" } : v))
+          : prev.filter((v) => v.vinculo_id !== vinculoId),
+      );
+      toast.success(
+        status === "approved"
+          ? "Entregador aprovado!"
+          : status === "rejected"
+            ? "Solicitação recusada."
+            : "Vínculo do entregador revogado.",
+      );
+    } catch (err: any) {
+      toast.error(err?.message || "Erro ao atualizar vínculo do entregador.");
+    } finally {
+      setReviewingLinkId(null);
+    }
+  };
 
   useEffect(() => {
     void fetchCollaborators();
@@ -462,6 +524,89 @@ export function EstablishmentCollaboratorsTab({
           </div>
         )}
       </div>
+
+      {/* Seção dedicada na aba Equipe: Solicitações & Entregadores Vinculados (Pizzas/Adegas) */}
+      {isDeliveryCategory && canReviewDriverLinks && driverLinks.length > 0 && (
+        <div
+          data-testid="estab-equipe-driver-links-section"
+          className="rounded-2xl bg-[#121215] border border-zinc-800/90 p-4 space-y-3"
+        >
+          <div className="flex items-center justify-between gap-2">
+            <h3 className="font-display text-sm font-bold text-white m-0">
+              Entregadores Vinculados &amp; Solicitações ({driverLinks.length})
+            </h3>
+            <span className="text-[11px] font-mono text-[#00E676]">
+              {driverLinks.filter((d) => d.status === "approved" && d.is_online_shift).length} online agora
+            </span>
+          </div>
+          <div className="space-y-2">
+            {driverLinks.map((d) => {
+              const busyLink = reviewingLinkId === d.vinculo_id;
+              return (
+                <div
+                  key={d.vinculo_id}
+                  className="rounded-xl bg-[#09090B] border border-zinc-800 px-3.5 py-2.5 flex items-center justify-between gap-2 flex-wrap"
+                >
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span className="text-xs font-bold text-white">{d.entregador_nome}</span>
+                      <span
+                        className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${
+                          d.status === "pending"
+                            ? "bg-amber-500/15 text-amber-300 border-amber-500/35"
+                            : d.is_online_shift
+                              ? "bg-[#00E676]/15 text-[#00E676] border-[#00E676]/35"
+                              : "bg-zinc-800 text-zinc-300 border-zinc-700"
+                        }`}
+                      >
+                        {d.status === "pending"
+                          ? "Pendente"
+                          : d.is_online_shift
+                            ? "Aprovado · Online"
+                            : "Aprovado · Offline"}
+                      </span>
+                    </div>
+                    {d.entregador_telefone && (
+                      <div className="text-[11px] text-zinc-500">{d.entregador_telefone}</div>
+                    )}
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    {d.status === "pending" ? (
+                      <>
+                        <button
+                          type="button"
+                          disabled={busyLink}
+                          onClick={() => void handleReviewDriverLink(d.vinculo_id, "approved")}
+                          className="h-8 px-2.5 rounded-lg bg-[#00E676] text-[#09090B] border-0 text-[11px] font-extrabold cursor-pointer"
+                        >
+                          Aprovar
+                        </button>
+                        <button
+                          type="button"
+                          disabled={busyLink}
+                          onClick={() => void handleReviewDriverLink(d.vinculo_id, "rejected")}
+                          className="h-8 px-2.5 rounded-lg bg-zinc-900 border border-zinc-700 text-zinc-300 text-[11px] font-bold cursor-pointer"
+                        >
+                          Recusar
+                        </button>
+                      </>
+                    ) : (
+                      <button
+                        type="button"
+                        disabled={busyLink}
+                        onClick={() => void handleReviewDriverLink(d.vinculo_id, "revoked")}
+                        className="h-8 px-2.5 rounded-lg bg-rose-500/10 border border-rose-500/35 text-rose-300 text-[11px] font-bold cursor-pointer"
+                      >
+                        Revogar
+                      </button>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
 
       {/* Modal: Adicionar Colaborador */}
       {showAddModal && perms.canAdd && (

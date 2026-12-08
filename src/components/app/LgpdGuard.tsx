@@ -5,6 +5,7 @@ import { fetchAccessContext } from "@/hooks/useAccessContext";
 import {
   PRE_LAUNCH_MODE,
   getActiveEstablishmentMembership,
+  isEntregadorOnlyAccount,
   resolveAdminDestination,
   resolveEstablishmentAppHomeRoute,
 } from "@/lib/accessControl";
@@ -86,13 +87,24 @@ export default function LgpdGuard({ children }: LgpdGuardProps) {
         const accessCtx = await fetchAccessContext(false);
         const estabMatch = location.pathname.match(/^\/app\/estabelecimento\/([^/]+)/i);
         const estabIdInPath = estabMatch?.[1] || null;
+        const estabMembershipInPath = getActiveEstablishmentMembership(accessCtx, estabIdInPath);
+        const isEntregadorOnly = isEntregadorOnlyAccount(accessCtx);
         const isAllowedInEstabApp = Boolean(
           estabIdInPath &&
             (instantEmailBypass ||
               accessCtx?.global_role === "super_admin" ||
               accessCtx?.global_role === "admin" ||
-              getActiveEstablishmentMembership(accessCtx, estabIdInPath)),
+              (estabMembershipInPath && estabMembershipInPath.role !== "prestador")),
         );
+
+        // Entregador (role='prestador' exclusivo) nunca entra no shell de loja (/app/estabelecimento/:id/*)
+        if (estabIdInPath && isEntregadorOnly && !isAllowedInEstabApp) {
+          if (active) {
+            setChecking(false);
+            navigate("/app/prestador/home", { replace: true });
+          }
+          return;
+        }
 
         if (accessCtx?.is_cnpj && !isAllowedInEstabApp) {
           const estabHome = resolveEstablishmentAppHomeRoute(accessCtx);
@@ -114,9 +126,28 @@ export default function LgpdGuard({ children }: LgpdGuardProps) {
           }
         }
 
+        let hasApprovedEntregadorLink = isEntregadorOnly;
+        if (!hasApprovedEntregadorLink && !instantEmailBypass && !isAllowedInEstabApp && PRE_LAUNCH_MODE) {
+          try {
+            const { data: approvedLink } = await (supabase as any)
+              .from("estabelecimento_entregador_vinculos")
+              .select("id")
+              .eq("entregador_user_id", authUser.id)
+              .eq("status", "approved")
+              .limit(1)
+              .maybeSingle();
+            if (approvedLink?.id) {
+              hasApprovedEntregadorLink = true;
+            }
+          } catch {
+            // fallback silencioso
+          }
+        }
+
         const canEnterApp =
           instantEmailBypass ||
           isAllowedInEstabApp ||
+          hasApprovedEntregadorLink ||
           canBypassPreLaunchAppLock({
             email: authUser.email || accessCtx?.email,
             isSuperAdmin: accessCtx?.global_role === "super_admin",

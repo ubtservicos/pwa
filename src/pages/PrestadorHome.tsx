@@ -20,6 +20,7 @@ import {
   AlertTriangle,
 } from "lucide-react";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
+import { useAccessContext } from "@/hooks/useAccessContext";
 import { cleanNonPlaceholderName } from "@/hooks/useCanonicalUserPrefill";
 import { supabase } from "@/lib/supabase";
 import { sortVerticalItems } from "@/config/verticalFlags";
@@ -44,6 +45,7 @@ import { useTheme } from "@/hooks/useTheme";
 const PrestadorHome = () => {
   const navigate = useNavigate();
   const user = useCurrentUser();
+  const { context: accessCtx } = useAccessContext();
   const theme = useTheme();
   const [showOnboarding, setShowOnboarding] = useState(false);
   const [kycWizardCategory, setKycWizardCategory] = useState<KycCategoryKey | null>(null);
@@ -206,6 +208,8 @@ const PrestadorHome = () => {
   const [arteCulturaKycStatus, setArteCulturaKycStatus] = useState<string | null>(null);
   const [adegaProviderUid, setAdegaProviderUid] = useState<string | null>(null);
   const [pizzaProviderUid, setPizzaProviderUid] = useState<string | null>(null);
+  const [adegaEstabRole, setAdegaEstabRole] = useState<string | null>(null);
+  const [pizzaEstabRole, setPizzaEstabRole] = useState<string | null>(null);
 
   const { isVerticalActive } = useVerticalFlags();
 
@@ -301,6 +305,10 @@ const PrestadorHome = () => {
 
         const adegaEstab = adegaEstabRes?.data?.found ? adegaEstabRes.data : null;
         const pizzaEstab = pizzaEstabRes?.data?.found ? pizzaEstabRes.data : null;
+        const rawAdegaRole = adegaEstab?.member_role || adegaEstab?.role || null;
+        const rawPizzaRole = pizzaEstab?.member_role || pizzaEstab?.role || null;
+        setAdegaEstabRole(rawAdegaRole ? String(rawAdegaRole).toLowerCase() : null);
+        setPizzaEstabRole(rawPizzaRole ? String(rawPizzaRole).toLowerCase() : null);
 
         let effectiveAdegaOnline = !!adegaPerfil?.online;
         let effectivePizzaOnline = !!pizzaPerfil?.online;
@@ -357,6 +365,7 @@ const PrestadorHome = () => {
             user.diaristaKycStatus === "approved" ||
             user.diaristaKycStatus === "pending",
         );
+
         const hasAdg = Boolean(
           adegaPerfil?.kyc_status === "approved" ||
             adegaPerfil?.kyc_status === "pending" ||
@@ -784,10 +793,36 @@ const PrestadorHome = () => {
               hasAdega && {
                 key: "adega",
                 label: "Adegas",
-                subtitle: isAdegaPending ? "Cadastro em análise KYC" : "Bebidas, entrega e retirada",
+                subtitle: isAdegaPending
+                  ? "Cadastro em análise KYC"
+                  : accessCtx?.global_role === "super_admin" ||
+                      accessCtx?.global_role === "admin" ||
+                      accessCtx?.is_cnpj ||
+                      ["gestao", "gerencia", "colaborador"].includes(adegaEstabRole || "")
+                    ? "Bebidas, entrega e retirada"
+                    : "Entregador de Adegas parceiras",
                 Icon: Wine,
                 to: "/app/prestador/adegas/online",
-                cardapioTo: isAdegaPending || !adegasEnabled ? undefined : "/app/prestador/adegas/cardapio",
+                cardapioTo:
+                  isAdegaPending ||
+                  !adegasEnabled ||
+                  !(
+                    accessCtx?.global_role === "super_admin" ||
+                    accessCtx?.global_role === "admin" ||
+                    accessCtx?.is_cnpj ||
+                    ["gestao", "gerencia", "colaborador"].includes(adegaEstabRole || "")
+                  )
+                    ? undefined
+                    : "/app/prestador/adegas/cardapio",
+                entregadorOnlineOnly:
+                  !isAdegaPending &&
+                  adegasEnabled &&
+                  !(
+                    accessCtx?.global_role === "super_admin" ||
+                    accessCtx?.global_role === "admin" ||
+                    accessCtx?.is_cnpj ||
+                    ["gestao", "gerencia", "colaborador"].includes(adegaEstabRole || "")
+                  ),
                 available: true,
                 pending: isAdegaPending,
                 paused: !adegasEnabled,
@@ -861,10 +896,36 @@ const PrestadorHome = () => {
               hasPizza && {
                 key: "pizza",
                 label: "Pizzas",
-                subtitle: isPizzaPending ? "Cadastro em análise KYC" : "Pizzaria, entrega e retirada",
+                subtitle: isPizzaPending
+                  ? "Cadastro em análise KYC"
+                  : accessCtx?.global_role === "super_admin" ||
+                      accessCtx?.global_role === "admin" ||
+                      accessCtx?.is_cnpj ||
+                      ["gestao", "gerencia", "colaborador"].includes(pizzaEstabRole || "")
+                    ? "Pizzaria, entrega e retirada"
+                    : "Entregador de Pizzarias parceiras",
                 Icon: Pizza,
                 to: "/app/prestador/pizzas/online",
-                cardapioTo: isPizzaPending || !pizzasEnabled ? undefined : "/app/prestador/pizzas/cardapio",
+                cardapioTo:
+                  isPizzaPending ||
+                  !pizzasEnabled ||
+                  !(
+                    accessCtx?.global_role === "super_admin" ||
+                    accessCtx?.global_role === "admin" ||
+                    accessCtx?.is_cnpj ||
+                    ["gestao", "gerencia", "colaborador"].includes(pizzaEstabRole || "")
+                  )
+                    ? undefined
+                    : "/app/prestador/pizzas/cardapio",
+                entregadorOnlineOnly:
+                  !isPizzaPending &&
+                  pizzasEnabled &&
+                  !(
+                    accessCtx?.global_role === "super_admin" ||
+                    accessCtx?.global_role === "admin" ||
+                    accessCtx?.is_cnpj ||
+                    ["gestao", "gerencia", "colaborador"].includes(pizzaEstabRole || "")
+                  ),
                 available: true,
                 pending: isPizzaPending,
                 paused: !pizzasEnabled,
@@ -877,12 +938,13 @@ const PrestadorHome = () => {
               Icon: typeof Bike;
               to: string;
               cardapioTo?: string;
+              entregadorOnlineOnly?: boolean;
               available: boolean;
               pending?: boolean;
               paused?: boolean;
               hideToggle?: boolean;
             }>,
-          ).map(({ key, label, subtitle, Icon, to, cardapioTo, pending, paused, hideToggle }) => (
+          ).map(({ key, label, subtitle, Icon, to, cardapioTo, entregadorOnlineOnly, pending, paused, hideToggle }) => (
             <div
               key={key}
               data-testid={`prestador-active-card-${key}`}
@@ -946,7 +1008,7 @@ const PrestadorHome = () => {
                 )}
               </div>
 
-              {cardapioTo && (
+              {cardapioTo ? (
                 <div className="grid grid-cols-2 gap-2 pt-2 border-t border-zinc-800/70">
                   <button
                     type="button"
@@ -965,7 +1027,18 @@ const PrestadorHome = () => {
                     Painel &amp; Pedidos
                   </button>
                 </div>
-              )}
+              ) : entregadorOnlineOnly ? (
+                <div className="pt-2 border-t border-zinc-800/70">
+                  <button
+                    type="button"
+                    data-testid={`prestador-card-${key}-online`}
+                    onClick={() => handleServiceNavigate(to)}
+                    className="w-full h-9 px-3 rounded-xl bg-[#00E676] hover:bg-[#00d46c] text-[#09090B] text-xs font-extrabold cursor-pointer border-0 transition-colors"
+                  >
+                    Painel de Entregas (Online)
+                  </button>
+                </div>
+              ) : null}
             </div>
           ))}
 

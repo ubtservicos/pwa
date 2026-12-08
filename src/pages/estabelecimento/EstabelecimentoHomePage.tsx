@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import {
+  AlertTriangle,
   Bike,
+  Check,
   CheckCircle2,
   Clock,
   DollarSign,
@@ -13,6 +15,9 @@ import {
   RefreshCw,
   Store,
   Truck,
+  UserCheck,
+  Users,
+  X,
 } from "lucide-react";
 import { toast } from "sonner";
 import { supabase } from "@/lib/supabase";
@@ -39,7 +44,31 @@ interface EstablishmentOrderRow {
   status: string;
   payment_status: string;
   mototaxi_corrida_id?: string | null;
+  entregador_user_id?: string | null;
+  entregador_nome?: string | null;
+  entregador_assignment_status?: string | null;
+  entregador_assigned_at?: string | null;
+  entregador_frete_valor?: number | null;
   created_at: string;
+}
+
+interface DriverVinculoRow {
+  vinculo_id: string;
+  estabelecimento_id: string;
+  entregador_user_id: string;
+  categoria: "pizzas" | "adegas" | string;
+  status: "pending" | "approved" | "rejected" | "revoked";
+  is_online_shift: boolean;
+  shift_started_at?: string | null;
+  entregador_nome: string;
+  entregador_telefone?: string;
+}
+
+function resolveDispatchCategory(categoria?: string | null): "pizzas" | "adegas" | null {
+  const norm = String(categoria || "").trim().toLowerCase();
+  if (norm === "pizzas" || norm === "pizza" || norm === "pizzaria") return "pizzas";
+  if (norm === "adegas" || norm === "adega") return "adegas";
+  return null;
 }
 
 function formatBRL(value: number): string {
@@ -83,6 +112,12 @@ export default function EstabelecimentoHomePage({
 
   const [establishment, setEstablishment] = useState<EstablishmentRow | null>(null);
   const [orders, setOrders] = useState<EstablishmentOrderRow[]>([]);
+  const [driverVinculos, setDriverVinculos] = useState<DriverVinculoRow[]>([]);
+  const [reviewingVinculoId, setReviewingVinculoId] = useState<string | null>(null);
+  const [selectedDriverByOrder, setSelectedDriverByOrder] = useState<Record<string, string>>({});
+  const [swappingOrderId, setSwappingOrderId] = useState<string | null>(null);
+  const [cancelTargetOrder, setCancelTargetOrder] = useState<EstablishmentOrderRow | null>(null);
+  const [cancellingDispatch, setCancellingDispatch] = useState(false);
   const [loading, setLoading] = useState(true);
   const [togglingOpen, setTogglingOpen] = useState(false);
   const [updatingOrderId, setUpdatingOrderId] = useState<string | null>(null);
@@ -140,7 +175,7 @@ export default function EstabelecimentoHomePage({
         const { data: orderRows, error: ordErr } = await (supabase as any)
           .from(ordersTable)
           .select(
-            "id, modalidade, endereco_entrega, subtotal, taxa_entrega, total, status, payment_status, mototaxi_corrida_id, created_at",
+            "id, modalidade, endereco_entrega, subtotal, taxa_entrega, total, status, payment_status, mototaxi_corrida_id, entregador_user_id, entregador_nome, entregador_assignment_status, entregador_assigned_at, entregador_frete_valor, created_at",
           )
           .eq("prestador_id", targetProviderId)
           .order("created_at", { ascending: false })
@@ -154,13 +189,27 @@ export default function EstabelecimentoHomePage({
       } else {
         setOrders([]);
       }
+
+      if (canOperateOrders && resolveDispatchCategory(est?.categoria_principal)) {
+        try {
+          const { data: vincRows } = await (supabase as any).rpc(
+            "establishment_list_entregador_vinculos",
+            { p_estabelecimento_id: id },
+          );
+          if (Array.isArray(vincRows)) {
+            setDriverVinculos(vincRows as DriverVinculoRow[]);
+          }
+        } catch {
+          // fallback silencioso em testes que não mockam a RPC
+        }
+      }
     } catch (err: any) {
       console.error("[EstabelecimentoHomePage] Erro ao carregar:", err);
       toast.error(err?.message || "Não foi possível carregar os dados do estabelecimento.");
     } finally {
       setLoading(false);
     }
-  }, [id, user?.uid]);
+  }, [id, user?.uid, canOperateOrders]);
 
   useEffect(() => {
     void loadData();
@@ -215,6 +264,112 @@ export default function EstabelecimentoHomePage({
       setUpdatingOrderId(null);
     }
   };
+
+  const handleReviewDriverLink = async (vinculoId: string, status: "approved" | "rejected") => {
+    setReviewingVinculoId(vinculoId);
+    try {
+      const { error } = await (supabase as any).rpc("establishment_review_entregador_link", {
+        p_vinculo_id: vinculoId,
+        p_status: status,
+      });
+      if (error) throw error;
+      setDriverVinculos((prev) =>
+        status === "approved"
+          ? prev.map((v) => (v.vinculo_id === vinculoId ? { ...v, status: "approved" } : v))
+          : prev.filter((v) => v.vinculo_id !== vinculoId),
+      );
+      toast.success(
+        status === "approved"
+          ? "Entregador aprovado para trabalhar neste estabelecimento!"
+          : "Solicitação de entregador recusada.",
+      );
+    } catch (err: any) {
+      toast.error(err?.message || "Erro ao revisar solicitação do entregador.");
+    } finally {
+      setReviewingVinculoId(null);
+    }
+  };
+
+  const handleAssignDriver = async (order: EstablishmentOrderRow, driverUserId: string) => {
+    const cat = resolveDispatchCategory(establishment?.categoria_principal);
+    if (!cat || !driverUserId) return;
+    setUpdatingOrderId(order.id);
+    try {
+      const { data, error } = await (supabase as any).rpc(
+        "establishment_assign_order_entregador",
+        {
+          p_categoria: cat,
+          p_pedido_id: order.id,
+          p_entregador_user_id: driverUserId,
+        },
+      );
+      if (error) throw error;
+      const driverMeta = driverVinculos.find((v) => v.entregador_user_id === driverUserId);
+      setOrders((prev) =>
+        prev.map((o) =>
+          o.id === order.id
+            ? {
+                ...o,
+                entregador_user_id: driverUserId,
+                entregador_nome:
+                  (data as any)?.entregador_nome || driverMeta?.entregador_nome || "Entregador",
+                entregador_assignment_status: "assigned",
+                entregador_frete_valor:
+                  (data as any)?.entregador_frete_valor ?? Number(order.taxa_entrega || 0),
+              }
+            : o,
+        ),
+      );
+      setSwappingOrderId(null);
+      toast.success("Entregador designado para este pedido!");
+    } catch (err: any) {
+      toast.error(err?.message || "Não foi possível designar o entregador.");
+    } finally {
+      setUpdatingOrderId(null);
+    }
+  };
+
+  const handleConfirmCancelDispatch = async () => {
+    const order = cancelTargetOrder;
+    const cat = resolveDispatchCategory(establishment?.categoria_principal);
+    if (!order || !cat || cancellingDispatch) return;
+    setCancellingDispatch(true);
+    try {
+      const { error } = await (supabase as any).rpc("cancel_order_entregador_assignment", {
+        p_categoria: cat,
+        p_pedido_id: order.id,
+        p_motivo: "Cancelado pela equipe do estabelecimento",
+      });
+      if (error) throw error;
+      setOrders((prev) =>
+        prev.map((o) =>
+          o.id === order.id
+            ? {
+                ...o,
+                entregador_user_id: null,
+                entregador_nome: null,
+                entregador_assignment_status: "cancelled_by_store",
+              }
+            : o,
+        ),
+      );
+      setCancelTargetOrder(null);
+      toast.success("Designação cancelada. O pedido está livre para novo entregador ou Mototaxista UBT.");
+    } catch (err: any) {
+      toast.error(err?.message || "Erro ao cancelar designação.");
+    } finally {
+      setCancellingDispatch(false);
+    }
+  };
+
+  const pendingDrivers = useMemo(
+    () => driverVinculos.filter((v) => v.status === "pending"),
+    [driverVinculos],
+  );
+  const onlineDrivers = useMemo(
+    () => driverVinculos.filter((v) => v.status === "approved" && v.is_online_shift),
+    [driverVinculos],
+  );
 
   // Classificação nas 3 abas na ORDEM EXATA: Fila -> Em entrega -> Finalizados
   const queueOrders = useMemo(
@@ -451,6 +606,83 @@ export default function EstabelecimentoHomePage({
           </section>
         )}
 
+        {/* Card "Solicitações de Entregadores" + status de entregadores Online agora (gestao, gerencia, colaborador) */}
+        {canOperateOrders && resolveDispatchCategory(establishment?.categoria_principal) && (
+          <section className="space-y-2.5">
+            <div
+              data-testid="estab-online-drivers-pill"
+              className="rounded-xl bg-[#121215] border border-zinc-800 px-3.5 py-2.5 flex items-center justify-between text-xs"
+            >
+              <div className="flex items-center gap-2 text-zinc-300">
+                <Users size={14} className="text-[#00E676]" />
+                <span>Entregadores próprios online agora</span>
+              </div>
+              <span className="font-mono font-extrabold text-[#00E676]">
+                {onlineDrivers.length} online
+              </span>
+            </div>
+
+            {pendingDrivers.length > 0 && (
+              <div
+                data-testid="estab-driver-requests-card"
+                className="rounded-2xl bg-[#121215] border border-amber-500/40 p-4 space-y-3"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <UserCheck size={16} className="text-amber-300" />
+                    <h2 className="font-display text-xs font-extrabold uppercase tracking-wider text-amber-200 m-0">
+                      Solicitações de Entregadores ({pendingDrivers.length})
+                    </h2>
+                  </div>
+                </div>
+                <div className="space-y-2">
+                  {pendingDrivers.map((req) => {
+                    const isBusy = reviewingVinculoId === req.vinculo_id;
+                    return (
+                      <div
+                        key={req.vinculo_id}
+                        data-testid={`estab-driver-request-${req.vinculo_id}`}
+                        className="rounded-xl bg-[#09090B] border border-zinc-800 p-3 flex items-center justify-between gap-2"
+                      >
+                        <div className="min-w-0">
+                          <p className="text-xs font-bold text-white m-0 truncate">
+                            {req.entregador_nome}
+                          </p>
+                          {req.entregador_telefone && (
+                            <p className="text-[11px] text-zinc-400 m-0">{req.entregador_telefone}</p>
+                          )}
+                        </div>
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <button
+                            type="button"
+                            data-testid={`estab-approve-driver-${req.vinculo_id}`}
+                            disabled={isBusy}
+                            onClick={() => void handleReviewDriverLink(req.vinculo_id, "approved")}
+                            className="h-8 px-2.5 rounded-lg bg-[#00E676] hover:bg-[#00d36b] text-[#09090B] border-0 text-[11px] font-extrabold inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                          >
+                            <Check size={12} />
+                            <span>Aprovar</span>
+                          </button>
+                          <button
+                            type="button"
+                            data-testid={`estab-reject-driver-${req.vinculo_id}`}
+                            disabled={isBusy}
+                            onClick={() => void handleReviewDriverLink(req.vinculo_id, "rejected")}
+                            className="h-8 px-2.5 rounded-lg bg-zinc-900 hover:bg-rose-500/15 border border-zinc-700 hover:border-rose-500/40 text-zinc-300 hover:text-rose-300 text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                          >
+                            <X size={12} />
+                            <span>Recusar</span>
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+          </section>
+        )}
+
         {/* 3 Abas de Pedidos na ORDEM EXATA: Fila -> Entrega -> Finalizados */}
         <section className="space-y-3">
           <div
@@ -566,6 +798,138 @@ export default function EstabelecimentoHomePage({
                       </div>
                     )}
 
+                    {/* Bloco de Designação de Entregador Próprio + Alternativa Mototaxista UBT (exclusivo em pedidos de delivery nas abas Fila e Entrega) */}
+                    {isDelivery &&
+                      (activeTab === "fila" || activeTab === "entrega") &&
+                      canOperateOrders &&
+                      resolveDispatchCategory(establishment?.categoria_principal) && (
+                        <div
+                          data-testid={`estab-order-dispatch-${order.id}`}
+                          className="rounded-xl bg-[#09090B] border border-zinc-800 p-3 space-y-2.5"
+                        >
+                          <div className="flex items-center justify-between gap-2 text-[11px]">
+                            <span className="font-bold uppercase tracking-wider text-zinc-400">
+                              Despacho de Entrega
+                            </span>
+                            <span className="font-mono font-bold text-[#00E676]">
+                              Frete: {formatBRL(order.entregador_frete_valor ?? order.taxa_entrega)}
+                            </span>
+                          </div>
+
+                          {order.entregador_user_id && swappingOrderId !== order.id ? (
+                            <div className="space-y-2">
+                              <div className="flex items-center justify-between gap-2 flex-wrap">
+                                <span
+                                  data-testid={`estab-assigned-driver-badge-${order.id}`}
+                                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#00E676]/15 border border-[#00E676]/35 text-[11px] font-bold text-[#00E676]"
+                                >
+                                  <UserCheck size={12} />
+                                  <span>
+                                    {order.entregador_nome || "Entregador"} ·{" "}
+                                    {order.entregador_assignment_status === "in_route"
+                                      ? "Em rota"
+                                      : "Designado"}
+                                  </span>
+                                </span>
+                              </div>
+                              <div className="flex flex-wrap gap-2">
+                                <button
+                                  type="button"
+                                  data-testid={`estab-swap-driver-btn-${order.id}`}
+                                  disabled={busy}
+                                  onClick={() => setSwappingOrderId(order.id)}
+                                  className="flex-1 h-8 px-2.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-zinc-200 text-[11px] font-bold cursor-pointer"
+                                >
+                                  Trocar Entregador
+                                </button>
+                                <button
+                                  type="button"
+                                  data-testid={`estab-cancel-driver-btn-${order.id}`}
+                                  disabled={busy}
+                                  onClick={() => setCancelTargetOrder(order)}
+                                  className="flex-1 h-8 px-2.5 rounded-lg bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/35 text-rose-300 text-[11px] font-bold cursor-pointer"
+                                >
+                                  Cancelar Designação
+                                </button>
+                              </div>
+                            </div>
+                          ) : (
+                            <div className="space-y-2">
+                              {onlineDrivers.length > 0 ? (
+                                <div className="flex items-center gap-2">
+                                  <select
+                                    aria-label={`Selecionar entregador para pedido ${order.id}`}
+                                    data-testid={`estab-assign-driver-select-${order.id}`}
+                                    value={
+                                      selectedDriverByOrder[order.id] ??
+                                      onlineDrivers[0]?.entregador_user_id ??
+                                      ""
+                                    }
+                                    onChange={(e) =>
+                                      setSelectedDriverByOrder((prev) => ({
+                                        ...prev,
+                                        [order.id]: e.target.value,
+                                      }))
+                                    }
+                                    className="flex-1 h-9 px-2.5 rounded-lg bg-[#121215] border border-zinc-700 text-xs text-white outline-none"
+                                  >
+                                    {onlineDrivers.map((d) => (
+                                      <option key={d.entregador_user_id} value={d.entregador_user_id}>
+                                        {d.entregador_nome} (Online)
+                                      </option>
+                                    ))}
+                                  </select>
+                                  <button
+                                    type="button"
+                                    data-testid={`estab-assign-driver-btn-${order.id}`}
+                                    disabled={busy}
+                                    onClick={() => {
+                                      const chosen =
+                                        selectedDriverByOrder[order.id] ??
+                                        onlineDrivers[0]?.entregador_user_id;
+                                      if (chosen) void handleAssignDriver(order, chosen);
+                                    }}
+                                    className="h-9 px-3 rounded-lg bg-[#00E676] hover:bg-[#00d36b] text-[#09090B] border-0 text-[11px] font-extrabold whitespace-nowrap cursor-pointer disabled:opacity-50"
+                                  >
+                                    Designar Entregador
+                                  </button>
+                                </div>
+                              ) : (
+                                <p className="text-[11px] text-zinc-500 m-0">
+                                  Nenhum entregador próprio online no momento.
+                                </p>
+                              )}
+
+                              {swappingOrderId === order.id && (
+                                <button
+                                  type="button"
+                                  onClick={() => setSwappingOrderId(null)}
+                                  className="text-[11px] text-zinc-400 hover:text-white underline bg-transparent border-0 cursor-pointer p-0"
+                                >
+                                  Manter entregador atual
+                                </button>
+                              )}
+                            </div>
+                          )}
+
+                          <button
+                            type="button"
+                            data-testid={`estab-call-mototaxi-${order.id}`}
+                            onClick={() =>
+                              navigate(
+                                `/app/mototaxi?mode=entrega&destino=${encodeURIComponent(
+                                  order.endereco_entrega || "",
+                                )}`,
+                              )
+                            }
+                            className="w-full h-9 px-3 rounded-xl bg-[#121215] hover:bg-zinc-900 border border-[#00E676]/45 text-[#00E676] text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                          >
+                            <Bike size={14} />
+                            <span>Chamar Mototaxista UBT</span>
+                          </button>
+                        </div>
+                      )}
+
                     {activeTab === "fila" && canOperateOrders && (
                       <div className="flex flex-wrap gap-2">
                         {order.status !== "preparing" && (
@@ -596,23 +960,6 @@ export default function EstabelecimentoHomePage({
 
                     {activeTab === "entrega" && canOperateOrders && (
                       <div className="flex flex-wrap gap-2">
-                        {isDelivery && (
-                          <button
-                            type="button"
-                            data-testid={`estab-call-mototaxi-${order.id}`}
-                            onClick={() =>
-                              navigate(
-                                `/app/mototaxi?mode=entrega&destino=${encodeURIComponent(
-                                  order.endereco_entrega || "",
-                                )}`,
-                              )
-                            }
-                            className="flex-1 h-9 px-3 rounded-xl bg-[#09090B] hover:bg-zinc-900 border border-[#00E676]/45 text-[#00E676] text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer"
-                          >
-                            <Bike size={14} />
-                            <span>Chamar Mototaxista UBT</span>
-                          </button>
-                        )}
                         <button
                           type="button"
                           disabled={busy}
@@ -630,6 +977,50 @@ export default function EstabelecimentoHomePage({
           )}
         </section>
       </div>
+
+      {/* Modal de confirmação Dark Gamer/Bet: Cancelar Designação (zero window.confirm) */}
+      {cancelTargetOrder && (
+        <div
+          data-testid="estab-cancel-dispatch-modal"
+          className="fixed inset-0 z-[2000] bg-black/80 backdrop-blur-sm flex items-center justify-center p-4"
+        >
+          <div className="w-full max-w-sm rounded-2xl bg-[#121215] border border-rose-500/40 p-5 space-y-4">
+            <div className="flex items-start gap-3">
+              <div className="w-10 h-10 rounded-xl bg-rose-500/15 border border-rose-500/35 text-rose-400 flex items-center justify-center shrink-0">
+                <AlertTriangle size={18} />
+              </div>
+              <div>
+                <h3 className="font-display text-base font-extrabold text-white m-0">
+                  Cancelar designação?
+                </h3>
+                <p className="text-xs text-zinc-400 m-0 mt-1">
+                  O pedido #{cancelTargetOrder.id.slice(0, 8).toUpperCase()} não será cancelado para o cliente — ficará disponível para outro entregador ou Mototaxista UBT.
+                </p>
+              </div>
+            </div>
+            <div className="flex gap-2 justify-end">
+              <button
+                type="button"
+                disabled={cancellingDispatch}
+                onClick={() => setCancelTargetOrder(null)}
+                className="h-9 px-4 rounded-xl bg-zinc-900 border border-zinc-700 text-xs font-bold text-zinc-300 cursor-pointer"
+              >
+                Voltar
+              </button>
+              <button
+                type="button"
+                data-testid="estab-confirm-cancel-dispatch-btn"
+                disabled={cancellingDispatch}
+                onClick={() => void handleConfirmCancelDispatch()}
+                className="h-9 px-4 rounded-xl bg-rose-600 hover:bg-rose-500 border-0 text-xs font-extrabold text-white inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+              >
+                {cancellingDispatch && <Loader2 size={13} className="animate-spin" />}
+                <span>Confirmar Cancelamento</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

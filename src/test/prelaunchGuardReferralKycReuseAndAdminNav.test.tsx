@@ -513,8 +513,10 @@ describe("v1.34.0 — Trava PRE_LAUNCH_MODE, BottomNav + Admin RBAC, 404 Apadrin
     );
 
     await waitFor(() => {
-      expect(screen.getByTestId("prestador-card-adega-cardapio")).toHaveTextContent("Editar Cardápio");
-      expect(screen.getByTestId("prestador-card-adega-online")).toHaveTextContent("Painel & Pedidos");
+      // v1.36.5: PF Entregador sem cargo operacional de loja não vê 'Editar Cardápio' (CTA único 'Painel de Entregas (Online)')
+      expect(screen.queryByTestId("prestador-card-adega-cardapio")).not.toBeInTheDocument();
+      expect(screen.getByTestId("prestador-card-adega-online")).toHaveTextContent("Painel de Entregas (Online)");
+      // Equipe PJ (gerencia via estabelecimento_memberships) mantém 'Editar Cardápio' + 'Painel & Pedidos'
       expect(screen.getByTestId("prestador-card-pizza-cardapio")).toHaveTextContent("Editar Cardápio");
       expect(screen.getByTestId("prestador-card-pizza-online")).toHaveTextContent("Painel & Pedidos");
     });

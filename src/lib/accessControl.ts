@@ -312,9 +312,31 @@ export function getActiveEstablishmentMembership(
 }
 
 /**
+ * Retorna `true` quando a conta PF possui vínculo de estabelecimento EXCLUSIVAMENTE
+ * no cargo `prestador` (`Entregador`), sem vínculos administrativos/operacionais de loja
+ * (`gestao`, `gerencia`, `colaborador`) ou de associação.
+ * Entregadores operam no App PF padrão da UBT (`Início` / `Gerenciar` / `Config`),
+ * nunca no shell de loja (`/app/estabelecimento/:id/*`) nem com aba `Cardápio`/`Admin`.
+ */
+export function isEntregadorOnlyAccount(
+  ctx: AccessContextData | null | undefined,
+): boolean {
+  if (!ctx || !ctx.user_id) return false;
+  if (ctx.is_cnpj || ctx.global_role !== "usuario") return false;
+  const hasAdminAssoc = (ctx.memberships || []).some((m) => m.role !== "prestador");
+  if (hasAdminAssoc) return false;
+  const staffEstabs = getActiveEstablishmentMemberships(ctx);
+  if (staffEstabs.length > 0) return false;
+  return (ctx.establishment_memberships || []).some(
+    (m) => Boolean(m?.estabelecimento_id) && m.role === "prestador",
+  );
+}
+
+/**
  * Retorna a rota mobile-first `/app/estabelecimento/:id/home` para contas de Estabelecimento
- * não-Super-Admin (sem vínculo administrativo de associação).
- * Super Admin / Admin global e Associações retornam `null` para manter o fluxo desktop `/admin/*`.
+ * não-Super-Admin com papel de equipe interna (`gestao`, `gerencia` ou `colaborador`).
+ * - Super Admin / Admin global e Associações retornam `null` (mantêm fluxo desktop `/admin/*`).
+ * - Contas `prestador` (`Entregador`) retornam `null` (operam no App PF padrão, sem Cardápio/Admin).
  */
 export function resolveEstablishmentAppHomeRoute(
   ctx: AccessContextData | null | undefined,
@@ -323,18 +345,17 @@ export function resolveEstablishmentAppHomeRoute(
   if (ctx.global_role !== "usuario") return null;
   const hasAdminAssoc = (ctx.memberships || []).some((m) => m.role !== "prestador");
   if (hasAdminAssoc) return null;
-  const allEstabs = (ctx.establishment_memberships || []).filter((m) =>
-    Boolean(m?.estabelecimento_id),
-  );
-  if (allEstabs.length === 0) return null;
-  return `/app/estabelecimento/${allEstabs[0].estabelecimento_id}/home`;
+  const staffEstabs = getActiveEstablishmentMemberships(ctx);
+  if (staffEstabs.length === 0) return null;
+  return `/app/estabelecimento/${staffEstabs[0].estabelecimento_id}/home`;
 }
 
 /**
  * Quando uma conta não-Super-Admin de Estabelecimento tenta acessar `/admin/estabelecimentos*`,
  * redireciona para o shell mobile-first:
  * - gestao / gerencia -> `/app/estabelecimento/:id/admin`
- * - colaborador / prestador -> `/app/estabelecimento/:id/home`
+ * - colaborador -> `/app/estabelecimento/:id/home`
+ * - prestador (Entregador) -> `/app/prestador/home` (App PF padrão)
  */
 export function resolveEstablishmentMobileAdminRoute(
   ctx: AccessContextData | null | undefined,
@@ -344,14 +365,15 @@ export function resolveEstablishmentMobileAdminRoute(
   if (ctx.global_role !== "usuario") return null;
   const hasAdminAssoc = (ctx.memberships || []).some((m) => m.role !== "prestador");
   if (hasAdminAssoc) return null;
-  const allEstabs = (ctx.establishment_memberships || []).filter((m) =>
-    Boolean(m?.estabelecimento_id),
-  );
-  if (allEstabs.length === 0) return null;
+  if (isEntregadorOnlyAccount(ctx)) {
+    return "/app/prestador/home";
+  }
+  const staffEstabs = getActiveEstablishmentMemberships(ctx);
+  if (staffEstabs.length === 0) return null;
   const matched =
     (requestedEstabId
-      ? allEstabs.find((m) => m.estabelecimento_id === requestedEstabId)
-      : null) || allEstabs[0];
+      ? staffEstabs.find((m) => m.estabelecimento_id === requestedEstabId)
+      : null) || staffEstabs[0];
   if (matched.role === "gestao" || matched.role === "gerencia") {
     return `/app/estabelecimento/${matched.estabelecimento_id}/admin`;
   }
@@ -392,6 +414,10 @@ export function resolvePostLoginDestination(
   }
   if (ctx.is_cnpj) {
     return resolveAdminDestination(ctx);
+  }
+  // Entregador PF com vínculo ativo entra no App PF padrão (sem Cardápio/Admin de loja)
+  if (isEntregadorOnlyAccount(ctx)) {
+    return "/app/home";
   }
   const preLaunch = options?.preLaunchMode ?? PRE_LAUNCH_MODE;
   return preLaunch ? "/sou-fundador" : "/app/home";
