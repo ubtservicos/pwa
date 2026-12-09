@@ -1703,3 +1703,20 @@ Na **Fase 3**, o motor financeiro e o webhook de liquidação consultarão `publ
 - **Diagnóstico Completo de Erros SEFIN (`_shared/nfseNacional.ts`, `src/lib/nfseNacional.ts`, `AdminNfseNacionalPage.tsx`):**
   - `extractSefinError()` passa a concatenar `Descricao + Complemento` (e múltiplos itens em `erros[]` separados por ` | `), salvando o motivo integral em `nfse_emissoes.erro_mensagem` e exibindo sem truncamento na tabela de auditoria e no banner de erro.
 - **Deploy HML, Service Worker & Testes:** 4 Edge Functions (`nfse-emitir`, `nfse-consultar`, `nfse-cancelar`, `nfse-cert-health`) reimplantadas exclusivamente em `xqujubbqcfqxkfczbidq`; SW atualizado para `v46` (`ubt-v46-prod-20261209` / `/sw.js?v=20261209_v46`); suíte `src/test/nfseHomologacaoInfrastructure.test.tsx` expandida com validação estrutural `xs:sequence` da DPS `v1.01`, `pedRegEvento` `v1.01` e `extractSefinError` com `Complemento`.
+
+
+
+
+---
+
+### v1.37.5 — Alinhamento ao Pacote XSD Oficial `v1.02` da Produção Restrita + Validação Local `.NET XmlSchemaSet` (`v1.37.5-fix-nfse-dps-xsd-official-version-validation`)
+- **Trava Estrita de Ambiente:** aplicado **EXCLUSIVAMENTE em Homologação (`main` / `xqujubbqcfqxkfczbidq` / `ubt-homologacao.vercel.app`)**; `prod` e `bfqidoduceusbqlnrsol` permanecem **100% intocados** e `public.nfse_config_fiscal` em HML preservou integralmente `IM = '09359771'`, `aliquota_simples_nacional = 6.00`, `taxa_intermediacao_padrao_pct = 10.00`, `serie_dps = '900'` e `ultimo_numero_dps = 3`.
+- **Descoberta Determinística no Pacote XSD Oficial Vigente (`gov.br/nfse`):**
+  - Baixado e auditado `https://www.gov.br/nfse/pt-br/biblioteca/documentacao-tecnica/producao-restrita/esquemas-xsd-producao-restrita-20261208.zip` (publicado em `2026-12-08`, pasta `1.02/`):
+    - `tiposSimples_v1.02.xsd` → `TVerNFSe`: `<xs:pattern value="1\.02"/>`;
+    - `tiposComplexos_v1.02.xsd` → `TCInfDPS`: exige `<finNFSe>0</finNFSe>` (NFS-e regular, após `<tpEmit>`) e `<indDest>0</indDest>` (destinatário = próprio tomador, após `</toma>`); grupo `IBSCBS` permanece `minOccurs="0"` para optantes do Simples Nacional até 2027;
+    - `tiposComplexos_v1.02.xsd` → `TCCServ`: ordem estrita `<cTribNac>` → `<cNBS>` → `<xDescServ>` (`<cNBS>` antecede `<xDescServ>` no `v1.02`);
+    - `pedRegEvento_v1.02.xsd` / `tiposEventos_v1.02.xsd`: `versao="1.02"`, `Id` de 59 caracteres (`PRE` + `chNFSe(50)` + `101101`) e ausência de `<nPedRegEvento>`.
+- **Prova Local `.NET System.Xml.Schema.XmlSchemaSet` (mesmo motor do IIS/10.0 da Receita):**
+  - XMLs assinados sintéticos (DPS `v1.02` + `pedRegEvento` `e101101` `v1.02`, com bloco `<Signature xmlns="http://www.w3.org/2000/09/xmldsig#">`) validados contra `DPS_v1.02.xsd` e `pedRegEvento_v1.02.xsd` com **`0` erros e `0` avisos**.
+- **Deploy HML, Service Worker & Testes:** 4 Edge Functions (`nfse-emitir`, `nfse-consultar`, `nfse-cancelar`, `nfse-cert-health`) reimplantadas exclusivamente em `xqujubbqcfqxkfczbidq`; SW atualizado para `v47` (`ubt-v47-prod-20261209` / `/sw.js?v=20261209_v47`); `src/test/nfseHomologacaoInfrastructure.test.tsx` atualizado para o leiaute oficial `v1.02`.

@@ -5,19 +5,21 @@ import zlib from "node:zlib";
 import { Buffer } from "node:buffer";
 
 /**
- * Módulo Compartilhado NFS-e Padrão Nacional (v1.01) — v1.37.4 (EXCLUSIVO HOMOLOGAÇÃO)
+ * Módulo Compartilhado NFS-e Padrão Nacional (v1.02) — v1.37.5 (EXCLUSIVO HOMOLOGAÇÃO)
  *
  * OTIMIZAÇÕES DE CPU & RESILIÊNCIA (anti-546 WORKER_LIMIT):
  * - Bridge PBKDF2 nativo (`node:crypto.pbkdf2Sync`) injetado em `node-forge` + cache em memória por isolate.
  * - Assinatura XML-DSig e Digest 100% nativos (`node:crypto` C/OpenSSL — < 1ms, zero RSA em JS puro).
  * - Compressão GZip nativa (`node:zlib.gzipSync` / `gunzipSync`).
  * - Transporte mTLS OpenSSL via Micro-Relay Node.js/Vercel com timeout explícito (20s).
- * - Conformidade XSD v1.01 (`versao="1.01"`, `<regApTribSN>1</regApTribSN>`, `pedRegEvento` 59 chars sem `<nPedRegEvento>`).
+ * - Conformidade XSD oficial v1.02 (`esquemas-xsd-producao-restrita-20261208.zip`):
+ *   `versao="1.02"`, `<finNFSe>0</finNFSe>`, `<indDest>0</indDest>`, `<regApTribSN>1</regApTribSN>`,
+ *   `<cServ>` (`cTribNac` -> `cNBS` -> `xDescServ`), `pedRegEvento` 59 chars sem nPedRegEvento.
  * - ZERO log ou retorno de senha, .pfx ou chave privada PEM.
  */
 
-export const NFSE_SCHEMA_VERSION = "1.01" as const;
-export const NFSE_VER_APLIC = "UBT_NFSE_1.37.4" as const;
+export const NFSE_SCHEMA_VERSION = "1.02" as const;
+export const NFSE_VER_APLIC = "UBT_NFSE_1.37.5" as const;
 export const NFSE_LOCKED_AMBIENTE = "homologacao" as const;
 export const NFSE_TP_AMB_HOMOLOGACAO = 2 as const;
 export const SEFIN_PRODUCAO_RESTRITA_BASE =
@@ -809,6 +811,7 @@ export function buildDpsXmlForSigning(input: {
     `<nDPS>${numeroClean}</nDPS>` +
     `<dCompet>${dCompet}</dCompet>` +
     `<tpEmit>1</tpEmit>` +
+    `<finNFSe>0</finNFSe>` +
     `<cLocEmi>${cLocEmi}</cLocEmi>` +
     `<prest>` +
     `<CNPJ>${cnpjEmit}</CNPJ>` +
@@ -820,12 +823,13 @@ export function buildDpsXmlForSigning(input: {
     `<xNome>${xNome}</xNome>` +
     tomEmailTag +
     `</toma>` +
+    `<indDest>0</indDest>` +
     `<serv>` +
     `<locPrest><cLocPrestacao>${cLocEmi}</cLocPrestacao></locPrest>` +
     `<cServ>` +
     `<cTribNac>${cTribNac}</cTribNac>` +
-    `<xDescServ>${xDescServ}</xDescServ>` +
     `<cNBS>${cNBS}</cNBS>` +
+    `<xDescServ>${xDescServ}</xDescServ>` +
     `</cServ>` +
     `</serv>` +
     `<valores>` +

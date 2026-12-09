@@ -1,16 +1,18 @@
 /**
- * NFS-e Padrão Nacional (v1.01) — Regras Fiscais Puras (v1.37.4 · Homologação / Produção Restrita)
+ * NFS-e Padrão Nacional (v1.02) — Regras Fiscais Puras (v1.37.5 · Homologação / Produção Restrita)
  *
  * INVARIANTES:
  * - Travado estritamente em ambiente 'homologacao' (tpAmb = 2 · sefin.producaorestrita.nfse.gov.br).
- * - Schema XSD v1.01 (`versao="1.01"`, `<regApTribSN>1</regApTribSN>`, `pedRegEvento` 59 chars sem `<nPedRegEvento>`).
+ * - Schema XSD oficial v1.02 (`esquemas-xsd-producao-restrita-20261208.zip`):
+ *   `versao="1.02"`, `<finNFSe>0</finNFSe>`, `<indDest>0</indDest>`, `<regApTribSN>1</regApTribSN>`,
+ *   `<cServ>` (`cTribNac` -> `cNBS` -> `xDescServ`), `pedRegEvento` 59 chars sem nPedRegEvento.
  * - Base de cálculo EXCLUSIVAMENTE a taxa de intermediação UBT (frete retido NUNCA soma na base).
  * - Categorias isentas (ex.: arte_cultura / 0%) retornam skipped_exempt sem disparar emissão.
  * - Zero manipulação ou armazenamento de chave privada / .pfx no frontend.
  */
 
-export const NFSE_SCHEMA_VERSION = "1.01" as const;
-export const NFSE_VER_APLIC = "UBT_NFSE_1.37.4" as const;
+export const NFSE_SCHEMA_VERSION = "1.02" as const;
+export const NFSE_VER_APLIC = "UBT_NFSE_1.37.5" as const;
 export const NFSE_LOCKED_AMBIENTE = "homologacao" as const;
 export const NFSE_TP_AMB_HOMOLOGACAO = 2 as const;
 export const NFSE_SEFIN_HOMOLOGACAO_URL =
@@ -253,7 +255,7 @@ export function formatSefinDateTimeBr(date: Date = new Date()): {
 }
 
 /**
- * Monta XML oficial da DPS (Padrão Nacional NFS-e v1.01) travado em Produção Restrita (tpAmb = 2).
+ * Monta XML oficial da DPS (Padrão Nacional NFS-e v1.02) travado em Produção Restrita (tpAmb = 2).
  */
 export function buildDpsXml(input: BuildDpsXmlInput): {
   dpsId: string;
@@ -319,6 +321,7 @@ export function buildDpsXml(input: BuildDpsXmlInput): {
     `<nDPS>${numeroClean}</nDPS>` +
     `<dCompet>${dCompet}</dCompet>` +
     `<tpEmit>1</tpEmit>` +
+    `<finNFSe>0</finNFSe>` +
     `<cLocEmi>${cLocEmi}</cLocEmi>` +
     `<prest>` +
     `<CNPJ>${cnpjEmit}</CNPJ>` +
@@ -330,12 +333,13 @@ export function buildDpsXml(input: BuildDpsXmlInput): {
     `<xNome>${xNome}</xNome>` +
     tomEmailTag +
     `</toma>` +
+    `<indDest>0</indDest>` +
     `<serv>` +
     `<locPrest><cLocPrestacao>${cLocEmi}</cLocPrestacao></locPrest>` +
     `<cServ>` +
     `<cTribNac>${cTribNac}</cTribNac>` +
-    `<xDescServ>${xDescServ}</xDescServ>` +
     `<cNBS>${cNBS}</cNBS>` +
+    `<xDescServ>${xDescServ}</xDescServ>` +
     `</cServ>` +
     `</serv>` +
     `<valores>` +
@@ -355,7 +359,7 @@ export function buildDpsXml(input: BuildDpsXmlInput): {
 }
 
 /**
- * Monta XML do Pedido de Registro de Evento de Cancelamento (e101101 · Padrão Nacional v1.01).
+ * Monta XML do Pedido de Registro de Evento de Cancelamento (e101101 · Padrão Nacional v1.02).
  * Id = "PRE" + chNFSe(50) + "101101" (59 chars; sem <nPedRegEvento>).
  */
 export function buildCancelEventXml(input: {

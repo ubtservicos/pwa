@@ -177,8 +177,10 @@ describe("v1.37.0 — Infraestrutura Fiscal NFS-e Padrão Nacional em Homologaç
 
     expect(built.dpsId).toHaveLength(45);
     expect(built.xml).toContain(`versao="${NFSE_SCHEMA_VERSION}"`);
-    expect(built.xml).toContain('versao="1.01"');
+    expect(built.xml).toContain('versao="1.02"');
     expect(built.xml).toContain("<tpAmb>2</tpAmb>");
+    expect(built.xml).toContain("<finNFSe>0</finNFSe>");
+    expect(built.xml).toContain("<indDest>0</indDest>");
     expect(built.xml).toContain("<cLocEmi>3555406</cLocEmi>");
     expect(built.xml).toContain("<cTribNac>100202</cTribNac>");
     expect(built.xml).toContain("<cNBS>102010000</cNBS>");
@@ -766,15 +768,15 @@ describe("v1.37.0 — Infraestrutura Fiscal NFS-e Padrão Nacional em Homologaç
     });
   });
 
-  it("8. v1.37.4 — Conformidade XSD v1.01 da DPS (versao=1.01, regApTribSN=1, ordem xs:sequence, higienização) + pedRegEvento 59 chars sem nPedRegEvento + Complemento em extractSefinError", async () => {
-    // 8A. Estrutura e ordem estrita <xs:sequence> da DPS v1.01 (SefinNacional_1.8.0)
+  it("8. v1.37.5 — Conformidade XSD oficial v1.02 da DPS (versao=1.02, finNFSe=0, indDest=0, regApTribSN=1, ordem cServ cTribNac->cNBS->xDescServ) + pedRegEvento 59 chars + Complemento em extractSefinError", async () => {
+    // 8A. Estrutura e ordem estrita <xs:sequence> da DPS v1.02 (esquemas-xsd-producao-restrita-20261208.zip / SefinNacional_1.8.0)
     const dps = buildDpsXml({
       ambiente: "homologacao",
       emitenteCnpj: "68394558000132",
       emitenteInscricaoMunicipal: "09359771",
       codigoMunicipioIbge: "3555406",
       serieDps: "900",
-      numeroDps: 3,
+      numeroDps: 4,
       tomadorTipo: "cpf",
       tomadorDocumento: "12345678909",
       tomadorNome: "  Tomador\nLinha\tDois  ",
@@ -788,36 +790,39 @@ describe("v1.37.0 — Infraestrutura Fiscal NFS-e Padrão Nacional em Homologaç
     });
 
     expect(dps.xml).toMatch(
-      /^<\?xml version="1\.0" encoding="UTF-8"\?><DPS xmlns="http:\/\/www\.sped\.fazenda\.gov\.br\/nfse" versao="1\.01"><infDPS Id="DPS355540626839455800013200900000000000000003">/,
+      /^<\?xml version="1\.0" encoding="UTF-8"\?><DPS xmlns="http:\/\/www\.sped\.fazenda\.gov\.br\/nfse" versao="1\.02"><infDPS Id="DPS355540626839455800013200900000000000000004">/,
     );
     expect(dps.xml).not.toContain('versao="1.00"');
+    expect(dps.xml).not.toContain('versao="1.01"');
 
-    // Ordem estrita dos elementos filhos de <infDPS> conforme DPS_v1.01.xsd
+    // Ordem estrita dos elementos filhos de <infDPS> conforme DPS_v1.02.xsd + tiposComplexos_v1.02.xsd
     const orderedTags = [
       "<tpAmb>2</tpAmb>",
       "<dhEmi>2026-12-09T12:00:00-03:00</dhEmi>",
-      "<verAplic>UBT_NFSE_1.37.4</verAplic>",
+      "<verAplic>UBT_NFSE_1.37.5</verAplic>",
       "<serie>900</serie>",
-      "<nDPS>3</nDPS>",
+      "<nDPS>4</nDPS>",
       "<dCompet>2026-12-09</dCompet>",
       "<tpEmit>1</tpEmit>",
+      "<finNFSe>0</finNFSe>",
       "<cLocEmi>3555406</cLocEmi>",
       "<prest><CNPJ>68394558000132</CNPJ><IM>09359771</IM><regTrib><opSimpNac>3</opSimpNac><regApTribSN>1</regApTribSN><regEspTrib>0</regEspTrib></regTrib></prest>",
       "<toma><CPF>12345678909</CPF><xNome>Tomador Linha Dois</xNome></toma>",
-      "<serv><locPrest><cLocPrestacao>3555406</cLocPrestacao></locPrest><cServ><cTribNac>100202</cTribNac><xDescServ>Taxa de intermediação UBT Serviços | Teste</xDescServ><cNBS>102010000</cNBS></cServ></serv>",
+      "<indDest>0</indDest>",
+      "<serv><locPrest><cLocPrestacao>3555406</cLocPrestacao></locPrest><cServ><cTribNac>100202</cTribNac><cNBS>102010000</cNBS><xDescServ>Taxa de intermediação UBT Serviços | Teste</xDescServ></cServ></serv>",
       "<valores><vServPrest><vServ>10.00</vServ></vServPrest><trib><tribMun><tribISSQN>1</tribISSQN><tpRetISSQN>1</tpRetISSQN></tribMun><totTrib><pTotTribSN>6.00</pTotTribSN></totTrib></trib></valores>",
     ];
     let lastPos = -1;
     for (const fragment of orderedTags) {
       const idx = dps.xml.indexOf(fragment);
-      expect(idx, `Tag esperada ausente: ${fragment}`).toBeGreaterThan(lastPos);
+      expect(idx, `Tag esperada ausente ou fora de ordem: ${fragment}`).toBeGreaterThan(lastPos);
       lastPos = idx;
     }
     // E-mail inválido omitido; quebras de linha sanitizadas
     expect(dps.xml).not.toContain("<email>");
     expect(dps.xml).not.toMatch(/[\r\n\t]/);
 
-    // 8B. Evento de cancelamento e101101 (pedRegEvento v1.01): 59 chars Id e sem <nPedRegEvento>
+    // 8B. Evento de cancelamento e101101 (pedRegEvento v1.02): 59 chars Id e sem <nPedRegEvento>
     const chave50 = "35554062268394558000132000000000000000000000000001";
     const evt = buildCancelEventXml({
       ambiente: "homologacao",
@@ -828,22 +833,30 @@ describe("v1.37.0 — Infraestrutura Fiscal NFS-e Padrão Nacional em Homologaç
     });
     expect(evt.eventId).toHaveLength(59);
     expect(evt.eventId).toBe(`PRE${chave50}101101`);
-    expect(evt.xml).toContain('versao="1.01"');
+    expect(evt.xml).toContain('versao="1.02"');
     expect(evt.xml).not.toContain("<nPedRegEvento>");
     expect(evt.xml).toContain("<xMotivo>Cancelamento controlado na Produção Restrita.</xMotivo>");
 
-    // 8C. Contrato estrutural do motor _shared/nfseNacional.ts (sem regressão para v1.00 ou nPedRegEvento)
+    // 8C. Contrato estrutural do motor _shared/nfseNacional.ts (conformidade v1.02 sem regressão)
     const sharedSrc = fs.readFileSync(
       path.resolve(process.cwd(), "supabase/functions/_shared/nfseNacional.ts"),
       "utf8",
     );
-    expect(sharedSrc).toContain('export const NFSE_SCHEMA_VERSION = "1.01"');
+    expect(sharedSrc).toContain('export const NFSE_SCHEMA_VERSION = "1.02"');
+    expect(sharedSrc).toContain('export const NFSE_VER_APLIC = "UBT_NFSE_1.37.5"');
+    expect(sharedSrc).toContain("<finNFSe>0</finNFSe>");
+    expect(sharedSrc).toContain("<indDest>0</indDest>");
     expect(sharedSrc).toContain("<opSimpNac>3</opSimpNac><regApTribSN>1</regApTribSN><regEspTrib>0</regEspTrib>");
     expect(sharedSrc).toContain('versao="${NFSE_SCHEMA_VERSION}"');
     expect(sharedSrc).toContain("`PRE${chNFSe}101101`");
     expect(sharedSrc).not.toContain('versao="1.00"');
+    expect(sharedSrc).not.toContain('versao="1.01"');
     expect(sharedSrc).not.toContain("</nPedRegEvento>");
     expect(sharedSrc).toContain("Complemento");
+    // Ordem <cNBS> antes de <xDescServ> em _shared/nfseNacional.ts
+    expect(sharedSrc.indexOf("<cNBS>${cNBS}</cNBS>")).toBeLessThan(
+      sharedSrc.indexOf("<xDescServ>${xDescServ}</xDescServ>"),
+    );
 
     // 8D. extractSefinError concatena Codigo + Descricao + Complemento (exato payload DPS #2)
     const sefinE1235 = extractSefinError(
