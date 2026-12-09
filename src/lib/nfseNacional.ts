@@ -12,7 +12,7 @@
  */
 
 export const NFSE_SCHEMA_VERSION = "1.02" as const;
-export const NFSE_VER_APLIC = "UBT_NFSE_1.37.6" as const;
+export const NFSE_VER_APLIC = "UBT_NFSE_1.37.7" as const;
 export const NFSE_XML_CONTENT_TYPE = "application/xml; charset=utf-8" as const;
 export const NFSE_CHAVE_ACESSO_RE = /^[0-9A-Z]{50}$/;
 export const NFSE_LOCKED_AMBIENTE = "homologacao" as const;
@@ -552,4 +552,103 @@ export function formatCpfCnpj(doc: string): string {
   }
   if (d.length === 14) return formatCnpj(d);
   return doc;
+}
+
+export type SchemaWatchStatus = "unknown" | "ok" | "drift_detected" | "check_error";
+
+/**
+ * Detecta erro reativo de drift de versão de schema XSD (ex.: E1235 + TVerNFSe / versao).
+ */
+export function isSchemaVersionDriftError(
+  code: string | null | undefined,
+  message: string | null | undefined,
+): boolean {
+  const cleanCode = String(code || "").trim().toUpperCase();
+  const cleanMsg = String(message || "");
+  return cleanCode === "E1235" && /TVerNFSe|versao|versão/i.test(cleanMsg);
+}
+
+/**
+ * Analisa HTML das páginas oficiais do portal gov.br/nfse para identificar a versão XSD publicada
+ * em Produção Restrita e Produção e comparar com a versão ativa no motor UBT.
+ */
+export function evaluateGovBrSchemaWatch(
+  hmlHtml: string,
+  prodHtml: string,
+  backendVersion: string = NFSE_SCHEMA_VERSION,
+): {
+  status: SchemaWatchStatus;
+  govHmlVersion: string | null;
+  govHmlDate: string | null;
+  govProdVersion: string | null;
+  govProdDate: string | null;
+  message: string;
+} {
+  const cmp = (a: string, b: string) => {
+    const pa = a.split(".").map((n) => parseInt(n, 10) || 0);
+    const pb = b.split(".").map((n) => parseInt(n, 10) || 0);
+    for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
+      const diff = (pa[i] ?? 0) - (pb[i] ?? 0);
+      if (diff !== 0) return diff;
+    }
+    return 0;
+  };
+
+  const hmlZipMatch = hmlHtml.match(
+    /https?:\/\/[^\s"'<>]+esquemas-xsd-producao-restrita(?:-v?(\d+[.-]\d{2}))?-(\d{8})\.zip/i,
+  );
+  const hmlVerMatches = Array.from(
+    hmlHtml.matchAll(
+      /(?:esquemas-xsd[^\s"'<>]*v(\d+[.-]\d{2})|anexo_i[^\s"'<>]*dps_nfse[^\s"'<>]*v(\d+[.-]\d{2}))/gi,
+    ),
+  )
+    .map((m) => (m[1] || m[2] || "").replace("-", "."))
+    .filter((v) => /^\d+\.\d{2}$/.test(v));
+
+  let govHmlVersion: string | null = hmlZipMatch?.[1]
+    ? hmlZipMatch[1].replace("-", ".")
+    : null;
+  if (!govHmlVersion && hmlVerMatches.length > 0) {
+    hmlVerMatches.sort(cmp);
+    govHmlVersion = hmlVerMatches[hmlVerMatches.length - 1];
+  }
+  const govHmlDate = hmlZipMatch?.[2] ?? null;
+
+  const prodZipMatches = Array.from(
+    prodHtml.matchAll(/(https?:\/\/[^\s"'<>]+esquemas-xsd-v(\d+\.\d+)-(\d{8})\.zip)/gi),
+  ).map((m) => ({ version: m[2], date: m[3] }));
+  prodZipMatches.sort((a, b) => cmp(a.version, b.version) || a.date.localeCompare(b.date));
+  const latestProd = prodZipMatches[prodZipMatches.length - 1] ?? null;
+
+  const resolvedHml = govHmlVersion || latestProd?.version || null;
+  if (!resolvedHml) {
+    return {
+      status: "check_error",
+      govHmlVersion: null,
+      govHmlDate,
+      govProdVersion: latestProd?.version ?? null,
+      govProdDate: latestProd?.date ?? null,
+      message: "Não foi possível extrair a versão XSD do HTML do portal gov.br/nfse.",
+    };
+  }
+
+  if (cmp(resolvedHml, backendVersion) !== 0) {
+    return {
+      status: "drift_detected",
+      govHmlVersion: resolvedHml,
+      govHmlDate,
+      govProdVersion: latestProd?.version ?? null,
+      govProdDate: latestProd?.date ?? null,
+      message: `Divergência detectada: portal gov.br/nfse publicou XSD v${resolvedHml}, enquanto o motor ativo está em v${backendVersion}.`,
+    };
+  }
+
+  return {
+    status: "ok",
+    govHmlVersion: resolvedHml,
+    govHmlDate,
+    govProdVersion: latestProd?.version ?? null,
+    govProdDate: latestProd?.date ?? null,
+    message: `Motor UBT (v${backendVersion}) sincronizado com o pacote XSD vigente da Produção Restrita (v${resolvedHml}).`,
+  };
 }

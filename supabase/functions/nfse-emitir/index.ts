@@ -19,10 +19,15 @@ import {
   mtlsRequest,
   normalizeChaveAcesso,
   onlyDigits,
+  recordSchemaDriftIfDetected,
   requireSuperAdminOrServiceRole,
   signDpsXml,
   uploadNfseDocToStorage,
 } from "../_shared/nfseNacional.ts";
+import {
+  generateLocalDanfsePdf,
+  parseNfseXmlForDanfse,
+} from "../_shared/danfsePdfGenerator.ts";
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
@@ -303,6 +308,7 @@ serve(async (req: Request): Promise<Response> => {
 
       if (!sefinRes.ok) {
         const sefinErr = extractSefinError(parsedJson, sefinRes.status);
+        await recordSchemaDriftIfDetected(supabaseAdmin, sefinErr);
         const nextStatus =
           sefinRes.status >= 400 && sefinRes.status < 500 ? "rejected" : "error";
         const { data: rejectedRow } = await supabaseAdmin
@@ -341,16 +347,17 @@ serve(async (req: Request): Promise<Response> => {
       ).trim();
 
       let xmlNfsePath: string | null = null;
+      let nfseXmlText: string | null = null;
       let numeroNfse: string | null = parsedJson?.nNFSe ? String(parsedJson.nNFSe) : null;
 
       if (typeof parsedJson?.nfseXmlGZipB64 === "string" && parsedJson.nfseXmlGZipB64) {
         try {
-          const nfseXml = gunzipBase64ToString(parsedJson.nfseXmlGZipB64);
-          numeroNfse = numeroNfse || extractNumeroNfseFromXml(nfseXml);
+          nfseXmlText = gunzipBase64ToString(parsedJson.nfseXmlGZipB64);
+          numeroNfse = numeroNfse || extractNumeroNfseFromXml(nfseXmlText);
           xmlNfsePath = await uploadNfseDocToStorage(
             supabaseAdmin,
             `${safePrefix}/nfse.xml`,
-            nfseXml,
+            nfseXmlText,
             NFSE_XML_CONTENT_TYPE,
           );
         } catch (e) {
@@ -360,7 +367,38 @@ serve(async (req: Request): Promise<Response> => {
 
       let danfsePdfPath: string | null = null;
       if (chaveAcesso) {
-        const pdfBytes = await fetchDanfsePdfMtls(chaveAcesso, cert);
+        let pdfBytes = await fetchDanfsePdfMtls(chaveAcesso, cert);
+        if (!pdfBytes) {
+          // Fallback local oficial: gera DANFSe PDF a partir do nfse.xml autorizado (ADN PR retorna 404/501)
+          try {
+            const danfseData = parseNfseXmlForDanfse(nfseXmlText, {
+              ambiente: cfg.ambiente,
+              status: "authorized",
+              numeroNfse,
+              chaveAcesso,
+              serieDps,
+              numeroDps,
+              emitenteRazaoSocial: cfg.emitente_razao_social,
+              emitenteCnpj: cfg.emitente_cnpj,
+              emitenteIm: cfg.emitente_inscricao_municipal,
+              emitenteUf: cfg.emitente_uf,
+              emitenteCodigoIbge: cfg.emitente_codigo_municipio_ibge,
+              tomadorTipo,
+              tomadorDocumento,
+              tomadorNome,
+              tomadorEmail,
+              codigoTributacaoNacional: cfg.codigo_tributacao_nacional,
+              codigoNbs: cfg.codigo_nbs,
+              descricaoServico,
+              valorServico: baseCalc.valorServicoNfse,
+              valorLiquido: baseCalc.valorServicoNfse,
+              aliquotaSimplesNacional: Number(cfg.aliquota_simples_nacional ?? 6),
+            });
+            pdfBytes = generateLocalDanfsePdf(danfseData);
+          } catch (pdfErr) {
+            console.error("[nfse-emitir] falha ao gerar DANFSe PDF local:", pdfErr);
+          }
+        }
         if (pdfBytes) {
           danfsePdfPath = await uploadNfseDocToStorage(
             supabaseAdmin,

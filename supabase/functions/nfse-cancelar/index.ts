@@ -7,6 +7,7 @@ import {
   assertHomologacaoAmbiente,
   buildCancelEventXmlForSigning,
   corsHeaders,
+  downloadTextFromNfseDocs,
   extractSefinError,
   getAdminSupabaseClient,
   gzipStringToBase64,
@@ -14,10 +15,15 @@ import {
   loadCertificateA1FromEnv,
   mtlsRequest,
   normalizeChaveAcesso,
+  recordSchemaDriftIfDetected,
   requireSuperAdminOrServiceRole,
   signCancelEventXml,
   uploadNfseDocToStorage,
 } from "../_shared/nfseNacional.ts";
+import {
+  generateLocalDanfsePdf,
+  parseNfseXmlForDanfse,
+} from "../_shared/danfsePdfGenerator.ts";
 
 serve(async (req: Request): Promise<Response> => {
   if (req.method === "OPTIONS") {
@@ -37,7 +43,9 @@ serve(async (req: Request): Promise<Response> => {
 
     const { data: cfg, error: cfgErr } = await supabaseAdmin
       .from("nfse_config_fiscal")
-      .select("ambiente, emitente_cnpj")
+      .select(
+        "ambiente, emitente_cnpj, emitente_razao_social, emitente_inscricao_municipal, emitente_codigo_municipio_ibge, emitente_uf, aliquota_simples_nacional, codigo_tributacao_nacional, codigo_nbs",
+      )
       .eq("id", 1)
       .single();
 
@@ -153,6 +161,7 @@ serve(async (req: Request): Promise<Response> => {
 
     if (!sefinRes.ok) {
       const sefinErr = extractSefinError(parsedJson, sefinRes.status);
+      await recordSchemaDriftIfDetected(supabaseAdmin, sefinErr);
       return jsonResponse(req, 422, {
         success: false,
         error: sefinErr.code,
@@ -161,10 +170,54 @@ serve(async (req: Request): Promise<Response> => {
     }
 
     const cancelledAt = new Date().toISOString();
+
+    // Regera DANFSe PDF local com carimbo "NOTA CANCELADA" + motivo e data
+    let danfsePdfPath = (emissao.danfse_pdf_path as string | null) ?? null;
+    try {
+      const nfseXmlText = await downloadTextFromNfseDocs(supabaseAdmin, emissao.xml_nfse_path);
+      const danfseData = parseNfseXmlForDanfse(nfseXmlText, {
+        ambiente: String(emissao.ambiente || cfg.ambiente || "homologacao"),
+        status: "cancelled",
+        numeroNfse: emissao.numero_nfse,
+        chaveAcesso,
+        serieDps: emissao.serie_dps,
+        numeroDps: emissao.numero_dps,
+        dataEmissaoIso: emissao.created_at,
+        emitenteRazaoSocial: cfg.emitente_razao_social || "UBT PLATAFORMA DIGITAL LTDA",
+        emitenteCnpj: cfg.emitente_cnpj,
+        emitenteIm: cfg.emitente_inscricao_municipal || null,
+        emitenteUf: cfg.emitente_uf || "SP",
+        emitenteCodigoIbge: cfg.emitente_codigo_municipio_ibge || "3555406",
+        tomadorTipo: emissao.tomador_tipo,
+        tomadorDocumento: emissao.tomador_documento,
+        tomadorNome: emissao.tomador_nome,
+        tomadorEmail: emissao.tomador_email,
+        codigoTributacaoNacional:
+          emissao.codigo_tributacao_nacional || cfg.codigo_tributacao_nacional || "100202",
+        codigoNbs: emissao.codigo_nbs || cfg.codigo_nbs || "102010000",
+        descricaoServico: emissao.descricao_servico,
+        valorServico: Number(emissao.valor_servico_nfse ?? 0),
+        valorLiquido: Number(emissao.valor_servico_nfse ?? 0),
+        aliquotaSimplesNacional: Number(cfg.aliquota_simples_nacional ?? 6),
+        cancelamentoMotivo: motivo,
+        canceladoEm: cancelledAt,
+      });
+      const cancelledPdfBytes = generateLocalDanfsePdf(danfseData);
+      danfsePdfPath = await uploadNfseDocToStorage(
+        supabaseAdmin,
+        `homologacao/${emissao.dps_id}/danfse.pdf`,
+        cancelledPdfBytes,
+        "application/pdf",
+      );
+    } catch (pdfErr) {
+      console.error("[nfse-cancelar] falha ao regerar DANFSe PDF cancelada:", pdfErr);
+    }
+
     const { data: cancelledRow } = await supabaseAdmin
       .from("nfse_emissoes")
       .update({
         status: "cancelled",
+        danfse_pdf_path: danfsePdfPath,
         cancelamento_motivo: motivo,
         cancelado_em: cancelledAt,
         cancelado_por: caller.userId,

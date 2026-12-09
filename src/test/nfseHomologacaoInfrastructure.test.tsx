@@ -5,6 +5,7 @@ import fs from "node:fs";
 import path from "node:path";
 import nodeCrypto from "node:crypto";
 import nodeTls from "node:tls";
+import nodeZlib from "node:zlib";
 import forge from "node-forge";
 
 const { mockFrom, mockRpc, mockFunctionsInvoke, mockStorageCreateSignedUrl } = vi.hoisted(() => ({
@@ -48,10 +49,16 @@ import {
   buildDpsXml,
   calculateNfseBase,
   classifyCertExpiry,
+  evaluateGovBrSchemaWatch,
   extractSefinError,
+  isSchemaVersionDriftError,
   isValidChaveAcesso,
   normalizeChaveAcesso,
 } from "@/lib/nfseNacional";
+import {
+  generateLocalDanfsePdf,
+  parseNfseXmlForDanfse,
+} from "../../supabase/functions/_shared/danfsePdfGenerator";
 import { canSeeAdminItem, type AccessContextData } from "@/lib/accessControl";
 import AdminNfseNacionalPage from "@/pages/admin/AdminNfseNacionalPage";
 import {
@@ -803,7 +810,7 @@ describe("v1.37.0 — Infraestrutura Fiscal NFS-e Padrão Nacional em Homologaç
     const orderedTags = [
       "<tpAmb>2</tpAmb>",
       "<dhEmi>2026-12-09T12:00:00-03:00</dhEmi>",
-      "<verAplic>UBT_NFSE_1.37.6</verAplic>",
+      "<verAplic>UBT_NFSE_1.37.7</verAplic>",
       "<serie>900</serie>",
       "<nDPS>4</nDPS>",
       "<dCompet>2026-12-09</dCompet>",
@@ -847,7 +854,7 @@ describe("v1.37.0 — Infraestrutura Fiscal NFS-e Padrão Nacional em Homologaç
       "utf8",
     );
     expect(sharedSrc).toContain('export const NFSE_SCHEMA_VERSION = "1.02"');
-    expect(sharedSrc).toContain('export const NFSE_VER_APLIC = "UBT_NFSE_1.37.6"');
+    expect(sharedSrc).toContain('export const NFSE_VER_APLIC = "UBT_NFSE_1.37.7"');
     expect(sharedSrc).toContain("<finNFSe>0</finNFSe>");
     expect(sharedSrc).toContain("<indDest>0</indDest>");
     expect(sharedSrc).toContain("<opSimpNac>3</opSimpNac><regApTribSN>1</regApTribSN><regEspTrib>0</regEspTrib>");
@@ -1029,5 +1036,149 @@ describe("v1.37.0 — Infraestrutura Fiscal NFS-e Padrão Nacional em Homologaç
     );
     expect(sharedSrc).toContain('export const NFSE_XML_CONTENT_TYPE = "application/xml; charset=utf-8"');
     expect(sharedSrc).toContain("normalizeChaveAcesso");
+  });
+
+  it("10. v1.37.7 — Roundtrip GZip+Base64 UTF-8 sem mojibake, DANFSe PDF local (%PDF-, UBT, Homologação e CANCELADA) e Sentinela XSD (gov.br + drift E1235 + UI)", async () => {
+    // 10A. Roundtrip GZip + Base64 em UTF-8 binário puro (zero Ã§, zero Ã£, zero Ã©)
+    const samplePt =
+      "<xNBS>Serviços de intermediação através da plataforma UBT Serviços — operação concluída</xNBS>";
+    const gzipB64 = nodeZlib.gzipSync(Buffer.from(samplePt, "utf8")).toString("base64");
+    const unzipped = nodeZlib.gunzipSync(Buffer.from(gzipB64, "base64"));
+    const decoded = new TextDecoder("utf-8").decode(unzipped);
+    expect(decoded).toBe(samplePt);
+    expect(decoded).toContain("Serviços de intermediação através da plataforma");
+    expect(decoded).not.toContain("Ã§");
+    expect(decoded).not.toContain("Ã£");
+    expect(decoded).not.toContain("Ã©");
+
+    // Verificar que _shared/nfseNacional.ts usa TextDecoder("utf-8") na descompressão
+    const sharedSrc = fs.readFileSync(
+      path.resolve(process.cwd(), "supabase/functions/_shared/nfseNacional.ts"),
+      "utf8",
+    );
+    expect(sharedSrc).toContain('new TextDecoder("utf-8").decode(decompressed)');
+
+    // 10B. Geração local do PDF da DANFSe (%PDF-1.4, UBT, Homologação e carimbo NOTA CANCELADA)
+    const sampleNfseXml =
+      `<?xml version="1.0" encoding="UTF-8"?>` +
+      `<NFSe xmlns="http://www.sped.fazenda.gov.br/nfse" versao="1.02">` +
+      `<infNFSe Id="NFS355540622683945580001320000000000001261200900M3HL9">` +
+      `<xLocEmi>Ubatuba</xLocEmi><xLocPrestacao>Ubatuba</xLocPrestacao><nNFSe>1</nNFSe>` +
+      `<xTribNac>Agenciamento, corretagem ou intermediação de contratos quaisquer.</xTribNac>` +
+      `<xNBS>Serviços de intermediação na distribuição de mercadorias</xNBS>` +
+      `<dhProc>2026-12-09T13:15:00-03:00</dhProc>` +
+      `<emit><CNPJ>68394558000132</CNPJ><xNome>UBT PLATAFORMA DIGITAL LTDA</xNome>` +
+      `<enderNac><xLgr>RUA TESTE</xLgr><nro>100</nro><xBairro>CENTRO</xBairro><cMun>3555406</cMun><UF>SP</UF><CEP>11680000</CEP></enderNac></emit>` +
+      `<valores><vLiq>10.00</vLiq></valores>` +
+      `<DPS versao="1.02"><infDPS Id="DPS355540626839455800013200900000000000000005">` +
+      `<serie>900</serie><nDPS>5</nDPS><dCompet>2026-12-09</dCompet>` +
+      `<prest><CNPJ>68394558000132</CNPJ><regTrib><opSimpNac>3</opSimpNac></regTrib></prest>` +
+      `<toma><CPF>12345678909</CPF><xNome>Tomador Teste UBT</xNome></toma>` +
+      `<serv><cServ><cTribNac>100202</cTribNac><cNBS>102010000</cNBS><xDescServ>Taxa de intermediação digital UBT Serviços</xDescServ></cServ></serv>` +
+      `<valores><vServPrest><vServ>10.00</vServ></vServPrest><trib><totTrib><pTotTribSN>6.00</pTotTribSN></totTrib></trib></valores>` +
+      `</infDPS></DPS></infNFSe></NFSe>`;
+
+    const parsed = parseNfseXmlForDanfse(sampleNfseXml, {
+      ambiente: "homologacao",
+      status: "cancelled",
+      cancelamentoMotivo: "Cancelamento controlado em homologação UBT.",
+      canceladoEm: "2026-12-09T16:31:49Z",
+    });
+    expect(parsed.chaveAcesso).toBe("355540622683945580001320000000000001261200900M3HL9");
+    expect(parsed.emitenteRazaoSocial).toBe("UBT PLATAFORMA DIGITAL LTDA");
+    expect(parsed.valorServico).toBe(10);
+
+    const pdfBytes = generateLocalDanfsePdf(parsed);
+    const pdfStr = Buffer.from(pdfBytes).toString("ascii");
+    expect(pdfStr.startsWith("%PDF-1.4")).toBe(true);
+    expect(pdfStr.trimEnd().endsWith("%%EOF")).toBe(true);
+    expect(pdfStr).toContain("UBT PLATAFORMA DIGITAL LTDA");
+    expect(pdfStr).toContain("355540622683945580001320000000000001261200900M3HL9");
+    expect(pdfStr).toContain("AMBIENTE DE HOMOLOGA");
+    expect(pdfStr).toContain("NOTA CANCELADA");
+    expect(pdfStr).toContain("nfse.gov.br");
+
+    // 10C. Parser Sentinela XSD (ok vs drift_detected) + ruído de manuais (versão 2.1) + alarme reativo [E1235] / TVerNFSe
+    const hmlHtmlOk = `<a href="https://www.gov.br/nfse/manual-v2-1.pdf">Manual dos Municípios API ADN versão 2.1 20261123</a><a href="https://www.gov.br/nfse/pt-br/biblioteca/documentacao-tecnica/producao-restrita/anexo_i-sefin_adn-dps_nfse-snnfse_prodrest-v1-02-20261208.xlsx">Anexo I</a><a href="https://www.gov.br/nfse/pt-br/biblioteca/documentacao-tecnica/producao-restrita/esquemas-xsd-producao-restrita-20261208.zip">XSD</a>`;
+    const prodHtmlOk = `<a href="https://www.gov.br/nfse/pt-br/biblioteca/documentacao-tecnica/documentacao-atual/esquemas-xsd-v1.02-20261208.zip">XSD 1.02</a>`;
+    const evalOk = evaluateGovBrSchemaWatch(hmlHtmlOk, prodHtmlOk, "1.02");
+    expect(evalOk.status).toBe("ok");
+    expect(evalOk.govHmlVersion).toBe("1.02");
+    expect(evalOk.govProdVersion).toBe("1.02");
+
+    const hmlHtmlDrift = `<a href="https://www.gov.br/nfse/pt-br/biblioteca/documentacao-tecnica/producao-restrita/esquemas-xsd-producao-restrita-v1-03-20270115.zip">XSD 1.03</a>`;
+    const evalDrift = evaluateGovBrSchemaWatch(hmlHtmlDrift, prodHtmlOk, "1.02");
+    expect(evalDrift.status).toBe("drift_detected");
+    expect(evalDrift.govHmlVersion).toBe("1.03");
+
+    expect(
+      isSchemaVersionDriftError(
+        "E1235",
+        "Falha no esquema XML do DF-e. — The 'versao' attribute is invalid according to TVerNFSe",
+      ),
+    ).toBe(true);
+    expect(isSchemaVersionDriftError("E2406", "Chave inválida")).toBe(false);
+
+    // 10D. UI AdminNfseNacionalPage renderiza card Sentinela XSD e invoca nfse-schema-watch
+    mockFrom.mockImplementation((table: string) => {
+      if (table === "nfse_config_fiscal") {
+        return makeQueryChain({
+          data: {
+            id: 1,
+            ...NFSE_DEFAULT_CONFIG,
+            schema_version_backend: "1.02",
+            schema_version_gov_hml: "1.02 (20261208)",
+            schema_version_gov_prod: "1.02 (20261208)",
+            schema_watch_status: "drift_detected",
+            schema_watch_message: "[E1235] The 'versao' attribute is invalid according to TVerNFSe",
+            schema_checked_at: "2026-12-09T16:30:00Z",
+            cert_subject: null,
+            cert_cnpj: null,
+            cert_not_after: null,
+            cert_checked_at: null,
+          },
+          error: null,
+        });
+      }
+      return makeQueryChain({ data: [], error: null });
+    });
+
+    mockFunctionsInvoke.mockImplementation(async (fnName: string) => {
+      if (fnName === "nfse-schema-watch") {
+        return {
+          data: {
+            success: true,
+            schema_version_backend: "1.02",
+            schema_version_gov_hml: "1.02 (20261208)",
+            schema_version_gov_prod: "1.02 (20261208)",
+            schema_watch_status: "ok",
+            schema_watch_message: "Motor UBT (v1.02) sincronizado com gov.br/nfse.",
+            schema_checked_at: "2026-12-09T16:40:00Z",
+          },
+          error: null,
+        };
+      }
+      return { data: { success: true, configured: true, relay_configured: true }, error: null };
+    });
+
+    render(
+      <MemoryRouter initialEntries={["/admin/financeiro/nfse"]}>
+        <AdminNfseNacionalPage />
+      </MemoryRouter>,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByTestId("nfse-schema-watch-card")).toBeInTheDocument();
+      expect(screen.getByTestId("nfse-schema-drift-banner")).toHaveTextContent(/TVerNFSe/i);
+      expect(screen.getByTestId("nfse-schema-watch-badge")).toHaveTextContent(
+        /Atualização XSD Detectada/i,
+      );
+    });
+
+    fireEvent.click(screen.getByTestId("nfse-check-schema-btn"));
+    await waitFor(() => {
+      expect(mockFunctionsInvoke).toHaveBeenCalledWith("nfse-schema-watch", { body: {} });
+      expect(screen.getByTestId("nfse-schema-watch-badge")).toHaveTextContent(/Sincronizado/i);
+    });
   });
 });

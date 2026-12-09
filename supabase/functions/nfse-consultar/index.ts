@@ -18,6 +18,10 @@ import {
   requireSuperAdminOrServiceRole,
   uploadNfseDocToStorage,
 } from "../_shared/nfseNacional.ts";
+import {
+  generateLocalDanfsePdf,
+  parseNfseXmlForDanfse,
+} from "../_shared/danfsePdfGenerator.ts";
 
 serve(async (req: Request): Promise<Response> => {
   if (req.method === "OPTIONS") {
@@ -37,7 +41,9 @@ serve(async (req: Request): Promise<Response> => {
 
     const { data: cfg } = await supabaseAdmin
       .from("nfse_config_fiscal")
-      .select("ambiente")
+      .select(
+        "ambiente, emitente_cnpj, emitente_razao_social, emitente_inscricao_municipal, emitente_codigo_municipio_ibge, emitente_uf, aliquota_simples_nacional, codigo_tributacao_nacional, codigo_nbs",
+      )
       .eq("id", 1)
       .maybeSingle();
 
@@ -128,16 +134,17 @@ serve(async (req: Request): Promise<Response> => {
 
     const safePrefix = `homologacao/${String(emissaoRow?.dps_id || chaveAcesso)}`;
     let xmlNfsePath = (emissaoRow?.xml_nfse_path as string | null) ?? null;
+    let nfseXmlText: string | null = null;
     let numeroNfse = (emissaoRow?.numero_nfse as string | null) ?? null;
 
     if (typeof parsedJson?.nfseXmlGZipB64 === "string" && parsedJson.nfseXmlGZipB64) {
       try {
-        const nfseXml = gunzipBase64ToString(parsedJson.nfseXmlGZipB64);
-        numeroNfse = numeroNfse || extractNumeroNfseFromXml(nfseXml);
+        nfseXmlText = gunzipBase64ToString(parsedJson.nfseXmlGZipB64);
+        numeroNfse = numeroNfse || extractNumeroNfseFromXml(nfseXmlText);
         xmlNfsePath = await uploadNfseDocToStorage(
           supabaseAdmin,
           `${safePrefix}/nfse.xml`,
-          nfseXml,
+          nfseXmlText,
           NFSE_XML_CONTENT_TYPE,
         );
       } catch (e) {
@@ -149,16 +156,67 @@ serve(async (req: Request): Promise<Response> => {
     let danfseStatus: number | null = null;
     let danfseErrorPreview: string | null = null;
     let danfseAttempts: unknown[] | null = null;
-    if (!danfsePdfPath) {
-      const danfseRes = await fetchDanfsePdfMtlsDetailed(chaveAcesso, cert);
-      danfseStatus = danfseRes.status;
-      danfseErrorPreview = danfseRes.errorPreview ?? null;
-      danfseAttempts = danfseRes.attempts;
-      if (danfseRes.bytes) {
+    let danfseSource: "adn_remote" | "local_xml_pdf" | "existing" = danfsePdfPath
+      ? "existing"
+      : "local_xml_pdf";
+
+    const shouldRegenerateDanfse =
+      !danfsePdfPath || String(emissaoRow?.status || "") === "cancelled";
+
+    if (shouldRegenerateDanfse) {
+      let pdfBytes: Uint8Array | null = null;
+      if (String(emissaoRow?.status || "") !== "cancelled") {
+        const danfseRes = await fetchDanfsePdfMtlsDetailed(chaveAcesso, cert);
+        danfseStatus = danfseRes.status;
+        danfseErrorPreview = danfseRes.errorPreview ?? null;
+        danfseAttempts = danfseRes.attempts;
+        if (danfseRes.bytes) {
+          pdfBytes = danfseRes.bytes;
+          danfseSource = "adn_remote";
+        }
+      }
+      if (!pdfBytes) {
+        try {
+          const danfseData = parseNfseXmlForDanfse(nfseXmlText, {
+            ambiente: String(emissaoRow?.ambiente || cfg?.ambiente || "homologacao"),
+            status: String(emissaoRow?.status || "authorized"),
+            numeroNfse,
+            chaveAcesso,
+            serieDps: (emissaoRow?.serie_dps as string | null) ?? "900",
+            numeroDps: (emissaoRow?.numero_dps as number | null) ?? null,
+            dataEmissaoIso: (emissaoRow?.created_at as string | null) ?? null,
+            emitenteRazaoSocial: cfg?.emitente_razao_social || "UBT PLATAFORMA DIGITAL LTDA",
+            emitenteCnpj: cfg?.emitente_cnpj || "68394558000132",
+            emitenteIm: cfg?.emitente_inscricao_municipal || null,
+            emitenteUf: cfg?.emitente_uf || "SP",
+            emitenteCodigoIbge: cfg?.emitente_codigo_municipio_ibge || "3555406",
+            tomadorTipo: (emissaoRow?.tomador_tipo as string | null) ?? "cpf",
+            tomadorDocumento: (emissaoRow?.tomador_documento as string | null) ?? null,
+            tomadorNome: (emissaoRow?.tomador_nome as string | null) ?? null,
+            tomadorEmail: (emissaoRow?.tomador_email as string | null) ?? null,
+            codigoTributacaoNacional:
+              (emissaoRow?.codigo_tributacao_nacional as string | null) ||
+              cfg?.codigo_tributacao_nacional ||
+              "100202",
+            codigoNbs: (emissaoRow?.codigo_nbs as string | null) || cfg?.codigo_nbs || "102010000",
+            descricaoServico: (emissaoRow?.descricao_servico as string | null) ?? "",
+            valorServico: Number(emissaoRow?.valor_servico_nfse ?? 0),
+            valorLiquido: Number(emissaoRow?.valor_servico_nfse ?? 0),
+            aliquotaSimplesNacional: Number(cfg?.aliquota_simples_nacional ?? 6),
+            cancelamentoMotivo: (emissaoRow?.cancelamento_motivo as string | null) ?? null,
+            canceladoEm: (emissaoRow?.cancelado_em as string | null) ?? null,
+          });
+          pdfBytes = generateLocalDanfsePdf(danfseData);
+          danfseSource = "local_xml_pdf";
+        } catch (pdfErr) {
+          console.error("[nfse-consultar] falha ao gerar DANFSe PDF local:", pdfErr);
+        }
+      }
+      if (pdfBytes) {
         danfsePdfPath = await uploadNfseDocToStorage(
           supabaseAdmin,
           `${safePrefix}/danfse.pdf`,
-          danfseRes.bytes,
+          pdfBytes,
           "application/pdf",
         );
       }
@@ -187,6 +245,7 @@ serve(async (req: Request): Promise<Response> => {
       transport: sefinRes.transport,
       elapsed_ms: sefinRes.elapsedMs,
       danfse_synced: Boolean(danfsePdfPath),
+      danfse_source: danfseSource,
       ...(danfseStatus !== null ? { danfse_status: danfseStatus } : {}),
       ...(danfseErrorPreview ? { danfse_error_preview: danfseErrorPreview } : {}),
       ...(danfseAttempts ? { danfse_attempts: danfseAttempts } : {}),

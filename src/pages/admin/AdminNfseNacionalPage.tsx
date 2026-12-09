@@ -21,12 +21,14 @@ import { toast } from "sonner";
 import { supabase } from "@/lib/supabase";
 import {
   NFSE_DEFAULT_CONFIG,
+  NFSE_SCHEMA_VERSION,
   calculateNfseBase,
   classifyCertExpiry,
   formatCnpj,
   formatCpfCnpj,
   onlyDigits,
   type CertAlertLevel,
+  type SchemaWatchStatus,
 } from "@/lib/nfseNacional";
 
 interface NfseConfigRow {
@@ -50,6 +52,13 @@ interface NfseConfigRow {
   cert_cnpj: string | null;
   cert_not_after: string | null;
   cert_checked_at: string | null;
+  schema_version_backend?: string | null;
+  schema_version_gov_hml?: string | null;
+  schema_version_gov_prod?: string | null;
+  schema_watch_status?: SchemaWatchStatus | null;
+  schema_watch_message?: string | null;
+  schema_watch_source_url?: string | null;
+  schema_checked_at?: string | null;
 }
 
 interface NfseEmissaoRow {
@@ -194,6 +203,31 @@ function statusBadgeStyle(status: NfseEmissaoRow["status"]) {
   }
 }
 
+function schemaWatchBadgeStyle(status?: SchemaWatchStatus | null) {
+  switch (status) {
+    case "ok":
+      return {
+        cls: "bg-[#00E676]/15 border-[#00E676]/40 text-[#00E676]",
+        label: "Sincronizado",
+      };
+    case "drift_detected":
+      return {
+        cls: "bg-red-500/15 border-red-500/50 text-red-300",
+        label: "Atualização XSD Detectada",
+      };
+    case "check_error":
+      return {
+        cls: "bg-amber-500/15 border-amber-500/40 text-amber-300",
+        label: "Falha na consulta",
+      };
+    default:
+      return {
+        cls: "bg-zinc-800 border-zinc-700 text-zinc-300",
+        label: "Não verificado",
+      };
+  }
+}
+
 async function extractEdgeFunctionError(
   data: any,
   error: any,
@@ -236,11 +270,19 @@ export default function AdminNfseNacionalPage() {
     cert_cnpj: null,
     cert_not_after: null,
     cert_checked_at: null,
+    schema_version_backend: NFSE_SCHEMA_VERSION,
+    schema_version_gov_hml: null,
+    schema_version_gov_prod: null,
+    schema_watch_status: "unknown",
+    schema_watch_message: null,
+    schema_watch_source_url: null,
+    schema_checked_at: null,
   });
   const [emissoes, setEmissoes] = useState<NfseEmissaoRow[]>([]);
 
-  // Certificado A1 health + Relay mTLS OpenSSL
+  // Certificado A1 health + Relay mTLS OpenSSL + Sentinela XSD
   const [checkingCert, setCheckingCert] = useState(false);
+  const [checkingSchema, setCheckingSchema] = useState(false);
   const [probingMtls, setProbingMtls] = useState(false);
   const [mtlsProbeResult, setMtlsProbeResult] = useState<MtlsProbeResultState | null>(null);
   const [certHealth, setCertHealth] = useState<CertHealthState>({
@@ -645,6 +687,45 @@ export default function AdminNfseNacionalPage() {
     }
   };
 
+  const handleCheckSchemaWatch = async () => {
+    setCheckingSchema(true);
+    try {
+      const { data, error } = await supabase.functions.invoke("nfse-schema-watch", {
+        body: {},
+      });
+      if (error || !data?.success) {
+        const parsedErr = await extractEdgeFunctionError(
+          data,
+          error,
+          "Erro ao consultar versão XSD no portal gov.br/nfse.",
+        );
+        toast.error(`[${parsedErr.code}] ${parsedErr.message}`);
+        return;
+      }
+      setConfig((prev) => ({
+        ...prev,
+        schema_version_backend: data.schema_version_backend || NFSE_SCHEMA_VERSION,
+        schema_version_gov_hml: data.schema_version_gov_hml ?? prev.schema_version_gov_hml,
+        schema_version_gov_prod: data.schema_version_gov_prod ?? prev.schema_version_gov_prod,
+        schema_watch_status: data.schema_watch_status || "unknown",
+        schema_watch_message: data.schema_watch_message || null,
+        schema_watch_source_url: data.schema_watch_source_url || null,
+        schema_checked_at: data.schema_checked_at || new Date().toISOString(),
+      }));
+      if (data.schema_watch_status === "drift_detected") {
+        toast.error(data.schema_watch_message || "Atualização de XSD detectada no portal gov.br/nfse!");
+      } else if (data.schema_watch_status === "ok") {
+        toast.success(data.schema_watch_message || "Schema XSD sincronizado com gov.br/nfse.");
+      } else {
+        toast.info(data.schema_watch_message || "Consulta XSD concluída com aviso.");
+      }
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Erro ao verificar versão XSD (gov.br).");
+    } finally {
+      setCheckingSchema(false);
+    }
+  };
+
   const handleDownloadSignedDoc = async (path: string | null, label: string) => {
     if (!path) {
       toast.info(`${label} ainda não disponível para esta emissão.`);
@@ -658,6 +739,26 @@ export default function AdminNfseNacionalPage() {
         toast.error(error?.message || `Erro ao gerar link seguro para ${label}.`);
         return;
       }
+
+      // Para XMLs, o CDN do Supabase Storage força Content-Type: text/plain (sem charset) por XSS;
+      // baixar como bytes UTF-8 puros e abrir Blob application/xml; charset=utf-8 elimina mojibake (Ã§/Ã£).
+      if (path.toLowerCase().endsWith(".xml") && typeof fetch === "function") {
+        try {
+          const resp = await fetch(data.signedUrl);
+          if (resp.ok) {
+            const buf = await resp.arrayBuffer();
+            const utf8Text = new TextDecoder("utf-8").decode(new Uint8Array(buf));
+            const blob = new Blob([utf8Text], { type: "application/xml; charset=utf-8" });
+            const blobUrl = URL.createObjectURL(blob);
+            window.open(blobUrl, "_blank", "noopener,noreferrer");
+            setTimeout(() => URL.revokeObjectURL(blobUrl), 60_000);
+            return;
+          }
+        } catch {
+          // fallback para signedUrl direto
+        }
+      }
+
       window.open(data.signedUrl, "_blank", "noopener,noreferrer");
     } catch (err) {
       toast.error(err instanceof Error ? err.message : `Falha ao baixar ${label}.`);
@@ -769,6 +870,7 @@ export default function AdminNfseNacionalPage() {
   }, [emissoes, searchQuery, statusFilter]);
 
   const certAlert = certAlertStyle(certHealth.alertLevel);
+  const schemaBadge = schemaWatchBadgeStyle(config.schema_watch_status);
 
   return (
     <div className="min-h-screen bg-[#09090B] text-zinc-100 p-4 md:p-6 space-y-6">
@@ -782,6 +884,26 @@ export default function AdminNfseNacionalPage() {
           AMBIENTE DE HOMOLOGAÇÃO · PRODUÇÃO RESTRITA (nfse.gov.br) — NOTAS SEM VALIDADE FISCAL
         </p>
       </div>
+
+      {/* Alarme reativo de drift de versão XSD (E1235 / gov.br) */}
+      {config.schema_watch_status === "drift_detected" && (
+        <div
+          role="alert"
+          data-testid="nfse-schema-drift-banner"
+          className="rounded-2xl border-2 border-red-500/60 bg-red-500/15 px-4 py-3 flex items-start gap-3"
+        >
+          <ShieldAlert className="w-5 h-5 text-red-400 shrink-0 mt-0.5" />
+          <div className="text-xs space-y-0.5">
+            <div className="font-extrabold text-red-200">
+              ATUALIZAÇÃO DE SCHEMA XSD DETECTADA (gov.br / SEFIN)
+            </div>
+            <p className="text-red-200/90 leading-relaxed break-words">
+              {config.schema_watch_message ||
+                "A versão do XSD na SEFIN divergiu da versão ativa no motor UBT."}
+            </p>
+          </div>
+        </div>
+      )}
 
       {/* Alerta visual destacado de erro operacional (emissão, consulta ou cancelamento) */}
       {operationError && (
@@ -833,6 +955,71 @@ export default function AdminNfseNacionalPage() {
           Atualizar
         </button>
       </div>
+
+      {/* Sentinela de Versão XSD (gov.br/nfse) */}
+      <section
+        data-testid="nfse-schema-watch-card"
+        className="rounded-2xl bg-[#121215] border border-zinc-800 p-5 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4"
+      >
+        <div className="space-y-2 min-w-0">
+          <div className="flex flex-wrap items-center gap-2.5">
+            <FileCode2 className="w-5 h-5 text-[#00E676] shrink-0" />
+            <h2 className="text-base font-extrabold text-zinc-100">
+              Sentinela de Versão XSD (gov.br)
+            </h2>
+            <span
+              data-testid="nfse-schema-watch-badge"
+              className={`inline-flex items-center px-2.5 py-0.5 rounded-full border text-[11px] font-extrabold ${schemaBadge.cls}`}
+            >
+              {schemaBadge.label}
+            </span>
+          </div>
+          <div className="flex flex-wrap items-center gap-x-5 gap-y-1 text-xs text-zinc-400">
+            <span>
+              Motor UBT:{" "}
+              <strong className="font-mono text-zinc-100">
+                v{config.schema_version_backend || NFSE_SCHEMA_VERSION}
+              </strong>
+            </span>
+            <span>
+              gov.br Produção Restrita:{" "}
+              <strong className="font-mono text-zinc-200">
+                {config.schema_version_gov_hml || "—"}
+              </strong>
+            </span>
+            <span>
+              gov.br Produção:{" "}
+              <strong className="font-mono text-zinc-200">
+                {config.schema_version_gov_prod || "—"}
+              </strong>
+            </span>
+            <span>
+              Última verificação:{" "}
+              <strong className="text-zinc-300">{formatDateBr(config.schema_checked_at)}</strong>
+            </span>
+          </div>
+          {config.schema_watch_message && (
+            <p className="text-[11px] text-zinc-400 leading-relaxed break-words">
+              {config.schema_watch_message}
+            </p>
+          )}
+        </div>
+
+        <button
+          type="button"
+          data-testid="nfse-check-schema-btn"
+          disabled={checkingSchema}
+          onClick={handleCheckSchemaWatch}
+          className="h-10 px-4 rounded-xl bg-[#09090B] border border-zinc-700 hover:border-[#00E676]/60 text-xs font-extrabold text-zinc-100 inline-flex items-center justify-center gap-2 shrink-0 cursor-pointer disabled:opacity-50"
+        >
+          {checkingSchema ? (
+            <Loader2 className="w-4 h-4 animate-spin text-[#00E676]" />
+          ) : (
+            <RefreshCw className="w-4 h-4 text-[#00E676]" />
+          )}
+          Verificar Versão XSD (gov.br)
+        </button>
+      </section>
 
       {/* Grid Superior: Saúde do Certificado A1 + Parâmetros Fiscais */}
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-5">

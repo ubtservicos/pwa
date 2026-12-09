@@ -1737,3 +1737,22 @@ Na **Fase 3**, o motor financeiro e o webhook de liquidação consultarão `publ
 - **Charset UTF-8 nos XMLs (`nfse-docs`):**
   - Todos os uploads de `dps.xml`, `nfse.xml` e `cancelamento_e101101.xml` agora usam `NFSE_XML_CONTENT_TYPE = "application/xml; charset=utf-8"` (`nfse.xml` da DPS #5 já regravado no storage com `mimetype: application/xml; charset=utf-8`).
 - **Deploy HML, Service Worker & Testes:** 4 Edge Functions reimplantadas em `xqujubbqcfqxkfczbidq`; SW atualizado para `v48` (`ubt-v48-prod-20261209` / `/sw.js?v=20261209_v48`); teste de regressão `9` adicionado em `src/test/nfseHomologacaoInfrastructure.test.tsx`.
+
+
+
+
+---
+
+### v1.37.7 — Fechamento Fiscal em Homologação: Fix Mojibake UTF-8, DANFSe PDF Local e Sentinela XSD (`v1.37.7-nfse-utf8-fix-local-danfse-and-schema-watch`)
+- **Trava Estrita de Ambiente:** aplicado **EXCLUSIVAMENTE em Homologação (`main` / `xqujubbqcfqxkfczbidq` / `ubt-homologacao.vercel.app`)**; `prod` e `bfqidoduceusbqlnrsol` permanecem **100% intocados**; `public.nfse_config_fiscal` (`IM = null`, `aliquota_simples_nacional = 6.00`, `taxa_intermediacao_padrao_pct = 10.00`, `serie_dps = '900'`, `ultimo_numero_dps = 5`) e todo o histórico de `public.nfse_emissoes` (incluindo DPS #5 `cancelled`, chave `355540622683945580001320000000000001261200900M3HL9`) permanecem preservados.
+- **Correção Definitiva do Mojibake UTF-8 (`_shared/nfseNacional.ts`, `AdminNfseNacionalPage.tsx`):**
+  - Diagnóstico ao vivo dos bytes/headers de `nfse.xml` da DPS #5 comprovou que os bytes no storage estavam em UTF-8 puro (`Serviços` = `53 65 72 76 69 C3 A7 6F 73`), porém o CDN do Supabase Storage reescreve `application/xml; charset=utf-8` para `Content-Type: text/plain` (sem `charset`) em signed URLs por proteção XSS, induzindo o navegador a decodificar como Windows-1252 (`Ã§`/`Ã£`);
+  - Reforçada decodificação binária estrita em `gunzipBase64ToString` (`new TextDecoder("utf-8").decode(zlib.gunzipSync(Buffer.from(b64, "base64")))`) e ajustado `handleDownloadSignedDoc` na UI para abrir XMLs via `Blob([utf8Text], { type: "application/xml; charset=utf-8" })`, preservando os bytes assinados originais intactos no Storage e eliminando 100% o mojibake no navegador.
+- **Gerador Local de DANFSe PDF (`supabase/functions/_shared/danfsePdfGenerator.ts`):**
+  - Motor PDF 1.4 puro zero-dependências (< 2 ms, WinAnsiEncoding com escape octal para acentuação portuguesa nítida), integrado como fallback automático em `nfse-emitir`, `nfse-consultar` e `nfse-cancelar` (que regera o PDF com carimbo **`NOTA CANCELADA`** + motivo e data);
+  - Validado ao vivo na DPS #5 (`...M3HL9`): `danfse.pdf` salvo em `nfse-docs` (`6.494 bytes`, `application/pdf`, cabeçalho `%PDF-1.4`, faixa `AMBIENTE DE HOMOLOGAÇÃO (PRODUÇÃO RESTRITA) — SEM VALIDADE FISCAL`, carimbo `NOTA CANCELADA`, dados da `UBT PLATAFORMA DIGITAL LTDA`, chave de 50 chars e rodapé `nfse.gov.br`).
+- **Sentinela Fiscal de Versão XSD (`20261209010000_nfse_schema_watch_homologacao.sql`, `nfse-schema-watch`, `AdminNfseNacionalPage.tsx`):**
+  - Migration aplicada exclusivamente em HML (`xqujubbqcfqxkfczbidq`) com prova atômica `ROLLBACK`;
+  - Nova Edge Function `nfse-schema-watch` consulta ao vivo `gov.br/nfse` (Produção Restrita e Produção) e persiste em `nfse_config_fiscal` (validado ao vivo: `schema_version_gov_hml = "1.02 (20261208)"`, `schema_version_gov_prod = "1.02 (20261208)"`, `schema_watch_status = "ok"`);
+  - Alarme reativo `recordSchemaDriftIfDetected()` em `nfse-emitir` e `nfse-cancelar` marca `drift_detected` automaticamente diante de `[E1235]` com `TVerNFSe`/`versao`, exibindo alerta destacado + card **Sentinela de Versão XSD (gov.br)** no Admin.
+- **Deploy HML, Service Worker & Testes:** 5 Edge Functions implantadas em `xqujubbqcfqxkfczbidq`; SW atualizado para `v49` (`ubt-v49-prod-20261209` / `/sw.js?v=20261209_v49`); teste `10` adicionado em `src/test/nfseHomologacaoInfrastructure.test.tsx`.

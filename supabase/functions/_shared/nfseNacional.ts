@@ -19,7 +19,7 @@ import { Buffer } from "node:buffer";
  */
 
 export const NFSE_SCHEMA_VERSION = "1.02" as const;
-export const NFSE_VER_APLIC = "UBT_NFSE_1.37.6" as const;
+export const NFSE_VER_APLIC = "UBT_NFSE_1.37.7" as const;
 export const NFSE_XML_CONTENT_TYPE = "application/xml; charset=utf-8" as const;
 export const NFSE_CHAVE_ACESSO_RE = /^[0-9A-Z]{50}$/;
 export const NFSE_LOCKED_AMBIENTE = "homologacao" as const;
@@ -990,7 +990,7 @@ export function signCancelEventXml(
 }
 
 /**
- * Compressão GZip nativa via `node:zlib.gzipSync` (single-pass, < 1ms).
+ * Compressão e descompressão GZip estritamente em UTF-8 binário puro (zero latin1/mojibake).
  */
 export function gzipStringToBase64(xml: string): string {
   const compressed = zlib.gzipSync(Buffer.from(xml, "utf8"));
@@ -998,8 +998,62 @@ export function gzipStringToBase64(xml: string): string {
 }
 
 export function gunzipBase64ToString(gzipB64: string): string {
-  const decompressed = zlib.gunzipSync(Buffer.from(gzipB64.replace(/\s+/g, ""), "base64"));
-  return decompressed.toString("utf8");
+  const rawBytes = Buffer.from(String(gzipB64 || "").replace(/\s+/g, ""), "base64");
+  const decompressed = zlib.gunzipSync(rawBytes);
+  return new TextDecoder("utf-8").decode(decompressed);
+}
+
+export const decodeGzipBase64ToUtf8 = gunzipBase64ToString;
+
+/**
+ * Detecta se uma rejeição da SEFIN indica drift/alteração da versão de schema XSD (ex.: E1235 + TVerNFSe/versao).
+ */
+export function isSchemaVersionDriftError(code: string | null | undefined, message: string | null | undefined): boolean {
+  const cleanCode = String(code || "").trim().toUpperCase();
+  const cleanMsg = String(message || "");
+  return cleanCode === "E1235" && /TVerNFSe|versao|versão/i.test(cleanMsg);
+}
+
+/**
+ * Alarme reativo em tempo real: ao receber [E1235] citando TVerNFSe/versao,
+ * marca nfse_config_fiscal.schema_watch_status = 'drift_detected' para alertar o Super Admin.
+ */
+export async function recordSchemaDriftIfDetected(
+  supabaseAdmin: SupabaseClient,
+  sefinErr: { code: string; message: string },
+): Promise<boolean> {
+  if (!isSchemaVersionDriftError(sefinErr.code, sefinErr.message)) {
+    return false;
+  }
+  try {
+    await supabaseAdmin
+      .from("nfse_config_fiscal")
+      .update({
+        schema_version_backend: NFSE_SCHEMA_VERSION,
+        schema_watch_status: "drift_detected",
+        schema_watch_message: `[${sefinErr.code}] ${sefinErr.message}`.slice(0, 600),
+        schema_checked_at: new Date().toISOString(),
+      })
+      .eq("id", 1);
+  } catch (e) {
+    console.error("[nfse] falha ao gravar alarme drift_detected:", e);
+  }
+  return true;
+}
+
+export async function downloadTextFromNfseDocs(
+  supabaseAdmin: SupabaseClient,
+  path: string | null | undefined,
+): Promise<string | null> {
+  if (!path) return null;
+  try {
+    const { data, error } = await supabaseAdmin.storage.from("nfse-docs").download(path);
+    if (error || !data) return null;
+    const buf = new Uint8Array(await data.arrayBuffer());
+    return new TextDecoder("utf-8").decode(buf);
+  } catch {
+    return null;
+  }
 }
 
 export interface DanfseFetchAttempt {
