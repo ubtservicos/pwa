@@ -1,18 +1,20 @@
 import { serve } from "https://deno.land/std@0.208.0/http/server.ts";
 import {
+  NFSE_CHAVE_ACESSO_RE,
+  NFSE_XML_CONTENT_TYPE,
   NfseHttpError,
   SEFIN_PRODUCAO_RESTRITA_BASE,
   assertHomologacaoAmbiente,
   corsHeaders,
   extractNumeroNfseFromXml,
   extractSefinError,
-  fetchDanfsePdfMtls,
+  fetchDanfsePdfMtlsDetailed,
   getAdminSupabaseClient,
   gunzipBase64ToString,
   jsonResponse,
   loadCertificateA1FromEnv,
   mtlsRequest,
-  onlyDigits,
+  normalizeChaveAcesso,
   requireSuperAdminOrServiceRole,
   uploadNfseDocToStorage,
 } from "../_shared/nfseNacional.ts";
@@ -47,7 +49,7 @@ serve(async (req: Request): Promise<Response> => {
     }
 
     const emissaoId = body.emissao_id ? String(body.emissao_id).trim() : null;
-    let chaveAcesso = body.chave_acesso ? onlyDigits(body.chave_acesso) : "";
+    let chaveAcesso = body.chave_acesso ? normalizeChaveAcesso(body.chave_acesso) : "";
 
     let emissaoRow: Record<string, unknown> | null = null;
     if (emissaoId) {
@@ -58,7 +60,7 @@ serve(async (req: Request): Promise<Response> => {
         .maybeSingle();
       emissaoRow = data;
       if (data?.chave_acesso) {
-        chaveAcesso = onlyDigits(data.chave_acesso);
+        chaveAcesso = normalizeChaveAcesso(data.chave_acesso);
       }
     } else if (chaveAcesso) {
       const { data } = await supabaseAdmin
@@ -74,6 +76,13 @@ serve(async (req: Request): Promise<Response> => {
         400,
         "missing_chave_acesso",
         "Chave de acesso ausente para reconsulta na SEFIN.",
+      );
+    }
+    if (!NFSE_CHAVE_ACESSO_RE.test(chaveAcesso)) {
+      throw new NfseHttpError(
+        400,
+        "invalid_chave_acesso",
+        `Chave de acesso inválida (${chaveAcesso.length} caracteres; esperado 50 alfanuméricos [0-9A-Z]).`,
       );
     }
 
@@ -121,7 +130,7 @@ serve(async (req: Request): Promise<Response> => {
     let xmlNfsePath = (emissaoRow?.xml_nfse_path as string | null) ?? null;
     let numeroNfse = (emissaoRow?.numero_nfse as string | null) ?? null;
 
-    if (!xmlNfsePath && typeof parsedJson?.nfseXmlGZipB64 === "string" && parsedJson.nfseXmlGZipB64) {
+    if (typeof parsedJson?.nfseXmlGZipB64 === "string" && parsedJson.nfseXmlGZipB64) {
       try {
         const nfseXml = gunzipBase64ToString(parsedJson.nfseXmlGZipB64);
         numeroNfse = numeroNfse || extractNumeroNfseFromXml(nfseXml);
@@ -129,7 +138,7 @@ serve(async (req: Request): Promise<Response> => {
           supabaseAdmin,
           `${safePrefix}/nfse.xml`,
           nfseXml,
-          "application/xml",
+          NFSE_XML_CONTENT_TYPE,
         );
       } catch (e) {
         console.error("[nfse-consultar] erro ao descompactar nfseXmlGZipB64:", e);
@@ -137,13 +146,19 @@ serve(async (req: Request): Promise<Response> => {
     }
 
     let danfsePdfPath = (emissaoRow?.danfse_pdf_path as string | null) ?? null;
+    let danfseStatus: number | null = null;
+    let danfseErrorPreview: string | null = null;
+    let danfseAttempts: unknown[] | null = null;
     if (!danfsePdfPath) {
-      const pdfBytes = await fetchDanfsePdfMtls(chaveAcesso, cert);
-      if (pdfBytes) {
+      const danfseRes = await fetchDanfsePdfMtlsDetailed(chaveAcesso, cert);
+      danfseStatus = danfseRes.status;
+      danfseErrorPreview = danfseRes.errorPreview ?? null;
+      danfseAttempts = danfseRes.attempts;
+      if (danfseRes.bytes) {
         danfsePdfPath = await uploadNfseDocToStorage(
           supabaseAdmin,
           `${safePrefix}/danfse.pdf`,
-          pdfBytes,
+          danfseRes.bytes,
           "application/pdf",
         );
       }
@@ -172,6 +187,9 @@ serve(async (req: Request): Promise<Response> => {
       transport: sefinRes.transport,
       elapsed_ms: sefinRes.elapsedMs,
       danfse_synced: Boolean(danfsePdfPath),
+      ...(danfseStatus !== null ? { danfse_status: danfseStatus } : {}),
+      ...(danfseErrorPreview ? { danfse_error_preview: danfseErrorPreview } : {}),
+      ...(danfseAttempts ? { danfse_attempts: danfseAttempts } : {}),
     });
   } catch (err) {
     if (err instanceof NfseHttpError) {

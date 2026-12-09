@@ -1,5 +1,6 @@
 import { serve } from "https://deno.land/std@0.208.0/http/server.ts";
 import {
+  NFSE_XML_CONTENT_TYPE,
   NfseHttpError,
   SEFIN_PRODUCAO_RESTRITA_BASE,
   assertHomologacaoAmbiente,
@@ -16,6 +17,7 @@ import {
   jsonResponse,
   loadCertificateA1FromEnv,
   mtlsRequest,
+  normalizeChaveAcesso,
   onlyDigits,
   requireSuperAdminOrServiceRole,
   signDpsXml,
@@ -267,7 +269,7 @@ serve(async (req: Request): Promise<Response> => {
         supabaseAdmin,
         `${safePrefix}/dps.xml`,
         signedDpsXml,
-        "application/xml",
+        NFSE_XML_CONTENT_TYPE,
       );
 
       if (xmlDpsPath) {
@@ -331,9 +333,9 @@ serve(async (req: Request): Promise<Response> => {
         );
       }
 
-      // Sucesso: extrair chaveAcesso, XML da NFS-e e baixar DANFSe PDF automaticamente na ADN
-      const chaveAcesso =
-        String(parsedJson?.chaveAcesso || parsedJson?.chNFSe || "").trim() || null;
+      // Sucesso: extrair chaveAcesso (50 chars alfanuméricos v1.02), XML da NFS-e e baixar DANFSe PDF na ADN
+      const rawChave = String(parsedJson?.chaveAcesso || parsedJson?.chNFSe || "").trim();
+      const chaveAcesso = rawChave ? normalizeChaveAcesso(rawChave) || rawChave : null;
       const protocolo = String(
         parsedJson?.idDps || parsedJson?.protocolo || dpsBuild.dpsId,
       ).trim();
@@ -349,7 +351,7 @@ serve(async (req: Request): Promise<Response> => {
             supabaseAdmin,
             `${safePrefix}/nfse.xml`,
             nfseXml,
-            "application/xml",
+            NFSE_XML_CONTENT_TYPE,
           );
         } catch (e) {
           console.error("[nfse-emitir] falha ao descompactar nfseXmlGZipB64:", e);

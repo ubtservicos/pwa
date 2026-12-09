@@ -1720,3 +1720,20 @@ Na **Fase 3**, o motor financeiro e o webhook de liquidação consultarão `publ
 - **Prova Local `.NET System.Xml.Schema.XmlSchemaSet` (mesmo motor do IIS/10.0 da Receita):**
   - XMLs assinados sintéticos (DPS `v1.02` + `pedRegEvento` `e101101` `v1.02`, com bloco `<Signature xmlns="http://www.w3.org/2000/09/xmldsig#">`) validados contra `DPS_v1.02.xsd` e `pedRegEvento_v1.02.xsd` com **`0` erros e `0` avisos**.
 - **Deploy HML, Service Worker & Testes:** 4 Edge Functions (`nfse-emitir`, `nfse-consultar`, `nfse-cancelar`, `nfse-cert-health`) reimplantadas exclusivamente em `xqujubbqcfqxkfczbidq`; SW atualizado para `v47` (`ubt-v47-prod-20261209` / `/sw.js?v=20261209_v47`); `src/test/nfseHomologacaoInfrastructure.test.tsx` atualizado para o leiaute oficial `v1.02`.
+
+
+
+
+---
+
+### v1.37.6 — Suporte Integral à Chave Alfanumérica `v1.02` (`[E2406]`), Diagnóstico DANFSe e Charset UTF-8 nos XMLs (`v1.37.6-fix-nfse-alphanumeric-key-danfse-and-utf8`)
+- **Trava Estrita de Ambiente:** aplicado **EXCLUSIVAMENTE em Homologação (`main` / `xqujubbqcfqxkfczbidq` / `ubt-homologacao.vercel.app`)**; `prod` e `bfqidoduceusbqlnrsol` permanecem **100% intocados**; `public.nfse_config_fiscal` (`IM = null`, `aliquota_simples_nacional = 6.00`, `taxa_intermediacao_padrao_pct = 10.00`, `serie_dps = '900'`, `ultimo_numero_dps = 5`) e a DPS #5 (`Autorizada`, chave `355540622683945580001320000000000001261200900M3HL9`) permanecem preservados.
+- **Chave Alfanumérica de 50 Caracteres (`TSChaveNFSe` / `TSIdPedRegEvt` `v1.02`):**
+  - Substituído `onlyDigits(chaveAcesso)` (que removia letras como `M`, `H`, `L` truncando para 47 chars e gerando `[E2406]`) por `normalizeChaveAcesso()` (`strip` opcional do prefixo `NFS` + validação `[0-9A-Z]{50}`) em `supabase/functions/_shared/nfseNacional.ts`, `src/lib/nfseNacional.ts`, `nfse-emitir`, `nfse-consultar` e `nfse-cancelar`;
+  - Evento `pedRegEvento` (`e101101`, `Id = PRE355540622683945580001320000000000001261200900M3HL9101101`, 59 chars) validado localmente no `.NET System.Xml.Schema.XmlSchemaSet` contra `pedRegEvento_v1.02.xsd` com **`0` erros e `0` avisos**.
+- **Evidência ao Vivo (Read-Only) na DPS #5 (`...M3HL9`):**
+  - `GET https://sefin.producaorestrita.nfse.gov.br/SefinNacional/nfse/355540622683945580001320000000000001261200900M3HL9`: **HTTP `200 OK`** (`1099 ms`, `openssl_mtls_relay`, `[E2406]` eliminado);
+  - `GET https://adn.producaorestrita.nfse.gov.br/danfse/355540622683945580001320000000000001261200900M3HL9`: **HTTP `404`** (0 bytes); fallback `GET https://sefin.producaorestrita.nfse.gov.br/SefinNacional/danfse/...M3HL9`: **HTTP `501 Not Implemented`** (0 bytes) — evidenciando que a rota remota de PDF da DANFSe encontra-se indisponível/desativada na Produção Restrita.
+- **Charset UTF-8 nos XMLs (`nfse-docs`):**
+  - Todos os uploads de `dps.xml`, `nfse.xml` e `cancelamento_e101101.xml` agora usam `NFSE_XML_CONTENT_TYPE = "application/xml; charset=utf-8"` (`nfse.xml` da DPS #5 já regravado no storage com `mimetype: application/xml; charset=utf-8`).
+- **Deploy HML, Service Worker & Testes:** 4 Edge Functions reimplantadas em `xqujubbqcfqxkfczbidq`; SW atualizado para `v48` (`ubt-v48-prod-20261209` / `/sw.js?v=20261209_v48`); teste de regressão `9` adicionado em `src/test/nfseHomologacaoInfrastructure.test.tsx`.

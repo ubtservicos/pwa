@@ -19,7 +19,9 @@ import { Buffer } from "node:buffer";
  */
 
 export const NFSE_SCHEMA_VERSION = "1.02" as const;
-export const NFSE_VER_APLIC = "UBT_NFSE_1.37.5" as const;
+export const NFSE_VER_APLIC = "UBT_NFSE_1.37.6" as const;
+export const NFSE_XML_CONTENT_TYPE = "application/xml; charset=utf-8" as const;
+export const NFSE_CHAVE_ACESSO_RE = /^[0-9A-Z]{50}$/;
 export const NFSE_LOCKED_AMBIENTE = "homologacao" as const;
 export const NFSE_TP_AMB_HOMOLOGACAO = 2 as const;
 export const SEFIN_PRODUCAO_RESTRITA_BASE =
@@ -238,6 +240,23 @@ export function assertHomologacaoAmbiente(configAmbiente?: string | null): void 
 
 export function onlyDigits(value: string | number | null | undefined): string {
   return String(value ?? "").replace(/\D/g, "");
+}
+
+/**
+ * Normaliza chave de acesso NFS-e Padrão Nacional v1.02 (50 caracteres alfanuméricos [0-9A-Z]).
+ * Remove opcionalmente o prefixo "NFS" (TSIdNFSe 53 chars -> TSChaveNFSe 50 chars).
+ * NUNCA usa onlyDigits(), preservando letras válidas no sufixo alfanumérico (ex.: ...M3HL9).
+ */
+export function normalizeChaveAcesso(value: string | null | undefined): string {
+  return String(value ?? "")
+    .trim()
+    .toUpperCase()
+    .replace(/^NFS/, "")
+    .replace(/[^0-9A-Z]/g, "");
+}
+
+export function isValidChaveAcesso(value: string | null | undefined): boolean {
+  return NFSE_CHAVE_ACESSO_RE.test(normalizeChaveAcesso(value));
 }
 
 export function round2(value: number): number {
@@ -856,16 +875,16 @@ export function buildCancelEventXmlForSigning(input: {
   canonicalInfPedReg: string;
 } {
   assertHomologacaoAmbiente(input.ambiente);
-  const chNFSe = onlyDigits(input.chaveAcesso);
-  if (chNFSe.length !== 50) {
+  const chNFSe = normalizeChaveAcesso(input.chaveAcesso);
+  if (!NFSE_CHAVE_ACESSO_RE.test(chNFSe)) {
     throw new NfseHttpError(
       400,
       "invalid_chave_acesso",
-      `Chave de acesso NFS-e inválida (${chNFSe.length} dígitos; esperado 50).`,
+      `Chave de acesso NFS-e inválida (${chNFSe.length} caracteres; esperado 50 alfanuméricos [0-9A-Z]).`,
     );
   }
   const cnpjAutor = onlyDigits(input.cnpjAutor).padStart(14, "0").slice(-14);
-  // Padrão Nacional v1.01: Id = "PRE" + chNFSe(50) + cTipoEvento(6) = 59 chars (sem nPedRegEvento)
+  // Padrão Nacional v1.02: Id = "PRE" + chNFSe(50 alfanumérico) + cTipoEvento(6) = 59 chars (sem nPedRegEvento)
   const eventId = `PRE${chNFSe}101101`;
   const { dhEmi } = formatSefinDateTimeBr();
   const cMotivo = input.codigoMotivo || "2";
@@ -983,28 +1002,113 @@ export function gunzipBase64ToString(gzipB64: string): string {
   return decompressed.toString("utf8");
 }
 
+export interface DanfseFetchAttempt {
+  url: string;
+  status: number;
+  bytesLen: number;
+  isPdf: boolean;
+  preview: string | null;
+}
+
+export interface DanfseFetchResult {
+  bytes: Uint8Array | null;
+  status: number;
+  urlTried: string;
+  errorPreview?: string | null;
+  attempts: DanfseFetchAttempt[];
+}
+
+function looksLikePdf(bytes: Uint8Array): boolean {
+  return (
+    bytes.length >= 5 &&
+    bytes[0] === 0x25 && // %
+    bytes[1] === 0x50 && // P
+    bytes[2] === 0x44 && // D
+    bytes[3] === 0x46 && // F
+    bytes[4] === 0x2d    // -
+  );
+}
+
+export async function fetchDanfsePdfMtlsDetailed(
+  chaveAcesso: string,
+  cert: LoadedCertificateA1,
+): Promise<DanfseFetchResult> {
+  const cleanKey = normalizeChaveAcesso(chaveAcesso);
+  if (!NFSE_CHAVE_ACESSO_RE.test(cleanKey)) {
+    return {
+      bytes: null,
+      status: 400,
+      urlTried: "",
+      errorPreview: `invalid_chave_acesso (${cleanKey.length} chars)`,
+      attempts: [],
+    };
+  }
+
+  const candidates = [
+    `${ADN_PRODUCAO_RESTRITA_BASE}/danfse/${cleanKey}`,
+    `${SEFIN_PRODUCAO_RESTRITA_BASE}/danfse/${cleanKey}`,
+  ];
+  const attempts: DanfseFetchAttempt[] = [];
+
+  for (const url of candidates) {
+    try {
+      const res = await mtlsRequest(
+        {
+          url,
+          method: "GET",
+          headers: { Accept: "application/pdf, */*" },
+          timeoutMs: DEFAULT_RELAY_TIMEOUT_MS,
+          expectBinary: true,
+        },
+        cert,
+      );
+      const isPdf = res.ok && looksLikePdf(res.bodyBytes);
+      const preview = isPdf
+        ? null
+        : new TextDecoder().decode(res.bodyBytes.slice(0, 300)).trim() || null;
+      attempts.push({
+        url,
+        status: res.status,
+        bytesLen: res.bodyBytes.length,
+        isPdf,
+        preview,
+      });
+      if (isPdf) {
+        return {
+          bytes: res.bodyBytes,
+          status: res.status,
+          urlTried: url,
+          errorPreview: null,
+          attempts,
+        };
+      }
+    } catch (err) {
+      attempts.push({
+        url,
+        status: 502,
+        bytesLen: 0,
+        isPdf: false,
+        preview: err instanceof Error ? err.message.slice(0, 300) : "danfse_fetch_error",
+      });
+    }
+  }
+
+  const last = attempts[attempts.length - 1];
+  return {
+    bytes: null,
+    status: last?.status ?? 404,
+    urlTried: last?.url ?? candidates[0],
+    errorPreview: last?.preview ?? null,
+    attempts,
+  };
+}
+
 export async function fetchDanfsePdfMtls(
   chaveAcesso: string,
   cert: LoadedCertificateA1,
 ): Promise<Uint8Array | null> {
-  const cleanKey = onlyDigits(chaveAcesso);
-  if (!cleanKey) return null;
-  try {
-    const res = await mtlsRequest(
-      {
-        url: `${ADN_PRODUCAO_RESTRITA_BASE}/danfse/${cleanKey}`,
-        method: "GET",
-        headers: { Accept: "application/pdf" },
-        timeoutMs: DEFAULT_RELAY_TIMEOUT_MS,
-        expectBinary: true,
-      },
-      cert,
-    );
-    if (!res.ok) return null;
-    return res.bodyBytes.length > 0 ? res.bodyBytes : null;
-  } catch {
-    return null;
-  }
+  const result = await fetchDanfsePdfMtlsDetailed(chaveAcesso, cert);
+  return result.bytes;
 }
 
 export async function uploadNfseDocToStorage(

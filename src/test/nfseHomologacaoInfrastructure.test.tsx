@@ -38,8 +38,10 @@ vi.mock("sonner", () => ({
 }));
 
 import {
+  NFSE_CHAVE_ACESSO_RE,
   NFSE_DEFAULT_CONFIG,
   NFSE_SCHEMA_VERSION,
+  NFSE_XML_CONTENT_TYPE,
   assertHomologacaoAmbiente,
   buildCancelEventXml,
   buildDpsId,
@@ -47,6 +49,8 @@ import {
   calculateNfseBase,
   classifyCertExpiry,
   extractSefinError,
+  isValidChaveAcesso,
+  normalizeChaveAcesso,
 } from "@/lib/nfseNacional";
 import { canSeeAdminItem, type AccessContextData } from "@/lib/accessControl";
 import AdminNfseNacionalPage from "@/pages/admin/AdminNfseNacionalPage";
@@ -799,7 +803,7 @@ describe("v1.37.0 — Infraestrutura Fiscal NFS-e Padrão Nacional em Homologaç
     const orderedTags = [
       "<tpAmb>2</tpAmb>",
       "<dhEmi>2026-12-09T12:00:00-03:00</dhEmi>",
-      "<verAplic>UBT_NFSE_1.37.5</verAplic>",
+      "<verAplic>UBT_NFSE_1.37.6</verAplic>",
       "<serie>900</serie>",
       "<nDPS>4</nDPS>",
       "<dCompet>2026-12-09</dCompet>",
@@ -843,7 +847,7 @@ describe("v1.37.0 — Infraestrutura Fiscal NFS-e Padrão Nacional em Homologaç
       "utf8",
     );
     expect(sharedSrc).toContain('export const NFSE_SCHEMA_VERSION = "1.02"');
-    expect(sharedSrc).toContain('export const NFSE_VER_APLIC = "UBT_NFSE_1.37.5"');
+    expect(sharedSrc).toContain('export const NFSE_VER_APLIC = "UBT_NFSE_1.37.6"');
     expect(sharedSrc).toContain("<finNFSe>0</finNFSe>");
     expect(sharedSrc).toContain("<indDest>0</indDest>");
     expect(sharedSrc).toContain("<opSimpNac>3</opSimpNac><regApTribSN>1</regApTribSN><regEspTrib>0</regEspTrib>");
@@ -955,5 +959,75 @@ describe("v1.37.0 — Infraestrutura Fiscal NFS-e Padrão Nacional em Homologaç
       expect(errCell).toHaveTextContent(/\[E1235\]/);
       expect(errCell).toHaveTextContent(/TVerNFSe/);
     });
+  });
+
+  it("9. v1.37.6 — Chave alfanumérica de 50 chars (...M3HL9) preservada na consulta SEFIN, DANFSe ADN, relay mTLS e cancelamento e101101 + charset UTF-8 nos XMLs", () => {
+    const alnumKey = "355540622683945580001320000000000001261200900M3HL9";
+    expect(alnumKey).toHaveLength(50);
+
+    // 9A. Normalização preserva letras alfanuméricas e remove apenas prefixo opcional NFS
+    expect(normalizeChaveAcesso(alnumKey)).toBe(alnumKey);
+    expect(normalizeChaveAcesso(`nfs${alnumKey.toLowerCase()} `)).toBe(alnumKey);
+    expect(isValidChaveAcesso(alnumKey)).toBe(true);
+    expect(NFSE_CHAVE_ACESSO_RE.test(alnumKey)).toBe(true);
+    // Chave truncada (como acontecia com onlyDigits -> 47 chars) é rejeitada
+    expect(isValidChaveAcesso(alnumKey.replace(/\D/g, ""))).toBe(false);
+
+    // 9B. Allowlist do Micro-Relay preserva integralmente os 50 chars alfanuméricos na SEFIN e ADN
+    const sefinConsultar = resolveAllowedUpstream({
+      target: "sefin",
+      path: `/SefinNacional/nfse/${alnumKey}`,
+      method: "GET",
+    });
+    expect(sefinConsultar.path).toBe(`/SefinNacional/nfse/${alnumKey}`);
+
+    const sefinCancelar = resolveAllowedUpstream({
+      target: "sefin",
+      path: `/SefinNacional/nfse/${alnumKey}/eventos`,
+      method: "POST",
+    });
+    expect(sefinCancelar.path).toBe(`/SefinNacional/nfse/${alnumKey}/eventos`);
+
+    const adnDanfse = resolveAllowedUpstream({
+      target: "adn",
+      path: `/danfse/${alnumKey}`,
+      method: "GET",
+    });
+    expect(adnDanfse.path).toBe(`/danfse/${alnumKey}`);
+
+    // 9C. Evento de cancelamento e101101 gera Id de 59 chars com chave alfanumérica intacta
+    const evt = buildCancelEventXml({
+      ambiente: "homologacao",
+      chaveAcesso: `NFS${alnumKey}`,
+      cnpjAutor: "68394558000132",
+      motivo: "Teste de regressão chave alfanumérica v1.02.",
+      dataEvento: new Date("2026-12-09T16:00:00Z"),
+    });
+    expect(evt.eventId).toHaveLength(59);
+    expect(evt.eventId).toBe(`PRE${alnumKey}101101`);
+    expect(evt.xml).toContain(`<chNFSe>${alnumKey}</chNFSe>`);
+    expect(evt.xml).toContain('versao="1.02"');
+
+    // 9D. Contrato das Edge Functions: zero onlyDigits em chave_acesso e Content-Type XML com charset=utf-8
+    expect(NFSE_XML_CONTENT_TYPE).toBe("application/xml; charset=utf-8");
+    const fnFiles = [
+      "supabase/functions/_shared/nfseNacional.ts",
+      "supabase/functions/nfse-emitir/index.ts",
+      "supabase/functions/nfse-consultar/index.ts",
+      "supabase/functions/nfse-cancelar/index.ts",
+    ];
+    for (const rel of fnFiles) {
+      const src = fs.readFileSync(path.resolve(process.cwd(), rel), "utf8");
+      expect(src, `Stripping numérico indevido em ${rel}`).not.toMatch(
+        /onlyDigits\([^)]*chave/i,
+      );
+      expect(src, `Upload XML sem charset=utf-8 em ${rel}`).not.toContain('"application/xml"');
+    }
+    const sharedSrc = fs.readFileSync(
+      path.resolve(process.cwd(), "supabase/functions/_shared/nfseNacional.ts"),
+      "utf8",
+    );
+    expect(sharedSrc).toContain('export const NFSE_XML_CONTENT_TYPE = "application/xml; charset=utf-8"');
+    expect(sharedSrc).toContain("normalizeChaveAcesso");
   });
 });

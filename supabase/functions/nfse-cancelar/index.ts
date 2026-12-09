@@ -1,5 +1,7 @@
 import { serve } from "https://deno.land/std@0.208.0/http/server.ts";
 import {
+  NFSE_CHAVE_ACESSO_RE,
+  NFSE_XML_CONTENT_TYPE,
   NfseHttpError,
   SEFIN_PRODUCAO_RESTRITA_BASE,
   assertHomologacaoAmbiente,
@@ -11,7 +13,7 @@ import {
   jsonResponse,
   loadCertificateA1FromEnv,
   mtlsRequest,
-  onlyDigits,
+  normalizeChaveAcesso,
   requireSuperAdminOrServiceRole,
   signCancelEventXml,
   uploadNfseDocToStorage,
@@ -102,7 +104,14 @@ serve(async (req: Request): Promise<Response> => {
       });
     }
 
-    const chaveAcesso = onlyDigits(emissao.chave_acesso);
+    const chaveAcesso = normalizeChaveAcesso(emissao.chave_acesso);
+    if (!NFSE_CHAVE_ACESSO_RE.test(chaveAcesso)) {
+      throw new NfseHttpError(
+        400,
+        "invalid_chave_acesso",
+        `Chave de acesso NFS-e inválida (${chaveAcesso.length} caracteres; esperado 50 alfanuméricos [0-9A-Z]).`,
+      );
+    }
     const evtBuild = buildCancelEventXmlForSigning({
       ambiente: cfg.ambiente,
       chaveAcesso,
@@ -118,7 +127,7 @@ serve(async (req: Request): Promise<Response> => {
       supabaseAdmin,
       `homologacao/${emissao.dps_id}/cancelamento_e101101.xml`,
       signedEventXml,
-      "application/xml",
+      NFSE_XML_CONTENT_TYPE,
     );
 
     const sefinRes = await mtlsRequest(

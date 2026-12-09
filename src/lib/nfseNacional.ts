@@ -12,7 +12,9 @@
  */
 
 export const NFSE_SCHEMA_VERSION = "1.02" as const;
-export const NFSE_VER_APLIC = "UBT_NFSE_1.37.5" as const;
+export const NFSE_VER_APLIC = "UBT_NFSE_1.37.6" as const;
+export const NFSE_XML_CONTENT_TYPE = "application/xml; charset=utf-8" as const;
+export const NFSE_CHAVE_ACESSO_RE = /^[0-9A-Z]{50}$/;
 export const NFSE_LOCKED_AMBIENTE = "homologacao" as const;
 export const NFSE_TP_AMB_HOMOLOGACAO = 2 as const;
 export const NFSE_SEFIN_HOMOLOGACAO_URL =
@@ -101,6 +103,22 @@ export interface BuildDpsXmlInput {
 
 export function onlyDigits(value: string | number | null | undefined): string {
   return String(value ?? "").replace(/\D/g, "");
+}
+
+/**
+ * Normaliza chave de acesso NFS-e Padrão Nacional v1.02 (50 caracteres alfanuméricos [0-9A-Z]).
+ * Remove opcionalmente o prefixo "NFS" (TSIdNFSe 53 chars -> TSChaveNFSe 50 chars).
+ */
+export function normalizeChaveAcesso(value: string | null | undefined): string {
+  return String(value ?? "")
+    .trim()
+    .toUpperCase()
+    .replace(/^NFS/, "")
+    .replace(/[^0-9A-Z]/g, "");
+}
+
+export function isValidChaveAcesso(value: string | null | undefined): boolean {
+  return NFSE_CHAVE_ACESSO_RE.test(normalizeChaveAcesso(value));
 }
 
 export function round2(value: number): number {
@@ -375,10 +393,10 @@ export function buildCancelEventXml(input: {
   infPedRegXml: string;
 } {
   assertHomologacaoAmbiente(input.ambiente, "homologacao");
-  const chNFSe = onlyDigits(input.chaveAcesso);
-  if (chNFSe.length !== 50) {
+  const chNFSe = normalizeChaveAcesso(input.chaveAcesso);
+  if (!NFSE_CHAVE_ACESSO_RE.test(chNFSe)) {
     throw new Error(
-      `invalid_chave_acesso: Chave de acesso NFS-e inválida (${chNFSe.length} dígitos; esperado 50).`,
+      `invalid_chave_acesso: Chave de acesso NFS-e inválida (${chNFSe.length} caracteres; esperado 50 alfanuméricos [0-9A-Z]).`,
     );
   }
   const cnpjAutor = onlyDigits(input.cnpjAutor).padStart(14, "0").slice(-14);
