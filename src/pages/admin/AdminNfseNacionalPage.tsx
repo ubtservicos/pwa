@@ -316,7 +316,8 @@ export default function AdminNfseNacionalPage() {
 
         if (normalized.cert_not_after) {
           const exp = classifyCertExpiry(normalized.cert_not_after);
-          setCertHealth({
+          setCertHealth((prev) => ({
+            ...prev,
             checked: true,
             configured: true,
             subject: normalized.cert_subject,
@@ -325,7 +326,7 @@ export default function AdminNfseNacionalPage() {
             daysRemaining: exp.daysRemaining,
             alertLevel: exp.alertLevel,
             checkedAt: normalized.cert_checked_at,
-          });
+          }));
         }
       }
 
@@ -343,6 +344,42 @@ export default function AdminNfseNacionalPage() {
   useEffect(() => {
     loadData();
   }, [loadData]);
+
+  // Sincronização silenciosa inicial do status do Relay mTLS e Certificado A1 ao abrir a tela
+  useEffect(() => {
+    let active = true;
+    (async () => {
+      try {
+        const { data, error } = await supabase.functions.invoke("nfse-cert-health", {
+          body: {},
+        });
+        if (!active || error || !data?.success) return;
+        setCertHealth((prev) => ({
+          ...prev,
+          checked: true,
+          configured: Boolean(data.configured),
+          relayConfigured: Boolean(data.relay_configured),
+          ...(data.configured
+            ? {
+                subject: data.subject,
+                cnpj: data.cnpj,
+                notAfter: data.not_after,
+                daysRemaining: data.days_remaining,
+                alertLevel: data.alert_level,
+                checkedAt: data.checked_at,
+              }
+            : {
+                missingSecrets: data.missing_secrets || prev.missingSecrets,
+              }),
+        }));
+      } catch {
+        // silencioso: usuário pode clicar em "Verificar Certificado A1"
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const handleCheckCertificate = async () => {
     setCheckingCert(true);

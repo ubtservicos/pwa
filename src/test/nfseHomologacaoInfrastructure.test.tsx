@@ -3,6 +3,9 @@ import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import fs from "node:fs";
 import path from "node:path";
+import nodeCrypto from "node:crypto";
+import nodeTls from "node:tls";
+import forge from "node-forge";
 
 const { mockFrom, mockRpc, mockFunctionsInvoke, mockStorageCreateSignedUrl } = vi.hoisted(() => ({
   mockFrom: vi.fn(),
@@ -45,6 +48,7 @@ import {
 import { canSeeAdminItem, type AccessContextData } from "@/lib/accessControl";
 import AdminNfseNacionalPage from "@/pages/admin/AdminNfseNacionalPage";
 import {
+  extractPemFromPkcs12,
   handleNfseMtlsRelay,
   resolveAllowedUpstream,
   type RelayRequest,
@@ -626,6 +630,135 @@ describe("v1.37.0 — Infraestrutura Fiscal NFS-e Padrão Nacional em Homologaç
         /Handshake SEFIN mTLS OK · HTTP 404/i,
       );
       expect(screen.getByTestId("nfse-mtls-probe-result")).toHaveTextContent(/TLSv1\.2/i);
+    });
+  });
+
+  it("7. v1.37.3 — Regressão PKCS#12 legado (RC2/3DES): extractPemFromPkcs12 extrai leaf-first + keyPem aceitos pelo OpenSSL 3.x (tls.createSecureContext) e UI preserva badge Relay Ativo", async () => {
+    // 7A. Gera cadeia CA + Leaf RSA-2048 efêmera em memória via OpenSSL nativo (zero arquivo em disco)
+    const genRsa2048Forge = () => {
+      const pair = nodeCrypto.generateKeyPairSync("rsa", {
+        modulusLength: 2048,
+        publicKeyEncoding: { type: "spki", format: "pem" },
+        privateKeyEncoding: { type: "pkcs8", format: "pem" },
+      });
+      return {
+        publicKey: forge.pki.publicKeyFromPem(pair.publicKey),
+        privateKey: forge.pki.privateKeyFromPem(pair.privateKey),
+      };
+    };
+
+    const caKeys = genRsa2048Forge();
+    const caCert = forge.pki.createCertificate();
+    caCert.publicKey = caKeys.publicKey;
+    caCert.serialNumber = "01";
+    caCert.validity.notBefore = new Date(Date.now() - 60_000);
+    caCert.validity.notAfter = new Date(Date.now() + 86400_000 * 365);
+    const caAttrs = [{ name: "commonName", value: "AC INTERMEDIARIA ICP-BRASIL TESTE" }];
+    caCert.setSubject(caAttrs);
+    caCert.setIssuer(caAttrs);
+    caCert.setExtensions([{ name: "basicConstraints", cA: true }]);
+    caCert.sign(caKeys.privateKey, forge.md.sha256.create());
+
+    const leafKeys = genRsa2048Forge();
+    const leafCert = forge.pki.createCertificate();
+    leafCert.publicKey = leafKeys.publicKey;
+    leafCert.serialNumber = "02";
+    leafCert.validity.notBefore = new Date(Date.now() - 60_000);
+    leafCert.validity.notAfter = new Date(Date.now() + 86400_000 * 365);
+    leafCert.setSubject([{ name: "commonName", value: "UBT PLATAFORMA DIGITAL LTDA:68394558000132" }]);
+    leafCert.setIssuer(caAttrs);
+    leafCert.setExtensions([{ name: "basicConstraints", cA: false }]);
+    leafCert.sign(caKeys.privateKey, forge.md.sha256.create());
+
+    // Empacota propositalmente com ordem invertida [caCert, leafCert] e cifra legada 3DES/RC2
+    const p12Asn1 = forge.pkcs12.toPkcs12Asn1(
+      leafKeys.privateKey,
+      [caCert, leafCert],
+      "senha-efemera-teste",
+      { algorithm: "3des" },
+    );
+    const pfxDerBytes = forge.asn1.toDer(p12Asn1).getBytes();
+    const pfxB64 = Buffer.from(pfxDerBytes, "latin1").toString("base64");
+
+    // Extrator PEM do relay deve abrir sem erro e colocar o certificado folha primeiro
+    const extracted = extractPemFromPkcs12(pfxB64, "senha-efemera-teste");
+    expect(extracted.certCount).toBe(2);
+
+    const pemBlocks = extracted.certPem.match(
+      /-----BEGIN CERTIFICATE-----[\s\S]*?-----END CERTIFICATE-----/g,
+    );
+    expect(pemBlocks).toHaveLength(2);
+    const firstCertParsed = forge.pki.certificateFromPem(pemBlocks![0]);
+    const secondCertParsed = forge.pki.certificateFromPem(pemBlocks![1]);
+    expect(firstCertParsed.subject.getField("CN")?.value).toBe(
+      "UBT PLATAFORMA DIGITAL LTDA:68394558000132",
+    );
+    expect(secondCertParsed.subject.getField("CN")?.value).toBe(
+      "AC INTERMEDIARIA ICP-BRASIL TESTE",
+    );
+
+    // Chave privada e cadeia PEM devem ser aceitas nativamente pelo OpenSSL 3.x (zero Unsupported PKCS12 PFX data)
+    const nativePrivKey = nodeCrypto.createPrivateKey(extracted.keyPem);
+    expect(nativePrivKey.type).toBe("private");
+
+    const secureCtx = nodeTls.createSecureContext({
+      cert: extracted.certPem,
+      key: extracted.keyPem,
+      minVersion: "TLSv1.2",
+      maxVersion: "TLSv1.2",
+    });
+    expect(secureCtx).toBeTruthy();
+
+    // 7B. UI sincroniza 'Relay mTLS OpenSSL: Ativo' no carregamento inicial e preserva após 'Verificar Certificado A1'
+    mockFrom.mockImplementation((table: string) => {
+      if (table === "nfse_config_fiscal") {
+        return makeQueryChain({
+          data: {
+            id: 1,
+            ...NFSE_DEFAULT_CONFIG,
+            cert_subject: "UBT PLATAFORMA DIGITAL LTDA:68394558000132",
+            cert_cnpj: "68394558000132",
+            cert_not_after: "2027-12-08T14:16:00Z",
+            cert_checked_at: "2026-12-09T11:00:00Z",
+          },
+          error: null,
+        });
+      }
+      return makeQueryChain({ data: [], error: null });
+    });
+
+    mockFunctionsInvoke.mockResolvedValue({
+      data: {
+        success: true,
+        configured: true,
+        relay_configured: true,
+        subject: "UBT PLATAFORMA DIGITAL LTDA:68394558000132",
+        cnpj: "68394558000132",
+        not_after: "2027-12-08T14:16:00Z",
+        days_remaining: 364,
+        alert_level: "ok",
+        checked_at: "2026-12-09T11:20:00Z",
+      },
+      error: null,
+    });
+
+    render(
+      <MemoryRouter initialEntries={["/admin/financeiro/nfse"]}>
+        <AdminNfseNacionalPage />
+      </MemoryRouter>,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByTestId("nfse-relay-status-badge")).toHaveTextContent(
+        /Relay mTLS OpenSSL: Ativo/i,
+      );
+    });
+
+    fireEvent.click(screen.getByTestId("nfse-check-cert-btn"));
+    await waitFor(() => {
+      expect(screen.getByTestId("nfse-relay-status-badge")).toHaveTextContent(
+        /Relay mTLS OpenSSL: Ativo/i,
+      );
     });
   });
 });

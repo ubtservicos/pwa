@@ -2,6 +2,56 @@ import crypto from "node:crypto";
 import https from "node:https";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { TLSSocket } from "node:tls";
+import forge from "node-forge";
+
+// Bridge PBKDF2 nativo (C/OpenSSL) no node-forge para extração rápida (~30ms cold) de PKCS#12 legado (RC2/3DES)
+let pbkdf2Patched = false;
+function ensureNativePbkdf2Bridge(): void {
+  if (pbkdf2Patched) return;
+  pbkdf2Patched = true;
+  try {
+    const origPbkdf2 = forge.pkcs5?.pbkdf2;
+    if (typeof origPbkdf2 !== "function") return;
+    forge.pkcs5.pbkdf2 = function nativePbkdf2Wrapper(
+      password: string,
+      salt: string,
+      iterations: number,
+      dkLen: number,
+      md?: { algorithm?: string } | string | ((err: unknown, dk?: string) => void),
+      callback?: (err: unknown, dk?: string) => void,
+    ): string | void {
+      if (typeof md === "function" || typeof callback === "function") {
+        return origPbkdf2(password, salt, iterations, dkLen, md as never, callback as never);
+      }
+      try {
+        const rawAlgo =
+          typeof md === "string"
+            ? md
+            : md && typeof md === "object" && md.algorithm
+              ? md.algorithm
+              : "sha1";
+        const algo = String(rawAlgo).toLowerCase().replace(/-/g, "");
+        const supported = new Set(["sha1", "sha256", "sha384", "sha512", "md5"]);
+        if (!supported.has(algo)) {
+          return origPbkdf2(password, salt, iterations, dkLen, md as never);
+        }
+        return crypto
+          .pbkdf2Sync(
+            Buffer.from(password, "latin1"),
+            Buffer.from(salt, "latin1"),
+            iterations,
+            dkLen,
+            algo,
+          )
+          .toString("latin1");
+      } catch {
+        return origPbkdf2(password, salt, iterations, dkLen, md as never);
+      }
+    } as typeof forge.pkcs5.pbkdf2;
+  } catch {
+    // fallback padrão do node-forge
+  }
+}
 
 /**
  * Micro-Relay mTLS OpenSSL (Node.js Runtime / Vercel) — v1.37.2 (EXCLUSIVO HOMOLOGAÇÃO)
@@ -142,6 +192,104 @@ export function resolveAllowedUpstream(payload: RelayPayload): ResolvedUpstream 
   };
 }
 
+export interface ExtractedPemBundle {
+  certPem: string;
+  keyPem: string;
+  certCount: number;
+}
+
+/**
+ * Extrai em memória `{ certPem, keyPem }` de um `.pfx`/`.p12` (inclusive cifras PKCS#12 legadas
+ * ICP-Brasil como RC2-40-CBC que o OpenSSL 3.x rejeita nativamente em `https.Agent({ pfx })`).
+ * Garante ordenação leaf-first (certificado do CNPJ primeiro, seguido pelos intermediários)
+ * e chave privada PKCS#8 PEM compatível com OpenSSL 3.x. Nunca loga senha ou chave.
+ */
+export function extractPemFromPkcs12(
+  pfxB64: string,
+  passphrase: string,
+): ExtractedPemBundle {
+  ensureNativePbkdf2Bridge();
+
+  const cleanedB64 = pfxB64.replace(/\s+/g, "");
+  const pfxDer = Buffer.from(cleanedB64, "base64").toString("latin1");
+  const pfxAsn1 = forge.asn1.fromDer(pfxDer);
+  const p12 = forge.pkcs12.pkcs12FromAsn1(pfxAsn1, false, passphrase);
+
+  const shroudedKeyBags =
+    p12.getBags({ bagType: forge.pki.oids.pkcs8ShroudedKeyBag })[
+      forge.pki.oids.pkcs8ShroudedKeyBag
+    ] || [];
+  const plainKeyBags =
+    p12.getBags({ bagType: forge.pki.oids.keyBag })[forge.pki.oids.keyBag] || [];
+  const selectedKeyBag = shroudedKeyBags[0] || plainKeyBags[0];
+
+  const certBags =
+    p12.getBags({ bagType: forge.pki.oids.certBag })[forge.pki.oids.certBag] || [];
+
+  if (!selectedKeyBag?.key || certBags.length === 0) {
+    throw new Error("invalid_pkcs12_contents: Certificado A1 sem par chave privada + X.509.");
+  }
+
+  const certs = certBags
+    .map((b) => b.cert)
+    .filter((c): c is forge.pki.Certificate => Boolean(c));
+
+  const privKey = selectedKeyBag.key as forge.pki.rsa.PrivateKey;
+
+  // 1) Identificar o certificado folha (correspondente à chave privada; fallback: primeiro não-CA)
+  const leafCert =
+    certs.find((c) => {
+      try {
+        const pub = c.publicKey as forge.pki.rsa.PublicKey;
+        return Boolean(pub?.n && privKey?.n && pub.n.compareTo(privKey.n) === 0);
+      } catch {
+        return false;
+      }
+    }) ||
+    certs.find((c) => {
+      const bc = c.getExtension("basicConstraints") as { cA?: boolean } | null;
+      return !bc?.cA;
+    }) ||
+    certs[0];
+
+  // 2) Ordenar cadeia: folha primeiro, seguida pelos emissores intermediários
+  const ordered: forge.pki.Certificate[] = [leafCert];
+  const remaining = certs.filter((c) => c !== leafCert);
+  let current = leafCert;
+  while (remaining.length > 0) {
+    const nextIdx = remaining.findIndex((cand) => {
+      try {
+        return (
+          cand.subject.hash === current.issuer.hash &&
+          cand.subject.hash !== current.subject.hash
+        );
+      } catch {
+        return false;
+      }
+    });
+    if (nextIdx === -1) break;
+    const [nextCert] = remaining.splice(nextIdx, 1);
+    ordered.push(nextCert);
+    current = nextCert;
+  }
+  for (const extra of remaining) {
+    ordered.push(extra);
+  }
+
+  const certPem = ordered.map((c) => forge.pki.certificateToPem(c)).join("\n");
+  const rawKeyPem = forge.pki.privateKeyToPem(privKey);
+  const keyPem = crypto
+    .createPrivateKey(rawKeyPem)
+    .export({ type: "pkcs8", format: "pem" })
+    .toString();
+
+  return {
+    certPem,
+    keyPem,
+    certCount: ordered.length,
+  };
+}
+
 function getOrCreateMtlsAgent(pfxB64: string, passphrase: string): https.Agent {
   const cleanedB64 = pfxB64.replace(/\s+/g, "");
   const fingerprint = crypto
@@ -155,10 +303,10 @@ function getOrCreateMtlsAgent(pfxB64: string, passphrase: string): https.Agent {
     return cachedAgent.agent;
   }
 
-  const pfxBuffer = Buffer.from(cleanedB64, "base64");
+  const { certPem, keyPem } = extractPemFromPkcs12(cleanedB64, passphrase);
   const agent = new https.Agent({
-    pfx: pfxBuffer,
-    passphrase,
+    cert: certPem,
+    key: keyPem,
     minVersion: "TLSv1.2",
     maxVersion: "TLSv1.2",
     rejectUnauthorized: true,
@@ -438,10 +586,13 @@ export async function handleNfseMtlsRelay(
         : { body_text: result.bodyBuffer.toString("utf8") }),
     });
   } catch (err) {
-    const safeMsg =
+    const rawMsg =
       err instanceof Error
-        ? `${err.name}: ${err.message}`.slice(0, 400)
+        ? `${err.name}: ${err.message}`
         : "Erro no transporte mTLS OpenSSL.";
+    const safeMsg = rawMsg
+      .replace(/-----BEGIN[\s\S]*?END[^-]+-----/g, "[REDACTED_PEM]")
+      .slice(0, 400);
     sendJson(res, 502, {
       ok: false,
       error_code: "upstream_mtls_error",

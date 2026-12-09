@@ -1668,3 +1668,20 @@ Na **Fase 3**, o motor financeiro e o webhook de liquidação consultarão `publ
   - Implantadas exclusivamente em `xqujubbqcfqxkfczbidq` e validadas ao vivo (`nfse-cert-health` HTTP `200`, `relay_configured: false`, `parse_ms: 0` warm).
 - **Painel Admin (`AdminNfseNacionalPage.tsx`):** badge de status **`Relay mTLS OpenSSL: Ativo`** / **`Relay mTLS: Aguardando Secrets`** e botão secundário **`Testar Conexão SEFIN (mTLS)`** exibindo HTTP status, `TLSv1.2`, cipher e latência ms.
 - **Service Worker & Testes:** SW atualizado para `v44` (`ubt-v44-prod-20261208` / `/sw.js?v=20261208_v44`) e suíte `src/test/nfseHomologacaoInfrastructure.test.tsx` expandida com testes de segurança do relay (`405`, `401`, `403`, `503`, anti-SSRF, probe, DANFSe binário e UI).
+
+
+
+
+---
+
+### v1.37.3 — Correção `Unsupported PKCS12 PFX data` no Micro-Relay mTLS OpenSSL (`v1.37.3-fix-nfse-relay-pkcs12-legacy-pem-extract`)
+- **Trava Estrita de Ambiente:** aplicado **EXCLUSIVAMENTE em Homologação (`main` / `xqujubbqcfqxkfczbidq` / `ubt-homologacao.vercel.app`)**; `prod` e `bfqidoduceusbqlnrsol` permanecem **100% intocados**.
+- **Extração PEM Compatível com OpenSSL 3.x (`api/nfse-mtls-relay.ts`, `package.json`):**
+  - Adicionado `node-forge` nas `dependencies` (e `@types/node-forge` em `devDependencies`) para empacotamento limpo na Vercel Serverless Function Node.js;
+  - Substituído `{ pfx, passphrase }` direto no `https.Agent` (rejeitado pelo OpenSSL 3.x em certificados ICP-Brasil com cifras PKCS#12 legadas como `RC2-40-CBC`) pela função `extractPemFromPkcs12(pfxB64, passphrase)` com bridge PBKDF2 nativo (`node:crypto.pbkdf2Sync`) e cache por fingerprint SHA-256:
+    - Extrai e ordena a cadeia **`certPem` leaf-first** (certificado do CNPJ correspondente à chave privada primeiro, seguido pelos intermediários ICP-Brasil);
+    - Normaliza a chave privada para PKCS#8 PEM padrão (`node:crypto.createPrivateKey(...).export({ type: 'pkcs8', format: 'pem' })`);
+    - Instancia `new https.Agent({ cert: certPem, key: keyPem, minVersion: 'TLSv1.2', maxVersion: 'TLSv1.2', rejectUnauthorized: true, keepAlive: false })` preservando 100% das travas (`405`, `401 timingSafeEqual`, `403 homologacao`, allowlist anti-SSRF, `probe` e `expectBinary`).
+- **Sincronização do Badge Relay na UI (`AdminNfseNacionalPage.tsx`):**
+  - `loadData()` preserva `prev.relayConfigured` (evitando resetar o badge após clicar em `Verificar Certificado A1`) e a abertura da tela realiza sincronização silenciosa inicial de `nfse-cert-health`, exibindo **`Relay mTLS OpenSSL: Ativo`** imediatamente.
+- **Service Worker & Testes:** SW atualizado para `v45` (`ubt-v45-prod-20261209` / `/sw.js?v=20261209_v45`) e teste de regressão PKCS#12 legado + validação nativa `tls.createSecureContext` OpenSSL 3.x adicionado em `src/test/nfseHomologacaoInfrastructure.test.tsx`.
