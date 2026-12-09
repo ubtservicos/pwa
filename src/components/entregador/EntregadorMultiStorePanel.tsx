@@ -22,6 +22,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { supabase } from "@/lib/supabase";
+import { DeliveryPinConfirmModal } from "@/components/shared/DeliveryPinConfirmModal";
 
 export interface AvailableEstablishmentRow {
   estabelecimento_id: string;
@@ -54,6 +55,9 @@ export interface AssignedOrderItem {
 export interface AssignedDeliveryOrderRow {
   id: string;
   categoria: "pizzas" | "adegas";
+  modalidade?: string;
+  requires_delivery_pin?: boolean;
+  delivery_pin_attempts?: number;
   status: string;
   entregador_assignment_status: "assigned" | "in_route" | string;
   entregador_assigned_at?: string | null;
@@ -154,6 +158,8 @@ export function EntregadorMultiStorePanel({ categoria }: EntregadorMultiStorePan
   const [storeSearch, setStoreSearch] = useState("");
   const [cancelOrderTarget, setCancelOrderTarget] = useState<AssignedDeliveryOrderRow | null>(null);
   const [cancellingOrder, setCancellingOrder] = useState(false);
+  const [pinOrderTarget, setPinOrderTarget] = useState<AssignedDeliveryOrderRow | null>(null);
+  const [pinErrorMsg, setPinErrorMsg] = useState<string | null>(null);
 
   const loadAll = useCallback(async () => {
     setLoading(true);
@@ -262,16 +268,34 @@ export function EntregadorMultiStorePanel({ categoria }: EntregadorMultiStorePan
   const handleUpdateOrderStatus = async (
     order: AssignedDeliveryOrderRow,
     nextStatus: "in_route" | "delivered",
+    deliveryPin?: string,
   ) => {
     setUpdatingOrderId(order.id);
+    setPinErrorMsg(null);
     try {
-      const { error } = await (supabase as any).rpc("entregador_update_assigned_order_status", {
+      const rpcParams: Record<string, unknown> = {
         p_categoria: categoria,
         p_pedido_id: order.id,
         p_next_status: nextStatus,
-      });
+      };
+      if (deliveryPin !== undefined) {
+        rpcParams.p_delivery_pin = deliveryPin;
+      }
+      const { data, error } = await (supabase as any).rpc(
+        "entregador_update_assigned_order_status",
+        rpcParams,
+      );
       if (error) throw error;
+      if (data && (data.ok === false || data.error === "invalid_delivery_pin")) {
+        const msg =
+          data.message || "Código PIN incorreto. Confirme os 4 dígitos com o cliente.";
+        setPinErrorMsg(msg);
+        toast.error(msg);
+        return;
+      }
       if (nextStatus === "delivered") {
+        setPinOrderTarget(null);
+        setPinErrorMsg(null);
         setAssignedOrders((prev) => prev.filter((o) => o.id !== order.id));
         toast.success("Entrega finalizada com sucesso!");
         // Gatilho automático não-bloqueante de NFS-e após entrega concluída (v1.39.0)
@@ -291,7 +315,9 @@ export function EntregadorMultiStorePanel({ categoria }: EntregadorMultiStorePan
         toast.success("Status atualizado: Em rota de entrega!");
       }
     } catch (err: any) {
-      toast.error(err?.message || "Erro ao atualizar entrega.");
+      const msg = err?.message || "Erro ao atualizar entrega.";
+      if (pinOrderTarget) setPinErrorMsg(msg);
+      toast.error(msg);
     } finally {
       setUpdatingOrderId(null);
     }
@@ -635,11 +661,21 @@ export function EntregadorMultiStorePanel({ categoria }: EntregadorMultiStorePan
                           type="button"
                           data-testid={`entregador-finish-delivery-btn-${order.id}`}
                           disabled={busy}
-                          onClick={() => void handleUpdateOrderStatus(order, "delivered")}
+                          onClick={() => {
+                            const needsPin =
+                              order.requires_delivery_pin !== false &&
+                              String(order.modalidade || "entrega").toLowerCase() === "entrega";
+                            if (needsPin) {
+                              setPinErrorMsg(null);
+                              setPinOrderTarget(order);
+                            } else {
+                              void handleUpdateOrderStatus(order, "delivered");
+                            }
+                          }}
                           className="flex-1 h-10 px-3 rounded-xl bg-[#00E676] hover:bg-[#00d36b] text-[#09090B] border-0 text-xs font-extrabold inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
                         >
                           <CheckCircle2 size={14} />
-                          <span>Finalizar Entrega</span>
+                          <span>Confirmar Entrega</span>
                         </button>
                       )}
 
@@ -660,6 +696,28 @@ export function EntregadorMultiStorePanel({ categoria }: EntregadorMultiStorePan
           )}
         </section>
       </div>
+
+      {/* Modal de confirmação de PIN de 4 dígitos na entrega */}
+      <DeliveryPinConfirmModal
+        isOpen={Boolean(pinOrderTarget)}
+        orderLabel={
+          pinOrderTarget
+            ? `${pinOrderTarget.estabelecimento_nome} · Pedido #${pinOrderTarget.id.slice(0, 8).toUpperCase()}`
+            : undefined
+        }
+        addressLabel={pinOrderTarget?.endereco_entrega || null}
+        submitting={Boolean(pinOrderTarget && updatingOrderId === pinOrderTarget.id)}
+        errorMessage={pinErrorMsg}
+        onClose={() => {
+          setPinOrderTarget(null);
+          setPinErrorMsg(null);
+        }}
+        onConfirmPin={(pin) => {
+          if (pinOrderTarget) {
+            void handleUpdateOrderStatus(pinOrderTarget, "delivered", pin);
+          }
+        }}
+      />
 
       {/* Modal: Vincular a outra Pizzaria / Adega */}
       {showLinkModal && (

@@ -1,21 +1,24 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { useNavigate, useParams } from "react-router-dom";
+import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import {
   ArrowLeft,
   Check,
   CheckCircle2,
   Copy,
   CreditCard,
+  KeyRound,
   Loader2,
   MapPin,
   Package,
   Pizza,
   QrCode,
+  ShieldCheck,
   Store,
   Truck,
   XCircle,
 } from "lucide-react";
 import { supabase } from "@/lib/supabase";
+import { extractEdgeFunctionErrorMessage } from "@/lib/edgeFunctionError";
 import { PIZZA_TAMANHOS, formatBrl } from "@/lib/pizzasCatalog";
 import { formatPizzaStoreAddress } from "@/lib/pizzaCart";
 import CheckoutUniversal from "@/components/Payment/CheckoutUniversal";
@@ -60,6 +63,8 @@ interface PizzaPedidoRow {
   payment_method: string | null;
   pix_copy_paste: string | null;
   mp_payment_id: string | null;
+  delivery_pin?: string | null;
+  delivery_pin_verified_at?: string | null;
   created_at: string;
   pizza_pedido_itens?: PizzaPedidoItemRow[];
 }
@@ -90,6 +95,7 @@ const PICKUP_STEPS: Array<{ key: PizzaOrderStatus; label: string }> = [
 
 export default function PizzaPedidoPage() {
   const { id } = useParams<{ id: string }>();
+  const [searchParams] = useSearchParams();
   const navigate = useNavigate();
   const { creditCardFeePercent } = useCheckoutFeeConfig();
 
@@ -99,7 +105,9 @@ export default function PizzaPedidoPage() {
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
 
-  const [payTab, setPayTab] = useState<"pix" | "card">("pix");
+  const [payTab, setPayTab] = useState<"pix" | "card">(
+    searchParams.get("pay") === "card" ? "card" : "pix",
+  );
   const [pixLoading, setPixLoading] = useState(false);
   const [pixData, setPixData] = useState<{
     qr_code?: string;
@@ -124,7 +132,7 @@ export default function PizzaPedidoPage() {
       const { data, error } = await supabase
         .from("pizza_pedidos")
         .select(
-          "id, tomador_id, prestador_id, modalidade, endereco_entrega, observacoes, subtotal, taxa_entrega, total, status, payment_status, payment_method, pix_copy_paste, mp_payment_id, created_at, pizza_pedido_itens(id, tipo_item, tamanho, is_meio_a_meio, sabor_1_nome, sabor_2_nome, borda_nome, quantidade, preco_unitario, subtotal)",
+          "id, tomador_id, prestador_id, modalidade, endereco_entrega, observacoes, subtotal, taxa_entrega, total, status, payment_status, payment_method, pix_copy_paste, mp_payment_id, delivery_pin, delivery_pin_verified_at, created_at, pizza_pedido_itens(id, tipo_item, tamanho, is_meio_a_meio, sabor_1_nome, sabor_2_nome, borda_nome, quantidade, preco_unitario, subtotal)",
         )
         .eq("id", id)
         .maybeSingle();
@@ -242,8 +250,14 @@ export default function PizzaPedidoPage() {
       const { data, error } = await supabase.functions.invoke("payment-gateway", {
         body: { action: "create_pizza_pix_charge", pedido_id: pedido.id },
       });
-      if (error) throw error;
-      if (data?.error) throw new Error(data.error);
+      if (error || data?.error || data?.success === false) {
+        const realMsg = await extractEdgeFunctionErrorMessage(
+          error,
+          data,
+          "Erro ao gerar cobrança PIX no Mercado Pago.",
+        );
+        throw new Error(realMsg);
+      }
 
       if (data?.already_paid) {
         setPedido((prev) =>
@@ -443,6 +457,54 @@ export default function PizzaPedidoPage() {
             </p>
           ) : null}
         </section>
+
+        {/* Cartão de Código PIN de 4 Dígitos na Entrega (Cliente) */}
+        {isPaid &&
+          !isCancelled &&
+          pedido.status !== "completed" &&
+          pedido.modalidade === "entrega" &&
+          pedido.delivery_pin &&
+          /^\d{4}$/.test(pedido.delivery_pin) && (
+            <section
+              data-testid="delivery-pin-customer-card"
+              className="rounded-3xl bg-gradient-to-br from-[#00E676]/15 via-[#121215] to-[#121215] border-2 border-[#00E676]/55 p-5 space-y-3 shadow-xl"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <div className="w-8 h-8 rounded-xl bg-[#00E676]/20 border border-[#00E676]/40 flex items-center justify-center text-[#00E676]">
+                    <KeyRound size={16} />
+                  </div>
+                  <div>
+                    <p className="text-xs font-extrabold uppercase tracking-wider text-[#00E676] m-0">
+                      Código PIN da Entrega
+                    </p>
+                    <p className="text-[11px] text-zinc-400 m-0">
+                      Confirmação segura na porta
+                    </p>
+                  </div>
+                </div>
+                <ShieldCheck size={18} className="text-[#00E676]" />
+              </div>
+
+              <div
+                data-testid="delivery-pin-digits"
+                className="flex items-center justify-center gap-3 py-1"
+              >
+                {pedido.delivery_pin.split("").map((digit, idx) => (
+                  <span
+                    key={idx}
+                    className="w-14 h-16 rounded-2xl bg-[#09090B] border-2 border-[#00E676]/70 flex items-center justify-center font-mono text-3xl font-black text-[#00E676] shadow-inner"
+                  >
+                    {digit}
+                  </span>
+                ))}
+              </div>
+
+              <p className="text-xs font-bold text-amber-200 text-center bg-amber-500/10 border border-amber-500/30 rounded-xl px-3 py-2 m-0">
+                Informe este código de 4 dígitos ao entregador SOMENTE ao receber seu pedido.
+              </p>
+            </section>
+          )}
 
         {/* Checkout Unificado Mercado Pago */}
         {!isPaid && !isCancelled && (

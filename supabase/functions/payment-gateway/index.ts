@@ -1085,7 +1085,22 @@ async function reserveSplitRecord(input: {
   const { error } = await adminClient().from("pagamentos_split").insert(record);
   if (!error) return;
   if (error.code !== "23505") {
-    throw new HttpError(503, "split_reservation_failed", "Não foi possível reservar o lançamento contábil.");
+    console.error("[payment-gateway] pagamentos_split insert failed", {
+      code: error.code,
+      message: error.message,
+      details: error.details,
+      hint: error.hint,
+      service_type: input.serviceType,
+      service_id: input.serviceId,
+    });
+    throw new HttpError(
+      503,
+      "split_reservation_failed",
+      "Não foi possível reservar o lançamento contábil.",
+      input.environment === "sandbox"
+        ? { code: error.code, message: error.message, details: error.details }
+        : { code: error.code },
+    );
   }
 
   const { data: existing, error: readError } = await adminClient()
@@ -2889,6 +2904,9 @@ async function handlePayment(req: Request, body: Record<string, any>, customerId
       payment_method_id: mpResult.data.payment_method_id || paymentMethodId,
       transaction_amount: mpResult.data.transaction_amount || amount,
     },
+    qr_code: paymentMethodId === "pix" ? (txData?.qr_code ?? null) : null,
+    qr_code_base64: paymentMethodId === "pix" ? (txData?.qr_code_base64 ?? null) : null,
+    pix_copy_paste: paymentMethodId === "pix" ? (txData?.qr_code ?? null) : null,
     pix: paymentMethodId === "pix" ? {
       payment_id: mpResult.data.id,
       status: mpStatus,

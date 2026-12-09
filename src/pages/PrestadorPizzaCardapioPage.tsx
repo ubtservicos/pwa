@@ -16,6 +16,7 @@ import { supabase } from "@/lib/supabase";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { resolveOperationalProviderScope } from "@/lib/establishmentProviderScope";
 import {
+  PIZZA_GRUPOS_CARDAPIO,
   PIZZA_INGREDIENTES_PRINCIPAIS,
   PIZZA_INGREDIENTE_LABELS,
   PIZZA_SECOES,
@@ -24,6 +25,7 @@ import {
   filterAndSortPizzas,
   formatBrl,
   isPizzaFlavorSecao,
+  isPromoGrupoCardapio,
   mergePizzaProviderMenu,
   type PizzaCardapioConfigRow,
   type PizzaCatalogItem,
@@ -85,6 +87,8 @@ export default function PrestadorPizzaCardapioPage({
   const [itemNome, setItemNome] = useState("");
   const [itemDesc, setItemDesc] = useState("");
   const [itemPreco, setItemPreco] = useState("65,00");
+  const [itemGrupoCardapio, setItemGrupoCardapio] = useState<string>("Tradicionais");
+  const [itemEmPromocao, setItemEmPromocao] = useState(false);
   const [savingItem, setSavingItem] = useState(false);
 
   // Modal Resetar Cardápio Padrão (modal customizado)
@@ -212,6 +216,9 @@ export default function PrestadorPizzaCardapioPage({
       ativo: boolean;
       nome_custom: string | null;
       descricao_custom: string | null;
+      grupo_cardapio: string;
+      em_promocao: boolean;
+      promo_badge: string | null;
     }>,
   ) => {
     if (!effectiveProviderUid && !user?.uid) return;
@@ -224,6 +231,20 @@ export default function PrestadorPizzaCardapioPage({
         patch.precos_tamanhos !== undefined
           ? patch.precos_tamanhos
           : existingCfg?.precos_tamanhos || {};
+      const nextGrupo =
+        patch.grupo_cardapio !== undefined
+          ? patch.grupo_cardapio
+          : row.effectiveGrupoCardapio || "Tradicionais";
+      const nextEmPromocao =
+        patch.em_promocao !== undefined
+          ? patch.em_promocao
+          : Boolean(existingCfg?.em_promocao || isPromoGrupoCardapio(nextGrupo));
+      const nextPromoBadge =
+        patch.promo_badge !== undefined
+          ? patch.promo_badge
+          : nextEmPromocao
+            ? nextGrupo
+            : null;
 
       const payload: PizzaCardapioConfigRow & { updated_at: string } = {
         prestador_id: effectiveProviderUid || user!.uid!,
@@ -238,6 +259,9 @@ export default function PrestadorPizzaCardapioPage({
             : null,
         preco_venda: patch.preco_venda !== undefined ? patch.preco_venda : row.effectivePreco,
         precos_tamanhos: nextPrecosTamanhos,
+        grupo_cardapio: nextGrupo,
+        em_promocao: nextEmPromocao,
+        promo_badge: nextPromoBadge,
         ativo: patch.ativo !== undefined ? patch.ativo : row.effectiveAtivo,
         em_estoque: true,
         updated_at: new Date().toISOString(),
@@ -305,6 +329,8 @@ export default function PrestadorPizzaCardapioPage({
     setItemNome("");
     setItemDesc("");
     setItemPreco("65,00");
+    setItemGrupoCardapio(sec === "doces" ? "Doces" : sec === "especiais" ? "Especiais" : "Tradicionais");
+    setItemEmPromocao(false);
     setShowItemModal(true);
   };
 
@@ -315,6 +341,8 @@ export default function PrestadorPizzaCardapioPage({
     setItemNome(row.effectiveNome);
     setItemDesc(row.effectiveDescricao);
     setItemPreco(row.effectivePreco.toFixed(2).replace(".", ","));
+    setItemGrupoCardapio(row.effectiveGrupoCardapio || "Tradicionais");
+    setItemEmPromocao(Boolean(row.effectiveEmPromocao));
     setShowItemModal(true);
   };
 
@@ -333,11 +361,15 @@ export default function PrestadorPizzaCardapioPage({
     setSavingItem(true);
     setErrorMsg(null);
     try {
+      const effectivePromo = itemEmPromocao || isPromoGrupoCardapio(itemGrupoCardapio);
       if (editingResolved) {
         await upsertConfig(editingResolved, {
           nome_custom: itemNome.trim(),
           descricao_custom: itemDesc.trim(),
           preco_venda: Number(parsedPrice.toFixed(2)),
+          grupo_cardapio: itemGrupoCardapio,
+          em_promocao: effectivePromo,
+          promo_badge: effectivePromo ? itemGrupoCardapio : null,
         });
         setPriceDrafts((prev) => ({
           ...prev,
@@ -908,6 +940,41 @@ export default function PrestadorPizzaCardapioPage({
                 className="w-full px-3 py-2.5 rounded-xl bg-[#09090B] border border-zinc-800 font-mono text-xs text-white outline-none"
               />
             </label>
+
+            {isPizzaFlavorSecao(itemSecao) && (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
+                <label className="space-y-1">
+                  <span className="text-xs font-bold text-zinc-300">Grupo do Cardápio</span>
+                  <select
+                    data-testid="pizza-own-grupo-select"
+                    value={itemGrupoCardapio}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setItemGrupoCardapio(val);
+                      if (isPromoGrupoCardapio(val)) setItemEmPromocao(true);
+                    }}
+                    className="w-full px-3 py-2 rounded-xl bg-[#09090B] border border-zinc-800 text-xs text-white outline-none"
+                  >
+                    {PIZZA_GRUPOS_CARDAPIO.map((g) => (
+                      <option key={g} value={g}>
+                        {g}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+
+                <label className="flex items-center gap-2 rounded-xl bg-[#09090B] border border-zinc-800 px-3 py-2 cursor-pointer self-end h-[36px]">
+                  <input
+                    type="checkbox"
+                    data-testid="pizza-own-promocao-checkbox"
+                    checked={itemEmPromocao}
+                    onChange={(e) => setItemEmPromocao(e.target.checked)}
+                    className="accent-[#00E676] w-4 h-4 cursor-pointer"
+                  />
+                  <span className="text-xs font-bold text-amber-300">Em Promoção 🔥</span>
+                </label>
+              </div>
+            )}
 
             <div className="flex items-center justify-end gap-2 pt-1">
               <button

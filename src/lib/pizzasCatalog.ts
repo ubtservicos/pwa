@@ -20,6 +20,22 @@ export type PizzaTamanhoKey = "broto" | "media" | "grande" | "familia";
 
 export type PizzaSortMode = "alfabetica" | "preco_asc" | "preco_desc";
 
+export const PIZZA_GRUPOS_CARDAPIO = [
+  "Promoção 1",
+  "Promoção 2",
+  "Promoção 3",
+  "Tradicionais",
+  "Especiais",
+  "Frutos do Mar",
+  "Doces",
+] as const;
+
+export type PizzaGrupoCardapio = (typeof PIZZA_GRUPOS_CARDAPIO)[number];
+
+export function isPromoGrupoCardapio(grupo?: string | null): boolean {
+  return /^promo[çc][ãa]o\s*[123]/i.test(String(grupo || "").trim());
+}
+
 export interface PizzaSecaoMeta {
   key: PizzaSecaoKey;
   label: string;
@@ -114,6 +130,12 @@ export interface PizzaCardapioConfigRow {
   precos_tamanhos?: PizzaSizePricesMap | null;
   ativo: boolean;
   em_estoque: boolean;
+  grupo_cardapio?: string | null;
+  em_promocao?: boolean;
+  promo_badge?: string | null;
+  ingredientes_tags?: string[] | null;
+  ordem_exibicao?: number | null;
+  foto_url?: string | null;
 }
 
 export interface ResolvedPizzaProviderItem {
@@ -125,6 +147,11 @@ export interface ResolvedPizzaProviderItem {
   effectivePrecosTamanhos: Record<PizzaTamanhoKey, number>;
   effectiveAtivo: boolean;
   effectiveEmEstoque: boolean;
+  effectiveGrupoCardapio: string;
+  effectiveEmPromocao: boolean;
+  effectivePromoBadge: string | null;
+  effectiveFotoUrl: string | null;
+  effectiveOrdemExibicao: number;
   hasOverride: boolean;
 }
 
@@ -326,6 +353,19 @@ export function mergePizzaProviderMenu(
       cfg?.precos_tamanhos && typeof cfg.precos_tamanhos === "object"
         ? cfg.precos_tamanhos
         : null;
+    const defaultGrupo =
+      item.secao === "doces"
+        ? "Doces"
+        : item.ingrediente_principal === "frutos_do_mar"
+          ? "Frutos do Mar"
+          : item.secao === "especiais"
+            ? "Especiais"
+            : "Tradicionais";
+    const effectiveGrupoCardapio =
+      (cfg?.grupo_cardapio && cfg.grupo_cardapio.trim()) || defaultGrupo;
+    const effectiveEmPromocao = Boolean(
+      cfg?.em_promocao || isPromoGrupoCardapio(effectiveGrupoCardapio),
+    );
     return {
       item,
       isCustomOwn: Boolean(item.prestador_id),
@@ -338,6 +378,11 @@ export function mergePizzaProviderMenu(
       effectivePrecosTamanhos: buildAllSizePrices(effectivePreco, rawSizes),
       effectiveAtivo: cfg ? Boolean(cfg.ativo) : Boolean(item.ativo_padrao),
       effectiveEmEstoque: cfg ? Boolean(cfg.em_estoque) : true,
+      effectiveGrupoCardapio,
+      effectiveEmPromocao,
+      effectivePromoBadge: cfg?.promo_badge || (effectiveEmPromocao ? effectiveGrupoCardapio : null),
+      effectiveFotoUrl: cfg?.foto_url || null,
+      effectiveOrdemExibicao: Number(cfg?.ordem_exibicao ?? item.ordem ?? 100),
       hasOverride: Boolean(cfg),
     };
   });

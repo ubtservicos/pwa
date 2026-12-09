@@ -31,6 +31,7 @@ import {
 } from "@/lib/accessControl";
 import { isPreLaunchAllowedEmail } from "@/lib/preLaunchAllowlist";
 import { formatCategoryLabel, type EstablishmentRow } from "@/pages/admin/AdminEstabelecimentosPage";
+import { DeliveryPinConfirmModal } from "@/components/shared/DeliveryPinConfirmModal";
 
 type OrderTabKey = "fila" | "entrega" | "finalizados";
 
@@ -118,6 +119,8 @@ export default function EstabelecimentoHomePage({
   const [swappingOrderId, setSwappingOrderId] = useState<string | null>(null);
   const [cancelTargetOrder, setCancelTargetOrder] = useState<EstablishmentOrderRow | null>(null);
   const [cancellingDispatch, setCancellingDispatch] = useState(false);
+  const [pinTargetOrder, setPinTargetOrder] = useState<EstablishmentOrderRow | null>(null);
+  const [pinErrorMsg, setPinErrorMsg] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [togglingOpen, setTogglingOpen] = useState(false);
   const [updatingOrderId, setUpdatingOrderId] = useState<string | null>(null);
@@ -241,6 +244,64 @@ export default function EstabelecimentoHomePage({
       toast.error(err?.message || "Erro ao alterar o status de abertura do estabelecimento.");
     } finally {
       setTogglingOpen(false);
+    }
+  };
+
+  const handleCompleteDeliveryWithPin = async (order: EstablishmentOrderRow, pin: string) => {
+    const dispatchCat = resolveDispatchCategory(establishment?.categoria_principal);
+    if (!dispatchCat) return;
+    setUpdatingOrderId(order.id);
+    setPinErrorMsg(null);
+    try {
+      const { data, error } = await (supabase as any).rpc(
+        "establishment_complete_delivery_with_pin",
+        {
+          p_categoria: dispatchCat,
+          p_pedido_id: order.id,
+          p_delivery_pin: pin,
+        },
+      );
+      if (error) throw error;
+      if (data && (data.ok === false || data.error === "invalid_delivery_pin")) {
+        const msg =
+          data.message || "Código PIN incorreto. Confirme os 4 dígitos com o cliente.";
+        setPinErrorMsg(msg);
+        toast.error(msg);
+        return;
+      }
+
+      setOrders((prev) =>
+        prev.map((o) =>
+          o.id === order.id
+            ? {
+                ...o,
+                status: "completed",
+                entregador_assignment_status: o.entregador_user_id
+                  ? "delivered"
+                  : o.entregador_assignment_status,
+              }
+            : o,
+        ),
+      );
+      setPinTargetOrder(null);
+      setPinErrorMsg(null);
+      toast.success("Entrega confirmada com PIN e pedido concluído!");
+
+      if (String(order.payment_status || "").toLowerCase() === "paid") {
+        void supabase.functions
+          .invoke("nfse-order-dispatch", {
+            body: { categoria: dispatchCat, pedido_id: order.id },
+          })
+          .catch((nfseErr) => {
+            console.warn("[EstabelecimentoHomePage] non-blocking nfse-order-dispatch warning:", nfseErr);
+          });
+      }
+    } catch (err: any) {
+      const msg = err?.message || "Erro ao validar PIN da entrega.";
+      setPinErrorMsg(msg);
+      toast.error(msg);
+    } finally {
+      setUpdatingOrderId(null);
     }
   };
 
@@ -978,11 +1039,22 @@ export default function EstabelecimentoHomePage({
                       <div className="flex flex-wrap gap-2">
                         <button
                           type="button"
+                          data-testid={`estab-complete-order-btn-${order.id}`}
                           disabled={busy}
-                          onClick={() => void handleAdvanceOrder(order, "completed")}
+                          onClick={() => {
+                            const dispatchCat = resolveDispatchCategory(
+                              establishment?.categoria_principal,
+                            );
+                            if (isDelivery && dispatchCat) {
+                              setPinErrorMsg(null);
+                              setPinTargetOrder(order);
+                            } else {
+                              void handleAdvanceOrder(order, "completed");
+                            }
+                          }}
                           className="flex-1 h-9 px-3 rounded-xl bg-[#00E676] hover:bg-[#00d36b] text-[#09090B] border-0 text-xs font-extrabold cursor-pointer disabled:opacity-50"
                         >
-                          Finalizar Pedido
+                          {isDelivery ? "Confirmar Entrega (PIN)" : "Finalizar Retirada"}
                         </button>
                       </div>
                     )}
@@ -993,6 +1065,28 @@ export default function EstabelecimentoHomePage({
           )}
         </section>
       </div>
+
+      {/* Modal de confirmação de PIN de 4 dígitos para entrega própria */}
+      <DeliveryPinConfirmModal
+        isOpen={Boolean(pinTargetOrder)}
+        orderLabel={
+          pinTargetOrder
+            ? `Pedido #${pinTargetOrder.id.slice(0, 8).toUpperCase()}`
+            : undefined
+        }
+        addressLabel={pinTargetOrder?.endereco_entrega || null}
+        submitting={Boolean(pinTargetOrder && updatingOrderId === pinTargetOrder.id)}
+        errorMessage={pinErrorMsg}
+        onClose={() => {
+          setPinTargetOrder(null);
+          setPinErrorMsg(null);
+        }}
+        onConfirmPin={(pin) => {
+          if (pinTargetOrder) {
+            void handleCompleteDeliveryWithPin(pinTargetOrder, pin);
+          }
+        }}
+      />
 
       {/* Modal de confirmação Dark Gamer/Bet: Cancelar Designação (zero window.confirm) */}
       {cancelTargetOrder && (

@@ -1804,3 +1804,28 @@ Na **Fase 3**, o motor financeiro e o webhook de liquidação consultarão `publ
   - `AdminDisputesPage.tsx` atualizado para enviar o token JWT da sessão autenticada ao chamar `/functions/v1/refund`.
 - **Fix dos 3 Labels Hardcoded `(Homologação)`/`(HML)`:** removidos de `AdminLayout.tsx` (sidebar e breadcrumb) e `AdminFinanceiroPage.tsx` (atalho).
 - **Testes, SW `v51` & Release Dual-Env:** nova suíte `src/test/deliverySplitAutoNfseAndRefund.test.tsx` (`5/5` PASS); SW atualizado para `v51` (`ubt-v51-prod-20261209` / `/sw.js?v=20261209_v51`); promovido via fast-forward `main` → `prod` com paridade de migrations e Edge Functions em HML e PROD (zero pedidos/cobranças/NFS-e criados em Produção).
+
+
+
+
+---
+
+### v1.39.1 — Fix 503 PIX de Pizzas, Geolocalização Estrita (Rua Exata + ViaCEP), Novo Fluxo de Modais do Cardápio de Pizzarias (com Otimizador de Metades Mais Baratas) e PIN de 4 Dígitos na Entrega (`v1.39.1-pizza-pix-503-street-gps-modal-ux-and-pin`)
+- **Trava Estrita de Ambiente (Exclusivamente Homologação — `main` / `xqujubbqcfqxkfczbidq`):** aplicado somente em `main` e Homologação; `prod` e Produção (`bfqidoduceusbqlnrsol`) permanecem 100% intocados aguardando validação do fundador; `public.nfse_config_fiscal` e `public.nfse_emissoes` 100% preservados.
+- **Diagnóstico & Correção do `HTTP 503` no PIX de Pizzas (`payment-gateway` + Migration `20261209040000`):**
+  - Causa raiz: constraint `pagamentos_split_service_type_check` não incluía `'pizza'` nem `'adega'`, fazendo `reserveSplitRecord` falhar com `23514` → `HTTP 503 (split_reservation_failed)`.
+  - Corrigida a constraint para incluir `'pizza'` e `'adega'`, endurecido o log/detalhe em `payment-gateway/index.ts` (com `qr_code`/`pix_copy_paste` também no nível raiz), vinculado Seller Sandbox OAuth à `Teste Pizzaria` em HML e provada geração ao vivo de PIX `HTTP 200` no pedido `d79b6d33-e09a-4d13-bd81-04bc4f473f8f` (`payment_id = 1329058162`, `seller_oauth_split`, `subtotal = R$ 50,00`, `frete = R$ 12,00`, `application_fee = R$ 5,00`, `prestador = R$ 57,00`).
+  - Criado `src/lib/edgeFunctionError.ts` (`extractEdgeFunctionErrorMessage`) integrado em `PizzaPedidoPage.tsx` e `AdegaPedidoPage.tsx` para sempre exibir a mensagem estruturada do corpo JSON em falhas non-2xx.
+- **Fix de Geolocalização Estrita (Rua Real + Busca por CEP ViaCEP):**
+  - Criado `src/lib/addressParser.ts` (`mapStrictNominatimAddress`, `isKnownUbatubaBairroName`, `isKnownCityName`, `lookupAddressByCep`) integrado a `src/lib/geoService.ts` (`reverseGeocodeStructured` + `zoom=18&addressdetails=1`) e `src/components/shared/GpsAddressNumberModal.tsx`: elimina definitivamente o deslocamento `"Estufa II"` → `Rua` e `"Ubatuba"` → `Bairro`, exibe aviso com foco automático quando o GPS não retorna nome de rua, oferece busca rápida por CEP (8 dígitos via ViaCEP + fallback `ceps_ubatuba`) com foco automático em `Número *`, e bloqueia confirmação se `Rua` estiver vazia ou idêntica a `Bairro`/`Cidade`.
+- **Novo Fluxo de Modais do Cardápio de Pizzarias + Otimizador de Metades Mais Baratas:**
+  - Migration `20261209040000_pizza_menu_promo_groups_and_delivery_pin.sql` adicionou `grupo_cardapio`, `em_promocao`, `promo_badge`, `ingredientes_tags`, `ordem_exibicao` e `foto_url` em `prestador_pizza_cardapio_config`, com suporte de edição em `PrestadorPizzaCardapioPage.tsx`.
+  - `src/lib/pizzaComboOptimizer.ts` (`optimizeHalfAndHalfPizzas`): agrupa exclusivamente pizzas meia-a-meia de mesmo tamanho (`>= 2`), ordena metades por preço decrescente e forma pares adjacentes garantindo mínimo global sob a regra do maior valor.
+  - `src/pages/PizzaCatalogPage.tsx` reconstruída em fluxo de 3 modais sobre a tela: lista compacta com busca sticky por sabor/ingrediente, abas horizontais de grupos (`Promoção 1/2/3`, `Tradicionais`, `Especiais`, `Frutos do Mar`, `Doces`) e chips rápidos; **Modal 1** (detalhes com absorção total de espaço quando `foto_url` é `null`, tabela interativa de tamanhos, `Adicionar Inteira` e `Fazer ½ deste sabor` com troca/remoção de metades); **Modal 2** (Otimizador automático de economia com botão `Trocar e economizar` vs `Manter minha montagem`); **Modal 3** (Carrinho em overlay com retirada de itens, `← Escolher mais sabores`, Entrega + modal de rua/CEP vs Retirada e comparativo transparente PIX `0%` vs Cartão `+4,99%`).
+  - Seed realista de **26 sabores** agrupados na `Teste Pizzaria` exclusivamente em Homologação (`xqujubbqcfqxkfczbidq`).
+- **PIN de 4 Dígitos Anti-Disputa na Entrega (Cliente ↔ Entregador / Estabelecimento):**
+  - Colunas `delivery_pin`, `delivery_pin_verified_at` e `delivery_pin_attempts` + trigger `BEFORE INSERT` em `pizza_pedidos` e `adega_pedidos` (com backfill para entregas em aberto em HML);
+  - `entregador_list_my_assigned_orders` nunca expõe `delivery_pin` em texto claro (retorna apenas `requires_delivery_pin`);
+  - Validação server-side obrigatória em `entregador_update_assigned_order_status` e nova RPC `establishment_complete_delivery_with_pin` (incrementando `delivery_pin_attempts` e retornando `invalid_delivery_pin` sem concluir pedido em PIN inválido; `retirada` segue sem exigir PIN);
+  - Cartão destacado de 4 dígitos em `PizzaPedidoPage.tsx` e `AdegaPedidoPage.tsx` + modal Dark Gamer/Bet `src/components/shared/DeliveryPinConfirmModal.tsx` integrado em `EntregadorMultiStorePanel.tsx` e `EstabelecimentoHomePage.tsx`.
+- **Testes, SW `v52` & Release HML:** nova suíte `src/test/pizzaPix503GpsModalOptimizerAndPin.test.tsx`; SW atualizado para `v52` (`ubt-v52-prod-20261209` / `/sw.js?v=20261209_v52`); publicado exclusivamente em `main` com tag `v1.39.1-pizza-pix-503-street-gps-modal-ux-and-pin`.
