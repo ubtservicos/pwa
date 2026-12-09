@@ -24,6 +24,7 @@ export interface PizzaStoreSummary {
 }
 
 export interface PizzaCartItem {
+  cartItemId?: string;
   cart_key: string;
   tipo_item: "pizza" | "bebida";
   tamanho: PizzaTamanhoKey | null;
@@ -49,6 +50,52 @@ export interface PizzaCartState {
 }
 
 export const PIZZA_CART_STORAGE_KEY = "ubt_pizza_cart";
+export const PIZZA_CART_V2_PREFIX = "ubt_pizza_cart_v2:";
+
+export function getPizzaCartStorageKey(prestadorId: string): string {
+  return `${PIZZA_CART_V2_PREFIX}${prestadorId}`;
+}
+
+export function generatePizzaCartItemId(): string {
+  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
+    return crypto.randomUUID();
+  }
+  return `pizza-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
+}
+
+export function getPizzaItemKey(item: Pick<PizzaCartItem, "cartItemId" | "cart_key">): string {
+  return item.cartItemId || item.cart_key;
+}
+
+export interface PizzaDietaryTag {
+  key: "veg" | "seafood" | "sweet";
+  label: string;
+  emoji: string;
+}
+
+const SWEET_RE =
+  /brigadeiro|prest[íi]gio|romeu\s*e\s*julieta|goiabada|chocolate|nutella|banana|doce|morango|leite\s*condensado|beijinho|pa[çc]oca|sensa[çc][ãa]o/i;
+const SEAFOOD_RE = /camar[ãa]o|siri|atum|bacalhau|lula|polvo|salm[ãa]o|marisco|frutos\s*do\s*mar/i;
+const MEAT_RE =
+  /calabresa|pepperoni|peperoni|frango|bacon|presunto|lombo|carne|fil[ée]|mignon|parma|toscana|baiana|portuguesa|caipira|peito|lingui[çc]a|picanha|costela|salame|chester|peru|mortadela/i;
+
+export function getPizzaDietaryBadge(
+  nome: string,
+  descricao?: string | null,
+  tags?: string[] | null,
+): PizzaDietaryTag | null {
+  const hay = [nome, descricao || "", ...(Array.isArray(tags) ? tags : [])].join(" ");
+  if (SWEET_RE.test(hay)) {
+    return { key: "sweet", emoji: "🍫", label: "Doce" };
+  }
+  if (SEAFOOD_RE.test(hay)) {
+    return { key: "seafood", emoji: "🦐", label: "Frutos do Mar" };
+  }
+  if (!MEAT_RE.test(hay)) {
+    return { key: "veg", emoji: "🌿", label: "Sem carne" };
+  }
+  return null;
+}
 
 export function calculatePizzaDistanceKm(
   lat1: number,
@@ -93,6 +140,71 @@ export function getStoreSizeMultiplier(
   return 1.0;
 }
 
+export function readPizzaCartForStore(prestadorId: string): PizzaCartItem[] {
+  if (typeof window === "undefined" || !prestadorId) return [];
+  try {
+    const rawV2 = window.localStorage.getItem(getPizzaCartStorageKey(prestadorId));
+    if (rawV2) {
+      const parsed = JSON.parse(rawV2);
+      const list = Array.isArray(parsed) ? parsed : Array.isArray(parsed?.items) ? parsed.items : [];
+      return list.map((it: PizzaCartItem) => ({
+        ...it,
+        cartItemId: it.cartItemId || it.cart_key || generatePizzaCartItemId(),
+      }));
+    }
+  } catch {
+    // fallback para sessionStorage legado
+  }
+  const legacy = readPizzaCart();
+  if (legacy && legacy.prestador_id === prestadorId && Array.isArray(legacy.items)) {
+    return legacy.items.map((it) => ({
+      ...it,
+      cartItemId: it.cartItemId || it.cart_key || generatePizzaCartItemId(),
+    }));
+  }
+  return [];
+}
+
+export function writePizzaCartForStore(
+  prestadorId: string,
+  store: PizzaStoreSummary | null,
+  items: PizzaCartItem[],
+): void {
+  if (typeof window === "undefined" || !prestadorId) return;
+  try {
+    const key = getPizzaCartStorageKey(prestadorId);
+    if (!items || items.length === 0) {
+      window.localStorage.removeItem(key);
+    } else {
+      window.localStorage.setItem(key, JSON.stringify({ prestador_id: prestadorId, items }));
+    }
+  } catch {
+    // Fallback silencioso
+  }
+  if (store) {
+    writePizzaCart(items.length > 0 ? { prestador_id: prestadorId, store, items } : null);
+  }
+}
+
+export function clearPizzaCartForStore(prestadorId?: string): void {
+  if (typeof window === "undefined") return;
+  try {
+    if (prestadorId) {
+      window.localStorage.removeItem(getPizzaCartStorageKey(prestadorId));
+    } else {
+      for (let i = window.localStorage.length - 1; i >= 0; i--) {
+        const k = window.localStorage.key(i);
+        if (k && k.startsWith(PIZZA_CART_V2_PREFIX)) {
+          window.localStorage.removeItem(k);
+        }
+      }
+    }
+  } catch {
+    // Fallback silencioso
+  }
+  writePizzaCart(null);
+}
+
 export function readPizzaCart(): PizzaCartState | null {
   if (typeof window === "undefined") return null;
   try {
@@ -120,5 +232,5 @@ export function writePizzaCart(cart: PizzaCartState | null): void {
 }
 
 export function clearPizzaCart(): void {
-  writePizzaCart(null);
+  clearPizzaCartForStore();
 }

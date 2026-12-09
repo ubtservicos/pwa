@@ -1829,3 +1829,23 @@ Na **Fase 3**, o motor financeiro e o webhook de liquidação consultarão `publ
   - Validação server-side obrigatória em `entregador_update_assigned_order_status` e nova RPC `establishment_complete_delivery_with_pin` (incrementando `delivery_pin_attempts` e retornando `invalid_delivery_pin` sem concluir pedido em PIN inválido; `retirada` segue sem exigir PIN);
   - Cartão destacado de 4 dígitos em `PizzaPedidoPage.tsx` e `AdegaPedidoPage.tsx` + modal Dark Gamer/Bet `src/components/shared/DeliveryPinConfirmModal.tsx` integrado em `EntregadorMultiStorePanel.tsx` e `EstabelecimentoHomePage.tsx`.
 - **Testes, SW `v52` & Release HML:** nova suíte `src/test/pizzaPix503GpsModalOptimizerAndPin.test.tsx`; SW atualizado para `v52` (`ubt-v52-prod-20261209` / `/sw.js?v=20261209_v52`); publicado exclusivamente em `main` com tag `v1.39.1-pizza-pix-503-street-gps-modal-ux-and-pin`.
+
+
+
+
+---
+
+### v1.39.2 — Upgrade UX "Pizza Forge" (Game Wizard com Disco SVG, Floating Cart HUD Persistente, Mesa de Troca Manual de Metades, Fix Contraste WCAG AAA nas Abas de Promoção e Fix Multi-Pizza `localStorage`) (`v1.39.2-pizza-forge-game-wizard-hud-and-swap-workbench`)
+- **Trava Estrita de Ambiente (Exclusivamente Homologação — `main` / `xqujubbqcfqxkfczbidq`):** 100% frontend (zero alteração de banco/migrations/Edge Functions/Produção); `prod` e Produção (`bfqidoduceusbqlnrsol`) seguem 100% intocados aguardando validação visual do fundador em Homologação.
+- **Fix de Contraste WCAG AAA nas Abas & Chips (`tailwind.config.ts`, `src/index.css`, `src/pages/PizzaCatalogPage.tsx`):**
+  - Causa raiz do texto escuro sobre fundo escuro na aba `🔥 Promoção 1`: `tailwind.config.ts` sobrescrevia a cor `amber` com uma string plana (`amber: "hsl(var(--amber))"`), anulando toda a escala `amber-200/300/400/500`; restaurada a escala completa `amber` (`50..950` preservando `DEFAULT: "hsl(var(--amber))"`) e criada a utility `.no-scrollbar` / `.scrollbar-none` em `src/index.css` ocultando barras horizontais nos carrosséis.
+  - Abas selecionadas em contraste AAA: Promoção ativa (`bg-amber-400 text-zinc-950 font-extrabold`), abas normais ativas (`bg-emerald-400 text-zinc-950 font-extrabold`), chips ativos (`bg-emerald-500 text-zinc-950 font-bold` + ícone check), altura tátil mínima `40–42px`.
+- **Fix Definitivo Multi-Pizza + Persistência em `localStorage` (`src/lib/pizzaCart.ts`, `src/pages/PizzaCatalogPage.tsx`):**
+  - Append funcional imutável (`setCartItems(prev => [...prev, forgedPizza])`) com `cartItemId` único (`crypto.randomUUID()`) e persistência automática por pizzaria em `localStorage` sob `ubt_pizza_cart_v2:${prestadorId}` (com suporte a Editar, Duplicar `+1`, Diminuir `-1`, Remover e Esvaziar com confirmação inline).
+- **Pizza Forge Game Wizard (`src/components/pizza/PizzaForgeWizardModal.tsx`):**
+  - Disco SVG interativo dividido ao meio (`½ Esquerda` em esmeralda + `½ Direita` em âmbar pulsante até completar), stepper visual (`1. Tamanho` → `2. Sabores` → `3. Confirmar`), foto condicional (100% absorvida se `foto_url` for `null`), 4 cards de tamanho, seletor de 2ª metade com busca instantânea, mini-filtros (`Todos`, `🔥 Promoções`, `🌿 Sem Carne`, `🍫 Doces`), delta de preço transparente (`+R$ 0,00` vs `+R$ X,XX`) e rodapé fixo sem corte.
+- **Floating Cart HUD Persistente (`src/components/pizza/PizzaFloatingCartHud.tsx`):**
+  - Fixado acima da `BottomNav` (`z-[1600]`), exibindo badge de contagem (`🍕 N pizzas`), mini-preview real das pizzas montadas, pílula âmbar pulsante **`⚡ Economize R$ XX,XX`** quando aplicável e CTA `Ver Carrinho · R$ XXX,XX ›`.
+- **Mesa de Troca Manual de Metades ("Swap Workbench") + Otimizador (`src/lib/pizzaComboOptimizer.ts`, `src/components/pizza/PizzaCartCheckoutModal.tsx`):**
+  - Novo helper puro `swapPizzaHalves(cartItems, sourceRef, targetRef)` com etiquetas dietéticas automáticas (`🌿 Sem carne`, `🦐 Frutos do Mar`, `🍫 Doce`), troca em 2 toques com preview ao vivo do delta de preço, botão `Desfazer troca`, banner de otimização 1-clique, botão `+ Adicionar outra pizza` e checkout transparente (`Entrega` + GPS/ViaCEP vs `Retirada`, `PIX 0%` vs `Cartão +4,99%`).
+- **Testes, SW `v53` & Release HML:** nova suíte `src/test/pizzaForgeHudAndSwapWorkbench.test.tsx`; SW atualizado para `v53` (`ubt-v53-prod-20261209` / `/sw.js?v=20261209_v53`); publicado exclusivamente em `main` com tag `v1.39.2-pizza-forge-game-wizard-hud-and-swap-workbench`.

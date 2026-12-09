@@ -1,4 +1,8 @@
-import type { PizzaCartItem } from "@/lib/pizzaCart";
+import {
+  generatePizzaCartItemId,
+  getPizzaItemKey,
+  type PizzaCartItem,
+} from "@/lib/pizzaCart";
 import type { PizzaTamanhoKey } from "@/lib/pizzasCatalog";
 
 export interface HalfPairSummary {
@@ -22,6 +26,20 @@ export interface PizzaComboOptimizationResult {
   optimizedCartItems: PizzaCartItem[];
 }
 
+export interface PizzaHalfRef {
+  cartItemId: string;
+  halfIndex: 0 | 1;
+}
+
+export interface SwapPizzaHalvesResult {
+  swapped: boolean;
+  items: PizzaCartItem[];
+  previousTotal: number;
+  nextTotal: number;
+  priceDelta: number;
+  reason?: string;
+}
+
 interface HalfUnit {
   sabor_id: string;
   sabor_nome: string;
@@ -36,6 +54,197 @@ interface BordaSlot {
 
 function round2(n: number): number {
   return Math.round((Number(n) + Number.EPSILON) * 100) / 100;
+}
+
+function calcCartTotal(items: PizzaCartItem[]): number {
+  return round2(
+    items.reduce((acc, it) => acc + round2(Number(it.preco_unitario || 0) * Math.max(1, it.quantidade)), 0),
+  );
+}
+
+function computeWinningHalf(p1: number, p2: number): 1 | 2 | "equal" {
+  if (p1 > p2) return 1;
+  if (p2 > p1) return 2;
+  return "equal";
+}
+
+function getHalfUnit(item: PizzaCartItem, halfIndex: 0 | 1): HalfUnit {
+  if (halfIndex === 0) {
+    return {
+      sabor_id: item.sabor_1_id,
+      sabor_nome: item.sabor_1_nome,
+      sabor_preco: round2(Math.max(0, Number(item.sabor_1_preco) || 0)),
+    };
+  }
+  return {
+    sabor_id: item.sabor_2_id || item.sabor_1_id,
+    sabor_nome: item.sabor_2_nome || item.sabor_1_nome,
+    sabor_preco: round2(Math.max(0, Number(item.sabor_2_preco ?? item.sabor_1_preco) || 0)),
+  };
+}
+
+function withReplacedHalf(
+  item: PizzaCartItem,
+  halfIndex: 0 | 1,
+  nextHalf: HalfUnit,
+  newId?: string,
+): PizzaCartItem {
+  const s1: HalfUnit = halfIndex === 0 ? nextHalf : getHalfUnit(item, 0);
+  const s2: HalfUnit = halfIndex === 1 ? nextHalf : getHalfUnit(item, 1);
+  const bordaPreco = round2(Math.max(0, Number(item.borda_preco) || 0));
+  const unitPrice = round2(Math.max(s1.sabor_preco, s2.sabor_preco) + bordaPreco);
+  const id = newId || getPizzaItemKey(item);
+  return {
+    ...item,
+    cartItemId: id,
+    cart_key: id,
+    sabor_1_id: s1.sabor_id,
+    sabor_1_nome: s1.sabor_nome,
+    sabor_1_preco: s1.sabor_preco,
+    sabor_2_id: s2.sabor_id,
+    sabor_2_nome: s2.sabor_nome,
+    sabor_2_preco: s2.sabor_preco,
+    winning_half: computeWinningHalf(s1.sabor_preco, s2.sabor_preco),
+    preco_unitario: unitPrice,
+  };
+}
+
+/**
+ * Troca livremente duas metades entre pizzas meia-a-meia de MESMO tamanho
+ * (essencial para vegetarianos, veganos, alérgicos ou preferências pessoais),
+ * recalculando os preços de ambas pela regra do maior valor e mantendo 100%
+ * dos demais itens do carrinho intactos.
+ */
+export function swapPizzaHalves(
+  cartItems: PizzaCartItem[],
+  sourceRef: PizzaHalfRef,
+  targetRef: PizzaHalfRef,
+): SwapPizzaHalvesResult {
+  const previousTotal = calcCartTotal(cartItems);
+
+  if (
+    sourceRef.cartItemId === targetRef.cartItemId &&
+    sourceRef.halfIndex === targetRef.halfIndex
+  ) {
+    return {
+      swapped: false,
+      items: cartItems,
+      previousTotal,
+      nextTotal: previousTotal,
+      priceDelta: 0,
+      reason: "same_slot",
+    };
+  }
+
+  const srcIdx = cartItems.findIndex((it) => getPizzaItemKey(it) === sourceRef.cartItemId);
+  const tgtIdx = cartItems.findIndex((it) => getPizzaItemKey(it) === targetRef.cartItemId);
+
+  if (srcIdx < 0 || tgtIdx < 0) {
+    return {
+      swapped: false,
+      items: cartItems,
+      previousTotal,
+      nextTotal: previousTotal,
+      priceDelta: 0,
+      reason: "item_not_found",
+    };
+  }
+
+  const srcItem = cartItems[srcIdx];
+  const tgtItem = cartItems[tgtIdx];
+
+  if (
+    srcItem.tipo_item !== "pizza" ||
+    !srcItem.is_meio_a_meio ||
+    tgtItem.tipo_item !== "pizza" ||
+    !tgtItem.is_meio_a_meio
+  ) {
+    return {
+      swapped: false,
+      items: cartItems,
+      previousTotal,
+      nextTotal: previousTotal,
+      priceDelta: 0,
+      reason: "not_half_and_half",
+    };
+  }
+
+  if (!srcItem.tamanho || srcItem.tamanho !== tgtItem.tamanho) {
+    return {
+      swapped: false,
+      items: cartItems,
+      previousTotal,
+      nextTotal: previousTotal,
+      priceDelta: 0,
+      reason: "size_mismatch",
+    };
+  }
+
+  const srcHalf = getHalfUnit(srcItem, sourceRef.halfIndex);
+  const tgtHalf = getHalfUnit(tgtItem, targetRef.halfIndex);
+
+  // Mesmo item (trocar metade 0 pela metade 1 da própria pizza)
+  if (srcIdx === tgtIdx) {
+    const next = cartItems.map((it, idx) => {
+      if (idx !== srcIdx) return it;
+      const swappedStep1 = withReplacedHalf(it, sourceRef.halfIndex, tgtHalf);
+      return withReplacedHalf(swappedStep1, targetRef.halfIndex, srcHalf);
+    });
+    const nextTotal = calcCartTotal(next);
+    return {
+      swapped: true,
+      items: next,
+      previousTotal,
+      nextTotal,
+      priceDelta: round2(nextTotal - previousTotal),
+    };
+  }
+
+  // Troca entre duas pizzas diferentes (se alguma tiver quantidade > 1, separa 1 unidade para troca)
+  const rebuilt: PizzaCartItem[] = [];
+  for (let i = 0; i < cartItems.length; i++) {
+    const cur = cartItems[i];
+    if (i === srcIdx) {
+      if (cur.quantidade > 1) {
+        rebuilt.push({ ...cur, quantidade: cur.quantidade - 1 });
+        rebuilt.push(
+          withReplacedHalf(
+            { ...cur, quantidade: 1 },
+            sourceRef.halfIndex,
+            tgtHalf,
+            generatePizzaCartItemId(),
+          ),
+        );
+      } else {
+        rebuilt.push(withReplacedHalf(cur, sourceRef.halfIndex, tgtHalf));
+      }
+    } else if (i === tgtIdx) {
+      if (cur.quantidade > 1) {
+        rebuilt.push({ ...cur, quantidade: cur.quantidade - 1 });
+        rebuilt.push(
+          withReplacedHalf(
+            { ...cur, quantidade: 1 },
+            targetRef.halfIndex,
+            srcHalf,
+            generatePizzaCartItemId(),
+          ),
+        );
+      } else {
+        rebuilt.push(withReplacedHalf(cur, targetRef.halfIndex, srcHalf));
+      }
+    } else {
+      rebuilt.push(cur);
+    }
+  }
+
+  const nextTotal = calcCartTotal(rebuilt);
+  return {
+    swapped: true,
+    items: rebuilt,
+    previousTotal,
+    nextTotal,
+    priceDelta: round2(nextTotal - previousTotal),
+  };
 }
 
 /**
@@ -117,7 +326,6 @@ export function optimizeHalfAndHalfPizzas(
     const groupOrigSum = round2(expandedUnits.reduce((acc, u) => acc + u.originalPrice, 0));
 
     if (expandedUnits.length < 2) {
-      // Menos de 2 pizzas meia-a-meia neste tamanho: impossível reagrupar
       rebuiltHalfItems.push(...groupItems);
       continue;
     }
@@ -129,7 +337,6 @@ export function optimizeHalfAndHalfPizzas(
       bordas.push(u.borda);
     }
 
-    // Ordenação decrescente de preço -> pareamento adjacente (mínimo global da regra do maior valor)
     allHalves.sort((a, b) => {
       if (b.sabor_preco !== a.sabor_preco) return b.sabor_preco - a.sabor_preco;
       return a.sabor_nome.localeCompare(b.sabor_nome, "pt-BR");
@@ -146,12 +353,7 @@ export function optimizeHalfAndHalfPizzas(
       const pairPrice = round2(Math.max(h1.sabor_preco, h2.sabor_preco) + borda.borda_preco);
       groupOptSum = round2(groupOptSum + pairPrice);
 
-      const winningHalf: 1 | 2 | "equal" =
-        h1.sabor_preco > h2.sabor_preco
-          ? 1
-          : h2.sabor_preco > h1.sabor_preco
-            ? 2
-            : "equal";
+      const winningHalf = computeWinningHalf(h1.sabor_preco, h2.sabor_preco);
 
       groupOptPairs.push({
         tamanho,
@@ -164,30 +366,26 @@ export function optimizeHalfAndHalfPizzas(
         price: pairPrice,
       });
 
-      const cartKey = `pizza:half:${tamanho}:${h1.sabor_id}+${h2.sabor_id}:${borda.borda_id || "noborda"}`;
-      const existingSame = groupOptItems.find((x) => x.cart_key === cartKey);
-      if (existingSame) {
-        existingSame.quantidade += 1;
-      } else {
-        groupOptItems.push({
-          cart_key: cartKey,
-          tipo_item: "pizza",
-          tamanho,
-          is_meio_a_meio: true,
-          sabor_1_id: h1.sabor_id,
-          sabor_1_nome: h1.sabor_nome,
-          sabor_1_preco: h1.sabor_preco,
-          sabor_2_id: h2.sabor_id,
-          sabor_2_nome: h2.sabor_nome,
-          sabor_2_preco: h2.sabor_preco,
-          winning_half: winningHalf,
-          borda_id: borda.borda_id,
-          borda_nome: borda.borda_nome,
-          borda_preco: borda.borda_preco,
-          quantidade: 1,
-          preco_unitario: pairPrice,
-        });
-      }
+      const uid = generatePizzaCartItemId();
+      groupOptItems.push({
+        cartItemId: uid,
+        cart_key: uid,
+        tipo_item: "pizza",
+        tamanho,
+        is_meio_a_meio: true,
+        sabor_1_id: h1.sabor_id,
+        sabor_1_nome: h1.sabor_nome,
+        sabor_1_preco: h1.sabor_preco,
+        sabor_2_id: h2.sabor_id,
+        sabor_2_nome: h2.sabor_nome,
+        sabor_2_preco: h2.sabor_preco,
+        winning_half: winningHalf,
+        borda_id: borda.borda_id,
+        borda_nome: borda.borda_nome,
+        borda_preco: borda.borda_preco,
+        quantidade: 1,
+        preco_unitario: pairPrice,
+      });
     }
 
     const groupSavings = round2(groupOrigSum - groupOptSum);

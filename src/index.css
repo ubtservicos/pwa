@@ -220,6 +220,28 @@ body {
   scrollbar-color: #27272A #09090B;
 }
 
+/* Carrosséis horizontais limpos sem scrollbar visível (mantém scroll por toque/arraste) */
+.no-scrollbar,
+.scrollbar-none {
+  -ms-overflow-style: none !important;
+  scrollbar-width: none !important;
+}
+.no-scrollbar::-webkit-scrollbar,
+.scrollbar-none::-webkit-scrollbar {
+  display: none !important;
+  width: 0 !important;
+  height: 0 !important;
+}
+
+@keyframes pizza-hud-pop {
+  0% { transform: scale(0.95); }
+  50% { transform: scale(1.03); }
+  100% { transform: scale(1); }
+}
+.animate-pizza-hud-pop {
+  animation: pizza-hud-pop 280ms ease-out;
+}
+
 /* Força Dark Mode em formulários nativos no Admin */
 select, 
 option {
