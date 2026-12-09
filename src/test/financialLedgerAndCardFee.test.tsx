@@ -186,7 +186,7 @@ describe("Fase 1 Nova Arquitetura Financeira — Ledger Split 7,5% + 5×0,5% e G
       expect(gateway).toContain("charged_amount:");
       expect(gateway).toContain("card_fee_percent_applied:");
       expect(gateway).toContain("status_repasse_entity:");
-      expect(gateway).toContain("Number((baseAmount * (ubtTotalFeePct / 100)).toFixed(2))");
+      expect(gateway).toContain("Math.round(subtotalProdutosCents * (safeUbtFeePct / 100))");
     });
 
     it("payment-webhook popula o ledger ao aprovar e estorna para cancelado_estorno em refunded/cancelled/charged_back", () => {

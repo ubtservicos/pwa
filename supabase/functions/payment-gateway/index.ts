@@ -27,6 +27,9 @@ interface SplitConfig {
 
 interface SplitAmounts {
   base_amount: number;
+  subtotal_produtos: number;
+  taxa_entrega: number;
+  taxa_ubt_pct_aplicada: number;
   fee_pct: number;
   fee_amount: number;
   total_amount: number;
@@ -228,22 +231,59 @@ function calculateGrossUpCardCharge(baseAmount: number, cardFeePercent: number):
 }
 
 async function fetchPlatformFinancialSettings(): Promise<PlatformFinancialSettings> {
-  const { data, error } = await adminClient()
-    .from("platform_financial_settings")
-    .select(
-      "ubt_total_fee_percent, ubt_profit_percent, premio_trabalhador_percent, premio_consumidor_percent, godparent_tomador_percent, godparent_prestador_percent, associacao_percent, credit_card_fee_percent",
-    )
-    .eq("id", 1)
-    .maybeSingle();
+  const [{ data, error }, { data: nfseCfg }] = await Promise.all([
+    adminClient()
+      .from("platform_financial_settings")
+      .select(
+        "ubt_total_fee_percent, ubt_profit_percent, premio_trabalhador_percent, premio_consumidor_percent, godparent_tomador_percent, godparent_prestador_percent, associacao_percent, credit_card_fee_percent",
+      )
+      .eq("id", 1)
+      .maybeSingle(),
+    adminClient()
+      .from("nfse_config_fiscal")
+      .select("taxa_intermediacao_padrao_pct")
+      .eq("id", 1)
+      .maybeSingle(),
+  ]);
+
+  const canonicalNfseTaxa = Number(nfseCfg?.taxa_intermediacao_padrao_pct);
+  const hasCanonicalNfseTaxa =
+    Number.isFinite(canonicalNfseTaxa) && canonicalNfseTaxa >= 0 && canonicalNfseTaxa <= 50;
 
   if (error || !data) {
     console.warn("[payment-gateway] platform_financial_settings unavailable; using defaults", error?.message);
+    if (hasCanonicalNfseTaxa) {
+      const subSum =
+        DEFAULT_PLATFORM_FINANCIAL_SETTINGS.premioTrabalhadorPercent +
+        DEFAULT_PLATFORM_FINANCIAL_SETTINGS.premioConsumidorPercent +
+        DEFAULT_PLATFORM_FINANCIAL_SETTINGS.godparentTomadorPercent +
+        DEFAULT_PLATFORM_FINANCIAL_SETTINGS.godparentPrestadorPercent +
+        DEFAULT_PLATFORM_FINANCIAL_SETTINGS.associacaoPercent;
+      return {
+        ...DEFAULT_PLATFORM_FINANCIAL_SETTINGS,
+        ubtTotalFeePercent: roundMoney(canonicalNfseTaxa),
+        ubtProfitPercent: Math.max(0, roundMoney(canonicalNfseTaxa - subSum)),
+      };
+    }
     return DEFAULT_PLATFORM_FINANCIAL_SETTINGS;
   }
 
+  const subShareSum =
+    Number(data.premio_trabalhador_percent ?? 0.5) +
+    Number(data.premio_consumidor_percent ?? 0.5) +
+    Number(data.godparent_tomador_percent ?? 0.5) +
+    Number(data.godparent_prestador_percent ?? 0.5) +
+    Number(data.associacao_percent ?? 0.5);
+
+  const effectiveUbtTotalFee = hasCanonicalNfseTaxa
+    ? roundMoney(canonicalNfseTaxa)
+    : Number(data.ubt_total_fee_percent ?? 10.0);
+
   const parsed: PlatformFinancialSettings = {
-    ubtTotalFeePercent: Number(data.ubt_total_fee_percent ?? 10.0),
-    ubtProfitPercent: Number(data.ubt_profit_percent ?? 7.5),
+    ubtTotalFeePercent: effectiveUbtTotalFee,
+    ubtProfitPercent: hasCanonicalNfseTaxa
+      ? Math.max(0, roundMoney(effectiveUbtTotalFee - subShareSum))
+      : Number(data.ubt_profit_percent ?? 7.5),
     premioTrabalhadorPercent: Number(data.premio_trabalhador_percent ?? 0.5),
     premioConsumidorPercent: Number(data.premio_consumidor_percent ?? 0.5),
     godparentTomadorPercent: Number(data.godparent_tomador_percent ?? 0.5),
@@ -279,67 +319,88 @@ function calculateSplitAmounts(
   feePct = 0,
   feeAmount = 0,
   ubtTotalFeePct = 10.0,
+  deliveryFreightAmount = 0,
 ): SplitAmounts {
-  const totalPct =
-    config.prestador_pct +
-    config.ubt_pct +
-    config.comunidade_pct +
-    config.premio_trabalhador_pct +
-    config.premio_consumidor_pct +
-    config.padrinho_prestador_pct +
-    config.padrinho_tomador_pct;
+  const safeBaseCents = Math.max(0, Math.round(baseAmount * 100));
+  const safeFreightCents = Math.min(
+    safeBaseCents,
+    Math.max(0, Math.round((Number(deliveryFreightAmount) || 0) * 100)),
+  );
+  const subtotalProdutosCents = safeBaseCents - safeFreightCents;
+  const safeUbtFeePct = Number.isFinite(ubtTotalFeePct) && ubtTotalFeePct >= 0 && ubtTotalFeePct <= 50
+    ? roundMoney(ubtTotalFeePct)
+    : 10.0;
 
-  if (!Number.isFinite(totalPct) || Math.round(totalPct * 100) > 10000) {
-    throw new HttpError(500, "invalid_split_configuration", "A configuração de split ultrapassa 100%.");
-  }
+  // Regra definitiva v1.39.0:
+  // - Comissão UBT (application_fee) incide EXCLUSIVAMENTE sobre subtotal_produtos (0% sobre taxa_entrega).
+  // - Estabelecimento recebe (100% - taxa_ubt_pct) * subtotal_produtos + 100% de taxa_entrega.
+  const applicationFeeCents = Math.round(subtotalProdutosCents * (safeUbtFeePct / 100));
+  const providerProductsCents = subtotalProdutosCents - applicationFeeCents;
+  const prestadorCents = providerProductsCents + safeFreightCents;
 
-  // Largest Remainder Method (Hamilton) em centavos inteiros sobre base_amount:
-  // garante soma exata === baseAmount e zero buckets negativos mesmo em valores baixos.
-  const totalCents = Math.max(0, Math.round(baseAmount * 100));
-  const buckets = [
-    { key: "prestador", pct: config.prestador_pct, priority: 0 },
-    { key: "ubt", pct: config.ubt_pct, priority: 1 },
-    { key: "padrinho_prestador", pct: config.padrinho_prestador_pct, priority: 2 },
-    { key: "padrinho_tomador", pct: config.padrinho_tomador_pct, priority: 3 },
-    { key: "comunidade", pct: config.comunidade_pct, priority: 4 },
-    { key: "premio_trabalhador", pct: config.premio_trabalhador_pct, priority: 5 },
-    { key: "premio_consumidor", pct: config.premio_consumidor_pct, priority: 6 },
-  ].map((b) => {
-    const exact = (totalCents * b.pct) / 100;
+  // Distribuição em centavos (Hamilton) de applicationFeeCents entre as 6 cotas UBT
+  const subWeights = [
+    { key: "padrinho_prestador", pct: Math.max(0, Number(config.padrinho_prestador_pct ?? 0.5)), priority: 1 },
+    { key: "padrinho_tomador", pct: Math.max(0, Number(config.padrinho_tomador_pct ?? 0.5)), priority: 2 },
+    { key: "comunidade", pct: Math.max(0, Number(config.comunidade_pct ?? 0.5)), priority: 3 },
+    { key: "premio_trabalhador", pct: Math.max(0, Number(config.premio_trabalhador_pct ?? 0.5)), priority: 4 },
+    { key: "premio_consumidor", pct: Math.max(0, Number(config.premio_consumidor_pct ?? 0.5)), priority: 5 },
+  ];
+  const subPctSum = subWeights.reduce((sum, b) => sum + b.pct, 0);
+  const ubtProfitPct = Math.max(0, safeUbtFeePct - subPctSum);
+
+  const ubtBucketsRaw = safeUbtFeePct > 0
+    ? [
+      { key: "ubt", weight: ubtProfitPct, priority: 0 },
+      ...subWeights.map((b) => ({
+        key: b.key,
+        weight: safeUbtFeePct < subPctSum && subPctSum > 0
+          ? b.pct * (safeUbtFeePct / subPctSum)
+          : b.pct,
+        priority: b.priority,
+      })),
+    ]
+    : [
+      { key: "ubt", weight: 1, priority: 0 },
+      ...subWeights.map((b) => ({ key: b.key, weight: 0, priority: b.priority })),
+    ];
+
+  const totalWeight = ubtBucketsRaw.reduce((sum, b) => sum + b.weight, 0) || 1;
+  const ubtBuckets = ubtBucketsRaw.map((b) => {
+    const exact = (applicationFeeCents * b.weight) / totalWeight;
     const floor = Math.floor(exact);
     return { ...b, floor, remainder: exact - floor, cents: floor };
   });
 
-  const allocatedCents = buckets.reduce((sum, b) => sum + b.floor, 0);
-  let remainingCents = totalCents - allocatedCents;
-
-  if (remainingCents > 0) {
-    const sorted = [...buckets].sort((a, b) => {
+  const allocatedUbtCents = ubtBuckets.reduce((sum, b) => sum + b.floor, 0);
+  let remainingUbtCents = applicationFeeCents - allocatedUbtCents;
+  if (remainingUbtCents > 0) {
+    const sorted = [...ubtBuckets].sort((a, b) => {
       if (Math.abs(b.remainder - a.remainder) > 1e-9) return b.remainder - a.remainder;
       return a.priority - b.priority;
     });
-    for (let i = 0; i < sorted.length && remainingCents > 0; i++) {
+    for (let i = 0; i < sorted.length && remainingUbtCents > 0; i++) {
       sorted[i].cents += 1;
-      remainingCents -= 1;
+      remainingUbtCents -= 1;
     }
   }
 
-  const centsByKey = Object.fromEntries(buckets.map((b) => [b.key, b.cents])) as Record<string, number>;
-  const prestadorAmount = roundMoney(centsByKey.prestador / 100);
-  const ubtAmount = roundMoney(centsByKey.ubt / 100);
-  const comunidadeAmount = roundMoney(centsByKey.comunidade / 100);
-  const premioTrabalhador = roundMoney(centsByKey.premio_trabalhador / 100);
-  const premioConsumidor = roundMoney(centsByKey.premio_consumidor / 100);
-  const padrinhoPrestadorAmount = roundMoney(centsByKey.padrinho_prestador / 100);
-  const padrinhoTomadorAmount = roundMoney(centsByKey.padrinho_tomador / 100);
-
+  const centsByKey = Object.fromEntries(ubtBuckets.map((b) => [b.key, b.cents])) as Record<string, number>;
+  const prestadorAmount = roundMoney(prestadorCents / 100);
+  const ubtAmount = roundMoney((centsByKey.ubt ?? 0) / 100);
+  const comunidadeAmount = roundMoney((centsByKey.comunidade ?? 0) / 100);
+  const premioTrabalhador = roundMoney((centsByKey.premio_trabalhador ?? 0) / 100);
+  const premioConsumidor = roundMoney((centsByKey.premio_consumidor ?? 0) / 100);
+  const padrinhoPrestadorAmount = roundMoney((centsByKey.padrinho_prestador ?? 0) / 100);
+  const padrinhoTomadorAmount = roundMoney((centsByKey.padrinho_tomador ?? 0) / 100);
+  const applicationFee = roundMoney(applicationFeeCents / 100);
   const totalAmount = roundMoney(baseAmount + feeAmount);
-  // application_fee enviado ao Mercado Pago é sempre exatamente ubtTotalFeePct (10%) sobre base_amount
-  // para que o acréscimo de cartão cubra integralmente a taxa do MP preservando 90% líquidos ao Prestador e 10% íntegros à UBT.
-  const applicationFee = Number((baseAmount * (ubtTotalFeePct / 100)).toFixed(2));
 
   return {
-    base_amount: baseAmount,
+    base_amount: roundMoney(safeBaseCents / 100),
+    subtotal_produtos: roundMoney(subtotalProdutosCents / 100),
+    taxa_entrega: roundMoney(safeFreightCents / 100),
+    taxa_ubt_pct_aplicada: safeUbtFeePct,
     fee_pct: feePct,
     fee_amount: feeAmount,
     total_amount: totalAmount,
@@ -527,9 +588,12 @@ function validateAmount(value: unknown): number {
   return roundMoney(amount);
 }
 
-function resolvePaymentAttemptId(body: Record<string, any>): {
+function resolvePaymentAttemptId(
+  body: Record<string, any>,
+  allowAutoGeneratedForDeliveryPix = false,
+): {
   id: string;
-  source: "payment_attempt_id" | "idempotency_key" | "legacy_external_reference";
+  source: "payment_attempt_id" | "idempotency_key" | "legacy_external_reference" | "delivery_pix_auto";
 } {
   if (body.payment_attempt_id !== undefined && body.payment_attempt_id !== null) {
     return { id: assertUuid(body.payment_attempt_id, "payment_attempt_id"), source: "payment_attempt_id" };
@@ -545,6 +609,13 @@ function resolvePaymentAttemptId(body: Record<string, any>): {
     return {
       id: assertUuid(body.external_reference, "external_reference"),
       source: "legacy_external_reference",
+    };
+  }
+
+  if (allowAutoGeneratedForDeliveryPix) {
+    return {
+      id: crypto.randomUUID(),
+      source: "delivery_pix_auto",
     };
   }
 
@@ -973,6 +1044,9 @@ async function reserveSplitRecord(input: {
     provider_id: input.providerId,
     tomador_id: input.tomadorId,
     base_amount: input.split.base_amount,
+    subtotal_produtos: input.split.subtotal_produtos,
+    taxa_entrega: input.split.taxa_entrega,
+    taxa_ubt_pct_aplicada: input.split.taxa_ubt_pct_aplicada,
     card_fee_amount: cardFeeAmount,
     charged_amount: chargedAmount,
     card_fee_percent_applied: cardFeePctApplied,
@@ -1676,7 +1750,7 @@ async function handlePayment(req: Request, body: Record<string, any>, customerId
     "create_pizza_pix_charge",
     "create_ride_pix_charge",
   ].includes(action);
-  const requestedAmount = validateAmount(body.base_amount ?? body.baseAmount ?? body.transaction_amount ?? body.amount);
+  const rawRequestedAmount = body.base_amount ?? body.baseAmount ?? body.transaction_amount ?? body.amount;
   const inferredServiceType = action === "create_carro_pix_charge"
     ? (body.service_type ?? body.serviceType ?? "carro")
     : action === "create_mototaxi_pix_charge"
@@ -1691,6 +1765,14 @@ async function handlePayment(req: Request, body: Record<string, any>, customerId
               ? (body.service_type ?? body.serviceType ?? "pizza")
               : (body.service_type ?? body.serviceType ?? body.order_type ?? body.orderType);
   const serviceType = normalizeServiceType(inferredServiceType);
+  const isDeliveryOrderService = serviceType === "adega" || serviceType === "pizza";
+  const hasExplicitAmount =
+    rawRequestedAmount !== undefined &&
+    rawRequestedAmount !== null &&
+    String(rawRequestedAmount).trim() !== "";
+  const requestedAmount = isDeliveryOrderService && !hasExplicitAmount
+    ? null
+    : validateAmount(rawRequestedAmount);
   const rideTable = isRideServiceType(serviceType) ? RIDE_TABLE_BY_SERVICE[serviceType] : null;
   const serviceId = assertUuid(
     body.service_id ?? body.serviceId ?? body.agendamento_id ?? body.pedido_id ?? body.order_id,
@@ -1702,7 +1784,10 @@ async function handlePayment(req: Request, body: Record<string, any>, customerId
     : (serviceType === "ambulante" || serviceType === "adega" || serviceType === "pizza")
       ? ""
       : assertUuid(body.provider_id ?? body.providerId, "provider_id");
-  const paymentAttempt = resolvePaymentAttemptId(body);
+  const paymentAttempt = resolvePaymentAttemptId(
+    body,
+    isDeliveryOrderService && (action === "create_pizza_pix_charge" || action === "create_adega_pix_charge"),
+  );
   const paymentAttemptId = paymentAttempt.id;
   const entityId = optionalUuid(body.entity_id ?? body.entityId, "entity_id");
   const godparentTomadorId = optionalUuid(body.godparent_tomador_id ?? body.godparentTomadorId ?? body.godparent_id, "godparent_tomador_id");
@@ -1759,11 +1844,12 @@ async function handlePayment(req: Request, body: Record<string, any>, customerId
     };
   };
 
-  let baseAmount = requestedAmount;
+  let baseAmount = requestedAmount ?? 0;
+  let deliveryFreightAmount = 0;
   let feeAmount = 0;
-  let amount = requestedAmount;
+  let amount = requestedAmount ?? 0;
   let payerSource = body;
-  let effectiveTomadorId: string | null = providerInitiatedRidePix ? null : customerId;
+  let effectiveTomadorId: string | null = (providerInitiatedRidePix && !isDeliveryOrderService) ? null : customerId;
 
   if (rideTable) {
     const { data: ride, error: rideError } = await adminClient()
@@ -1855,8 +1941,8 @@ async function handlePayment(req: Request, body: Record<string, any>, customerId
     const canonicalFeeAmount = chargeCalc.cardFeeAmount;
     const canonicalTotalAmount = chargeCalc.chargedAmount;
 
-    const matchesTotal = Math.abs(canonicalTotalAmount - requestedAmount) <= 0.05;
-    const matchesBase = Math.abs(canonicalAmount - requestedAmount) <= 0.02;
+    const matchesTotal = Math.abs(canonicalTotalAmount - (requestedAmount ?? 0)) <= 0.05;
+    const matchesBase = Math.abs(canonicalAmount - (requestedAmount ?? 0)) <= 0.02;
     if (!matchesTotal && !matchesBase) {
       throw new HttpError(409, "ride_amount_mismatch", "O valor da cobrança diverge do valor registrado na corrida.");
     }
@@ -1949,6 +2035,57 @@ async function handlePayment(req: Request, body: Record<string, any>, customerId
     if (adegaPedido.status === "cancelled") {
       throw new HttpError(409, "order_cancelled", "Pedidos cancelados não podem ser pagos.");
     }
+
+    // Bug A & Bug B fix (v1.39.0): valores canônicos sempre lidos do banco + gross-up no cartão + frete 100% do estabelecimento
+    const canonicalSubtotal = roundMoney(Math.max(0, Number(adegaPedido.subtotal ?? 0)));
+    const canonicalFrete = String(adegaPedido.modalidade || "").toLowerCase() === "entrega"
+      ? roundMoney(Math.max(0, Number(adegaPedido.taxa_entrega ?? 0)))
+      : 0;
+    const computedBase = canonicalSubtotal > 0
+      ? roundMoney(canonicalSubtotal + canonicalFrete)
+      : roundMoney(Number(adegaPedido.total ?? 0));
+    const canonicalBaseAmount = validateAmount(computedBase);
+    const chargeCalc = computeCanonicalCharge(canonicalBaseAmount);
+    const canonicalFeeAmount = chargeCalc.cardFeeAmount;
+    const canonicalTotalAmount = chargeCalc.chargedAmount;
+
+    if (requestedAmount !== null) {
+      const matchesTotal = Math.abs(canonicalTotalAmount - requestedAmount) <= 0.05;
+      const matchesBase = Math.abs(canonicalBaseAmount - requestedAmount) <= 0.02;
+      if (!matchesTotal && !matchesBase) {
+        throw new HttpError(409, "order_amount_mismatch", "O valor da cobrança diverge do total registrado no pedido de Adega.");
+      }
+    }
+
+    baseAmount = canonicalBaseAmount;
+    deliveryFreightAmount = Math.min(canonicalBaseAmount, canonicalFrete);
+    feeAmount = canonicalFeeAmount;
+    amount = canonicalTotalAmount;
+    effectiveTomadorId = adegaPedido.tomador_id;
+
+    if (providerInitiatedRidePix || !body.payer_email) {
+      const [{ data: payerAuth }, { data: payerProfile }] = await Promise.all([
+        adminClient().auth.admin.getUserById(adegaPedido.tomador_id),
+        adminClient().from("usuarios").select("nome, email, cpf").eq("id", adegaPedido.tomador_id).maybeSingle(),
+      ]);
+      const resolvedEmail = String(
+        body.payer_email ||
+        body.payer?.email ||
+        payerAuth?.user?.email ||
+        payerProfile?.email ||
+        `tomador+${adegaPedido.tomador_id.slice(0, 8)}@ubtservicos.com.br`,
+      ).trim().toLowerCase();
+      const payerName = String(payerProfile?.nome || payerAuth?.user?.user_metadata?.full_name || "Cliente UBT").trim();
+      const [payerFirstName = "Cliente", ...payerLastParts] = payerName.split(/\s+/).filter(Boolean);
+      const payerCpf = String(payerProfile?.cpf || payerAuth?.user?.user_metadata?.cpf || "").replace(/\D/g, "");
+      payerSource = {
+        ...body,
+        payer_email: resolvedEmail,
+        payer_first_name: body.payer_first_name || payerFirstName || "Cliente",
+        payer_last_name: body.payer_last_name || payerLastParts.join(" ") || "UBT",
+        payer_identification: body.payer_identification || (payerCpf.length === 11 ? { type: "CPF", number: payerCpf } : undefined),
+      };
+    }
   } else if (serviceType === "pizza") {
     const { data: pizzaPedido, error: pizzaErr } = await adminClient()
       .from("pizza_pedidos")
@@ -2007,6 +2144,57 @@ async function handlePayment(req: Request, body: Record<string, any>, customerId
 
     if (pizzaPedido.status === "cancelled") {
       throw new HttpError(409, "order_cancelled", "Pedidos cancelados não podem ser pagos.");
+    }
+
+    // Bug A & Bug B fix (v1.39.0): valores canônicos sempre lidos do banco + gross-up no cartão + frete 100% do estabelecimento
+    const canonicalSubtotal = roundMoney(Math.max(0, Number(pizzaPedido.subtotal ?? 0)));
+    const canonicalFrete = String(pizzaPedido.modalidade || "").toLowerCase() === "entrega"
+      ? roundMoney(Math.max(0, Number(pizzaPedido.taxa_entrega ?? 0)))
+      : 0;
+    const computedBase = canonicalSubtotal > 0
+      ? roundMoney(canonicalSubtotal + canonicalFrete)
+      : roundMoney(Number(pizzaPedido.total ?? 0));
+    const canonicalBaseAmount = validateAmount(computedBase);
+    const chargeCalc = computeCanonicalCharge(canonicalBaseAmount);
+    const canonicalFeeAmount = chargeCalc.cardFeeAmount;
+    const canonicalTotalAmount = chargeCalc.chargedAmount;
+
+    if (requestedAmount !== null) {
+      const matchesTotal = Math.abs(canonicalTotalAmount - requestedAmount) <= 0.05;
+      const matchesBase = Math.abs(canonicalBaseAmount - requestedAmount) <= 0.02;
+      if (!matchesTotal && !matchesBase) {
+        throw new HttpError(409, "order_amount_mismatch", "O valor da cobrança diverge do total registrado no pedido de Pizza.");
+      }
+    }
+
+    baseAmount = canonicalBaseAmount;
+    deliveryFreightAmount = Math.min(canonicalBaseAmount, canonicalFrete);
+    feeAmount = canonicalFeeAmount;
+    amount = canonicalTotalAmount;
+    effectiveTomadorId = pizzaPedido.tomador_id;
+
+    if (providerInitiatedRidePix || !body.payer_email) {
+      const [{ data: payerAuth }, { data: payerProfile }] = await Promise.all([
+        adminClient().auth.admin.getUserById(pizzaPedido.tomador_id),
+        adminClient().from("usuarios").select("nome, email, cpf").eq("id", pizzaPedido.tomador_id).maybeSingle(),
+      ]);
+      const resolvedEmail = String(
+        body.payer_email ||
+        body.payer?.email ||
+        payerAuth?.user?.email ||
+        payerProfile?.email ||
+        `tomador+${pizzaPedido.tomador_id.slice(0, 8)}@ubtservicos.com.br`,
+      ).trim().toLowerCase();
+      const payerName = String(payerProfile?.nome || payerAuth?.user?.user_metadata?.full_name || "Cliente UBT").trim();
+      const [payerFirstName = "Cliente", ...payerLastParts] = payerName.split(/\s+/).filter(Boolean);
+      const payerCpf = String(payerProfile?.cpf || payerAuth?.user?.user_metadata?.cpf || "").replace(/\D/g, "");
+      payerSource = {
+        ...body,
+        payer_email: resolvedEmail,
+        payer_first_name: body.payer_first_name || payerFirstName || "Cliente",
+        payer_last_name: body.payer_last_name || payerLastParts.join(" ") || "UBT",
+        payer_identification: body.payer_identification || (payerCpf.length === 11 ? { type: "CPF", number: payerCpf } : undefined),
+      };
     }
   } else if (serviceType === "ambulante") {
     const { data: pedido, error: pedidoError } = await adminClient()
@@ -2118,8 +2306,8 @@ async function handlePayment(req: Request, body: Record<string, any>, customerId
     const canonicalFeeAmount = chargeCalc.cardFeeAmount;
     const canonicalTotalAmount = chargeCalc.chargedAmount;
 
-    const matchesTotal = Math.abs(canonicalTotalAmount - requestedAmount) <= 0.05;
-    const matchesBase = Math.abs(canonicalAmount - requestedAmount) <= 0.02;
+    const matchesTotal = Math.abs(canonicalTotalAmount - (requestedAmount ?? 0)) <= 0.05;
+    const matchesBase = Math.abs(canonicalAmount - (requestedAmount ?? 0)) <= 0.02;
     if (!matchesTotal && !matchesBase) {
       throw new HttpError(409, "order_amount_mismatch", "O valor da cobrança diverge do total registrado no pedido.");
     }
@@ -2246,8 +2434,8 @@ async function handlePayment(req: Request, body: Record<string, any>, customerId
     const canonicalFeeAmount = chargeCalc.cardFeeAmount;
     const canonicalTotalAmount = chargeCalc.chargedAmount;
 
-    const matchesTotal = Math.abs(canonicalTotalAmount - requestedAmount) <= 0.05;
-    const matchesBase = Math.abs(canonicalAmount - requestedAmount) <= 0.02;
+    const matchesTotal = Math.abs(canonicalTotalAmount - (requestedAmount ?? 0)) <= 0.05;
+    const matchesBase = Math.abs(canonicalAmount - (requestedAmount ?? 0)) <= 0.02;
     if (!matchesTotal && !matchesBase) {
       throw new HttpError(409, "booking_amount_mismatch", "O valor da cobrança diverge do valor total registrado no agendamento.");
     }
@@ -2282,7 +2470,7 @@ async function handlePayment(req: Request, body: Record<string, any>, customerId
       };
     }
   } else {
-    const chargeCalc = computeCanonicalCharge(requestedAmount);
+    const chargeCalc = computeCanonicalCharge(validateAmount(requestedAmount));
     baseAmount = chargeCalc.baseAmount;
     feeAmount = chargeCalc.cardFeeAmount;
     amount = chargeCalc.chargedAmount;
@@ -2330,6 +2518,7 @@ async function handlePayment(req: Request, body: Record<string, any>, customerId
     appliedFeePct,
     feeAmount,
     platformSettings.ubtTotalFeePercent,
+    deliveryFreightAmount,
   );
   const transactionId = paymentAttemptId;
   const idempotencyKey = paymentAttemptId;
@@ -2398,6 +2587,10 @@ async function handlePayment(req: Request, body: Record<string, any>, customerId
       ubt_provider_id: providerId,
       ubt_payment_route: route.mode,
       ubt_base_amount: baseAmount,
+      ubt_subtotal_produtos: split.subtotal_produtos,
+      ubt_taxa_entrega: split.taxa_entrega,
+      ubt_taxa_ubt_pct: split.taxa_ubt_pct_aplicada,
+      ubt_application_fee: split.application_fee,
       ubt_card_fee_amount: feeAmount,
       ubt_card_fee_pct: appliedFeePct,
       ubt_charged_amount: amount,
@@ -2552,6 +2745,8 @@ async function handlePayment(req: Request, body: Record<string, any>, customerId
       payment_status: "paid",
       payment_method: normalizedMethodCategory,
       mp_payment_id: String(mpResult.data.id),
+      taxa_ubt_pct_aplicada: split.taxa_ubt_pct_aplicada,
+      taxa_ubt_valor: split.application_fee,
       updated_at: paidNowIso,
     }).eq("id", serviceId);
     if (error) console.error("[payment-gateway] adega_pedidos status update failed", error.message);
@@ -2566,6 +2761,8 @@ async function handlePayment(req: Request, body: Record<string, any>, customerId
           payment_method: "pix",
           pix_copy_paste: pixCopyPasteAdega,
           mp_payment_id: String(mpResult.data.id),
+          taxa_ubt_pct_aplicada: split.taxa_ubt_pct_aplicada,
+          taxa_ubt_valor: split.application_fee,
           updated_at: new Date().toISOString(),
         })
         .eq("id", serviceId);
@@ -2586,6 +2783,8 @@ async function handlePayment(req: Request, body: Record<string, any>, customerId
       payment_status: "paid",
       payment_method: normalizedMethodCategory,
       mp_payment_id: String(mpResult.data.id),
+      taxa_ubt_pct_aplicada: split.taxa_ubt_pct_aplicada,
+      taxa_ubt_valor: split.application_fee,
       updated_at: paidNowIso,
     }).eq("id", serviceId);
     if (error) console.error("[payment-gateway] pizza_pedidos status update failed", error.message);
@@ -2600,6 +2799,8 @@ async function handlePayment(req: Request, body: Record<string, any>, customerId
           payment_method: "pix",
           pix_copy_paste: pixCopyPastePizza,
           mp_payment_id: String(mpResult.data.id),
+          taxa_ubt_pct_aplicada: split.taxa_ubt_pct_aplicada,
+          taxa_ubt_valor: split.application_fee,
           updated_at: new Date().toISOString(),
         })
         .eq("id", serviceId);
@@ -2670,6 +2871,9 @@ async function handlePayment(req: Request, body: Record<string, any>, customerId
     saved_card: savedCardResult,
     fee_breakdown: {
       base_amount: baseAmount,
+      subtotal_produtos: split.subtotal_produtos,
+      taxa_entrega: split.taxa_entrega,
+      taxa_ubt_pct_aplicada: split.taxa_ubt_pct_aplicada,
       card_fee_amount: normalizedMethodCategory === "card" ? feeAmount : 0,
       charged_amount: amount,
       card_fee_percent_applied: normalizedMethodCategory === "card" ? appliedFeePct : 0,

@@ -258,6 +258,22 @@ export default function EstabelecimentoHomePage({
         prev.map((o) => (o.id === order.id ? { ...o, status: nextStatus } : o)),
       );
       toast.success("Status do pedido atualizado!");
+
+      // Gatilho automático não-bloqueante de NFS-e ao concluir pedido pago (v1.39.0)
+      const dispatchCat = resolveDispatchCategory(establishment?.categoria_principal);
+      if (
+        nextStatus === "completed" &&
+        String(order.payment_status || "").toLowerCase() === "paid" &&
+        dispatchCat
+      ) {
+        void supabase.functions
+          .invoke("nfse-order-dispatch", {
+            body: { categoria: dispatchCat, pedido_id: order.id },
+          })
+          .catch((nfseErr) => {
+            console.warn("[EstabelecimentoHomePage] non-blocking nfse-order-dispatch warning:", nfseErr);
+          });
+      }
     } catch (err: any) {
       toast.error(err?.message || "Erro ao atualizar status do pedido.");
     } finally {

@@ -274,6 +274,14 @@ export function EntregadorMultiStorePanel({ categoria }: EntregadorMultiStorePan
       if (nextStatus === "delivered") {
         setAssignedOrders((prev) => prev.filter((o) => o.id !== order.id));
         toast.success("Entrega finalizada com sucesso!");
+        // Gatilho automático não-bloqueante de NFS-e após entrega concluída (v1.39.0)
+        void supabase.functions
+          .invoke("nfse-order-dispatch", {
+            body: { categoria, pedido_id: order.id },
+          })
+          .catch((nfseErr) => {
+            console.warn("[EntregadorMultiStorePanel] non-blocking nfse-order-dispatch warning:", nfseErr);
+          });
       } else {
         setAssignedOrders((prev) =>
           prev.map((o) =>

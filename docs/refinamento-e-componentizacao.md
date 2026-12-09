@@ -1779,3 +1779,28 @@ Na **Fase 3**, o motor financeiro e o webhook de liquidação consultarão `publ
   - Banner vermelho crítico (`nfse-env-mismatch-banner`) bloqueia emissão diante de `409 / nfse_environment_mismatch`;
   - Em Produção, o botão `Emitir NFS-e Oficial (Produção)` abre modal Dark Gamer/Bet de confirmação explícita (`nfse-prod-confirm-modal`, zero `window.confirm()`) antes de disparar `nfse-emitir`.
 - **Deploy HML, Service Worker `v50` & Testes:** 5 Edge Functions implantadas exclusivamente em `xqujubbqcfqxkfczbidq` e validadas ao vivo (`nfse-cert-health` + `probe_mtls`, `nfse-schema-watch` `status = ok`, `nfse-consultar` na DPS #5 `HTTP 200` + regeneração da DANFSe PDF `v1.38.0`); SW atualizado para `v50` (`ubt-v50-prod-20261209` / `/sw.js?v=20261209_v50`); teste `11` adicionado em `src/test/nfseHomologacaoInfrastructure.test.tsx`.
+
+
+
+
+---
+
+### v1.39.0 — Motor Mercado Pago Delivery (Frete 100% Estabelecimento, Taxa UBT Dinâmica sobre Produtos, Fix Pix/Cartão Pizza & Adega, Gatilho Automático NFS-e, Estorno Coordenado e Labels HML/Prod) (`v1.39.0-mp-delivery-split-freight-exempt-and-auto-nfse`)
+- **Migration Idempotente (`supabase/migrations/20261209030000_mp_delivery_split_and_auto_nfse.sql`) aplicada em Homologação (`xqujubbqcfqxkfczbidq`) e Produção (`bfqidoduceusbqlnrsol`):**
+  - `public.pagamentos_split`: adicionadas `subtotal_produtos`, `taxa_entrega` e `taxa_ubt_pct_aplicada` (com backfill seguro `subtotal_produtos = COALESCE(base_amount, total_amount)`);
+  - `public.pizza_pedidos` & `public.adega_pedidos`: adicionadas `taxa_ubt_pct_aplicada`, `taxa_ubt_valor`, `nfse_emissao_id` e `nfse_dispatch_status` (`not_eligible | queued | authorized | cancelled | pending_tomador_cpf | exempt | error`) + índices parciais de recuperação;
+  - Unificação dinâmica: `admin_update_nfse_config()` sincroniza `taxa_intermediacao_padrao_pct` → `platform_financial_settings.ubt_total_fee_percent` preservando a trava fail-closed sobre `ambiente`;
+  - `populate_split_ledger_for_payment()` atualizado para calcular a cota UBT estritamente sobre `subtotal_produtos` (frete isento), somando exatamente `application_fee_amount` para qualquer taxa UBT configurada dinamicamente.
+- **Motor Mercado Pago Delivery & Espelhos (`payment-gateway/index.ts`, `src/lib/checkoutPricing.ts`, `src/lib/finance/splitEngine.ts`):**
+  - Corrigidos Bug A (leitura canônica de `subtotal`/`taxa_entrega`/`total` + gross-up no cartão em `pizza`/`adega`) e Bug B (`create_pizza_pix_charge`/`create_adega_pix_charge` funcionando apenas com `{ pedido_id }`, preservando `effectiveTomadorId`);
+  - Fórmula definitiva em centavos (Hamilton): `application_fee` incide exclusivamente sobre `subtotal_produtos` (`0%` sobre `taxa_entrega`), e o Estabelecimento recebe `(100% - taxa_ubt_pct) × subtotal_produtos + 100% × taxa_entrega`;
+  - Novo helper puro `computeDeliverySplit()` espelhando a matemática server-side no frontend.
+- **Gatilho Automático Não-Bloqueante de NFS-e (`supabase/functions/nfse-order-dispatch/index.ts`):**
+  - Dispara `nfse-emitir` via `service_role` exclusivamente quando `payment_status = 'paid'` **E** `status = 'completed'`, com `idempotency_key = '<pizza|adega>_pedido:<pedido_id>'`, base exclusiva `application_fee_amount`, `valor_frete_retido = taxa_entrega` (fora da base) e Tomador = Cliente (`tomador_tipo: 'cpf'`); clientes sem CPF válido marcam `pending_tomador_cpf` sem bloquear a conclusão do pedido;
+  - Integrado em fire-and-forget em `EstabelecimentoHomePage.tsx` e `EntregadorMultiStorePanel.tsx`, + painel de recuperação `Emitir NFS-e Pendente` em `AdminNfseNacionalPage.tsx`.
+- **Estorno Coordenado (`supabase/functions/refund/index.ts`, `payment-webhook/index.ts`, `AdminDisputesPage.tsx`):**
+  - Nova Edge Function `refund` (JWT Super Admin obrigatório) executando `POST /v1/payments/{id}/refunds` no MP, revertendo ledger (`reverse_split_ledger_for_payment`), marcando pedido como `refunded`/`cancelled` e disparando `nfse-cancelar` (`e101101`) quando houver NFS-e autorizada;
+  - `payment-webhook` (`orchestrateReversedPayment`) sincronizado para atualizar `pizza_pedidos`/`adega_pedidos` e acionar `nfse-cancelar` (`e101101`) sem bloquear HTTP `200`;
+  - `AdminDisputesPage.tsx` atualizado para enviar o token JWT da sessão autenticada ao chamar `/functions/v1/refund`.
+- **Fix dos 3 Labels Hardcoded `(Homologação)`/`(HML)`:** removidos de `AdminLayout.tsx` (sidebar e breadcrumb) e `AdminFinanceiroPage.tsx` (atalho).
+- **Testes, SW `v51` & Release Dual-Env:** nova suíte `src/test/deliverySplitAutoNfseAndRefund.test.tsx` (`5/5` PASS); SW atualizado para `v51` (`ubt-v51-prod-20261209` / `/sw.js?v=20261209_v51`); promovido via fast-forward `main` → `prod` com paridade de migrations e Edge Functions em HML e PROD (zero pedidos/cobranças/NFS-e criados em Produção).

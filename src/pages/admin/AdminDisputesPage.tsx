@@ -225,11 +225,14 @@ export default function AdminDisputesPage() {
       let refundSuccess = false;
       
       try {
+        const { data: sessionData } = await supabase.auth.getSession();
+        const bearerToken =
+          sessionData?.session?.access_token || import.meta.env.VITE_SUPABASE_ANON_KEY;
         const response = await fetch(`${import.meta.env.VITE_SUPABASE_URL}/functions/v1/refund`, {
           method: "POST",
           headers: {
             "Content-Type": "application/json",
-            "Authorization": `Bearer ${import.meta.env.VITE_SUPABASE_ANON_KEY}`
+            "Authorization": `Bearer ${bearerToken}`
           },
           body: JSON.stringify({
             payment_id: selectedDispute.payment_id,

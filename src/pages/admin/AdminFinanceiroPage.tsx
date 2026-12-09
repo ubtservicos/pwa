@@ -569,7 +569,7 @@ export default function AdminFinanceiroPage() {
                 textDecoration: "none",
               }}
             >
-              <FileText size={16} /> NFS-e Nacional (HML)
+              <FileText size={16} /> NFS-e Nacional
             </Link>
           )}
           <GhostButton onClick={exportCsv}>

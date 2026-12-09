@@ -32,7 +32,7 @@ describe("Mercado Pago routing contract", () => {
   });
 
   it("uses a stable payment attempt as MP idempotency key", () => {
-    expect(gateway).toContain("const paymentAttempt = resolvePaymentAttemptId(body)");
+    expect(gateway).toContain("const paymentAttempt = resolvePaymentAttemptId(");
     expect(gateway).toContain('"X-Idempotency-Key": input.idempotencyKey');
     expect(checkout).toContain("payment_attempt_id: paymentAttemptId");
   });

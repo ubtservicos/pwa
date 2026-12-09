@@ -96,6 +96,16 @@ interface NfseEmissaoRow {
   created_at: string;
 }
 
+interface PendingDeliveryNfseOrder {
+  id: string;
+  categoria: "pizzas" | "adegas";
+  subtotal: number;
+  taxa_entrega: number;
+  taxa_ubt_valor: number | null;
+  nfse_dispatch_status: string;
+  created_at: string;
+}
+
 interface CertHealthState {
   checked: boolean;
   configured: boolean;
@@ -280,6 +290,8 @@ export default function AdminNfseNacionalPage() {
     schema_checked_at: null,
   });
   const [emissoes, setEmissoes] = useState<NfseEmissaoRow[]>([]);
+  const [pendingOrders, setPendingOrders] = useState<PendingDeliveryNfseOrder[]>([]);
+  const [retryingOrderId, setRetryingOrderId] = useState<string | null>(null);
 
   // Certificado A1 health + Relay mTLS OpenSSL + Sentinela XSD
   const [checkingCert, setCheckingCert] = useState(false);
@@ -343,13 +355,31 @@ export default function AdminNfseNacionalPage() {
   const loadData = useCallback(async () => {
     setLoading(true);
     try {
-      const [{ data: cfgData }, { data: listData }] = await Promise.all([
+      const [{ data: cfgData }, { data: listData }, pizzaPendingRes, adegaPendingRes] = await Promise.all([
         supabase.from("nfse_config_fiscal").select("*").eq("id", 1).maybeSingle(),
         supabase
           .from("nfse_emissoes")
           .select("*")
           .order("created_at", { ascending: false })
           .limit(100),
+        Promise.resolve(
+          supabase
+            .from("pizza_pedidos")
+            .select("id, subtotal, taxa_entrega, taxa_ubt_valor, nfse_dispatch_status, created_at")
+            .eq("payment_status", "paid")
+            .eq("status", "completed")
+            .order("created_at", { ascending: false })
+            .limit(20),
+        ).catch(() => ({ data: [] })),
+        Promise.resolve(
+          supabase
+            .from("adega_pedidos")
+            .select("id, subtotal, taxa_entrega, taxa_ubt_valor, nfse_dispatch_status, created_at")
+            .eq("payment_status", "paid")
+            .eq("status", "completed")
+            .order("created_at", { ascending: false })
+            .limit(20),
+        ).catch(() => ({ data: [] })),
       ]);
 
       if (cfgData) {
@@ -388,6 +418,39 @@ export default function AdminNfseNacionalPage() {
       if (Array.isArray(listData)) {
         setEmissoes(listData as NfseEmissaoRow[]);
       }
+
+      const pendingStatuses = new Set(["pending_tomador_cpf", "error", "queued"]);
+      const pizzaPending: PendingDeliveryNfseOrder[] = Array.isArray((pizzaPendingRes as any)?.data)
+        ? ((pizzaPendingRes as any).data as any[])
+            .filter((r) => pendingStatuses.has(String(r?.nfse_dispatch_status || "")))
+            .map((r) => ({
+              id: String(r.id),
+              categoria: "pizzas" as const,
+              subtotal: Number(r.subtotal ?? 0),
+              taxa_entrega: Number(r.taxa_entrega ?? 0),
+              taxa_ubt_valor: r.taxa_ubt_valor != null ? Number(r.taxa_ubt_valor) : null,
+              nfse_dispatch_status: String(r.nfse_dispatch_status),
+              created_at: String(r.created_at || ""),
+            }))
+        : [];
+      const adegaPending: PendingDeliveryNfseOrder[] = Array.isArray((adegaPendingRes as any)?.data)
+        ? ((adegaPendingRes as any).data as any[])
+            .filter((r) => pendingStatuses.has(String(r?.nfse_dispatch_status || "")))
+            .map((r) => ({
+              id: String(r.id),
+              categoria: "adegas" as const,
+              subtotal: Number(r.subtotal ?? 0),
+              taxa_entrega: Number(r.taxa_entrega ?? 0),
+              taxa_ubt_valor: r.taxa_ubt_valor != null ? Number(r.taxa_ubt_valor) : null,
+              nfse_dispatch_status: String(r.nfse_dispatch_status),
+              created_at: String(r.created_at || ""),
+            }))
+        : [];
+      setPendingOrders(
+        [...pizzaPending, ...adegaPending].sort((a, b) =>
+          b.created_at.localeCompare(a.created_at),
+        ),
+      );
     } catch (err) {
       console.error("[AdminNfseNacionalPage] loadData error:", err);
       toast.error("Falha ao carregar dados fiscais da NFS-e Nacional.");
@@ -888,6 +951,40 @@ export default function AdminNfseNacionalPage() {
     } finally {
       await loadData();
       setBusyRowId(null);
+    }
+  };
+
+  const handleRetryPendingOrderNfse = async (order: PendingDeliveryNfseOrder) => {
+    setRetryingOrderId(order.id);
+    setOperationError(null);
+    try {
+      const { data, error } = await supabase.functions.invoke("nfse-order-dispatch", {
+        body: { categoria: order.categoria, pedido_id: order.id },
+      });
+      if (error || !data?.success) {
+        const parsedErr = await extractEdgeFunctionError(
+          data,
+          error,
+          "Falha ao reenviar emissão de NFS-e do pedido.",
+        );
+        setOperationError({
+          action: "nfse-order-dispatch",
+          code: parsedErr.code,
+          message: parsedErr.message,
+        });
+        toast.error(`[${parsedErr.code}] ${parsedErr.message}`);
+      } else if (data?.reason === "pending_tomador_cpf") {
+        toast.info("Cliente ainda não possui CPF válido (11 dígitos) cadastrado.");
+      } else if (data?.dispatched || data?.already_authorized) {
+        toast.success(`NFS-e do pedido #${order.id.slice(0, 8).toUpperCase()} autorizada!`);
+      } else {
+        toast.info(data?.message || "Despacho de NFS-e processado.");
+      }
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Erro ao despachar NFS-e pendente.");
+    } finally {
+      await loadData();
+      setRetryingOrderId(null);
     }
   };
 
@@ -1635,6 +1732,59 @@ export default function AdminNfseNacionalPage() {
           </div>
         </form>
       </section>
+
+      {/* 4.5 Pedidos Concluídos Pendentes de NFS-e (resiliência pending_tomador_cpf / error) */}
+      {pendingOrders.length > 0 && (
+        <section
+          data-testid="nfse-pending-orders-card"
+          className="rounded-2xl bg-[#121215] border border-amber-500/40 p-5 space-y-3"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="text-sm font-extrabold text-amber-200 flex items-center gap-2">
+              <AlertTriangle className="w-4 h-4 text-amber-400" />
+              Pedidos Concluídos Pendentes de NFS-e ({pendingOrders.length})
+            </h2>
+            <span className="text-[11px] text-zinc-400">
+              Reemissão segura após regularização do CPF do cliente ou recuperação da SEFIN
+            </span>
+          </div>
+          <div className="space-y-2">
+            {pendingOrders.map((ord) => (
+              <div
+                key={ord.id}
+                className="rounded-xl bg-[#09090B] border border-zinc-800 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-3 text-xs"
+              >
+                <div className="space-y-0.5">
+                  <div className="font-mono font-bold text-zinc-200">
+                    {ord.categoria.toUpperCase()} #{ord.id.slice(0, 8).toUpperCase()}{" "}
+                    <span className="ml-2 px-2 py-0.5 rounded-full bg-amber-500/15 border border-amber-500/40 text-[10px] text-amber-300">
+                      {ord.nfse_dispatch_status}
+                    </span>
+                  </div>
+                  <div className="text-[11px] text-zinc-400">
+                    Produtos: {formatBrl(ord.subtotal)} · Frete (isento): {formatBrl(ord.taxa_entrega)}
+                    {ord.taxa_ubt_valor != null ? ` · Base NFS-e: ${formatBrl(ord.taxa_ubt_valor)}` : ""}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  data-testid={`nfse-retry-order-${ord.id}`}
+                  disabled={retryingOrderId === ord.id || Boolean(envMismatchError)}
+                  onClick={() => handleRetryPendingOrderNfse(ord)}
+                  className="h-8 px-3 rounded-lg bg-[#00E676] hover:bg-[#00d46c] disabled:opacity-40 text-[#09090B] text-[11px] font-extrabold inline-flex items-center gap-1.5 cursor-pointer border-0"
+                >
+                  {retryingOrderId === ord.id ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <Send className="w-3.5 h-3.5" />
+                  )}
+                  Emitir NFS-e Pendente
+                </button>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
 
       {/* 5. Tabela Auditável de Notas Emitidas */}
       <section

@@ -407,6 +407,12 @@ export interface GodparentLedgerItem {
   status_repasse_godparent_prestador: RepasseGodparentStatus;
 }
 
+export {
+  computeDeliverySplit,
+  type ComputeDeliverySplitInput,
+  type DeliverySplitBreakdown,
+} from "@/lib/checkoutPricing";
+
 /**
  * Simula a liberação automática de saldo contingenciado quando um padrinho regulariza sua Chave PIX.
  */

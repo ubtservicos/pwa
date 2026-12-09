@@ -308,7 +308,7 @@ async function orchestrateApprovedPayment(mpPayment: MercadoPagoPaymentDetail): 
   // external_reference is the transaction_id in pagamentos_split
   const { data: splits, error: selectErr } = await supabaseAdmin
     .from("pagamentos_split")
-    .select("id, status, transaction_id, service_type, service_id, total_amount, base_amount")
+    .select("id, status, transaction_id, service_type, service_id, total_amount, base_amount, application_fee_amount, taxa_ubt_pct_aplicada")
     .eq("transaction_id", external_reference)
     .limit(1);
 
@@ -430,6 +430,8 @@ async function orchestrateApprovedPayment(mpPayment: MercadoPagoPaymentDetail): 
       .update({
         status: nextAdegaStatus,
         payment_status: "paid",
+        ...(split.taxa_ubt_pct_aplicada != null ? { taxa_ubt_pct_aplicada: split.taxa_ubt_pct_aplicada } : {}),
+        ...(split.application_fee_amount != null ? { taxa_ubt_valor: split.application_fee_amount } : {}),
         updated_at: paidTimestamp,
       })
       .eq("id", split.service_id);
@@ -450,6 +452,8 @@ async function orchestrateApprovedPayment(mpPayment: MercadoPagoPaymentDetail): 
       .update({
         status: nextPizzaStatus,
         payment_status: "paid",
+        ...(split.taxa_ubt_pct_aplicada != null ? { taxa_ubt_pct_aplicada: split.taxa_ubt_pct_aplicada } : {}),
+        ...(split.application_fee_amount != null ? { taxa_ubt_valor: split.application_fee_amount } : {}),
         updated_at: paidTimestamp,
       })
       .eq("id", split.service_id);
@@ -511,11 +515,11 @@ async function orchestrateReversedPayment(
   const mpId = mpPayment.id ? String(mpPayment.id) : null;
   const externalRef = mpPayment.external_reference ? String(mpPayment.external_reference) : null;
 
-  let split: { id: string; status: string; transaction_id: string } | null = null;
+  let split: { id: string; status: string; transaction_id: string; service_type?: string | null; service_id?: string | null } | null = null;
   if (externalRef) {
     const { data } = await supabaseAdmin
       .from("pagamentos_split")
-      .select("id, status, transaction_id")
+      .select("id, status, transaction_id, service_type, service_id")
       .eq("transaction_id", externalRef)
       .limit(1)
       .maybeSingle();
@@ -524,7 +528,7 @@ async function orchestrateReversedPayment(
   if (!split && mpId) {
     const { data } = await supabaseAdmin
       .from("pagamentos_split")
-      .select("id, status, transaction_id")
+      .select("id, status, transaction_id, service_type, service_id")
       .eq("gateway_payment_id", mpId)
       .limit(1)
       .maybeSingle();
@@ -543,6 +547,9 @@ async function orchestrateReversedPayment(
       status: verifiedStatus,
       gateway_status: verifiedStatus,
       gateway_status_detail: mpPayment.status_detail ?? verifiedStatus,
+      ...(verifiedStatus === "refunded" && mpPayment.transaction_amount
+        ? { refunded_amount: mpPayment.transaction_amount }
+        : {}),
       updated_at: updatedAtIso,
     })
     .eq("id", split.id);
@@ -559,14 +566,92 @@ async function orchestrateReversedPayment(
     console.error(`[payment-webhook] reverse_split_ledger_for_payment failed for ${split.id}:`, reverseErr.message);
   }
 
+  // Sincronizar pedido de delivery (pizza_pedidos / adega_pedidos) + cancelar NFS-e autorizada (e101101) sem bloquear HTTP 200
+  const svcType = String(split.service_type || "").toLowerCase();
+  const ordersTable =
+    svcType === "pizza" ? "pizza_pedidos" : svcType === "adega" ? "adega_pedidos" : null;
+  let authorizedNfseId: string | null = null;
+
+  if (ordersTable && split.service_id) {
+    const { data: orderRow } = await supabaseAdmin
+      .from(ordersTable)
+      .select("id, nfse_emissao_id")
+      .eq("id", split.service_id)
+      .maybeSingle();
+
+    await supabaseAdmin
+      .from(ordersTable)
+      .update({
+        payment_status: verifiedStatus === "refunded" ? "refunded" : "cancelled",
+        status: "cancelled",
+        updated_at: updatedAtIso,
+      })
+      .eq("id", split.service_id);
+
+    if (orderRow?.nfse_emissao_id) {
+      const { data: emissaoRow } = await supabaseAdmin
+        .from("nfse_emissoes")
+        .select("id, status")
+        .eq("id", orderRow.nfse_emissao_id)
+        .maybeSingle();
+      if (emissaoRow?.status === "authorized") {
+        authorizedNfseId = emissaoRow.id;
+      }
+    }
+  }
+
+  if (!authorizedNfseId && split.service_id) {
+    const { data: emissaoByOrigem } = await supabaseAdmin
+      .from("nfse_emissoes")
+      .select("id, status")
+      .eq("origem_id", split.service_id)
+      .eq("status", "authorized")
+      .order("created_at", { ascending: false })
+      .limit(1)
+      .maybeSingle();
+    if (emissaoByOrigem?.id) {
+      authorizedNfseId = emissaoByOrigem.id;
+    }
+  }
+
+  if (authorizedNfseId && supabaseUrl && supabaseServiceRoleKey) {
+    try {
+      const cancelResp = await fetch(`${supabaseUrl}/functions/v1/nfse-cancelar`, {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${supabaseServiceRoleKey}`,
+          apikey: supabaseServiceRoleKey,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          emissao_id: authorizedNfseId,
+          motivo: `Estorno/cancelamento (${verifiedStatus}) do pagamento Mercado Pago do pedido ${String(split.service_id || split.id).slice(0, 8).toUpperCase()}`,
+          codigo_motivo: "2",
+        }),
+      });
+      const cancelData = await cancelResp.json().catch(() => ({}));
+      if (ordersTable && split.service_id && cancelResp.ok && cancelData?.success) {
+        await supabaseAdmin
+          .from(ordersTable)
+          .update({ nfse_dispatch_status: "cancelled", updated_at: new Date().toISOString() })
+          .eq("id", split.service_id);
+      }
+    } catch (cancelErr) {
+      console.error("[payment-webhook] non-blocking nfse-cancelar failed:", cancelErr);
+    }
+  }
+
   await logAuditEvent({
     transactionType: "payment_reversed",
     status: verifiedStatus,
     payload: {
       split_id: split.id,
+      service_type: split.service_type ?? null,
+      service_id: split.service_id ?? null,
       mp_payment_id: mpId,
       external_reference: externalRef,
       status_detail: mpPayment.status_detail ?? null,
+      nfse_cancel_attempted_id: authorizedNfseId,
     },
   });
 }
