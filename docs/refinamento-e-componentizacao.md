@@ -1685,3 +1685,21 @@ Na **Fase 3**, o motor financeiro e o webhook de liquidação consultarão `publ
 - **Sincronização do Badge Relay na UI (`AdminNfseNacionalPage.tsx`):**
   - `loadData()` preserva `prev.relayConfigured` (evitando resetar o badge após clicar em `Verificar Certificado A1`) e a abertura da tela realiza sincronização silenciosa inicial de `nfse-cert-health`, exibindo **`Relay mTLS OpenSSL: Ativo`** imediatamente.
 - **Service Worker & Testes:** SW atualizado para `v45` (`ubt-v45-prod-20261209` / `/sw.js?v=20261209_v45`) e teste de regressão PKCS#12 legado + validação nativa `tls.createSecureContext` OpenSSL 3.x adicionado em `src/test/nfseHomologacaoInfrastructure.test.tsx`.
+
+
+
+
+---
+
+### v1.37.4 — Correção do Schema XML `[E1235]` na DPS `v1.01` em Homologação (`v1.37.4-fix-nfse-dps-xml-schema-e1235-homologacao`)
+- **Trava Estrita de Ambiente:** aplicado **EXCLUSIVAMENTE em Homologação (`main` / `xqujubbqcfqxkfczbidq` / `ubt-homologacao.vercel.app`)**; `prod` e `bfqidoduceusbqlnrsol` permanecem **100% intocados** e os dados salvos em `public.nfse_config_fiscal` de HML (`emitente_inscricao_municipal = '09359771'`, `aliquota_simples_nacional = 6.00`, `taxa_intermediacao_padrao_pct = 10.00`, `serie_dps = '900'`) permanecem intactos.
+- **Diagnóstico ao Vivo da DPS #2 (`SefinNacional_1.8.0`):**
+  - `resposta_bruta` da SEFIN Produção Restrita (`HTTP 400`, `elapsed_ms: 869`, `openssl_mtls_relay`) apontou `Codigo: "E1235"` + `Complemento: "The 'versao' attribute is invalid - The value '1.00' is invalid according to its datatype 'http://www.sped.fazenda.gov.br/nfse:TVerNFSe' - The Pattern constraint failed."`.
+- **Conformidade XSD `v1.01` (`supabase/functions/_shared/nfseNacional.ts`, `src/lib/nfseNacional.ts`):**
+  - Atualizado atributo raiz de `<DPS>` e `<pedRegEvento>` para **`versao="1.01"`** (`NFSE_SCHEMA_VERSION = "1.01"`) e `<verAplic>UBT_NFSE_1.37.4</verAplic>`;
+  - Adicionada tag obrigatória **`<regApTribSN>1</regApTribSN>`** dentro de `<prest><regTrib>` para Optante Simples Nacional ME/EPP (`opSimpNac = 3`, apuração unificada DAS);
+  - Adicionado `sanitizeXmlText()` (remove `\r`, `\n`, `\t` e espaços duplicados em `xNome`, `xDescServ`, `IM` e `xMotivo`) e validação de regex em `<email>` (omitindo a tag quando vazio ou inválido);
+  - Atualizado `pedRegEvento` (`e101101` cancelamento) para o XSD `v1.01`: `Id` com **59 caracteres** exatos (`PRE` + `chNFSe(50)` + `101101`) e remoção definitiva de `<nPedRegEvento>`.
+- **Diagnóstico Completo de Erros SEFIN (`_shared/nfseNacional.ts`, `src/lib/nfseNacional.ts`, `AdminNfseNacionalPage.tsx`):**
+  - `extractSefinError()` passa a concatenar `Descricao + Complemento` (e múltiplos itens em `erros[]` separados por ` | `), salvando o motivo integral em `nfse_emissoes.erro_mensagem` e exibindo sem truncamento na tabela de auditoria e no banner de erro.
+- **Deploy HML, Service Worker & Testes:** 4 Edge Functions (`nfse-emitir`, `nfse-consultar`, `nfse-cancelar`, `nfse-cert-health`) reimplantadas exclusivamente em `xqujubbqcfqxkfczbidq`; SW atualizado para `v46` (`ubt-v46-prod-20261209` / `/sw.js?v=20261209_v46`); suíte `src/test/nfseHomologacaoInfrastructure.test.tsx` expandida com validação estrutural `xs:sequence` da DPS `v1.01`, `pedRegEvento` `v1.01` e `extractSefinError` com `Complemento`.

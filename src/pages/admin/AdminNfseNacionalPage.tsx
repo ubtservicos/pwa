@@ -792,12 +792,12 @@ export default function AdminNfseNacionalPage() {
         >
           <div className="flex items-start gap-2.5">
             <XCircle className="w-5 h-5 text-red-400 shrink-0 mt-0.5" />
-            <div className="space-y-1 text-xs">
+            <div className="space-y-1 text-xs min-w-0">
               <div className="font-extrabold text-red-300">
                 Erro na operação <code>{operationError.action}</code> ·{" "}
                 <span className="font-mono">[{operationError.code}]</span>
               </div>
-              <p className="text-red-200/90 leading-relaxed">{operationError.message}</p>
+              <p className="text-red-200/90 leading-relaxed break-words">{operationError.message}</p>
             </div>
           </div>
           <button
@@ -1415,7 +1415,10 @@ export default function AdminNfseNacionalPage() {
                           </div>
                         )}
                         {row.erro_mensagem && (
-                          <div className="text-[10px] text-red-300 max-w-[240px]">
+                          <div
+                            data-testid={`nfse-row-error-${row.id}`}
+                            className="text-[10px] text-red-300 max-w-[340px] break-words leading-relaxed"
+                          >
                             {row.erro_codigo ? `[${row.erro_codigo}] ` : ""}
                             {row.erro_mensagem}
                           </div>

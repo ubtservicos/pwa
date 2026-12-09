@@ -39,11 +39,14 @@ vi.mock("sonner", () => ({
 
 import {
   NFSE_DEFAULT_CONFIG,
+  NFSE_SCHEMA_VERSION,
   assertHomologacaoAmbiente,
+  buildCancelEventXml,
   buildDpsId,
   buildDpsXml,
   calculateNfseBase,
   classifyCertExpiry,
+  extractSefinError,
 } from "@/lib/nfseNacional";
 import { canSeeAdminItem, type AccessContextData } from "@/lib/accessControl";
 import AdminNfseNacionalPage from "@/pages/admin/AdminNfseNacionalPage";
@@ -173,12 +176,13 @@ describe("v1.37.0 — Infraestrutura Fiscal NFS-e Padrão Nacional em Homologaç
     });
 
     expect(built.dpsId).toHaveLength(45);
-    expect(built.xml).toContain('versao="1.00"');
+    expect(built.xml).toContain(`versao="${NFSE_SCHEMA_VERSION}"`);
+    expect(built.xml).toContain('versao="1.01"');
     expect(built.xml).toContain("<tpAmb>2</tpAmb>");
     expect(built.xml).toContain("<cLocEmi>3555406</cLocEmi>");
     expect(built.xml).toContain("<cTribNac>100202</cTribNac>");
     expect(built.xml).toContain("<cNBS>102010000</cNBS>");
-    expect(built.xml).toContain("<opSimpNac>3</opSimpNac>");
+    expect(built.xml).toContain("<opSimpNac>3</opSimpNac><regApTribSN>1</regApTribSN><regEspTrib>0</regEspTrib>");
     expect(built.xml).toContain("<vServ>10.00</vServ>");
 
     // Trava dura contra qualquer tentativa fora de 'homologacao'
@@ -759,6 +763,184 @@ describe("v1.37.0 — Infraestrutura Fiscal NFS-e Padrão Nacional em Homologaç
       expect(screen.getByTestId("nfse-relay-status-badge")).toHaveTextContent(
         /Relay mTLS OpenSSL: Ativo/i,
       );
+    });
+  });
+
+  it("8. v1.37.4 — Conformidade XSD v1.01 da DPS (versao=1.01, regApTribSN=1, ordem xs:sequence, higienização) + pedRegEvento 59 chars sem nPedRegEvento + Complemento em extractSefinError", async () => {
+    // 8A. Estrutura e ordem estrita <xs:sequence> da DPS v1.01 (SefinNacional_1.8.0)
+    const dps = buildDpsXml({
+      ambiente: "homologacao",
+      emitenteCnpj: "68394558000132",
+      emitenteInscricaoMunicipal: "09359771",
+      codigoMunicipioIbge: "3555406",
+      serieDps: "900",
+      numeroDps: 3,
+      tomadorTipo: "cpf",
+      tomadorDocumento: "12345678909",
+      tomadorNome: "  Tomador\nLinha\tDois  ",
+      tomadorEmail: "email-invalido-sem-arroba",
+      codigoTributacaoNacional: "100202",
+      codigoNbs: "102010000",
+      descricaoServico: "Taxa de intermediação\r\nUBT Serviços\t| Teste",
+      valorServicoNfse: 10,
+      aliquotaSimplesNacional: 6,
+      dataEmissao: new Date("2026-12-09T15:00:00Z"),
+    });
+
+    expect(dps.xml).toMatch(
+      /^<\?xml version="1\.0" encoding="UTF-8"\?><DPS xmlns="http:\/\/www\.sped\.fazenda\.gov\.br\/nfse" versao="1\.01"><infDPS Id="DPS355540626839455800013200900000000000000003">/,
+    );
+    expect(dps.xml).not.toContain('versao="1.00"');
+
+    // Ordem estrita dos elementos filhos de <infDPS> conforme DPS_v1.01.xsd
+    const orderedTags = [
+      "<tpAmb>2</tpAmb>",
+      "<dhEmi>2026-12-09T12:00:00-03:00</dhEmi>",
+      "<verAplic>UBT_NFSE_1.37.4</verAplic>",
+      "<serie>900</serie>",
+      "<nDPS>3</nDPS>",
+      "<dCompet>2026-12-09</dCompet>",
+      "<tpEmit>1</tpEmit>",
+      "<cLocEmi>3555406</cLocEmi>",
+      "<prest><CNPJ>68394558000132</CNPJ><IM>09359771</IM><regTrib><opSimpNac>3</opSimpNac><regApTribSN>1</regApTribSN><regEspTrib>0</regEspTrib></regTrib></prest>",
+      "<toma><CPF>12345678909</CPF><xNome>Tomador Linha Dois</xNome></toma>",
+      "<serv><locPrest><cLocPrestacao>3555406</cLocPrestacao></locPrest><cServ><cTribNac>100202</cTribNac><xDescServ>Taxa de intermediação UBT Serviços | Teste</xDescServ><cNBS>102010000</cNBS></cServ></serv>",
+      "<valores><vServPrest><vServ>10.00</vServ></vServPrest><trib><tribMun><tribISSQN>1</tribISSQN><tpRetISSQN>1</tpRetISSQN></tribMun><totTrib><pTotTribSN>6.00</pTotTribSN></totTrib></trib></valores>",
+    ];
+    let lastPos = -1;
+    for (const fragment of orderedTags) {
+      const idx = dps.xml.indexOf(fragment);
+      expect(idx, `Tag esperada ausente: ${fragment}`).toBeGreaterThan(lastPos);
+      lastPos = idx;
+    }
+    // E-mail inválido omitido; quebras de linha sanitizadas
+    expect(dps.xml).not.toContain("<email>");
+    expect(dps.xml).not.toMatch(/[\r\n\t]/);
+
+    // 8B. Evento de cancelamento e101101 (pedRegEvento v1.01): 59 chars Id e sem <nPedRegEvento>
+    const chave50 = "35554062268394558000132000000000000000000000000001";
+    const evt = buildCancelEventXml({
+      ambiente: "homologacao",
+      chaveAcesso: chave50,
+      cnpjAutor: "68394558000132",
+      motivo: "Cancelamento controlado\nna Produção Restrita.",
+      dataEvento: new Date("2026-12-09T15:05:00Z"),
+    });
+    expect(evt.eventId).toHaveLength(59);
+    expect(evt.eventId).toBe(`PRE${chave50}101101`);
+    expect(evt.xml).toContain('versao="1.01"');
+    expect(evt.xml).not.toContain("<nPedRegEvento>");
+    expect(evt.xml).toContain("<xMotivo>Cancelamento controlado na Produção Restrita.</xMotivo>");
+
+    // 8C. Contrato estrutural do motor _shared/nfseNacional.ts (sem regressão para v1.00 ou nPedRegEvento)
+    const sharedSrc = fs.readFileSync(
+      path.resolve(process.cwd(), "supabase/functions/_shared/nfseNacional.ts"),
+      "utf8",
+    );
+    expect(sharedSrc).toContain('export const NFSE_SCHEMA_VERSION = "1.01"');
+    expect(sharedSrc).toContain("<opSimpNac>3</opSimpNac><regApTribSN>1</regApTribSN><regEspTrib>0</regEspTrib>");
+    expect(sharedSrc).toContain('versao="${NFSE_SCHEMA_VERSION}"');
+    expect(sharedSrc).toContain("`PRE${chNFSe}101101`");
+    expect(sharedSrc).not.toContain('versao="1.00"');
+    expect(sharedSrc).not.toContain("</nPedRegEvento>");
+    expect(sharedSrc).toContain("Complemento");
+
+    // 8D. extractSefinError concatena Codigo + Descricao + Complemento (exato payload DPS #2)
+    const sefinE1235 = extractSefinError(
+      {
+        tipoAmbiente: 2,
+        versaoAplicativo: "SefinNacional_1.8.0",
+        erros: [
+          {
+            Codigo: "E1235",
+            Descricao: "Falha no esquema XML do DF-e.",
+            Complemento:
+              "The 'versao' attribute is invalid - The value '1.00' is invalid according to its datatype 'http://www.sped.fazenda.gov.br/nfse:TVerNFSe' - The Pattern constraint failed.",
+          },
+        ],
+      },
+      400,
+    );
+    expect(sefinE1235.code).toBe("E1235");
+    expect(sefinE1235.message).toContain("Falha no esquema XML do DF-e.");
+    expect(sefinE1235.message).toContain("TVerNFSe");
+
+    // 8E. Tabela de auditoria na UI renderiza erro_codigo + Descricao + Complemento sem truncar
+    mockFrom.mockImplementation((table: string) => {
+      if (table === "nfse_config_fiscal") {
+        return makeQueryChain({
+          data: {
+            id: 1,
+            ...NFSE_DEFAULT_CONFIG,
+            emitente_inscricao_municipal: "09359771",
+            aliquota_simples_nacional: 6,
+            cert_subject: null,
+            cert_cnpj: null,
+            cert_not_after: null,
+            cert_checked_at: null,
+          },
+          error: null,
+        });
+      }
+      if (table === "nfse_emissoes") {
+        return makeQueryChain({
+          data: [
+            {
+              id: "emissao-e1235",
+              idempotency_key: "manual_test:e1235",
+              ambiente: "homologacao",
+              origem_tipo: "manual_teste",
+              origem_id: null,
+              categoria: "pizzas",
+              numero_dps: 2,
+              serie_dps: "900",
+              dps_id: "DPS355540626839455800013200900000000000000002",
+              tomador_tipo: "cpf",
+              tomador_documento: "12345678909",
+              tomador_nome: "Tomador Auditoria",
+              tomador_email: null,
+              valor_transacao_bruta: 100,
+              valor_frete_retido: 12,
+              taxa_intermediacao_pct: 10,
+              valor_servico_nfse: 10,
+              codigo_tributacao_nacional: "100202",
+              codigo_nbs: "102010000",
+              descricao_servico: NFSE_DEFAULT_CONFIG.descricao_padrao,
+              status: "rejected",
+              chave_acesso: null,
+              numero_nfse: null,
+              protocolo: null,
+              xml_dps_path: "homologacao/dps2.xml",
+              xml_nfse_path: null,
+              danfse_pdf_path: null,
+              erro_codigo: sefinE1235.code,
+              erro_mensagem: sefinE1235.message,
+              cancelamento_motivo: null,
+              cancelado_em: null,
+              created_at: "2026-12-09T14:45:49Z",
+            },
+          ],
+          error: null,
+        });
+      }
+      return makeQueryChain({ data: null, error: null });
+    });
+
+    mockFunctionsInvoke.mockResolvedValue({
+      data: { success: true, configured: true, relay_configured: true },
+      error: null,
+    });
+
+    render(
+      <MemoryRouter initialEntries={["/admin/financeiro/nfse"]}>
+        <AdminNfseNacionalPage />
+      </MemoryRouter>,
+    );
+
+    await waitFor(() => {
+      const errCell = screen.getByTestId("nfse-row-error-emissao-e1235");
+      expect(errCell).toHaveTextContent(/\[E1235\]/);
+      expect(errCell).toHaveTextContent(/TVerNFSe/);
     });
   });
 });

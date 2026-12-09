@@ -5,16 +5,19 @@ import zlib from "node:zlib";
 import { Buffer } from "node:buffer";
 
 /**
- * Módulo Compartilhado NFS-e Padrão Nacional (v1.00) — v1.37.1 (EXCLUSIVO HOMOLOGAÇÃO)
+ * Módulo Compartilhado NFS-e Padrão Nacional (v1.01) — v1.37.4 (EXCLUSIVO HOMOLOGAÇÃO)
  *
  * OTIMIZAÇÕES DE CPU & RESILIÊNCIA (anti-546 WORKER_LIMIT):
  * - Bridge PBKDF2 nativo (`node:crypto.pbkdf2Sync`) injetado em `node-forge` + cache em memória por isolate.
  * - Assinatura XML-DSig e Digest 100% nativos (`node:crypto` C/OpenSSL — < 1ms, zero RSA em JS puro).
  * - Compressão GZip nativa (`node:zlib.gzipSync` / `gunzipSync`).
- * - Transporte mTLS resiliente com timeout explícito (15s): `Deno.createHttpClient` com fallback automático para `node:https`.
+ * - Transporte mTLS OpenSSL via Micro-Relay Node.js/Vercel com timeout explícito (20s).
+ * - Conformidade XSD v1.01 (`versao="1.01"`, `<regApTribSN>1</regApTribSN>`, `pedRegEvento` 59 chars sem `<nPedRegEvento>`).
  * - ZERO log ou retorno de senha, .pfx ou chave privada PEM.
  */
 
+export const NFSE_SCHEMA_VERSION = "1.01" as const;
+export const NFSE_VER_APLIC = "UBT_NFSE_1.37.4" as const;
 export const NFSE_LOCKED_AMBIENTE = "homologacao" as const;
 export const NFSE_TP_AMB_HOMOLOGACAO = 2 as const;
 export const SEFIN_PRODUCAO_RESTRITA_BASE =
@@ -247,6 +250,19 @@ export function escapeXml(raw: string): string {
     .replace(/"/g, "&quot;")
     .replace(/'/g, "&apos;");
 }
+
+/**
+ * Sanitiza texto para tags XSD single-line (remove quebras de linha, tabs e espaços múltiplos).
+ */
+export function sanitizeXmlText(raw: string | null | undefined, maxLen: number): string {
+  return String(raw ?? "")
+    .replace(/[\r\n\t]+/g, " ")
+    .replace(/\s{2,}/g, " ")
+    .trim()
+    .slice(0, maxLen);
+}
+
+const VALID_EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 export type CertAlertLevel =
   | "ok"
@@ -773,19 +789,22 @@ export function buildDpsXmlForSigning(input: {
   const aliquotaSn = Math.max(0, round2(Number(input.aliquotaSimplesNacional ?? 15.5)));
 
   const { dhEmi, dCompet } = formatSefinDateTimeBr();
-  const imTag = input.emitenteInscricaoMunicipal
-    ? `<IM>${escapeXml(String(input.emitenteInscricaoMunicipal).trim())}</IM>`
-    : "";
+  const imClean = sanitizeXmlText(input.emitenteInscricaoMunicipal, 15);
+  const imTag = imClean ? `<IM>${escapeXml(imClean)}</IM>` : "";
   const tomDocTag =
     input.tomadorTipo === "cnpj" ? `<CNPJ>${tomDoc}</CNPJ>` : `<CPF>${tomDoc}</CPF>`;
-  const tomEmailTag = input.tomadorEmail
-    ? `<email>${escapeXml(String(input.tomadorEmail).trim())}</email>`
-    : "";
+  const tomEmailClean = sanitizeXmlText(input.tomadorEmail, 80);
+  const tomEmailTag =
+    tomEmailClean && VALID_EMAIL_RE.test(tomEmailClean)
+      ? `<email>${escapeXml(tomEmailClean)}</email>`
+      : "";
+  const xNome = escapeXml(sanitizeXmlText(input.tomadorNome, 150) || "Tomador UBT");
+  const xDescServ = escapeXml(sanitizeXmlText(input.descricaoServico, 2000));
 
   const infDpsInner =
     `<tpAmb>${NFSE_TP_AMB_HOMOLOGACAO}</tpAmb>` +
     `<dhEmi>${dhEmi}</dhEmi>` +
-    `<verAplic>UBT_NFSE_1.37.1</verAplic>` +
+    `<verAplic>${NFSE_VER_APLIC}</verAplic>` +
     `<serie>${serieClean}</serie>` +
     `<nDPS>${numeroClean}</nDPS>` +
     `<dCompet>${dCompet}</dCompet>` +
@@ -794,18 +813,18 @@ export function buildDpsXmlForSigning(input: {
     `<prest>` +
     `<CNPJ>${cnpjEmit}</CNPJ>` +
     imTag +
-    `<regTrib><opSimpNac>3</opSimpNac><regEspTrib>0</regEspTrib></regTrib>` +
+    `<regTrib><opSimpNac>3</opSimpNac><regApTribSN>1</regApTribSN><regEspTrib>0</regEspTrib></regTrib>` +
     `</prest>` +
     `<toma>` +
     tomDocTag +
-    `<xNome>${escapeXml(String(input.tomadorNome || "").trim().slice(0, 150))}</xNome>` +
+    `<xNome>${xNome}</xNome>` +
     tomEmailTag +
     `</toma>` +
     `<serv>` +
     `<locPrest><cLocPrestacao>${cLocEmi}</cLocPrestacao></locPrest>` +
     `<cServ>` +
     `<cTribNac>${cTribNac}</cTribNac>` +
-    `<xDescServ>${escapeXml(String(input.descricaoServico || "").trim().slice(0, 2000))}</xDescServ>` +
+    `<xDescServ>${xDescServ}</xDescServ>` +
     `<cNBS>${cNBS}</cNBS>` +
     `</cServ>` +
     `</serv>` +
@@ -827,7 +846,6 @@ export function buildCancelEventXmlForSigning(input: {
   cnpjAutor: string;
   motivo: string;
   codigoMotivo?: "1" | "2" | "9";
-  sequenciaEvento?: number;
 }): {
   eventId: string;
   infPedRegInner: string;
@@ -835,23 +853,26 @@ export function buildCancelEventXmlForSigning(input: {
 } {
   assertHomologacaoAmbiente(input.ambiente);
   const chNFSe = onlyDigits(input.chaveAcesso);
-  if (chNFSe.length < 44) {
-    throw new NfseHttpError(400, "invalid_chave_acesso", "Chave de acesso NFS-e inválida.");
+  if (chNFSe.length !== 50) {
+    throw new NfseHttpError(
+      400,
+      "invalid_chave_acesso",
+      `Chave de acesso NFS-e inválida (${chNFSe.length} dígitos; esperado 50).`,
+    );
   }
   const cnpjAutor = onlyDigits(input.cnpjAutor).padStart(14, "0").slice(-14);
-  const seq = String(input.sequenciaEvento ?? 1).padStart(3, "0");
-  const eventId = `PRE${chNFSe}101101${seq}`;
+  // Padrão Nacional v1.01: Id = "PRE" + chNFSe(50) + cTipoEvento(6) = 59 chars (sem nPedRegEvento)
+  const eventId = `PRE${chNFSe}101101`;
   const { dhEmi } = formatSefinDateTimeBr();
   const cMotivo = input.codigoMotivo || "2";
-  const xMotivo = escapeXml(String(input.motivo || "").trim().slice(0, 255));
+  const xMotivo = escapeXml(sanitizeXmlText(input.motivo, 255));
 
   const infPedRegInner =
     `<tpAmb>${NFSE_TP_AMB_HOMOLOGACAO}</tpAmb>` +
-    `<verAplic>UBT_NFSE_1.37.1</verAplic>` +
+    `<verAplic>${NFSE_VER_APLIC}</verAplic>` +
     `<dhEvento>${dhEmi}</dhEvento>` +
     `<CNPJAutor>${cnpjAutor}</CNPJAutor>` +
     `<chNFSe>${chNFSe}</chNFSe>` +
-    `<nPedRegEvento>${parseInt(seq, 10)}</nPedRegEvento>` +
     `<e101101>` +
     `<xDesc>Cancelamento de NFS-e</xDesc>` +
     `<cMotivo>${cMotivo}</cMotivo>` +
@@ -924,7 +945,7 @@ export function signDpsXml(
   const sigBlock = buildXmlDsigSignatureBlock(dps.dpsId, dps.canonicalInfDps, cert, "sha1");
   return (
     `<?xml version="1.0" encoding="UTF-8"?>` +
-    `<DPS xmlns="http://www.sped.fazenda.gov.br/nfse" versao="1.00">` +
+    `<DPS xmlns="http://www.sped.fazenda.gov.br/nfse" versao="${NFSE_SCHEMA_VERSION}">` +
     `<infDPS Id="${dps.dpsId}">${dps.infDpsInner}</infDPS>` +
     sigBlock +
     `</DPS>`
@@ -938,7 +959,7 @@ export function signCancelEventXml(
   const sigBlock = buildXmlDsigSignatureBlock(evt.eventId, evt.canonicalInfPedReg, cert, "sha1");
   return (
     `<?xml version="1.0" encoding="UTF-8"?>` +
-    `<pedRegEvento xmlns="http://www.sped.fazenda.gov.br/nfse" versao="1.00">` +
+    `<pedRegEvento xmlns="http://www.sped.fazenda.gov.br/nfse" versao="${NFSE_SCHEMA_VERSION}">` +
     `<infPedReg Id="${evt.eventId}">${evt.infPedRegInner}</infPedReg>` +
     sigBlock +
     `</pedRegEvento>`
@@ -1000,6 +1021,25 @@ export async function uploadNfseDocToStorage(
   return path;
 }
 
+function formatSefinErrorItem(
+  item: Record<string, unknown>,
+  fallbackStatus: number,
+): { code: string; text: string } {
+  const code = String(item?.Codigo || item?.codigo || `HTTP_${fallbackStatus}`).trim();
+  const desc = String(
+    item?.Descricao || item?.descricao || item?.Mensagem || item?.mensagem || "",
+  ).trim();
+  const comp = String(item?.Complemento || item?.complemento || "").trim();
+
+  let text = "";
+  if (desc && comp && !desc.includes(comp)) {
+    text = `${desc} — ${comp}`;
+  } else {
+    text = desc || comp || JSON.stringify(item);
+  }
+  return { code, text };
+}
+
 export function extractSefinError(payload: unknown, fallbackStatus: number): {
   code: string;
   message: string;
@@ -1012,28 +1052,33 @@ export function extractSefinError(payload: unknown, fallbackStatus: number): {
         ? obj.erro
         : null;
     if (erros && erros.length > 0) {
-      const first = erros[0] as Record<string, unknown>;
-      const code = String(first?.Codigo || first?.codigo || `HTTP_${fallbackStatus}`);
-      const msg = String(
-        first?.Descricao ||
-          first?.descricao ||
-          first?.Mensagem ||
-          first?.mensagem ||
-          JSON.stringify(first),
-      );
-      return { code, message: msg };
+      const formatted = erros
+        .filter((e): e is Record<string, unknown> => Boolean(e && typeof e === "object"))
+        .map((e) => formatSefinErrorItem(e, fallbackStatus));
+      if (formatted.length > 0) {
+        const primary = formatted[0];
+        const rest = formatted
+          .slice(1)
+          .map((item) => `[${item.code}] ${item.text}`);
+        return {
+          code: primary.code,
+          message: rest.length > 0 ? `${primary.text} | ${rest.join(" | ")}` : primary.text,
+        };
+      }
     }
     if (obj.erro && typeof obj.erro === "object") {
-      const e = obj.erro as Record<string, unknown>;
-      return {
-        code: String(e.Codigo || e.codigo || `HTTP_${fallbackStatus}`),
-        message: String(e.Descricao || e.descricao || e.mensagem || JSON.stringify(e)),
-      };
+      const formatted = formatSefinErrorItem(
+        obj.erro as Record<string, unknown>,
+        fallbackStatus,
+      );
+      return { code: formatted.code, message: formatted.text };
     }
     if (typeof obj.message === "string" || typeof obj.mensagem === "string") {
+      const base = String(obj.message || obj.mensagem).trim();
+      const comp = String(obj.Complemento || obj.complemento || "").trim();
       return {
         code: String(obj.code || obj.codigo || `HTTP_${fallbackStatus}`),
-        message: String(obj.message || obj.mensagem),
+        message: comp && !base.includes(comp) ? `${base} — ${comp}` : base,
       };
     }
   }

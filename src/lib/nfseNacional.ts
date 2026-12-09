@@ -1,13 +1,16 @@
 /**
- * NFS-e Padrão Nacional (v1.00) — Regras Fiscais Puras (v1.37.0 · Homologação / Produção Restrita)
+ * NFS-e Padrão Nacional (v1.01) — Regras Fiscais Puras (v1.37.4 · Homologação / Produção Restrita)
  *
  * INVARIANTES:
  * - Travado estritamente em ambiente 'homologacao' (tpAmb = 2 · sefin.producaorestrita.nfse.gov.br).
+ * - Schema XSD v1.01 (`versao="1.01"`, `<regApTribSN>1</regApTribSN>`, `pedRegEvento` 59 chars sem `<nPedRegEvento>`).
  * - Base de cálculo EXCLUSIVAMENTE a taxa de intermediação UBT (frete retido NUNCA soma na base).
  * - Categorias isentas (ex.: arte_cultura / 0%) retornam skipped_exempt sem disparar emissão.
  * - Zero manipulação ou armazenamento de chave privada / .pfx no frontend.
  */
 
+export const NFSE_SCHEMA_VERSION = "1.01" as const;
+export const NFSE_VER_APLIC = "UBT_NFSE_1.37.4" as const;
 export const NFSE_LOCKED_AMBIENTE = "homologacao" as const;
 export const NFSE_TP_AMB_HOMOLOGACAO = 2 as const;
 export const NFSE_SEFIN_HOMOLOGACAO_URL =
@@ -110,6 +113,19 @@ export function escapeXml(raw: string): string {
     .replace(/"/g, "&quot;")
     .replace(/'/g, "&apos;");
 }
+
+/**
+ * Sanitiza texto para tags XSD single-line (remove quebras de linha, tabs e espaços múltiplos).
+ */
+export function sanitizeXmlText(raw: string | null | undefined, maxLen: number): string {
+  return String(raw ?? "")
+    .replace(/[\r\n\t]+/g, " ")
+    .replace(/\s{2,}/g, " ")
+    .trim()
+    .slice(0, maxLen);
+}
+
+const VALID_EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 /**
  * Trava dura de ambiente na v1.37.0: recusa qualquer valor diferente de 'homologacao'.
@@ -237,7 +253,7 @@ export function formatSefinDateTimeBr(date: Date = new Date()): {
 }
 
 /**
- * Monta XML oficial da DPS (Padrão Nacional NFS-e v1.00) travado em Produção Restrita (tpAmb = 2).
+ * Monta XML oficial da DPS (Padrão Nacional NFS-e v1.01) travado em Produção Restrita (tpAmb = 2).
  */
 export function buildDpsXml(input: BuildDpsXmlInput): {
   dpsId: string;
@@ -281,23 +297,24 @@ export function buildDpsXml(input: BuildDpsXmlInput): {
   const aliquotaSn = Math.max(0, round2(Number(input.aliquotaSimplesNacional ?? 15.5)));
 
   const { dhEmi, dCompet } = formatSefinDateTimeBr(input.dataEmissao ?? new Date());
-  const imTag = input.emitenteInscricaoMunicipal
-    ? `<IM>${escapeXml(String(input.emitenteInscricaoMunicipal).trim())}</IM>`
-    : "";
+  const imClean = sanitizeXmlText(input.emitenteInscricaoMunicipal, 15);
+  const imTag = imClean ? `<IM>${escapeXml(imClean)}</IM>` : "";
   const tomDocTag =
     input.tomadorTipo === "cnpj"
       ? `<CNPJ>${tomDoc}</CNPJ>`
       : `<CPF>${tomDoc}</CPF>`;
-  const tomEmailTag = input.tomadorEmail
-    ? `<email>${escapeXml(String(input.tomadorEmail).trim())}</email>`
-    : "";
-  const xNome = escapeXml(String(input.tomadorNome || "Tomador UBT").trim().slice(0, 150));
-  const xDescServ = escapeXml(String(input.descricaoServico || "").trim().slice(0, 2000));
+  const tomEmailClean = sanitizeXmlText(input.tomadorEmail, 80);
+  const tomEmailTag =
+    tomEmailClean && VALID_EMAIL_RE.test(tomEmailClean)
+      ? `<email>${escapeXml(tomEmailClean)}</email>`
+      : "";
+  const xNome = escapeXml(sanitizeXmlText(input.tomadorNome, 150) || "Tomador UBT");
+  const xDescServ = escapeXml(sanitizeXmlText(input.descricaoServico, 2000));
 
   const infDpsInner =
     `<tpAmb>${NFSE_TP_AMB_HOMOLOGACAO}</tpAmb>` +
     `<dhEmi>${dhEmi}</dhEmi>` +
-    `<verAplic>UBT_NFSE_1.37.0</verAplic>` +
+    `<verAplic>${NFSE_VER_APLIC}</verAplic>` +
     `<serie>${serieClean}</serie>` +
     `<nDPS>${numeroClean}</nDPS>` +
     `<dCompet>${dCompet}</dCompet>` +
@@ -306,7 +323,7 @@ export function buildDpsXml(input: BuildDpsXmlInput): {
     `<prest>` +
     `<CNPJ>${cnpjEmit}</CNPJ>` +
     imTag +
-    `<regTrib><opSimpNac>3</opSimpNac><regEspTrib>0</regEspTrib></regTrib>` +
+    `<regTrib><opSimpNac>3</opSimpNac><regApTribSN>1</regApTribSN><regEspTrib>0</regEspTrib></regTrib>` +
     `</prest>` +
     `<toma>` +
     tomDocTag +
@@ -332,9 +349,126 @@ export function buildDpsXml(input: BuildDpsXmlInput): {
   const infDpsXml = `<infDPS Id="${dpsId}">${infDpsInner}</infDPS>`;
   const xml =
     `<?xml version="1.0" encoding="UTF-8"?>` +
-    `<DPS xmlns="http://www.sped.fazenda.gov.br/nfse" versao="1.00">${infDpsXml}</DPS>`;
+    `<DPS xmlns="http://www.sped.fazenda.gov.br/nfse" versao="${NFSE_SCHEMA_VERSION}">${infDpsXml}</DPS>`;
 
   return { dpsId, xml, infDpsXml };
+}
+
+/**
+ * Monta XML do Pedido de Registro de Evento de Cancelamento (e101101 · Padrão Nacional v1.01).
+ * Id = "PRE" + chNFSe(50) + "101101" (59 chars; sem <nPedRegEvento>).
+ */
+export function buildCancelEventXml(input: {
+  ambiente: string;
+  chaveAcesso: string;
+  cnpjAutor: string;
+  motivo: string;
+  codigoMotivo?: "1" | "2" | "9";
+  dataEvento?: Date;
+}): {
+  eventId: string;
+  xml: string;
+  infPedRegXml: string;
+} {
+  assertHomologacaoAmbiente(input.ambiente, "homologacao");
+  const chNFSe = onlyDigits(input.chaveAcesso);
+  if (chNFSe.length !== 50) {
+    throw new Error(
+      `invalid_chave_acesso: Chave de acesso NFS-e inválida (${chNFSe.length} dígitos; esperado 50).`,
+    );
+  }
+  const cnpjAutor = onlyDigits(input.cnpjAutor).padStart(14, "0").slice(-14);
+  const eventId = `PRE${chNFSe}101101`;
+  const { dhEmi } = formatSefinDateTimeBr(input.dataEvento ?? new Date());
+  const cMotivo = input.codigoMotivo || "2";
+  const xMotivo = escapeXml(sanitizeXmlText(input.motivo, 255));
+
+  const infPedRegInner =
+    `<tpAmb>${NFSE_TP_AMB_HOMOLOGACAO}</tpAmb>` +
+    `<verAplic>${NFSE_VER_APLIC}</verAplic>` +
+    `<dhEvento>${dhEmi}</dhEvento>` +
+    `<CNPJAutor>${cnpjAutor}</CNPJAutor>` +
+    `<chNFSe>${chNFSe}</chNFSe>` +
+    `<e101101>` +
+    `<xDesc>Cancelamento de NFS-e</xDesc>` +
+    `<cMotivo>${cMotivo}</cMotivo>` +
+    `<xMotivo>${xMotivo}</xMotivo>` +
+    `</e101101>`;
+
+  const infPedRegXml = `<infPedReg Id="${eventId}">${infPedRegInner}</infPedReg>`;
+  const xml =
+    `<?xml version="1.0" encoding="UTF-8"?>` +
+    `<pedRegEvento xmlns="http://www.sped.fazenda.gov.br/nfse" versao="${NFSE_SCHEMA_VERSION}">${infPedRegXml}</pedRegEvento>`;
+
+  return { eventId, xml, infPedRegXml };
+}
+
+function formatSefinErrorItem(
+  item: Record<string, unknown>,
+  fallbackStatus: number,
+): { code: string; text: string } {
+  const code = String(item?.Codigo || item?.codigo || `HTTP_${fallbackStatus}`).trim();
+  const desc = String(
+    item?.Descricao || item?.descricao || item?.Mensagem || item?.mensagem || "",
+  ).trim();
+  const comp = String(item?.Complemento || item?.complemento || "").trim();
+
+  let text = "";
+  if (desc && comp && !desc.includes(comp)) {
+    text = `${desc} — ${comp}`;
+  } else {
+    text = desc || comp || JSON.stringify(item);
+  }
+  return { code, text };
+}
+
+/**
+ * Extrai e formata erro estruturado retornado pela SEFIN Nacional preservando Codigo + Descricao + Complemento.
+ */
+export function extractSefinError(
+  payload: unknown,
+  fallbackStatus: number,
+): { code: string; message: string } {
+  if (payload && typeof payload === "object") {
+    const obj = payload as Record<string, unknown>;
+    const erros = Array.isArray(obj.erros)
+      ? obj.erros
+      : Array.isArray(obj.erro)
+        ? obj.erro
+        : null;
+    if (erros && erros.length > 0) {
+      const formatted = erros
+        .filter((e): e is Record<string, unknown> => Boolean(e && typeof e === "object"))
+        .map((e) => formatSefinErrorItem(e, fallbackStatus));
+      if (formatted.length > 0) {
+        const primary = formatted[0];
+        const rest = formatted.slice(1).map((item) => `[${item.code}] ${item.text}`);
+        return {
+          code: primary.code,
+          message: rest.length > 0 ? `${primary.text} | ${rest.join(" | ")}` : primary.text,
+        };
+      }
+    }
+    if (obj.erro && typeof obj.erro === "object") {
+      const formatted = formatSefinErrorItem(
+        obj.erro as Record<string, unknown>,
+        fallbackStatus,
+      );
+      return { code: formatted.code, message: formatted.text };
+    }
+    if (typeof obj.message === "string" || typeof obj.mensagem === "string") {
+      const base = String(obj.message || obj.mensagem).trim();
+      const comp = String(obj.Complemento || obj.complemento || "").trim();
+      return {
+        code: String(obj.code || obj.codigo || `HTTP_${fallbackStatus}`),
+        message: comp && !base.includes(comp) ? `${base} — ${comp}` : base,
+      };
+    }
+  }
+  return {
+    code: `HTTP_${fallbackStatus}`,
+    message: `SEFIN Produção Restrita retornou status HTTP ${fallbackStatus}.`,
+  };
 }
 
 /**
