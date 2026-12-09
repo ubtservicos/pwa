@@ -39,9 +39,12 @@ vi.mock("sonner", () => ({
 }));
 
 import {
+  NFSE_ADN_PRODUCAO_URL,
   NFSE_CHAVE_ACESSO_RE,
   NFSE_DEFAULT_CONFIG,
   NFSE_SCHEMA_VERSION,
+  NFSE_SEFIN_PRODUCAO_URL,
+  NFSE_VER_APLIC,
   NFSE_XML_CONTENT_TYPE,
   assertHomologacaoAmbiente,
   buildCancelEventXml,
@@ -54,6 +57,7 @@ import {
   isSchemaVersionDriftError,
   isValidChaveAcesso,
   normalizeChaveAcesso,
+  resolveNfseAmbienteConfig,
 } from "@/lib/nfseNacional";
 import {
   generateLocalDanfsePdf,
@@ -198,30 +202,46 @@ describe("v1.37.0 — Infraestrutura Fiscal NFS-e Padrão Nacional em Homologaç
     expect(built.xml).toContain("<opSimpNac>3</opSimpNac><regApTribSN>1</regApTribSN><regEspTrib>0</regEspTrib>");
     expect(built.xml).toContain("<vServ>10.00</vServ>");
 
-    // Trava dura contra qualquer tentativa fora de 'homologacao'
+    // Trava legada assertHomologacaoAmbiente + suporte dual-ambiente em buildDpsXml (tpAmb=1 em produção, rejeição de inválido)
     expect(() => assertHomologacaoAmbiente("producao", "homologacao")).toThrow(
       /production_locked_in_v1370/,
     );
     expect(() => assertHomologacaoAmbiente("homologacao", "producao")).toThrow(
       /production_locked_in_v1370/,
     );
+    const prodDps = buildDpsXml({
+      ambiente: "producao",
+      emitenteCnpj: "68394558000132",
+      codigoMunicipioIbge: "3555406",
+      serieDps: "900",
+      numeroDps: 1,
+      tomadorTipo: "cpf",
+      tomadorDocumento: "12345678909",
+      tomadorNome: "Tomador Producao",
+      codigoTributacaoNacional: "100202",
+      codigoNbs: "102010000",
+      descricaoServico: "Taxa UBT Producao",
+      valorServicoNfse: 10,
+      aliquotaSimplesNacional: 6,
+    });
+    expect(prodDps.xml).toContain("<tpAmb>1</tpAmb>");
     expect(() =>
       buildDpsXml({
-        ambiente: "producao",
+        ambiente: "staging",
         emitenteCnpj: "68394558000132",
         codigoMunicipioIbge: "3555406",
         serieDps: "900",
         numeroDps: 1,
         tomadorTipo: "cpf",
         tomadorDocumento: "12345678909",
-        tomadorNome: "Bloqueado",
+        tomadorNome: "Invalido",
         codigoTributacaoNacional: "100202",
         codigoNbs: "102010000",
         descricaoServico: "Teste",
         valorServicoNfse: 10,
         aliquotaSimplesNacional: 15.5,
       }),
-    ).toThrow(/production_locked_in_v1370/);
+    ).toThrow(/invalid_nfse_environment/);
   });
 
   it("3. classifyCertExpiry: classifica corretamente >30d (ok), <=30d, <=15d, <=7d e vencido", () => {
@@ -526,13 +546,20 @@ describe("v1.37.0 — Infraestrutura Fiscal NFS-e Padrão Nacional em Homologaç
     );
     expect(r401.statusCode).toBe(401);
 
-    // 6D. Trava ambiente != 'homologacao' (403)
+    // 6D. Trava ambiente inválido ou ausente (403 / invalid_nfse_environment)
     const r403 = await invokeRelay(
       { headers: { "x-nfse-relay-secret": validEnv.NFSE_MTLS_RELAY_SECRET }, body: { probe: true } },
-      { ...validEnv, NFSE_AMBIENTE: "producao" },
+      { ...validEnv, NFSE_AMBIENTE: "staging" },
     );
     expect(r403.statusCode).toBe(403);
-    expect(r403.json.error_code).toBe("production_locked_in_v1372");
+    expect(r403.json.error_code).toBe("invalid_nfse_environment");
+
+    const r403Empty = await invokeRelay(
+      { headers: { "x-nfse-relay-secret": validEnv.NFSE_MTLS_RELAY_SECRET }, body: { probe: true } },
+      { ...validEnv, NFSE_AMBIENTE: "" },
+    );
+    expect(r403Empty.statusCode).toBe(403);
+    expect(r403Empty.json.error_code).toBe("invalid_nfse_environment");
 
     // 6E. Retorna 503 estruturado quando falta cert env (sem vazar valores)
     const r503 = await invokeRelay(
@@ -810,7 +837,7 @@ describe("v1.37.0 — Infraestrutura Fiscal NFS-e Padrão Nacional em Homologaç
     const orderedTags = [
       "<tpAmb>2</tpAmb>",
       "<dhEmi>2026-12-09T12:00:00-03:00</dhEmi>",
-      "<verAplic>UBT_NFSE_1.37.7</verAplic>",
+      `<verAplic>${NFSE_VER_APLIC}</verAplic>`,
       "<serie>900</serie>",
       "<nDPS>4</nDPS>",
       "<dCompet>2026-12-09</dCompet>",
@@ -854,7 +881,7 @@ describe("v1.37.0 — Infraestrutura Fiscal NFS-e Padrão Nacional em Homologaç
       "utf8",
     );
     expect(sharedSrc).toContain('export const NFSE_SCHEMA_VERSION = "1.02"');
-    expect(sharedSrc).toContain('export const NFSE_VER_APLIC = "UBT_NFSE_1.37.7"');
+    expect(sharedSrc).toContain('export const NFSE_VER_APLIC = "UBT_NFSE_1.38.0"');
     expect(sharedSrc).toContain("<finNFSe>0</finNFSe>");
     expect(sharedSrc).toContain("<indDest>0</indDest>");
     expect(sharedSrc).toContain("<opSimpNac>3</opSimpNac><regApTribSN>1</regApTribSN><regEspTrib>0</regEspTrib>");
@@ -1179,6 +1206,279 @@ describe("v1.37.0 — Infraestrutura Fiscal NFS-e Padrão Nacional em Homologaç
     await waitFor(() => {
       expect(mockFunctionsInvoke).toHaveBeenCalledWith("nfse-schema-watch", { body: {} });
       expect(screen.getByTestId("nfse-schema-watch-badge")).toHaveTextContent(/Sincronizado/i);
+    });
+  });
+
+  it("11. v1.38.0 — Dual-Ambiente Fail-Closed (Homologação + Produção): Relay allowlist por ambiente, 409 nfse_environment_mismatch, DANFSe sem faixa de homologação em Produção e Modal de Confirmação na UI", async () => {
+    // 11A. Micro-Relay dual-ambiente: allowlist estrita por ambiente (sefin.nfse.gov.br / adn.nfse.gov.br em Produção)
+    const prodSefin = resolveAllowedUpstream(
+      { target: "sefin", path: "/SefinNacional/nfse", method: "POST" },
+      "producao",
+    );
+    expect(prodSefin.hostname).toBe("sefin.nfse.gov.br");
+    expect(prodSefin.path).toBe("/SefinNacional/nfse");
+
+    const prodAdn = resolveAllowedUpstream(
+      { target: "adn", path: "/danfse/355540622683945580001320000000000001261200900M3HL9", method: "GET" },
+      "producao",
+    );
+    expect(prodAdn.hostname).toBe("adn.nfse.gov.br");
+    expect(prodAdn.path).toBe("/danfse/355540622683945580001320000000000001261200900M3HL9");
+
+    const hmlSefin = resolveAllowedUpstream(
+      { target: "sefin", path: "/SefinNacional/nfse", method: "POST" },
+      "homologacao",
+    );
+    expect(hmlSefin.hostname).toBe("sefin.producaorestrita.nfse.gov.br");
+    expect(hmlSefin.path).toBe("/SefinNacional/nfse");
+
+    // Handler do relay aceita NFSE_AMBIENTE=producao e devolve ambiente='producao' no probe
+    let prodStatusCode = 200;
+    let prodRawBody = "";
+    const prodDispatcher = vi.fn(async (upstream: any) => {
+      expect(upstream.hostname).toBe("sefin.nfse.gov.br");
+      expect(upstream.path).toContain("/SefinNacional/nfse/");
+      return {
+        upstream_status: 404,
+        content_type: "application/json",
+        server_header: "Microsoft-IIS/10.0",
+        tls_protocol: "TLSv1.2",
+        tls_cipher: "TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384",
+        latency_ms: 95,
+        bodyBuffer: Buffer.from('{"erro":{"codigo":"E2401"}}'),
+      };
+    });
+    await handleNfseMtlsRelay(
+      {
+        method: "POST",
+        headers: { "x-nfse-relay-secret": "segredo-prod" },
+        body: { probe: true },
+      } as unknown as RelayRequest,
+      {
+        get statusCode() {
+          return prodStatusCode;
+        },
+        set statusCode(c: number) {
+          prodStatusCode = c;
+        },
+        setHeader() {},
+        end(chunk?: string) {
+          prodRawBody = chunk || "";
+        },
+      } as unknown as RelayResponse,
+      {
+        env: {
+          NFSE_AMBIENTE: "producao",
+          NFSE_MTLS_RELAY_SECRET: "segredo-prod",
+          NFSE_CERT_PFX_B64: "ZmFrZQ==",
+          NFSE_CERT_PASSWORD: "senha",
+        },
+        dispatcher: prodDispatcher,
+      },
+    );
+    expect(prodStatusCode).toBe(200);
+    expect(JSON.parse(prodRawBody).ambiente).toBe("producao");
+    expect(prodDispatcher).toHaveBeenCalledTimes(1);
+
+    // 11B. Trava cruzada fail-closed (resolveNfseAmbienteConfig + contrato das 5 Edge Functions)
+    const okProd = resolveNfseAmbienteConfig("producao", "producao");
+    expect(okProd.tpAmb).toBe(1);
+    expect(okProd.sefinBaseUrl).toBe(NFSE_SEFIN_PRODUCAO_URL);
+    expect(okProd.adnBaseUrl).toBe(NFSE_ADN_PRODUCAO_URL);
+    expect(okProd.storagePrefix).toBe("producao");
+
+    const okHml = resolveNfseAmbienteConfig("homologacao", "homologacao");
+    expect(okHml.tpAmb).toBe(2);
+    expect(okHml.storagePrefix).toBe("homologacao");
+
+    expect(() => resolveNfseAmbienteConfig("homologacao", "producao")).toThrow(
+      /nfse_environment_mismatch/,
+    );
+    expect(() => resolveNfseAmbienteConfig("producao", "homologacao")).toThrow(
+      /nfse_environment_mismatch/,
+    );
+    expect(() => resolveNfseAmbienteConfig("homologacao", "")).toThrow(
+      /invalid_nfse_environment/,
+    );
+
+    // Sentinela XSD compara contra govProdVersion quando ambiente === 'producao'
+    const hmlOk = `<a href="https://www.gov.br/nfse/esquemas-xsd-producao-restrita-v1-03-20270110.zip">1.03</a>`;
+    const prodSame = `<a href="https://www.gov.br/nfse/esquemas-xsd-v1.02-20261208.zip">1.02</a>`;
+    const watchProdOk = evaluateGovBrSchemaWatch(hmlOk, prodSame, "1.02", "producao");
+    expect(watchProdOk.status).toBe("ok");
+    const watchHmlDrift = evaluateGovBrSchemaWatch(hmlOk, prodSame, "1.02", "homologacao");
+    expect(watchHmlDrift.status).toBe("drift_detected");
+
+    // Contrato estrutural do backend fail-closed (409 nfse_environment_mismatch + cross_environment_host_blocked)
+    const sharedSrc = fs.readFileSync(
+      path.resolve(process.cwd(), "supabase/functions/_shared/nfseNacional.ts"),
+      "utf8",
+    );
+    expect(sharedSrc).toContain("nfse_environment_mismatch");
+    expect(sharedSrc).toContain("cross_environment_host_blocked");
+    expect(sharedSrc).toContain("https://sefin.nfse.gov.br/SefinNacional");
+    expect(sharedSrc).toContain("https://adn.nfse.gov.br");
+    for (const fnRel of [
+      "supabase/functions/nfse-cert-health/index.ts",
+      "supabase/functions/nfse-emitir/index.ts",
+      "supabase/functions/nfse-consultar/index.ts",
+      "supabase/functions/nfse-cancelar/index.ts",
+      "supabase/functions/nfse-schema-watch/index.ts",
+    ]) {
+      const fnSrc = fs.readFileSync(path.resolve(process.cwd(), fnRel), "utf8");
+      expect(fnSrc, `${fnRel} deve usar resolveNfseRuntimeAmbiente`).toContain(
+        "resolveNfseRuntimeAmbiente",
+      );
+    }
+
+    // 11C. DANFSe PDF em Produção omite faixa amarela de Homologação, preserva NOTA CANCELADA e separa Chave de 50 chars em linha própria
+    const pdfProdAuth = Buffer.from(
+      generateLocalDanfsePdf({
+        ambiente: "producao",
+        status: "authorized",
+        numeroNfse: "1042",
+        chaveAcesso: "355540622683945580001320000000000001261200900M3HL9",
+        serieDps: "900",
+        numeroDps: 1042,
+        emitenteRazaoSocial: "UBT PLATAFORMA DIGITAL LTDA",
+        emitenteCnpj: "68394558000132",
+        tomadorTipo: "cpf",
+        tomadorDocumento: "12345678909",
+        tomadorNome: "Tomador Producao Oficial",
+        valorServico: 25,
+        aliquotaSimplesNacional: 6,
+      }),
+    ).toString("ascii");
+    expect(pdfProdAuth.startsWith("%PDF-1.4")).toBe(true);
+    expect(pdfProdAuth).not.toContain("AMBIENTE DE HOMOLOGA");
+    expect(pdfProdAuth).not.toContain("NOTA CANCELADA");
+    expect(pdfProdAuth).toContain("(Chave de Acesso \\(50 caracteres\\):) Tj");
+    expect(pdfProdAuth).toContain("(355540622683945580001320000000000001261200900M3HL9) Tj");
+
+    const pdfProdCancelled = Buffer.from(
+      generateLocalDanfsePdf({
+        ambiente: "producao",
+        status: "cancelled",
+        numeroNfse: "1042",
+        chaveAcesso: "355540622683945580001320000000000001261200900M3HL9",
+        cancelamentoMotivo: "Cancelamento oficial em producao.",
+      }),
+    ).toString("ascii");
+    expect(pdfProdCancelled).not.toContain("AMBIENTE DE HOMOLOGA");
+    expect(pdfProdCancelled).toContain("NOTA CANCELADA");
+
+    // 11D. UI AdminNfseNacionalPage em Produção exige modal Dark Gamer/Bet antes de emitir (zero window.confirm)
+    mockFrom.mockImplementation((table: string) => {
+      if (table === "nfse_config_fiscal") {
+        return makeQueryChain({
+          data: {
+            id: 1,
+            ...NFSE_DEFAULT_CONFIG,
+            ambiente: "producao",
+            aliquota_simples_nacional: 6,
+            cert_subject: "UBT PLATAFORMA DIGITAL LTDA:68394558000132",
+            cert_cnpj: "68394558000132",
+            cert_not_after: "2027-12-08T14:16:00Z",
+            cert_checked_at: "2026-12-09T17:00:00Z",
+          },
+          error: null,
+        });
+      }
+      return makeQueryChain({ data: [], error: null });
+    });
+
+    mockFunctionsInvoke.mockImplementation(async (fnName: string) => {
+      if (fnName === "nfse-cert-health") {
+        return {
+          data: {
+            success: true,
+            ambiente: "producao",
+            configured: true,
+            relay_configured: true,
+            subject: "UBT PLATAFORMA DIGITAL LTDA:68394558000132",
+            cnpj: "68394558000132",
+            not_after: "2027-12-08T14:16:00Z",
+            days_remaining: 363,
+            alert_level: "ok",
+            checked_at: "2026-12-09T17:00:00Z",
+          },
+          error: null,
+        };
+      }
+      return {
+        data: { success: true, emissao: { chave_acesso: "355540622683945580001320000000000001261200900M3HL9" } },
+        error: null,
+      };
+    });
+
+    const { unmount } = render(
+      <MemoryRouter initialEntries={["/admin/financeiro/nfse"]}>
+        <AdminNfseNacionalPage />
+      </MemoryRouter>,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByTestId("nfse-ambiente-banner")).toHaveTextContent(
+        /AMBIENTE DE PRODUÇÃO OFICIAL \(nfse\.gov\.br\) — NOTAS COM VALIDADE FISCAL REAL/i,
+      );
+      expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(
+        /NFS-e Padrão Nacional \(Produção\)/i,
+      );
+      expect(screen.getByTestId("nfse-emit-test-btn")).toHaveTextContent(
+        /Emitir NFS-e Oficial \(Produção\)/i,
+      );
+    });
+
+    fireEvent.change(screen.getByTestId("nfse-test-tomador-doc"), {
+      target: { value: "12345678909" },
+    });
+    fireEvent.change(screen.getByTestId("nfse-test-tomador-nome"), {
+      target: { value: "Cliente Producao Real" },
+    });
+    fireEvent.click(screen.getByTestId("nfse-emit-test-btn"));
+
+    // Abre o modal de confirmação explícita SEM ainda invocar nfse-emitir
+    await waitFor(() => {
+      expect(screen.getByTestId("nfse-prod-confirm-modal")).toBeInTheDocument();
+    });
+    expect(mockFunctionsInvoke).not.toHaveBeenCalledWith("nfse-emitir", expect.anything());
+
+    // Confirmar no modal dispara nfse-emitir com origem_tipo = manual_avulsa
+    fireEvent.click(screen.getByTestId("nfse-confirm-prod-emit-btn"));
+    await waitFor(() => {
+      expect(mockFunctionsInvoke).toHaveBeenCalledWith(
+        "nfse-emitir",
+        expect.objectContaining({
+          body: expect.objectContaining({
+            origem_tipo: "manual_avulsa",
+            tomador_nome: "Cliente Producao Real",
+          }),
+        }),
+      );
+    });
+    unmount();
+
+    // 11E. Divergência de ambiente (409 nfse_environment_mismatch) exibe banner vermelho crítico e desabilita emissão
+    mockFunctionsInvoke.mockResolvedValue({
+      data: {
+        success: false,
+        error: "nfse_environment_mismatch",
+        message: "Divergência de ambiente fiscal: NFSE_AMBIENTE='homologacao' vs config.ambiente='producao'.",
+      },
+      error: null,
+    });
+
+    render(
+      <MemoryRouter initialEntries={["/admin/financeiro/nfse"]}>
+        <AdminNfseNacionalPage />
+      </MemoryRouter>,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByTestId("nfse-env-mismatch-banner")).toHaveTextContent(
+        /nfse_environment_mismatch/i,
+      );
+      expect(screen.getByTestId("nfse-emit-test-btn")).toBeDisabled();
     });
   });
 });

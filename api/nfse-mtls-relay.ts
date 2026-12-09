@@ -54,34 +54,56 @@ function ensureNativePbkdf2Bridge(): void {
 }
 
 /**
- * Micro-Relay mTLS OpenSSL (Node.js Runtime / Vercel) — v1.37.2 (EXCLUSIVO HOMOLOGAÇÃO)
+ * Micro-Relay mTLS OpenSSL (Node.js Runtime / Vercel) — v1.38.0 (DUAL-AMBIENTE FAIL-CLOSED)
  *
  * PROPÓSITO:
  * - Executar handshake mTLS com Certificado Digital A1 e renegociação TLS 1.2 (RFC 5746 HelloRequest)
- *   exigida pelo Microsoft-IIS/10.0 da SEFIN Nacional (`sefin.producaorestrita.nfse.gov.br`) e pela ADN
- *   (`adn.producaorestrita.nfse.gov.br`), onde o motor rustls do Supabase Edge Runtime não suporta renegociação.
+ *   exigida pelo Microsoft-IIS/10.0 da SEFIN Nacional e ADN, tanto em Homologação (Produção Restrita)
+ *   quanto em Produção Oficial.
  *
  * SEGURANÇA:
- * - Exclusivo ambiente 'homologacao' (`process.env.NFSE_AMBIENTE === 'homologacao'`, caso contrário 403).
+ * - Aceita estritamente `process.env.NFSE_AMBIENTE === 'homologacao'` OU `'producao'` (qualquer outro valor -> 403).
  * - Autenticação server-to-server obrigatória via `x-nfse-relay-secret` com `crypto.timingSafeEqual`.
- * - Allowlist fechada anti-SSRF (nunca aceita URL arbitrária).
- * - Validação estrita de cadeia TLS (`rejectUnauthorized: true` — `*.producaorestrita.nfse.gov.br` encadeia em
- *   `AC SERPRO AR46 OV TLS CA 2025` -> `GlobalSign Root R46`, confiável nativamente no bundle OpenSSL do Node.js).
+ * - Allowlist fechada anti-SSRF estrita por ambiente (jamais cruza Homologação <-> Produção).
+ * - Validação estrita de cadeia TLS (`rejectUnauthorized: true` — `*.producaorestrita.nfse.gov.br` e `*.nfse.gov.br`
+ *   encadeiam em `AC SERPRO AR46 OV TLS CA 2025` -> `GlobalSign Root R46`, confiável nativamente no OpenSSL do Node.js).
  * - Zero exposição ou log de `.pfx`, senha ou segredo.
  */
 
-export const ALLOWED_TARGETS = {
-  sefin: {
-    hostname: "sefin.producaorestrita.nfse.gov.br",
-    allowedPrefixes: ["/SefinNacional/"],
+export type RelayAmbiente = "homologacao" | "producao";
+
+export const ALLOWED_TARGETS_BY_ENV = {
+  homologacao: {
+    sefin: {
+      hostname: "sefin.producaorestrita.nfse.gov.br",
+      allowedPrefixes: ["/SefinNacional/"],
+    },
+    adn: {
+      hostname: "adn.producaorestrita.nfse.gov.br",
+      allowedPrefixes: ["/danfse/", "/DFe/", "/parametros_municipais/"],
+    },
   },
-  adn: {
-    hostname: "adn.producaorestrita.nfse.gov.br",
-    allowedPrefixes: ["/danfse/", "/DFe/", "/parametros_municipais/"],
+  producao: {
+    sefin: {
+      hostname: "sefin.nfse.gov.br",
+      allowedPrefixes: ["/SefinNacional/"],
+    },
+    adn: {
+      hostname: "adn.nfse.gov.br",
+      allowedPrefixes: ["/danfse/", "/DFe/", "/parametros_municipais/"],
+    },
   },
 } as const;
 
-export type RelayTarget = keyof typeof ALLOWED_TARGETS;
+export const ALLOWED_TARGETS = ALLOWED_TARGETS_BY_ENV.homologacao;
+
+export type RelayTarget = "sefin" | "adn";
+
+export function parseRelayAmbiente(raw: string | undefined | null): RelayAmbiente | null {
+  const clean = String(raw ?? "").trim().toLowerCase();
+  if (clean === "homologacao" || clean === "producao") return clean;
+  return null;
+}
 
 const PROBE_DUMMY_PATH =
   "/SefinNacional/nfse/00000000000000000000000000000000000000000000000000";
@@ -137,13 +159,21 @@ export function timingSafeSecretEquals(provided: string, expected: string): bool
 }
 
 /**
- * Validação estrita anti-SSRF: permite apenas os dois hosts de Produção Restrita e prefixos autorizados.
+ * Validação estrita anti-SSRF: permite apenas os dois hosts autorizados do ambiente ativo (`homologacao` ou `producao`).
  */
-export function resolveAllowedUpstream(payload: RelayPayload): ResolvedUpstream {
+export function resolveAllowedUpstream(
+  payload: RelayPayload,
+  ambiente: RelayAmbiente = "homologacao",
+): ResolvedUpstream {
+  const envTargets = ALLOWED_TARGETS_BY_ENV[ambiente];
+  if (!envTargets) {
+    throw new Error("invalid_nfse_environment: ambiente do relay inválido.");
+  }
+
   if (payload.probe === true || payload.path === "/__probe") {
     return {
       target: "sefin",
-      hostname: ALLOWED_TARGETS.sefin.hostname,
+      hostname: envTargets.sefin.hostname,
       path: PROBE_DUMMY_PATH,
       method: "GET",
       isProbe: true,
@@ -175,11 +205,11 @@ export function resolveAllowedUpstream(payload: RelayPayload): ResolvedUpstream 
     throw new Error("invalid_path: path contém caracteres ou sequência proibida (anti-SSRF).");
   }
 
-  const spec = ALLOWED_TARGETS[target];
+  const spec = envTargets[target];
   const hasAllowedPrefix = spec.allowedPrefixes.some((prefix) => rawPath.startsWith(prefix));
   if (!hasAllowedPrefix) {
     throw new Error(
-      `forbidden_path_prefix: path '${rawPath}' não permitido para o destino '${target}'.`,
+      `forbidden_path_prefix: path '${rawPath}' não permitido para o destino '${target}' (${ambiente}).`,
     );
   }
 
@@ -499,12 +529,14 @@ export async function handleNfseMtlsRelay(
     return;
   }
 
-  // 4) Trava dura de ambiente (exclusivo homologacao na v1.37.2)
-  if (ambiente !== "homologacao") {
+  // 4) Trava estrita de ambiente dual (fail-closed: aceita apenas 'homologacao' ou 'producao')
+  const parsedAmbiente = parseRelayAmbiente(ambiente);
+  if (!parsedAmbiente) {
     sendJson(res, 403, {
       ok: false,
-      error_code: "production_locked_in_v1372",
-      message: "Relay mTLS travado exclusivamente em ambiente 'homologacao' na v1.37.2.",
+      error_code: "invalid_nfse_environment",
+      message:
+        "Variável NFSE_AMBIENTE ausente ou inválida no Relay mTLS (valores aceitos: 'homologacao' ou 'producao').",
     });
     return;
   }
@@ -523,7 +555,7 @@ export async function handleNfseMtlsRelay(
     return;
   }
 
-  // 4) Parse e validação anti-SSRF
+  // 6) Parse e validação anti-SSRF restrita ao ambiente ativo
   const payload = await readJsonBody(req);
   if (!payload || typeof payload !== "object") {
     sendJson(res, 400, {
@@ -536,7 +568,7 @@ export async function handleNfseMtlsRelay(
 
   let upstream: ResolvedUpstream;
   try {
-    upstream = resolveAllowedUpstream(payload);
+    upstream = resolveAllowedUpstream(payload, parsedAmbiente);
   } catch (err) {
     const msg = err instanceof Error ? err.message : "Destino ou path inválido.";
     const isForbidden = msg.startsWith("forbidden_path_prefix");
@@ -548,7 +580,7 @@ export async function handleNfseMtlsRelay(
     return;
   }
 
-  // 5) Dispatch mTLS OpenSSL (TLS 1.2 + renegociação IIS/SERPRO)
+  // 7) Dispatch mTLS OpenSSL (TLS 1.2 + renegociação IIS/SERPRO)
   try {
     const dispatcher = deps?.dispatcher ?? dispatchOpenSslMtls;
     const agent = deps?.dispatcher
@@ -561,7 +593,7 @@ export async function handleNfseMtlsRelay(
       sendJson(res, 200, {
         ok: true,
         probe: true,
-        ambiente: "homologacao",
+        ambiente: parsedAmbiente,
         upstream_host: upstream.hostname,
         upstream_status: result.upstream_status,
         latency_ms: result.latency_ms,
@@ -576,6 +608,7 @@ export async function handleNfseMtlsRelay(
     const expectBinary = Boolean(payload.expectBinary);
     sendJson(res, 200, {
       ok: true,
+      ambiente: parsedAmbiente,
       upstream_status: result.upstream_status,
       content_type: result.content_type,
       latency_ms: result.latency_ms,

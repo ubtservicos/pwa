@@ -3,8 +3,6 @@ import {
   NFSE_CHAVE_ACESSO_RE,
   NFSE_XML_CONTENT_TYPE,
   NfseHttpError,
-  SEFIN_PRODUCAO_RESTRITA_BASE,
-  assertHomologacaoAmbiente,
   corsHeaders,
   extractNumeroNfseFromXml,
   extractSefinError,
@@ -16,6 +14,7 @@ import {
   mtlsRequest,
   normalizeChaveAcesso,
   requireSuperAdminOrServiceRole,
+  resolveNfseRuntimeAmbiente,
   uploadNfseDocToStorage,
 } from "../_shared/nfseNacional.ts";
 import {
@@ -47,7 +46,7 @@ serve(async (req: Request): Promise<Response> => {
       .eq("id", 1)
       .maybeSingle();
 
-    assertHomologacaoAmbiente(cfg?.ambiente);
+    const runtime = resolveNfseRuntimeAmbiente(cfg?.ambiente);
 
     const body = await req.json().catch(() => null);
     if (!body || typeof body !== "object") {
@@ -105,10 +104,11 @@ serve(async (req: Request): Promise<Response> => {
 
     const sefinRes = await mtlsRequest(
       {
-        url: `${SEFIN_PRODUCAO_RESTRITA_BASE}/nfse/${chaveAcesso}`,
+        url: `${runtime.sefinBaseUrl}/nfse/${chaveAcesso}`,
         method: "GET",
         headers: { Accept: "application/json" },
         timeoutMs: 20_000,
+        expectedAmbiente: runtime.ambiente,
       },
       cert,
     );
@@ -132,7 +132,7 @@ serve(async (req: Request): Promise<Response> => {
       });
     }
 
-    const safePrefix = `homologacao/${String(emissaoRow?.dps_id || chaveAcesso)}`;
+    const safePrefix = `${runtime.storagePrefix}/${String(emissaoRow?.dps_id || chaveAcesso)}`;
     let xmlNfsePath = (emissaoRow?.xml_nfse_path as string | null) ?? null;
     let nfseXmlText: string | null = null;
     let numeroNfse = (emissaoRow?.numero_nfse as string | null) ?? null;
@@ -166,7 +166,7 @@ serve(async (req: Request): Promise<Response> => {
     if (shouldRegenerateDanfse) {
       let pdfBytes: Uint8Array | null = null;
       if (String(emissaoRow?.status || "") !== "cancelled") {
-        const danfseRes = await fetchDanfsePdfMtlsDetailed(chaveAcesso, cert);
+        const danfseRes = await fetchDanfsePdfMtlsDetailed(chaveAcesso, cert, runtime.ambiente);
         danfseStatus = danfseRes.status;
         danfseErrorPreview = danfseRes.errorPreview ?? null;
         danfseAttempts = danfseRes.attempts;

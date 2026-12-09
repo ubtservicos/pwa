@@ -111,6 +111,7 @@ interface CertHealthState {
 
 interface MtlsProbeResultState {
   ok: boolean;
+  ambiente?: string;
   sefinStatus?: number;
   tlsProtocol?: string | null;
   tlsCipher?: string | null;
@@ -320,12 +321,24 @@ export default function AdminNfseNacionalPage() {
   const [cancelMotivo, setCancelMotivo] = useState("");
   const [cancelling, setCancelling] = useState(false);
 
+  // Modal de Confirmação Explícita em Produção (zero window.confirm)
+  const [showProdEmitConfirm, setShowProdEmitConfirm] = useState(false);
+
+  // Bloqueio crítico de divergência de ambiente (HTTP 409 nfse_environment_mismatch)
+  const [envMismatchError, setEnvMismatchError] = useState<{
+    code: string;
+    message: string;
+  } | null>(null);
+
   // Alerta visual destacado de erro operacional (emissão, consulta ou cancelamento)
   const [operationError, setOperationError] = useState<{
     action: string;
     code: string;
     message: string;
   } | null>(null);
+
+  const isProducao = config.ambiente === "producao";
+  const envDisplayLabel = isProducao ? "Produção" : "Homologação";
 
   const loadData = useCallback(async () => {
     setLoading(true);
@@ -377,7 +390,7 @@ export default function AdminNfseNacionalPage() {
       }
     } catch (err) {
       console.error("[AdminNfseNacionalPage] loadData error:", err);
-      toast.error("Falha ao carregar dados fiscais de Homologação.");
+      toast.error("Falha ao carregar dados fiscais da NFS-e Nacional.");
     } finally {
       setLoading(false);
     }
@@ -387,7 +400,7 @@ export default function AdminNfseNacionalPage() {
     loadData();
   }, [loadData]);
 
-  // Sincronização silenciosa inicial do status do Relay mTLS e Certificado A1 ao abrir a tela
+  // Sincronização silenciosa inicial do status do Relay mTLS, ambiente e Certificado A1 ao abrir a tela
   useEffect(() => {
     let active = true;
     (async () => {
@@ -395,7 +408,25 @@ export default function AdminNfseNacionalPage() {
         const { data, error } = await supabase.functions.invoke("nfse-cert-health", {
           body: {},
         });
-        if (!active || error || !data?.success) return;
+        if (!active) return;
+        if (error || !data?.success) {
+          const parsedErr = await extractEdgeFunctionError(
+            data,
+            error,
+            "Falha ao validar ambiente fiscal.",
+          );
+          if (
+            parsedErr.code === "nfse_environment_mismatch" ||
+            parsedErr.code === "invalid_nfse_environment"
+          ) {
+            setEnvMismatchError(parsedErr);
+          }
+          return;
+        }
+        setEnvMismatchError(null);
+        if (data.ambiente === "homologacao" || data.ambiente === "producao") {
+          setConfig((prev) => ({ ...prev, ambiente: data.ambiente }));
+        }
         setCertHealth((prev) => ({
           ...prev,
           checked: true,
@@ -429,9 +460,29 @@ export default function AdminNfseNacionalPage() {
       const { data, error } = await supabase.functions.invoke("nfse-cert-health", {
         body: {},
       });
-      if (error) {
-        toast.error(error.message || "Erro ao consultar saúde do Certificado A1.");
+      if (error || !data?.success) {
+        const parsedErr = await extractEdgeFunctionError(
+          data,
+          error,
+          "Erro ao consultar saúde do Certificado A1.",
+        );
+        if (
+          parsedErr.code === "nfse_environment_mismatch" ||
+          parsedErr.code === "invalid_nfse_environment"
+        ) {
+          setEnvMismatchError(parsedErr);
+        }
+        setOperationError({
+          action: "nfse-cert-health",
+          code: parsedErr.code,
+          message: parsedErr.message,
+        });
+        toast.error(`[${parsedErr.code}] ${parsedErr.message}`);
         return;
+      }
+      setEnvMismatchError(null);
+      if (data.ambiente === "homologacao" || data.ambiente === "producao") {
+        setConfig((prev) => ({ ...prev, ambiente: data.ambiente }));
       }
       if (data?.configured) {
         setCertHealth({
@@ -484,6 +535,12 @@ export default function AdminNfseNacionalPage() {
           error,
           "Falha ao testar conexão mTLS com a SEFIN.",
         );
+        if (
+          parsedErr.code === "nfse_environment_mismatch" ||
+          parsedErr.code === "invalid_nfse_environment"
+        ) {
+          setEnvMismatchError(parsedErr);
+        }
         setMtlsProbeResult({
           ok: false,
           error: parsedErr.code,
@@ -498,6 +555,10 @@ export default function AdminNfseNacionalPage() {
         return;
       }
 
+      setEnvMismatchError(null);
+      if (data.ambiente === "homologacao" || data.ambiente === "producao") {
+        setConfig((prev) => ({ ...prev, ambiente: data.ambiente }));
+      }
       setCertHealth((prev) => ({
         ...prev,
         checked: true,
@@ -519,6 +580,7 @@ export default function AdminNfseNacionalPage() {
       if (probe?.ok) {
         setMtlsProbeResult({
           ok: true,
+          ambiente: probe.ambiente || data.ambiente,
           sefinStatus: probe.sefin_status,
           tlsProtocol: probe.tls_protocol,
           tlsCipher: probe.tls_cipher,
@@ -530,6 +592,7 @@ export default function AdminNfseNacionalPage() {
       } else {
         setMtlsProbeResult({
           ok: false,
+          ambiente: probe?.ambiente || data.ambiente,
           error: probe?.error || "mtls_probe_failed",
           message: probe?.message || "Falha na sondagem mTLS com a SEFIN.",
         });
@@ -552,7 +615,7 @@ export default function AdminNfseNacionalPage() {
       const parsedAliquota = Number(aliquotaInput.replace(",", "."));
       const { data, error } = await supabase.rpc("admin_update_nfse_config", {
         p_config: {
-          ambiente: "homologacao",
+          ambiente: config.ambiente,
           emitente_inscricao_municipal: imInput.trim() || null,
           taxa_intermediacao_padrao_pct: parsedTaxa,
           aliquota_simples_nacional: parsedAliquota,
@@ -567,7 +630,7 @@ export default function AdminNfseNacionalPage() {
       if (data) {
         setConfig((prev) => ({ ...prev, ...(data as Partial<NfseConfigRow>) }));
       }
-      toast.success("Parâmetros fiscais de Homologação atualizados!");
+      toast.success(`Parâmetros fiscais de ${envDisplayLabel} atualizados!`);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Erro ao salvar parâmetros fiscais.");
     } finally {
@@ -608,8 +671,80 @@ export default function AdminNfseNacionalPage() {
     }
   };
 
+  const executeEmit = async () => {
+    const cleanDoc = onlyDigits(tomadorDoc);
+    setShowProdEmitConfirm(false);
+    setEmittingTest(true);
+    setOperationError(null);
+    try {
+      const idempotencyKey = `${isProducao ? "manual_prod" : "manual_test"}:${
+        typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+          ? crypto.randomUUID()
+          : `${Date.now()}-${Math.random().toString(36).slice(2)}`
+      }`;
+
+      const { data, error } = await supabase.functions.invoke("nfse-emitir", {
+        body: {
+          idempotency_key: idempotencyKey,
+          origem_tipo: isProducao ? "manual_avulsa" : "manual_teste",
+          categoria: categoriaTeste,
+          tomador_tipo: tomadorTipo,
+          tomador_documento: cleanDoc,
+          tomador_nome: tomadorNome.trim(),
+          tomador_email: tomadorEmail.trim() || undefined,
+          valor_transacao_bruta: basePreview.valorTransacaoBruta,
+          valor_frete_retido: basePreview.valorFreteRetido,
+          taxa_intermediacao_pct: config.taxa_intermediacao_padrao_pct,
+          valor_servico_nfse: basePreview.valorServicoNfse,
+        },
+      });
+
+      if (error || !data?.success) {
+        const parsedErr = await extractEdgeFunctionError(
+          data,
+          error,
+          `Falha ao transmitir DPS em ${envDisplayLabel}.`,
+        );
+        if (
+          parsedErr.code === "nfse_environment_mismatch" ||
+          parsedErr.code === "invalid_nfse_environment"
+        ) {
+          setEnvMismatchError(parsedErr);
+        }
+        setOperationError({
+          action: "nfse-emitir",
+          code: parsedErr.code,
+          message: parsedErr.message,
+        });
+        toast.error(`[${parsedErr.code}] ${parsedErr.message}`);
+      } else if (data?.skipped) {
+        toast.info(data.message || "Operação isenta de emissão de NFS-e.");
+      } else {
+        setOperationError(null);
+        toast.success(
+          `NFS-e autorizada em ${envDisplayLabel}! Chave: ${data?.emissao?.chave_acesso || data?.emissao?.dps_id}`,
+        );
+      }
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : `Erro ao emitir NFS-e em ${envDisplayLabel}.`;
+      setOperationError({
+        action: "nfse-emitir",
+        code: "NETWORK_ERROR",
+        message: msg,
+      });
+      toast.error(msg);
+    } finally {
+      await loadData();
+      setEmittingTest(false);
+    }
+  };
+
   const handleEmitTest = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (envMismatchError) {
+      toast.error("Emissão bloqueada: divergência de ambiente entre servidor e banco.");
+      return;
+    }
     if (basePreview.exempt) {
       toast.error("Categoria isenta (0%) — nenhuma NFS-e pode ser emitida.");
       return;
@@ -628,63 +763,13 @@ export default function AdminNfseNacionalPage() {
       return;
     }
 
-    setEmittingTest(true);
-    setOperationError(null);
-    try {
-      const idempotencyKey = `manual_test:${
-        typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
-          ? crypto.randomUUID()
-          : `${Date.now()}-${Math.random().toString(36).slice(2)}`
-      }`;
-
-      const { data, error } = await supabase.functions.invoke("nfse-emitir", {
-        body: {
-          idempotency_key: idempotencyKey,
-          origem_tipo: "manual_teste",
-          categoria: categoriaTeste,
-          tomador_tipo: tomadorTipo,
-          tomador_documento: cleanDoc,
-          tomador_nome: tomadorNome.trim(),
-          tomador_email: tomadorEmail.trim() || undefined,
-          valor_transacao_bruta: basePreview.valorTransacaoBruta,
-          valor_frete_retido: basePreview.valorFreteRetido,
-          taxa_intermediacao_pct: config.taxa_intermediacao_padrao_pct,
-          valor_servico_nfse: basePreview.valorServicoNfse,
-        },
-      });
-
-      if (error || !data?.success) {
-        const parsedErr = await extractEdgeFunctionError(
-          data,
-          error,
-          "Falha ao transmitir DPS em Produção Restrita.",
-        );
-        setOperationError({
-          action: "nfse-emitir",
-          code: parsedErr.code,
-          message: parsedErr.message,
-        });
-        toast.error(`[${parsedErr.code}] ${parsedErr.message}`);
-      } else if (data?.skipped) {
-        toast.info(data.message || "Operação isenta de emissão de NFS-e.");
-      } else {
-        setOperationError(null);
-        toast.success(
-          `NFS-e autorizada em Homologação! Chave: ${data?.emissao?.chave_acesso || data?.emissao?.dps_id}`,
-        );
-      }
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : "Erro ao emitir NFS-e de teste.";
-      setOperationError({
-        action: "nfse-emitir",
-        code: "NETWORK_ERROR",
-        message: msg,
-      });
-      toast.error(msg);
-    } finally {
-      await loadData();
-      setEmittingTest(false);
+    // Em Produção Oficial, exigir modal explícito Dark Gamer/Bet antes de disparar nota com validade fiscal
+    if (isProducao) {
+      setShowProdEmitConfirm(true);
+      return;
     }
+
+    await executeEmit();
   };
 
   const handleCheckSchemaWatch = async () => {
@@ -789,7 +874,7 @@ export default function AdminNfseNacionalPage() {
         toast.success(
           data.danfse_synced
             ? "Nota reconsultada e DANFSe (PDF) sincronizada!"
-            : "Nota reconsultada na SEFIN Produção Restrita.",
+            : `Nota reconsultada na SEFIN (${envDisplayLabel}).`,
         );
       }
     } catch (err) {
@@ -836,7 +921,7 @@ export default function AdminNfseNacionalPage() {
         return;
       }
       setOperationError(null);
-      toast.success("Evento de cancelamento (e101101) registrado em Homologação.");
+      toast.success(`Evento de cancelamento (e101101) registrado em ${envDisplayLabel}.`);
       setCancelTarget(null);
       setCancelMotivo("");
     } catch (err) {
@@ -874,16 +959,53 @@ export default function AdminNfseNacionalPage() {
 
   return (
     <div className="min-h-screen bg-[#09090B] text-zinc-100 p-4 md:p-6 space-y-6">
-      {/* 1. Faixa Fixa de Ambiente (Homologação / Produção Restrita) */}
+      {/* 1. Faixa Fixa de Ambiente (Dinâmica: Homologação vs Produção Oficial) */}
       <div
         data-testid="nfse-ambiente-banner"
-        className="rounded-2xl border-2 border-amber-500/60 bg-amber-500/15 px-4 py-3 flex items-center gap-3"
+        className={`rounded-2xl border-2 px-4 py-3 flex items-center gap-3 ${
+          isProducao
+            ? "border-[#00E676]/60 bg-[#00E676]/15"
+            : "border-amber-500/60 bg-amber-500/15"
+        }`}
       >
-        <AlertTriangle className="w-5 h-5 text-amber-400 shrink-0" />
-        <p className="text-xs md:text-sm font-extrabold tracking-wide text-amber-200">
-          AMBIENTE DE HOMOLOGAÇÃO · PRODUÇÃO RESTRITA (nfse.gov.br) — NOTAS SEM VALIDADE FISCAL
+        {isProducao ? (
+          <ShieldCheck className="w-5 h-5 text-[#00E676] shrink-0" />
+        ) : (
+          <AlertTriangle className="w-5 h-5 text-amber-400 shrink-0" />
+        )}
+        <p
+          className={`text-xs md:text-sm font-extrabold tracking-wide ${
+            isProducao ? "text-emerald-100" : "text-amber-200"
+          }`}
+        >
+          {isProducao
+            ? "AMBIENTE DE PRODUÇÃO OFICIAL (nfse.gov.br) — NOTAS COM VALIDADE FISCAL REAL"
+            : "AMBIENTE DE HOMOLOGAÇÃO · PRODUÇÃO RESTRITA (nfse.gov.br) — NOTAS SEM VALIDADE FISCAL"}
         </p>
       </div>
+
+      {/* Bloqueio crítico fail-closed em caso de divergência NFSE_AMBIENTE vs nfse_config_fiscal */}
+      {envMismatchError && (
+        <div
+          role="alert"
+          data-testid="nfse-env-mismatch-banner"
+          className="rounded-2xl border-2 border-red-500/80 bg-red-500/20 px-4 py-3.5 flex items-start gap-3"
+        >
+          <ShieldAlert className="w-5 h-5 text-red-400 shrink-0 mt-0.5" />
+          <div className="text-xs space-y-1">
+            <div className="font-extrabold text-red-200 uppercase tracking-wide">
+              BLOQUEIO FAIL-CLOSED · DIVERGÊNCIA DE AMBIENTE FISCAL [{envMismatchError.code}]
+            </div>
+            <p className="text-red-100/95 leading-relaxed break-words">
+              {envMismatchError.message}
+            </p>
+            <p className="text-red-200/80">
+              A emissão está bloqueada até que o Secret <code>NFSE_AMBIENTE</code> no servidor e a
+              coluna <code>public.nfse_config_fiscal.ambiente</code> estejam alinhados.
+            </p>
+          </div>
+        </div>
+      )}
 
       {/* Alarme reativo de drift de versão XSD (E1235 / gov.br) */}
       {config.schema_watch_status === "drift_detected" && (
@@ -938,11 +1060,12 @@ export default function AdminNfseNacionalPage() {
         <div>
           <h1 className="text-xl md:text-2xl font-extrabold text-zinc-100 flex items-center gap-2.5">
             <FileText className="w-6 h-6 text-[#00E676]" />
-            NFS-e Padrão Nacional (Homologação)
+            NFS-e Padrão Nacional ({envDisplayLabel})
           </h1>
           <p className="text-xs md:text-sm text-zinc-400 mt-1">
             Infraestrutura fiscal UBT Serviços — emissão exclusiva sobre taxa de intermediação
-            (CNAE 74.90-1-04 · Produção Restrita `tpAmb = 2`).
+            (CNAE 74.90-1-04 ·{" "}
+            {isProducao ? "Produção Oficial `tpAmb = 1`" : "Produção Restrita `tpAmb = 2`"}).
           </p>
         </div>
         <button
@@ -1111,7 +1234,7 @@ export default function AdminNfseNacionalPage() {
                 <p className="text-zinc-400 leading-relaxed">
                   Por segurança máxima, nenhum arquivo <code className="text-zinc-200">.pfx</code>{" "}
                   ou senha trafega pelo navegador ou banco. Configure os Secrets diretamente pelo
-                  CLI local no projeto de Homologação:
+                  CLI local no projeto de {envDisplayLabel}:
                 </p>
                 <ul className="space-y-1 text-[11px] font-mono text-zinc-300 bg-zinc-950 border border-zinc-800 rounded-lg p-2.5">
                   <li>• NFSE_CERT_PFX_B64 (Base64 do arquivo .pfx)</li>
@@ -1136,6 +1259,7 @@ export default function AdminNfseNacionalPage() {
                   <>
                     <div className="font-extrabold text-[#00E676]">
                       Handshake SEFIN mTLS OK · HTTP {mtlsProbeResult.sefinStatus}
+                      {mtlsProbeResult.ambiente ? ` · ${mtlsProbeResult.ambiente.toUpperCase()}` : ""}
                     </div>
                     <div className="font-mono text-[10px] text-zinc-300">
                       {mtlsProbeResult.tlsProtocol || "TLSv1.2"}
@@ -1325,18 +1449,30 @@ export default function AdminNfseNacionalPage() {
         </section>
       </div>
 
-      {/* 4. Card Emissão de Teste Controlada (Produção Restrita) */}
+      {/* 4. Card Emissão Manual (Teste em Homologação / Avulsa Oficial em Produção) */}
       <section
         data-testid="nfse-test-emit-card"
         className="rounded-2xl bg-[#121215] border border-zinc-800 p-5 space-y-4"
       >
         <div>
           <h2 className="text-base font-extrabold text-zinc-100">
-            Emissão de Teste Controlada (Produção Restrita · `producaorestrita.nfse.gov.br`)
+            {isProducao
+              ? "Emissão Avulsa Oficial (Produção · sefin.nfse.gov.br)"
+              : "Emissão de Teste Controlada (Produção Restrita · `producaorestrita.nfse.gov.br`)"}
           </h2>
           <p className="text-xs text-zinc-400 mt-0.5">
-            Dispara 1 emissão real contra o servidor de Homologação do governo. O frete retido é
-            meramente informativo e <strong>nunca</strong> entra na base da NFS-e.
+            {isProducao ? (
+              <>
+                Dispara 1 emissão oficial com <strong>validade fiscal real</strong> contra a SEFIN
+                Nacional (exige confirmação explícita). O frete retido é meramente informativo e{" "}
+                <strong>nunca</strong> entra na base da NFS-e.
+              </>
+            ) : (
+              <>
+                Dispara 1 emissão real contra o servidor de Homologação do governo. O frete retido é
+                meramente informativo e <strong>nunca</strong> entra na base da NFS-e.
+              </>
+            )}
           </p>
         </div>
 
@@ -1484,7 +1620,7 @@ export default function AdminNfseNacionalPage() {
             <button
               type="submit"
               data-testid="nfse-emit-test-btn"
-              disabled={emittingTest || basePreview.exempt}
+              disabled={emittingTest || basePreview.exempt || Boolean(envMismatchError)}
               className="h-10 px-5 rounded-xl bg-[#00E676] hover:bg-[#00d46c] disabled:opacity-40 disabled:cursor-not-allowed text-[#09090B] text-xs font-extrabold inline-flex items-center gap-2 cursor-pointer border-0"
             >
               {emittingTest ? (
@@ -1492,7 +1628,9 @@ export default function AdminNfseNacionalPage() {
               ) : (
                 <Send className="w-4 h-4" />
               )}
-              Emitir NFS-e de Teste (Homologação)
+              {isProducao
+                ? "Emitir NFS-e Oficial (Produção)"
+                : "Emitir NFS-e de Teste (Homologação)"}
             </button>
           </div>
         </form>
@@ -1679,6 +1817,83 @@ export default function AdminNfseNacionalPage() {
         )}
       </section>
 
+      {/* Modal Dark Gamer/Bet: Confirmação Explícita de Emissão Oficial em Produção (zero window.confirm) */}
+      {showProdEmitConfirm && (
+        <div
+          data-testid="nfse-prod-confirm-modal"
+          className="fixed inset-0 z-[1600] bg-black/80 backdrop-blur-sm flex items-center justify-center p-4"
+        >
+          <div className="w-full max-w-md rounded-2xl bg-[#121215] border-2 border-[#00E676]/50 p-5 space-y-4 shadow-2xl">
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <h3 className="text-base font-extrabold text-zinc-100 flex items-center gap-2">
+                  <ShieldCheck className="w-5 h-5 text-[#00E676]" />
+                  Confirmar Emissão Oficial (Produção)
+                </h3>
+                <p className="text-xs text-amber-300 mt-1 font-semibold">
+                  Esta NFS-e será transmitida à SEFIN Nacional (tpAmb = 1) com validade fiscal real.
+                </p>
+              </div>
+              <button
+                type="button"
+                aria-label="Fechar confirmação"
+                onClick={() => setShowProdEmitConfirm(false)}
+                className="p-1 rounded-lg bg-zinc-900 border border-zinc-800 text-zinc-400 hover:text-zinc-100 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="rounded-xl bg-[#09090B] border border-zinc-800 p-3.5 space-y-2 text-xs">
+              <div className="flex justify-between gap-2">
+                <span className="text-zinc-500">Tomador</span>
+                <span className="font-bold text-zinc-100 text-right">{tomadorNome.trim()}</span>
+              </div>
+              <div className="flex justify-between gap-2">
+                <span className="text-zinc-500">{tomadorTipo.toUpperCase()}</span>
+                <span className="font-mono font-semibold text-zinc-200">
+                  {formatCpfCnpj(tomadorDoc)}
+                </span>
+              </div>
+              <div className="flex justify-between gap-2">
+                <span className="text-zinc-500">Categoria</span>
+                <span className="font-semibold text-zinc-200">{categoriaTeste}</span>
+              </div>
+              <div className="flex justify-between gap-2 pt-1.5 border-t border-zinc-800">
+                <span className="text-zinc-400 font-bold">Base NFS-e (Taxa UBT)</span>
+                <span className="font-extrabold text-[#00E676] text-sm">
+                  {formatBrl(basePreview.valorServicoNfse)}
+                </span>
+              </div>
+            </div>
+
+            <div className="flex items-center justify-end gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => setShowProdEmitConfirm(false)}
+                className="h-9 px-4 rounded-xl bg-[#09090B] border border-zinc-700 text-xs font-bold text-zinc-300 cursor-pointer"
+              >
+                Voltar
+              </button>
+              <button
+                type="button"
+                data-testid="nfse-confirm-prod-emit-btn"
+                disabled={emittingTest}
+                onClick={executeEmit}
+                className="h-9 px-4 rounded-xl bg-[#00E676] hover:bg-[#00d46c] disabled:opacity-40 text-[#09090B] text-xs font-extrabold inline-flex items-center gap-2 cursor-pointer border-0"
+              >
+                {emittingTest ? (
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                ) : (
+                  <Send className="w-4 h-4" />
+                )}
+                Confirmar Emissão Oficial
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Modal Dark Gamer/Bet: Cancelar NFS-e (e101101) — sem diálogo nativo */}
       {cancelTarget && (
         <div
@@ -1715,7 +1930,11 @@ export default function AdminNfseNacionalPage() {
                 data-testid="nfse-cancel-motivo-input"
                 value={cancelMotivo}
                 onChange={(e) => setCancelMotivo(e.target.value)}
-                placeholder="Ex.: Erro de preenchimento em teste controlado na Produção Restrita."
+                placeholder={
+                  isProducao
+                    ? "Ex.: Erro de preenchimento na emissão oficial — substituição solicitada."
+                    : "Ex.: Erro de preenchimento em teste controlado na Produção Restrita."
+                }
                 className="w-full p-3 rounded-xl bg-[#09090B] border border-zinc-700 text-xs text-zinc-100 focus:border-red-400 outline-none resize-none"
               />
               <span className="text-[11px] text-zinc-500">

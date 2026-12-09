@@ -1,8 +1,8 @@
 /**
- * NFS-e Padrão Nacional (v1.02) — Regras Fiscais Puras (v1.37.5 · Homologação / Produção Restrita)
+ * NFS-e Padrão Nacional (v1.02) — Regras Fiscais Puras Dual-Ambiente (v1.38.0 · Homologação & Produção)
  *
  * INVARIANTES:
- * - Travado estritamente em ambiente 'homologacao' (tpAmb = 2 · sefin.producaorestrita.nfse.gov.br).
+ * - Suporte dual-ambiente fail-closed ('homologacao' tpAmb=2 | 'producao' tpAmb=1).
  * - Schema XSD oficial v1.02 (`esquemas-xsd-producao-restrita-20261208.zip`):
  *   `versao="1.02"`, `<finNFSe>0</finNFSe>`, `<indDest>0</indDest>`, `<regApTribSN>1</regApTribSN>`,
  *   `<cServ>` (`cTribNac` -> `cNBS` -> `xDescServ`), `pedRegEvento` 59 chars sem nPedRegEvento.
@@ -11,16 +11,82 @@
  * - Zero manipulação ou armazenamento de chave privada / .pfx no frontend.
  */
 
+export type NfseAmbiente = "homologacao" | "producao";
+
 export const NFSE_SCHEMA_VERSION = "1.02" as const;
-export const NFSE_VER_APLIC = "UBT_NFSE_1.37.7" as const;
+export const NFSE_VER_APLIC = "UBT_NFSE_1.38.0" as const;
 export const NFSE_XML_CONTENT_TYPE = "application/xml; charset=utf-8" as const;
 export const NFSE_CHAVE_ACESSO_RE = /^[0-9A-Z]{50}$/;
 export const NFSE_LOCKED_AMBIENTE = "homologacao" as const;
+export const NFSE_TP_AMB_PRODUCAO = 1 as const;
 export const NFSE_TP_AMB_HOMOLOGACAO = 2 as const;
 export const NFSE_SEFIN_HOMOLOGACAO_URL =
   "https://sefin.producaorestrita.nfse.gov.br/SefinNacional";
 export const NFSE_ADN_HOMOLOGACAO_URL =
   "https://adn.producaorestrita.nfse.gov.br";
+export const NFSE_SEFIN_PRODUCAO_URL =
+  "https://sefin.nfse.gov.br/SefinNacional";
+export const NFSE_ADN_PRODUCAO_URL =
+  "https://adn.nfse.gov.br";
+
+export interface ResolvedNfseAmbienteConfig {
+  ambiente: NfseAmbiente;
+  tpAmb: 1 | 2;
+  sefinBaseUrl: string;
+  adnBaseUrl: string;
+  storagePrefix: NfseAmbiente;
+}
+
+export function parseNfseAmbiente(raw?: string | null): NfseAmbiente | null {
+  const normalized = String(raw ?? "").trim().toLowerCase();
+  if (normalized === "homologacao" || normalized === "producao") {
+    return normalized;
+  }
+  return null;
+}
+
+/**
+ * Resolve e valida o ambiente ativo de forma fail-closed:
+ * - Ambos (`configAmbiente` do banco e `envAmbiente` do servidor) devem ser 'homologacao' ou 'producao';
+ * - Se divergirem entre si -> lança `nfse_environment_mismatch` (HTTP 409 no backend).
+ */
+export function resolveNfseAmbienteConfig(
+  configAmbiente?: string | null,
+  envAmbiente?: string | null,
+): ResolvedNfseAmbienteConfig {
+  const env = parseNfseAmbiente(envAmbiente);
+  if (!env) {
+    throw new Error(
+      `invalid_nfse_environment: NFSE_AMBIENTE inválido ou ausente ('${String(envAmbiente ?? "")}'). Esperado 'homologacao' ou 'producao'.`,
+    );
+  }
+  const cfg = parseNfseAmbiente(configAmbiente);
+  if (!cfg) {
+    throw new Error(
+      `invalid_nfse_environment: config.ambiente inválido ou ausente ('${String(configAmbiente ?? "")}').`,
+    );
+  }
+  if (cfg !== env) {
+    throw new Error(
+      `nfse_environment_mismatch: Divergência de ambiente fiscal (NFSE_AMBIENTE='${env}' vs config.ambiente='${cfg}'). Operação bloqueada.`,
+    );
+  }
+  return env === "producao"
+    ? {
+        ambiente: "producao",
+        tpAmb: NFSE_TP_AMB_PRODUCAO,
+        sefinBaseUrl: NFSE_SEFIN_PRODUCAO_URL,
+        adnBaseUrl: NFSE_ADN_PRODUCAO_URL,
+        storagePrefix: "producao",
+      }
+    : {
+        ambiente: "homologacao",
+        tpAmb: NFSE_TP_AMB_HOMOLOGACAO,
+        sefinBaseUrl: NFSE_SEFIN_HOMOLOGACAO_URL,
+        adnBaseUrl: NFSE_ADN_HOMOLOGACAO_URL,
+        storagePrefix: "homologacao",
+      };
+}
 
 export const NFSE_DEFAULT_CONFIG = {
   ambiente: "homologacao" as const,
@@ -273,14 +339,21 @@ export function formatSefinDateTimeBr(date: Date = new Date()): {
 }
 
 /**
- * Monta XML oficial da DPS (Padrão Nacional NFS-e v1.02) travado em Produção Restrita (tpAmb = 2).
+ * Monta XML oficial da DPS (Padrão Nacional NFS-e v1.02) dual-ambiente:
+ * tpAmb = 1 ('producao') ou tpAmb = 2 ('homologacao').
  */
 export function buildDpsXml(input: BuildDpsXmlInput): {
   dpsId: string;
   xml: string;
   infDpsXml: string;
 } {
-  assertHomologacaoAmbiente(input.ambiente, "homologacao");
+  const ambiente = parseNfseAmbiente(input.ambiente);
+  if (!ambiente) {
+    throw new Error(
+      `invalid_nfse_environment: Ambiente inválido ('${String(input.ambiente ?? "")}'). Esperado 'homologacao' ou 'producao'.`,
+    );
+  }
+  const tpAmb = ambiente === "producao" ? NFSE_TP_AMB_PRODUCAO : NFSE_TP_AMB_HOMOLOGACAO;
 
   const cnpjEmit = onlyDigits(input.emitenteCnpj);
   if (cnpjEmit.length !== 14) {
@@ -332,7 +405,7 @@ export function buildDpsXml(input: BuildDpsXmlInput): {
   const xDescServ = escapeXml(sanitizeXmlText(input.descricaoServico, 2000));
 
   const infDpsInner =
-    `<tpAmb>${NFSE_TP_AMB_HOMOLOGACAO}</tpAmb>` +
+    `<tpAmb>${tpAmb}</tpAmb>` +
     `<dhEmi>${dhEmi}</dhEmi>` +
     `<verAplic>${NFSE_VER_APLIC}</verAplic>` +
     `<serie>${serieClean}</serie>` +
@@ -379,6 +452,7 @@ export function buildDpsXml(input: BuildDpsXmlInput): {
 /**
  * Monta XML do Pedido de Registro de Evento de Cancelamento (e101101 · Padrão Nacional v1.02).
  * Id = "PRE" + chNFSe(50) + "101101" (59 chars; sem <nPedRegEvento>).
+ * Dual-ambiente: tpAmb = 1 ('producao') ou tpAmb = 2 ('homologacao').
  */
 export function buildCancelEventXml(input: {
   ambiente: string;
@@ -392,7 +466,13 @@ export function buildCancelEventXml(input: {
   xml: string;
   infPedRegXml: string;
 } {
-  assertHomologacaoAmbiente(input.ambiente, "homologacao");
+  const ambiente = parseNfseAmbiente(input.ambiente);
+  if (!ambiente) {
+    throw new Error(
+      `invalid_nfse_environment: Ambiente inválido ('${String(input.ambiente ?? "")}'). Esperado 'homologacao' ou 'producao'.`,
+    );
+  }
+  const tpAmb = ambiente === "producao" ? NFSE_TP_AMB_PRODUCAO : NFSE_TP_AMB_HOMOLOGACAO;
   const chNFSe = normalizeChaveAcesso(input.chaveAcesso);
   if (!NFSE_CHAVE_ACESSO_RE.test(chNFSe)) {
     throw new Error(
@@ -406,7 +486,7 @@ export function buildCancelEventXml(input: {
   const xMotivo = escapeXml(sanitizeXmlText(input.motivo, 255));
 
   const infPedRegInner =
-    `<tpAmb>${NFSE_TP_AMB_HOMOLOGACAO}</tpAmb>` +
+    `<tpAmb>${tpAmb}</tpAmb>` +
     `<verAplic>${NFSE_VER_APLIC}</verAplic>` +
     `<dhEvento>${dhEmi}</dhEvento>` +
     `<CNPJAutor>${cnpjAutor}</CNPJAutor>` +
@@ -489,7 +569,7 @@ export function extractSefinError(
   }
   return {
     code: `HTTP_${fallbackStatus}`,
-    message: `SEFIN Produção Restrita retornou status HTTP ${fallbackStatus}.`,
+    message: `SEFIN Nacional retornou status HTTP ${fallbackStatus}.`,
   };
 }
 
@@ -570,12 +650,13 @@ export function isSchemaVersionDriftError(
 
 /**
  * Analisa HTML das páginas oficiais do portal gov.br/nfse para identificar a versão XSD publicada
- * em Produção Restrita e Produção e comparar com a versão ativa no motor UBT.
+ * em Produção Restrita e Produção e comparar com a versão ativa no motor UBT conforme o ambiente.
  */
 export function evaluateGovBrSchemaWatch(
   hmlHtml: string,
   prodHtml: string,
   backendVersion: string = NFSE_SCHEMA_VERSION,
+  ambiente: NfseAmbiente = "homologacao",
 ): {
   status: SchemaWatchStatus;
   govHmlVersion: string | null;
@@ -621,25 +702,29 @@ export function evaluateGovBrSchemaWatch(
   const latestProd = prodZipMatches[prodZipMatches.length - 1] ?? null;
 
   const resolvedHml = govHmlVersion || latestProd?.version || null;
-  if (!resolvedHml) {
+  const resolvedProd = latestProd?.version || null;
+  const targetGovVersion = ambiente === "producao" ? resolvedProd : resolvedHml;
+  const envLabel = ambiente === "producao" ? "Produção" : "Produção Restrita";
+
+  if (!targetGovVersion) {
     return {
       status: "check_error",
-      govHmlVersion: null,
+      govHmlVersion: resolvedHml,
       govHmlDate,
-      govProdVersion: latestProd?.version ?? null,
+      govProdVersion: resolvedProd,
       govProdDate: latestProd?.date ?? null,
-      message: "Não foi possível extrair a versão XSD do HTML do portal gov.br/nfse.",
+      message: `Não foi possível extrair a versão XSD de ${envLabel} do HTML do portal gov.br/nfse.`,
     };
   }
 
-  if (cmp(resolvedHml, backendVersion) !== 0) {
+  if (cmp(targetGovVersion, backendVersion) !== 0) {
     return {
       status: "drift_detected",
       govHmlVersion: resolvedHml,
       govHmlDate,
-      govProdVersion: latestProd?.version ?? null,
+      govProdVersion: resolvedProd,
       govProdDate: latestProd?.date ?? null,
-      message: `Divergência detectada: portal gov.br/nfse publicou XSD v${resolvedHml}, enquanto o motor ativo está em v${backendVersion}.`,
+      message: `Divergência detectada (${envLabel}): portal gov.br/nfse publicou XSD v${targetGovVersion}, enquanto o motor ativo está em v${backendVersion}.`,
     };
   }
 
@@ -647,8 +732,8 @@ export function evaluateGovBrSchemaWatch(
     status: "ok",
     govHmlVersion: resolvedHml,
     govHmlDate,
-    govProdVersion: latestProd?.version ?? null,
+    govProdVersion: resolvedProd,
     govProdDate: latestProd?.date ?? null,
-    message: `Motor UBT (v${backendVersion}) sincronizado com o pacote XSD vigente da Produção Restrita (v${resolvedHml}).`,
+    message: `Motor UBT (v${backendVersion}) sincronizado com o pacote XSD vigente de ${envLabel} (v${targetGovVersion}).`,
   };
 }

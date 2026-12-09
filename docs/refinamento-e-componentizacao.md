@@ -1756,3 +1756,26 @@ Na **Fase 3**, o motor financeiro e o webhook de liquidação consultarão `publ
   - Nova Edge Function `nfse-schema-watch` consulta ao vivo `gov.br/nfse` (Produção Restrita e Produção) e persiste em `nfse_config_fiscal` (validado ao vivo: `schema_version_gov_hml = "1.02 (20261208)"`, `schema_version_gov_prod = "1.02 (20261208)"`, `schema_watch_status = "ok"`);
   - Alarme reativo `recordSchemaDriftIfDetected()` em `nfse-emitir` e `nfse-cancelar` marca `drift_detected` automaticamente diante de `[E1235]` com `TVerNFSe`/`versao`, exibindo alerta destacado + card **Sentinela de Versão XSD (gov.br)** no Admin.
 - **Deploy HML, Service Worker & Testes:** 5 Edge Functions implantadas em `xqujubbqcfqxkfczbidq`; SW atualizado para `v49` (`ubt-v49-prod-20261209` / `/sw.js?v=20261209_v49`); teste `10` adicionado em `src/test/nfseHomologacaoInfrastructure.test.tsx`.
+
+
+
+
+---
+
+### v1.38.0 — Preparação Dual-Ambiente Fail-Closed (Homologação + Produção) & Auditoria Pré-Release (`v1.38.0-nfse-dual-env-production-ready`)
+- **Trava Estrita de Ambiente (Etapa 1 — Somente `main` e Homologação):** aplicado **EXCLUSIVAMENTE em `main` / Homologação (`xqujubbqcfqxkfczbidq` / `ubt-homologacao.vercel.app`)**; `prod` (`6e94797b`) e Produção (`bfqidoduceusbqlnrsol`) permanecem **100% intocados** até aprovação final da Etapa 2; `public.nfse_config_fiscal` em HML preservou `ambiente = 'homologacao'`, `IM = null`, `aliquota_simples_nacional = 6.00`, `taxa_intermediacao_padrao_pct = 10.00`, `serie_dps = '900'`, `ultimo_numero_dps = 5` e a DPS #5 (`cancelled`, chave `355540622683945580001320000000000001261200900M3HL9`).
+- **Micro-Relay mTLS OpenSSL Dual-Ambiente (`api/nfse-mtls-relay.ts`) + Verificação CA de Produção:**
+  - Allowlist estrita anti-SSRF por ambiente: `homologacao` (`sefin.producaorestrita.nfse.gov.br` / `adn.producaorestrita.nfse.gov.br`) e `producao` (`sefin.nfse.gov.br` / `adn.nfse.gov.br`); qualquer outro valor ou vazio em `NFSE_AMBIENTE` retorna `403 / invalid_nfse_environment`; campo `ambiente` retornado no JSON de `probe`.
+  - Prova TLS 1.2 ao vivo (read-only, `rejectUnauthorized: true`) em `sefin.nfse.gov.br:443`: `authorized = true` nativo no Node.js OpenSSL (`*.nfse.gov.br` → `AC SERPRO AR46 OV TLS CA 2025` → `GlobalSign Root R46`, `TLSv1.2`, `TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384`) — zero CA customizada necessária.
+- **Trava Cruzada Fail-Closed no Backend (`_shared/nfseNacional.ts`, 5 Edge Functions, `src/lib/nfseNacional.ts` e Migration `20261209020000`):**
+  - `resolveNfseRuntimeAmbiente(config.ambiente)` compara `Deno.env.get("NFSE_AMBIENTE")` com `public.nfse_config_fiscal.ambiente`; se divergirem, aborta imediatamente com HTTP **`409`** (`nfse_environment_mismatch`), definindo dinamicamente `tpAmb` (`1` ou `2`), endpoints SEFIN/ADN e prefixo de Storage (`producao/...` ou `homologacao/...`);
+  - `nfse-schema-watch` compara `NFSE_SCHEMA_VERSION` contra `schema_version_gov_prod` quando em Produção e contra `schema_version_gov_hml` quando em Homologação;
+  - Migration idempotente `20261209020000_nfse_dual_env_config_rpc_preserve_ambiente.sql` (aplicada somente em HML nesta etapa) corrige `admin_update_nfse_config` para preservar `v_current.ambiente` (sem resetar Produção para Homologação).
+- **Polimento da DANFSe PDF (`supabase/functions/_shared/danfsePdfGenerator.ts`):**
+  - Omite automaticamente a faixa amarela de Homologação quando `ambiente === 'producao'`, preservando o carimbo vermelho `NOTA CANCELADA (EVENTO e101101)` quando cancelada;
+  - Cabeçalho ampliado (`headerH = 88`) separando o rótulo `Chave de Acesso (50 caracteres):` e a chave de 50 chars em linha própria abaixo da caixa verde `NÚMERO DA NFS-e` (eliminando qualquer proximidade com a borda esquerda da caixa).
+- **UI Dinâmica e Segura para Produção (`src/pages/admin/AdminNfseNacionalPage.tsx`):**
+  - Faixa superior, títulos, subtítulos (`tpAmb = 1` vs `tpAmb = 2`) e textos adaptam-se dinamicamente a `ambiente`;
+  - Banner vermelho crítico (`nfse-env-mismatch-banner`) bloqueia emissão diante de `409 / nfse_environment_mismatch`;
+  - Em Produção, o botão `Emitir NFS-e Oficial (Produção)` abre modal Dark Gamer/Bet de confirmação explícita (`nfse-prod-confirm-modal`, zero `window.confirm()`) antes de disparar `nfse-emitir`.
+- **Deploy HML, Service Worker `v50` & Testes:** 5 Edge Functions implantadas exclusivamente em `xqujubbqcfqxkfczbidq` e validadas ao vivo (`nfse-cert-health` + `probe_mtls`, `nfse-schema-watch` `status = ok`, `nfse-consultar` na DPS #5 `HTTP 200` + regeneração da DANFSe PDF `v1.38.0`); SW atualizado para `v50` (`ubt-v50-prod-20261209` / `/sw.js?v=20261209_v50`); teste `11` adicionado em `src/test/nfseHomologacaoInfrastructure.test.tsx`.

@@ -18,16 +18,31 @@ import { Buffer } from "node:buffer";
  * - ZERO log ou retorno de senha, .pfx ou chave privada PEM.
  */
 
+export type NfseAmbiente = "homologacao" | "producao";
+
+export interface ResolvedNfseRuntimeAmbiente {
+  ambiente: NfseAmbiente;
+  tpAmb: 1 | 2;
+  sefinBaseUrl: string;
+  adnBaseUrl: string;
+  storagePrefix: NfseAmbiente;
+}
+
 export const NFSE_SCHEMA_VERSION = "1.02" as const;
-export const NFSE_VER_APLIC = "UBT_NFSE_1.37.7" as const;
+export const NFSE_VER_APLIC = "UBT_NFSE_1.38.0" as const;
 export const NFSE_XML_CONTENT_TYPE = "application/xml; charset=utf-8" as const;
 export const NFSE_CHAVE_ACESSO_RE = /^[0-9A-Z]{50}$/;
 export const NFSE_LOCKED_AMBIENTE = "homologacao" as const;
+export const NFSE_TP_AMB_PRODUCAO = 1 as const;
 export const NFSE_TP_AMB_HOMOLOGACAO = 2 as const;
 export const SEFIN_PRODUCAO_RESTRITA_BASE =
   "https://sefin.producaorestrita.nfse.gov.br/SefinNacional";
 export const ADN_PRODUCAO_RESTRITA_BASE =
   "https://adn.producaorestrita.nfse.gov.br";
+export const SEFIN_PRODUCAO_BASE =
+  "https://sefin.nfse.gov.br/SefinNacional";
+export const ADN_PRODUCAO_BASE =
+  "https://adn.nfse.gov.br";
 
 const DEFAULT_MTLS_TIMEOUT_MS = 15_000;
 
@@ -224,18 +239,75 @@ export async function requireSuperAdminOrServiceRole(
 }
 
 /**
- * Trava dura de ambiente: recusa qualquer operação fora de 'homologacao'.
+ * Resolve o ambiente fiscal ativo com trava cruzada FAIL-CLOSED (`NFSE_AMBIENTE` vs `nfse_config_fiscal.ambiente`).
+ * - Aceita estritamente 'homologacao' ou 'producao'.
+ * - Se `NFSE_AMBIENTE` divergir de `configAmbiente`, aborta imediatamente com HTTP 409 (`nfse_environment_mismatch`).
  */
-export function assertHomologacaoAmbiente(configAmbiente?: string | null): void {
-  const envAmb = (Deno.env.get("NFSE_AMBIENTE")?.trim() || "homologacao").toLowerCase();
-  const cfgAmb = String(configAmbiente ?? "homologacao").trim().toLowerCase();
-  if (envAmb !== NFSE_LOCKED_AMBIENTE || cfgAmb !== NFSE_LOCKED_AMBIENTE) {
+export function resolveNfseRuntimeAmbiente(
+  configAmbiente: string | null | undefined,
+  envAmbienteOverride?: string | null,
+): ResolvedNfseRuntimeAmbiente {
+  const rawEnv = String(
+    envAmbienteOverride !== undefined
+      ? envAmbienteOverride ?? ""
+      : Deno.env.get("NFSE_AMBIENTE") ?? "",
+  )
+    .trim()
+    .toLowerCase();
+
+  if (rawEnv !== "homologacao" && rawEnv !== "producao") {
     throw new NfseHttpError(
       403,
-      "production_locked_in_v1370",
-      "Emissão em produção bloqueada nesta versão. Ambiente restrito à Produção Restrita (tpAmb = 2).",
+      "invalid_nfse_environment",
+      "Secret NFSE_AMBIENTE ausente ou inválido no servidor (valores permitidos: 'homologacao' ou 'producao').",
+      { env_ambiente: rawEnv || null },
     );
   }
+
+  const rawCfg = String(configAmbiente ?? "").trim().toLowerCase();
+  if (rawCfg !== "homologacao" && rawCfg !== "producao") {
+    throw new NfseHttpError(
+      409,
+      "nfse_environment_mismatch",
+      `Ambiente inválido em nfse_config_fiscal ('${rawCfg || "vazio"}') frente ao secret NFSE_AMBIENTE ('${rawEnv}').`,
+      { env_ambiente: rawEnv, config_ambiente: rawCfg || null },
+    );
+  }
+
+  if (rawEnv !== rawCfg) {
+    throw new NfseHttpError(
+      409,
+      "nfse_environment_mismatch",
+      `Trava fail-closed ativada: NFSE_AMBIENTE ('${rawEnv}') diverge de nfse_config_fiscal.ambiente ('${rawCfg}'). Operação fiscal bloqueada.`,
+      { env_ambiente: rawEnv, config_ambiente: rawCfg },
+    );
+  }
+
+  const ambiente: NfseAmbiente = rawEnv;
+  if (ambiente === "producao") {
+    return {
+      ambiente: "producao",
+      tpAmb: NFSE_TP_AMB_PRODUCAO,
+      sefinBaseUrl: SEFIN_PRODUCAO_BASE,
+      adnBaseUrl: ADN_PRODUCAO_BASE,
+      storagePrefix: "producao",
+    };
+  }
+
+  return {
+    ambiente: "homologacao",
+    tpAmb: NFSE_TP_AMB_HOMOLOGACAO,
+    sefinBaseUrl: SEFIN_PRODUCAO_RESTRITA_BASE,
+    adnBaseUrl: ADN_PRODUCAO_RESTRITA_BASE,
+    storagePrefix: "homologacao",
+  };
+}
+
+/**
+ * Alias de compatibilidade: delega para resolveNfseRuntimeAmbiente (dual-ambiente fail-closed).
+ */
+export function assertHomologacaoAmbiente(configAmbiente?: string | null): ResolvedNfseRuntimeAmbiente {
+  return resolveNfseRuntimeAmbiente(configAmbiente);
 }
 
 export function onlyDigits(value: string | number | null | undefined): string {
@@ -481,6 +553,7 @@ export interface MtlsRequestOptions {
   timeoutMs?: number;
   expectBinary?: boolean;
   probe?: boolean;
+  expectedAmbiente?: NfseAmbiente;
 }
 
 export interface MtlsResponseResult {
@@ -490,6 +563,8 @@ export interface MtlsResponseResult {
   bodyBytes: Uint8Array;
   transport: "openssl_mtls_relay";
   elapsedMs: number;
+  ambiente?: string | null;
+  upstreamHost?: string | null;
   tlsProtocol?: string | null;
   tlsCipher?: string | null;
   serverHeader?: string | null;
@@ -518,23 +593,46 @@ export function getMtlsRelayConfig(): MtlsRelayConfig {
   };
 }
 
-function resolveRelayTargetFromUrl(urlStr: string): {
+function resolveRelayTargetFromUrl(
+  urlStr: string,
+  expectedAmbiente?: NfseAmbiente,
+): {
   target: "sefin" | "adn";
   path: string;
 } {
   const parsed = new URL(urlStr);
   const host = parsed.hostname.toLowerCase();
   const path = `${parsed.pathname}${parsed.search}`;
-  if (host === "sefin.producaorestrita.nfse.gov.br") {
+
+  const expectedSefinHost =
+    expectedAmbiente === "producao"
+      ? "sefin.nfse.gov.br"
+      : "sefin.producaorestrita.nfse.gov.br";
+  const expectedAdnHost =
+    expectedAmbiente === "producao"
+      ? "adn.nfse.gov.br"
+      : "adn.producaorestrita.nfse.gov.br";
+
+  if (expectedAmbiente) {
+    if (host === expectedSefinHost) return { target: "sefin", path };
+    if (host === expectedAdnHost) return { target: "adn", path };
+    throw new NfseHttpError(
+      403,
+      "cross_environment_host_blocked",
+      `Destino '${host}' bloqueado para o ambiente ativo '${expectedAmbiente}'.`,
+    );
+  }
+
+  if (host === "sefin.producaorestrita.nfse.gov.br" || host === "sefin.nfse.gov.br") {
     return { target: "sefin", path };
   }
-  if (host === "adn.producaorestrita.nfse.gov.br") {
+  if (host === "adn.producaorestrita.nfse.gov.br" || host === "adn.nfse.gov.br") {
     return { target: "adn", path };
   }
   throw new NfseHttpError(
     403,
-    "production_locked_in_v1372",
-    `Destino '${host}' fora da allowlist de Produção Restrita.`,
+    "cross_environment_host_blocked",
+    `Destino '${host}' fora da allowlist oficial da NFS-e Nacional.`,
   );
 }
 
@@ -565,7 +663,7 @@ export async function mtlsRequest(
 
   const resolved = opts.probe
     ? { target: "sefin" as const, path: "/__probe" }
-    : resolveRelayTargetFromUrl(opts.url);
+    : resolveRelayTargetFromUrl(opts.url, opts.expectedAmbiente);
 
   const timeoutMs = opts.timeoutMs ?? DEFAULT_RELAY_TIMEOUT_MS;
   const controller = new AbortController();
@@ -632,6 +730,8 @@ export async function mtlsRequest(
       bodyBytes,
       transport: "openssl_mtls_relay",
       elapsedMs: Number(parsed.latency_ms ?? Date.now() - t0),
+      ambiente: parsed.ambiente ? String(parsed.ambiente) : null,
+      upstreamHost: parsed.upstream_host ? String(parsed.upstream_host) : null,
       tlsProtocol: parsed.tls_protocol ? String(parsed.tls_protocol) : null,
       tlsCipher: parsed.tls_cipher ? String(parsed.tls_cipher) : null,
       serverHeader: parsed.server_header ? String(parsed.server_header) : null,
@@ -783,7 +883,7 @@ export function buildDpsXmlForSigning(input: {
   infDpsInner: string;
   canonicalInfDps: string;
 } {
-  assertHomologacaoAmbiente(input.ambiente);
+  const runtime = resolveNfseRuntimeAmbiente(input.ambiente);
 
   const cnpjEmit = onlyDigits(input.emitenteCnpj);
   const cLocEmi = onlyDigits(input.codigoMunicipioIbge).padStart(7, "0").slice(-7);
@@ -823,7 +923,7 @@ export function buildDpsXmlForSigning(input: {
   const xDescServ = escapeXml(sanitizeXmlText(input.descricaoServico, 2000));
 
   const infDpsInner =
-    `<tpAmb>${NFSE_TP_AMB_HOMOLOGACAO}</tpAmb>` +
+    `<tpAmb>${runtime.tpAmb}</tpAmb>` +
     `<dhEmi>${dhEmi}</dhEmi>` +
     `<verAplic>${NFSE_VER_APLIC}</verAplic>` +
     `<serie>${serieClean}</serie>` +
@@ -874,7 +974,7 @@ export function buildCancelEventXmlForSigning(input: {
   infPedRegInner: string;
   canonicalInfPedReg: string;
 } {
-  assertHomologacaoAmbiente(input.ambiente);
+  const runtime = resolveNfseRuntimeAmbiente(input.ambiente);
   const chNFSe = normalizeChaveAcesso(input.chaveAcesso);
   if (!NFSE_CHAVE_ACESSO_RE.test(chNFSe)) {
     throw new NfseHttpError(
@@ -891,7 +991,7 @@ export function buildCancelEventXmlForSigning(input: {
   const xMotivo = escapeXml(sanitizeXmlText(input.motivo, 255));
 
   const infPedRegInner =
-    `<tpAmb>${NFSE_TP_AMB_HOMOLOGACAO}</tpAmb>` +
+    `<tpAmb>${runtime.tpAmb}</tpAmb>` +
     `<verAplic>${NFSE_VER_APLIC}</verAplic>` +
     `<dhEvento>${dhEmi}</dhEvento>` +
     `<CNPJAutor>${cnpjAutor}</CNPJAutor>` +
@@ -1086,6 +1186,7 @@ function looksLikePdf(bytes: Uint8Array): boolean {
 export async function fetchDanfsePdfMtlsDetailed(
   chaveAcesso: string,
   cert: LoadedCertificateA1,
+  ambiente: NfseAmbiente = "homologacao",
 ): Promise<DanfseFetchResult> {
   const cleanKey = normalizeChaveAcesso(chaveAcesso);
   if (!NFSE_CHAVE_ACESSO_RE.test(cleanKey)) {
@@ -1098,9 +1199,11 @@ export async function fetchDanfsePdfMtlsDetailed(
     };
   }
 
+  const adnBase = ambiente === "producao" ? ADN_PRODUCAO_BASE : ADN_PRODUCAO_RESTRITA_BASE;
+  const sefinBase = ambiente === "producao" ? SEFIN_PRODUCAO_BASE : SEFIN_PRODUCAO_RESTRITA_BASE;
   const candidates = [
-    `${ADN_PRODUCAO_RESTRITA_BASE}/danfse/${cleanKey}`,
-    `${SEFIN_PRODUCAO_RESTRITA_BASE}/danfse/${cleanKey}`,
+    `${adnBase}/danfse/${cleanKey}`,
+    `${sefinBase}/danfse/${cleanKey}`,
   ];
   const attempts: DanfseFetchAttempt[] = [];
 
@@ -1113,6 +1216,7 @@ export async function fetchDanfsePdfMtlsDetailed(
           headers: { Accept: "application/pdf, */*" },
           timeoutMs: DEFAULT_RELAY_TIMEOUT_MS,
           expectBinary: true,
+          expectedAmbiente: ambiente,
         },
         cert,
       );
@@ -1160,8 +1264,9 @@ export async function fetchDanfsePdfMtlsDetailed(
 export async function fetchDanfsePdfMtls(
   chaveAcesso: string,
   cert: LoadedCertificateA1,
+  ambiente: NfseAmbiente = "homologacao",
 ): Promise<Uint8Array | null> {
-  const result = await fetchDanfsePdfMtlsDetailed(chaveAcesso, cert);
+  const result = await fetchDanfsePdfMtlsDetailed(chaveAcesso, cert, ambiente);
   return result.bytes;
 }
 

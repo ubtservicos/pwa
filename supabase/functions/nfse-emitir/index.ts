@@ -2,8 +2,6 @@ import { serve } from "https://deno.land/std@0.208.0/http/server.ts";
 import {
   NFSE_XML_CONTENT_TYPE,
   NfseHttpError,
-  SEFIN_PRODUCAO_RESTRITA_BASE,
-  assertHomologacaoAmbiente,
   buildDpsId,
   buildDpsXmlForSigning,
   calculateNfseBase,
@@ -21,6 +19,7 @@ import {
   onlyDigits,
   recordSchemaDriftIfDetected,
   requireSuperAdminOrServiceRole,
+  resolveNfseRuntimeAmbiente,
   signDpsXml,
   uploadNfseDocToStorage,
 } from "../_shared/nfseNacional.ts";
@@ -66,7 +65,7 @@ serve(async (req: Request): Promise<Response> => {
       );
     }
 
-    assertHomologacaoAmbiente(cfg.ambiente);
+    const runtime = resolveNfseRuntimeAmbiente(cfg.ambiente);
 
     const idempotencyKey = String(body.idempotency_key || "").trim();
     const origemTipo = String(body.origem_tipo || "manual_teste").trim();
@@ -198,7 +197,7 @@ serve(async (req: Request): Promise<Response> => {
 
     const initialPayload = {
       idempotency_key: idempotencyKey,
-      ambiente: "homologacao",
+      ambiente: runtime.ambiente,
       origem_tipo: origemTipo,
       origem_id: origemId,
       categoria: baseCalc.categoriaNormalizada,
@@ -269,7 +268,7 @@ serve(async (req: Request): Promise<Response> => {
       const signedDpsXml = signDpsXml(dpsBuild, cert);
       const dpsXmlGZipB64 = gzipStringToBase64(signedDpsXml);
 
-      const safePrefix = `homologacao/${dpsBuild.dpsId}`;
+      const safePrefix = `${runtime.storagePrefix}/${dpsBuild.dpsId}`;
       const xmlDpsPath = await uploadNfseDocToStorage(
         supabaseAdmin,
         `${safePrefix}/dps.xml`,
@@ -284,10 +283,10 @@ serve(async (req: Request): Promise<Response> => {
           .eq("id", savedRow.id);
       }
 
-      // Transmissão mTLS resiliente com timeout explícito (15s)
+      // Transmissão mTLS resiliente com timeout explícito (20s) e trava de host por ambiente
       const sefinRes = await mtlsRequest(
         {
-          url: `${SEFIN_PRODUCAO_RESTRITA_BASE}/nfse`,
+          url: `${runtime.sefinBaseUrl}/nfse`,
           method: "POST",
           headers: {
             "Content-Type": "application/json",
@@ -295,6 +294,7 @@ serve(async (req: Request): Promise<Response> => {
           },
           body: JSON.stringify({ dpsXmlGZipB64 }),
           timeoutMs: 20_000,
+          expectedAmbiente: runtime.ambiente,
         },
         cert,
       );
@@ -367,12 +367,12 @@ serve(async (req: Request): Promise<Response> => {
 
       let danfsePdfPath: string | null = null;
       if (chaveAcesso) {
-        let pdfBytes = await fetchDanfsePdfMtls(chaveAcesso, cert);
+        let pdfBytes = await fetchDanfsePdfMtls(chaveAcesso, cert, runtime.ambiente);
         if (!pdfBytes) {
-          // Fallback local oficial: gera DANFSe PDF a partir do nfse.xml autorizado (ADN PR retorna 404/501)
+          // Fallback local oficial: gera DANFSe PDF a partir do nfse.xml autorizado
           try {
             const danfseData = parseNfseXmlForDanfse(nfseXmlText, {
-              ambiente: cfg.ambiente,
+              ambiente: runtime.ambiente,
               status: "authorized",
               numeroNfse,
               chaveAcesso,

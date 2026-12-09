@@ -3,8 +3,6 @@ import {
   NFSE_CHAVE_ACESSO_RE,
   NFSE_XML_CONTENT_TYPE,
   NfseHttpError,
-  SEFIN_PRODUCAO_RESTRITA_BASE,
-  assertHomologacaoAmbiente,
   buildCancelEventXmlForSigning,
   corsHeaders,
   downloadTextFromNfseDocs,
@@ -17,6 +15,7 @@ import {
   normalizeChaveAcesso,
   recordSchemaDriftIfDetected,
   requireSuperAdminOrServiceRole,
+  resolveNfseRuntimeAmbiente,
   signCancelEventXml,
   uploadNfseDocToStorage,
 } from "../_shared/nfseNacional.ts";
@@ -53,7 +52,7 @@ serve(async (req: Request): Promise<Response> => {
       throw new NfseHttpError(500, "missing_fiscal_config", "Configuração fiscal ausente.");
     }
 
-    assertHomologacaoAmbiente(cfg.ambiente);
+    const runtime = resolveNfseRuntimeAmbiente(cfg.ambiente);
 
     const body = await req.json().catch(() => null);
     if (!body || typeof body !== "object") {
@@ -133,14 +132,14 @@ serve(async (req: Request): Promise<Response> => {
 
     await uploadNfseDocToStorage(
       supabaseAdmin,
-      `homologacao/${emissao.dps_id}/cancelamento_e101101.xml`,
+      `${runtime.storagePrefix}/${emissao.dps_id}/cancelamento_e101101.xml`,
       signedEventXml,
       NFSE_XML_CONTENT_TYPE,
     );
 
     const sefinRes = await mtlsRequest(
       {
-        url: `${SEFIN_PRODUCAO_RESTRITA_BASE}/nfse/${chaveAcesso}/eventos`,
+        url: `${runtime.sefinBaseUrl}/nfse/${chaveAcesso}/eventos`,
         method: "POST",
         headers: {
           "Content-Type": "application/json",
@@ -148,6 +147,7 @@ serve(async (req: Request): Promise<Response> => {
         },
         body: JSON.stringify({ pedidoRegistroEventoXmlGZipB64 }),
         timeoutMs: 20_000,
+        expectedAmbiente: runtime.ambiente,
       },
       cert,
     );
@@ -205,7 +205,7 @@ serve(async (req: Request): Promise<Response> => {
       const cancelledPdfBytes = generateLocalDanfsePdf(danfseData);
       danfsePdfPath = await uploadNfseDocToStorage(
         supabaseAdmin,
-        `homologacao/${emissao.dps_id}/danfse.pdf`,
+        `${runtime.storagePrefix}/${emissao.dps_id}/danfse.pdf`,
         cancelledPdfBytes,
         "application/pdf",
       );

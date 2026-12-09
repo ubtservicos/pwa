@@ -1,12 +1,13 @@
 /**
- * Gerador Local de DANFSe (PDF 1.4 puro, zero dependências externas, < 2ms) — v1.37.7
+ * Gerador Local de DANFSe (PDF 1.4 puro, zero dependências externas, < 2ms) — v1.38.0
  *
  * Compatível simultaneamente com Deno Edge Runtime (Supabase) e Node.js (Vitest).
  * Conforme manuais oficiais da NFS-e Padrão Nacional (Nov/2026), gera o Documento Auxiliar
  * da NFS-e diretamente a partir do `nfse.xml` autorizado pela SEFIN Nacional (com fallback
  * nos campos persistidos em `public.nfse_emissoes`), incluindo:
- * - Faixa de aviso de Homologação (Produção Restrita) quando `ambiente === 'homologacao'`;
+ * - Faixa de aviso de Homologação (Produção Restrita) SOMENTE quando `ambiente === 'homologacao'`;
  * - Carimbo destacado `NOTA CANCELADA` + motivo e data quando `status === 'cancelled'`;
+ * - Layout do cabeçalho ajustado para a Chave de Acesso de 50 caracteres sem encostar na caixa `NÚMERO DA NFS-e`;
  * - WinAnsiEncoding com escape octal para acentuação portuguesa nítida (zero mojibake).
  */
 
@@ -345,8 +346,8 @@ export function generateLocalDanfsePdf(data: DanfseDataInput): Uint8Array {
   };
 
   let cursorY = 30;
-  const isHomologacao = String(data.ambiente || "").toLowerCase() !== "producao";
-  const isCancelled = String(data.status || "").toLowerCase() === "cancelled";
+  const isHomologacao = String(data.ambiente || "").trim().toLowerCase() !== "producao";
+  const isCancelled = String(data.status || "").trim().toLowerCase() === "cancelled";
 
   // 1) Faixa de Homologação (Produção Restrita)
   if (isHomologacao) {
@@ -379,8 +380,8 @@ export function generateLocalDanfsePdf(data: DanfseDataInput): Uint8Array {
     cursorY += boxH + 8;
   }
 
-  // 3) Cabeçalho Oficial DANFSe
-  const headerH = 74;
+  // 3) Cabeçalho Oficial DANFSe (v1.38.0: chave de 50 chars em linha própria abaixo da caixa verde)
+  const headerH = 88;
   drawRect(MARGIN, cursorY, CONTENT_W, headerH, [1, 1, 1], [0.15, 0.2, 0.3], 1.0);
   drawText("DANFSe — DOCUMENTO AUXILIAR DA NFS-e", MARGIN + 10, cursorY + 17, 12, true, [0.07, 0.11, 0.2]);
   drawText(
@@ -392,7 +393,7 @@ export function generateLocalDanfsePdf(data: DanfseDataInput): Uint8Array {
     [0.35, 0.38, 0.44],
   );
 
-  // Caixa lateral Número da NFS-e
+  // Caixa lateral Número da NFS-e (ocupa y = cursorY + 6 .. cursorY + 44)
   drawRect(MARGIN + CONTENT_W - 148, cursorY + 6, 140, 38, [0.96, 0.98, 0.97], [0.1, 0.55, 0.35], 0.9);
   drawText("NÚMERO DA NFS-e", MARGIN + CONTENT_W - 140, cursorY + 18, 7.5, true, [0.1, 0.45, 0.28]);
   drawText(
@@ -405,10 +406,18 @@ export function generateLocalDanfsePdf(data: DanfseDataInput): Uint8Array {
   );
 
   drawText(
-    `Chave de Acesso (50 caracteres): ${data.chaveAcesso || "Aguardando chave"}`,
+    "Chave de Acesso (50 caracteres):",
     MARGIN + 10,
-    cursorY + 49,
-    8.2,
+    cursorY + 55,
+    7.4,
+    true,
+    [0.35, 0.38, 0.44],
+  );
+  drawText(
+    `${data.chaveAcesso || "Aguardando chave"}`,
+    MARGIN + 10,
+    cursorY + 66,
+    8.5,
     true,
     [0.08, 0.12, 0.18],
   );
@@ -417,8 +426,8 @@ export function generateLocalDanfsePdf(data: DanfseDataInput): Uint8Array {
       data.competencia,
     )}   |   DPS: Série ${data.serieDps || "900"} · Nº ${data.numeroDps ?? "-"}`,
     MARGIN + 10,
-    cursorY + 64,
-    7.8,
+    cursorY + 79,
+    7.6,
     false,
     [0.25, 0.28, 0.34],
   );
@@ -605,7 +614,7 @@ export function generateLocalDanfsePdf(data: DanfseDataInput): Uint8Array {
     `6 0 obj\n<< /Length ${streamContent.length} >>\nstream\n${streamContent}endstream\nendobj\n`,
   ];
 
-  let pdfStr = "%PDF-1.4\n%UBT-DANFSE-1.37.7\n";
+  let pdfStr = "%PDF-1.4\n%UBT-DANFSE-1.38.0\n";
   const offsets: number[] = [0];
   for (const obj of objects) {
     offsets.push(pdfStr.length);

@@ -1,8 +1,6 @@
 import { serve } from "https://deno.land/std@0.208.0/http/server.ts";
 import {
   NfseHttpError,
-  SEFIN_PRODUCAO_RESTRITA_BASE,
-  assertHomologacaoAmbiente,
   corsHeaders,
   getAdminSupabaseClient,
   getMtlsRelayConfig,
@@ -10,6 +8,7 @@ import {
   loadCertificateA1FromEnv,
   mtlsRequest,
   requireSuperAdminOrServiceRole,
+  resolveNfseRuntimeAmbiente,
 } from "../_shared/nfseNacional.ts";
 
 serve(async (req: Request): Promise<Response> => {
@@ -37,7 +36,7 @@ serve(async (req: Request): Promise<Response> => {
       .eq("id", 1)
       .maybeSingle();
 
-    assertHomologacaoAmbiente(cfg?.ambiente);
+    const runtime = resolveNfseRuntimeAmbiente(cfg?.ambiente);
 
     const relayCfg = getMtlsRelayConfig();
     const cert = loadCertificateA1FromEnv();
@@ -48,7 +47,7 @@ serve(async (req: Request): Promise<Response> => {
         configured: false,
         relay_configured: relayCfg.configured,
         relay_missing_secrets: relayCfg.missingSecrets,
-        ambiente: "homologacao",
+        ambiente: runtime.ambiente,
         missing_secrets: cert.missingSecrets,
         message:
           "Secrets NFSE_CERT_PFX_B64 e NFSE_CERT_PASSWORD ainda não configurados no servidor.",
@@ -69,7 +68,7 @@ serve(async (req: Request): Promise<Response> => {
 
     let mtlsProbe: Record<string, unknown> | undefined;
     if (probeMtls) {
-      const probeUrl = `${SEFIN_PRODUCAO_RESTRITA_BASE}/nfse/00000000000000000000000000000000000000000000000000`;
+      const probeUrl = `${runtime.sefinBaseUrl}/nfse/00000000000000000000000000000000000000000000000000`;
       try {
         const res = await mtlsRequest(
           {
@@ -78,11 +77,23 @@ serve(async (req: Request): Promise<Response> => {
             headers: { Accept: "application/json" },
             timeoutMs: 20_000,
             probe: true,
+            expectedAmbiente: runtime.ambiente,
           },
           cert,
         );
+        // Fail-closed: relay não pode responder de ambiente diferente do runtime
+        if (res.ambiente && res.ambiente !== runtime.ambiente) {
+          throw new NfseHttpError(
+            409,
+            "nfse_environment_mismatch",
+            `Relay mTLS operando em '${res.ambiente}', divergindo do ambiente do servidor '${runtime.ambiente}'.`,
+            { relay_ambiente: res.ambiente, server_ambiente: runtime.ambiente },
+          );
+        }
         mtlsProbe = {
           ok: true,
+          ambiente: res.ambiente || runtime.ambiente,
+          upstream_host: res.upstreamHost || new URL(runtime.sefinBaseUrl).hostname,
           transport: res.transport,
           sefin_status: res.status,
           elapsed_ms: res.elapsedMs,
@@ -95,6 +106,7 @@ serve(async (req: Request): Promise<Response> => {
       } catch (probeErr) {
         mtlsProbe = {
           ok: false,
+          ambiente: runtime.ambiente,
           endpoint: probeUrl,
           error: probeErr instanceof NfseHttpError ? probeErr.code : "mtls_probe_failed",
           message: probeErr instanceof Error ? probeErr.message : "Falha na sondagem mTLS.",
@@ -108,7 +120,8 @@ serve(async (req: Request): Promise<Response> => {
       configured: true,
       relay_configured: relayCfg.configured,
       relay_missing_secrets: relayCfg.missingSecrets,
-      ambiente: "homologacao",
+      ambiente: runtime.ambiente,
+      sefin_base_url: runtime.sefinBaseUrl,
       subject: cert.subject,
       cnpj: cert.cnpj,
       not_before: cert.notBefore,

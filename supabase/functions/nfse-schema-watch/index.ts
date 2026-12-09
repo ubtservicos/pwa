@@ -2,11 +2,11 @@ import { serve } from "https://deno.land/std@0.208.0/http/server.ts";
 import {
   NFSE_SCHEMA_VERSION,
   NfseHttpError,
-  assertHomologacaoAmbiente,
   corsHeaders,
   getAdminSupabaseClient,
   jsonResponse,
   requireSuperAdminOrServiceRole,
+  resolveNfseRuntimeAmbiente,
 } from "../_shared/nfseNacional.ts";
 
 const GOVBR_PROD_RESTRITA_URL =
@@ -127,7 +127,8 @@ serve(async (req: Request): Promise<Response> => {
       .eq("id", 1)
       .maybeSingle();
 
-    assertHomologacaoAmbiente(cfg?.ambiente);
+    const runtime = resolveNfseRuntimeAmbiente(cfg?.ambiente);
+    const isProd = runtime.ambiente === "producao";
 
     const checkedAt = new Date().toISOString();
 
@@ -149,17 +150,26 @@ serve(async (req: Request): Promise<Response> => {
           : parsed.govProdVersion
         : null;
 
-      let status: "ok" | "drift_detected" | "check_error" = "ok";
-      let message = `Motor UBT (v${NFSE_SCHEMA_VERSION}) sincronizado com o pacote XSD vigente da Produção Restrita (${govHmlLabel || `v${NFSE_SCHEMA_VERSION}`}).`;
+      // Em Produção compara contra schema_version_gov_prod; em Homologação compara contra schema_version_gov_hml
+      const targetGovVersion = isProd ? parsed.govProdVersion : parsed.govHmlVersion;
+      const targetGovDate = isProd ? parsed.govProdDate : parsed.govHmlDate;
+      const targetGovLabel = isProd ? govProdLabel : govHmlLabel;
+      const targetEnvLabel = isProd ? "Produção Oficial" : "Produção Restrita";
+      const targetSourceUrl = isProd
+        ? parsed.govProdUrl || GOVBR_DOC_ATUAL_URL
+        : parsed.govHmlUrl || GOVBR_PROD_RESTRITA_URL;
 
-      if (!parsed.govHmlVersion) {
+      let status: "ok" | "drift_detected" | "check_error" = "ok";
+      let message = `Motor UBT (v${NFSE_SCHEMA_VERSION}) sincronizado com o pacote XSD vigente de ${targetEnvLabel} (${targetGovLabel || `v${NFSE_SCHEMA_VERSION}`}).`;
+
+      if (!targetGovVersion) {
         status = "check_error";
         message =
-          "Portal gov.br/nfse respondeu, mas não foi possível extrair a versão do pacote esquemas-xsd-*.zip.";
-      } else if (compareSemverPair(parsed.govHmlVersion, NFSE_SCHEMA_VERSION) !== 0) {
+          `Portal gov.br/nfse respondeu, mas não foi possível extrair a versão do pacote esquemas-xsd-*.zip de ${targetEnvLabel}.`;
+      } else if (compareSemverPair(targetGovVersion, NFSE_SCHEMA_VERSION) !== 0) {
         status = "drift_detected";
-        message = `Divergência detectada: portal gov.br/nfse publicou XSD v${parsed.govHmlVersion}${
-          parsed.govHmlDate ? ` (${parsed.govHmlDate})` : ""
+        message = `Divergência detectada (${targetEnvLabel}): portal gov.br/nfse publicou XSD v${targetGovVersion}${
+          targetGovDate ? ` (${targetGovDate})` : ""
         }, enquanto o motor ativo está em v${NFSE_SCHEMA_VERSION}.`;
       }
 
@@ -171,19 +181,20 @@ serve(async (req: Request): Promise<Response> => {
           schema_version_gov_prod: govProdLabel,
           schema_watch_status: status,
           schema_watch_message: message,
-          schema_watch_source_url: parsed.govHmlUrl || GOVBR_PROD_RESTRITA_URL,
+          schema_watch_source_url: targetSourceUrl,
           schema_checked_at: checkedAt,
         })
         .eq("id", 1);
 
       return jsonResponse(req, 200, {
         success: true,
+        ambiente: runtime.ambiente,
         schema_version_backend: NFSE_SCHEMA_VERSION,
         schema_version_gov_hml: govHmlLabel,
         schema_version_gov_prod: govProdLabel,
         schema_watch_status: status,
         schema_watch_message: message,
-        schema_watch_source_url: parsed.govHmlUrl || GOVBR_PROD_RESTRITA_URL,
+        schema_watch_source_url: targetSourceUrl,
         schema_checked_at: checkedAt,
       });
     } catch (fetchErr) {
