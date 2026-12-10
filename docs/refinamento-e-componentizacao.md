@@ -1876,3 +1876,25 @@ Na **Fase 3**, o motor financeiro e o webhook de liquidação consultarão `publ
   - **Step 5 (Bebidas):** contadores `- / 0 / +` opcionais + `Ir para carrinho`;
   - **Carrinho Final:** resumo completo (pizzas + bordas + bebidas), `Entrega` (+ modal estrito GPS/ViaCEP) vs `Retirada no Balcão (Grátis)`, `PIX (0%)` vs `Cartão (+4,99%)`, persistência de rascunho em `localStorage` (`ubt_pizza_wizard_v3:${prestadorId}`), botão **`Editar pedido`** (preservando 100% do estado) e **`Concluir Pedido`**.
 - **Testes, SW `v54` & Release HML:** nova suíte `src/test/pizza502DiscoveryAnd5StepWizard.test.tsx`; SW atualizado para `v54` (`ubt-v54-prod-20261210` / `/sw.js?v=20261210_v54`); publicado exclusivamente em `main` com tag `v1.39.3-fix-pix-502-discovery-price-range-and-5step-pizza-wizard`.
+
+
+
+
+---
+
+### v1.39.4 — Polimento Final UX do Fluxo de Pizzas (Vitrine, Filtro 4 Opções, 7 Chips + 2 Promoções Liga/Desliga, Sem Botão `½` no Step 1, Títulos Full-Width e Dock de Ação Ouro/Âmbar) + Promoção Dual-Env HML & Produção (`v1.39.4-pizza-ux-polish-and-dual-env-sync`)
+- **Vitrine de Pizzas ([PizzasDiscoveryPage.tsx](file:///c:/Users/MacInBox/Documents/profissional/ubt/pwa/src/pages/PizzasDiscoveryPage.tsx)):**
+  - Removida a pílula redundante `Meio a Meio` dos cards de lista e mapa;
+  - Equiparado o peso visual de `Retirada no balcão` ao lado de `Entrega · Frete R$ XX,XX` (mesmo contraste esmeralda, borda e tipografia `font-bold`).
+- **Barra Fixa Organizada em 3 Linhas no Step 1 ([PizzaCatalogPage.tsx](file:///c:/Users/MacInBox/Documents/profissional/ubt/pwa/src/pages/PizzaCatalogPage.tsx), [pizzasCatalog.ts](file:///c:/Users/MacInBox/Documents/profissional/ubt/pwa/src/lib/pizzasCatalog.ts)):**
+  - **Linha 1:** Busca instantânea (`flex-1`) + botão dedicado **`Filtro`** abrindo popover com as 4 ordenações explícitas (`Listar: A–Z`, `Listar: Z–A`, `+ Baratas`, `+ Caras`), removendo os antigos chips inline de ordenação;
+  - **Linha 2:** Exatamente 7 chips de sabores (`.no-scrollbar`, sem `"Todos"`) com comportamento **Liga/Desliga**: `Frango`, `Calabresa`, `Queijos`, `Bacon`, `Frutos do Mar`, `Vegetariana`, `Doces`;
+  - **Linha 3:** Exatamente 2 promoções **Liga/Desliga** em `grid grid-cols-2 gap-2` abaixo dos chips de sabores (`🔥 Promoção 1` e `🔥 Promoção 2`, estado ativo em `bg-amber-400 text-zinc-950 font-extrabold`), cabendo 100% na tela sem scroll horizontal (seed HML da `Teste Pizzaria` ajustado movendo os 4 sabores da antiga `Promoção 3` para `Especiais`, mantendo todos os 26 sabores ativos).
+- **Cards do Step 1 Limpos, Títulos Full-Width e Dock de Ação Ouro/Âmbar Sem Sobreposição:**
+  - Removido completamente o botão circular `½` dos cards do Step 1 (mantendo apenas `+ Quero` / `- N +` e acordeão de ingredientes);
+  - Títulos `w-full` em todos os 5 steps e no Carrinho, sem badges competindo na mesma linha (`Frete R$ XX,XX` movido para a sublinha da pizzaria no topo);
+  - Arquitetura de container full-viewport sem sobreposição (`h-[calc(100dvh-64px)] flex flex-col overflow-hidden`): Bloco 1 fixo (`shrink-0`), Bloco 2 rolável exclusivo (`flex-1 min-h-0 overflow-y-auto`) e Bloco 3 **`Dock de Ação`** dedicado (`shrink-0 bg-zinc-950 border-t-2 border-amber-500/45`) com CTA principal em **Ouro/Âmbar (`bg-amber-400 text-zinc-950 font-extrabold`)** em todos os steps.
+- **Testes, SW `v55` & Promoção Dual-Ambiente (`main` + `prod`):**
+  - Nova suíte `src/test/pizzaUxPolishAndDualEnv.test.tsx` cobrindo todos os ajustes de UX e auditando que as migrations `20261209040000` e `20261210010000` são 100% DDL/RLS puras (zero seed de teste);
+  - SW atualizado para **`v55`** (`ubt-v55-prod-20261210` / `/sw.js?v=20261210_v55`);
+  - Fase A validada e publicada em `main` (`v1.39.4-pizza-ux-polish-and-dual-env-sync`); Fase B promovida via fast-forward `main → prod`, aplicando exclusivamente as 2 migrations DDL/RLS puras e reimplantando `payment-gateway` (`--no-verify-jwt`) em Produção (`bfqidoduceusbqlnrsol`) com zero dados fictícios/pedidos/NFS-e criados em Produção.

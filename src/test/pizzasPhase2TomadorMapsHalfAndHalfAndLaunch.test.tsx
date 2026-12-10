@@ -412,7 +412,8 @@ describe("v1.29.1 — Release 2 & Lançamento Oficial de Pizzas (Tomador Maps + 
       "Camarão com Catupiry",
     ]);
 
-    // 2) Ordenar por Maior Preço
+    // 2) Ordenar por Maior Preço via botão dedicado Filtro (v1.39.4)
+    fireEvent.click(screen.getByTestId("pizza-filter-menu-btn"));
     fireEvent.click(screen.getByTestId("pizza-sort-preco_desc"));
     expect(Array.from(screen.getByTestId("pizza-catalog-list").querySelectorAll("h3")).map((h) => h.textContent)).toEqual([
       "Camarão com Catupiry",
@@ -420,12 +421,13 @@ describe("v1.29.1 — Release 2 & Lançamento Oficial de Pizzas (Tomador Maps + 
       "Alho e Óleo",
     ]);
 
-    // 3) Filtro por Ingrediente Principal: Frutos do Mar
+    // 3) Filtro por Ingrediente Principal: Frutos do Mar (toggle Liga/Desliga sem "Todos")
     fireEvent.click(screen.getByTestId("pizza-ing-filter-frutos_do_mar"));
     expect(Array.from(screen.getByTestId("pizza-catalog-list").querySelectorAll("h3")).map((h) => h.textContent)).toEqual([
       "Camarão com Catupiry",
     ]);
-    fireEvent.click(screen.getByTestId("pizza-ing-filter-all"));
+    // Clica novamente no mesmo chip para desligar o filtro
+    fireEvent.click(screen.getByTestId("pizza-ing-filter-frutos_do_mar"));
 
     // Regra rígida: ZERO "Sugerido" / preco_sugerido no DOM e no código do Tomador
     expect(document.body.textContent).not.toMatch(/sugerido/i);
@@ -433,20 +435,18 @@ describe("v1.29.1 — Release 2 & Lançamento Oficial de Pizzas (Tomador Maps + 
     expect(catalogSrc).not.toContain("preco_sugerido");
     expect(catalogSrc).toContain("z-[1600]");
 
-    // Abre montador em Calabresa (58), ativa Meio a Meio com Camarão (86) + Borda Catupiry (12) -> 98,00
-    fireEvent.click(screen.getByTestId("pizza-select-flavor-calabresa"));
-    expect(screen.getByTestId("pizza-builder-modal")).toBeTruthy();
-    fireEvent.click(screen.getByTestId("builder-mode-half"));
-    fireEvent.click(screen.getByTestId("builder-half2-opt-camarao"));
-    fireEvent.click(screen.getByTestId("builder-borda-borda-catupiry"));
+    // Seleciona Calabresa (58) + Camarão (86) no Step 1 -> combina em ½+½ no Step 2 (prevalece 86,00) + Borda Catupiry (12) no Step 4 -> R$ 98,00
+    fireEvent.click(screen.getByTestId("wizard-flavor-add-calabresa"));
+    fireEvent.click(screen.getByTestId("wizard-flavor-add-camarao"));
+    fireEvent.click(screen.getByTestId("wizard-step1-next-btn"));
 
-    expect(screen.getByTestId("builder-half-rule-banner").textContent).toContain("R$ 86,00");
-    expect(screen.getByTestId("builder-half-rule-banner").textContent).toContain("Camarão com Catupiry");
-    expect(screen.getByTestId("builder-add-to-cart-btn").textContent).toContain("R$ 98,00");
+    fireEvent.click(await screen.findByTestId("wizard-step2-pair-all-btn"));
+    expect(screen.getByTestId("wizard-step2-next-btn").textContent).toContain("86,00");
+    fireEvent.click(screen.getByTestId("wizard-step2-next-btn"));
+    fireEvent.click(await screen.findByTestId("wizard-step3-next-btn"));
 
-    fireEvent.click(screen.getByTestId("builder-add-to-cart-btn"));
-    expect(screen.getByTestId("pizza-floating-cart-bar")).toBeTruthy();
-    expect(screen.getByTestId("pizza-goto-cart-btn").textContent).toContain("R$ 98,00");
+    fireEvent.click(await screen.findByTestId("wizard-borda-opt-0-borda-catupiry"));
+    expect(screen.getByTestId("wizard-step4-next-btn").textContent).toContain("98,00");
   });
 
   it("4. PizzaCarrinhoPage exibe ½ Sabor 1 + ½ Sabor 2, frete explícito, faz rollback se pizza_pedido_itens falhar e grava corretamente no sucesso", async () => {

@@ -461,13 +461,23 @@ export default function PizzasDiscoveryPage() {
                   </span>
                 </div>
 
-                <div className="flex flex-wrap gap-2">
+                <div className="flex flex-wrap items-center gap-2">
                   <span className="px-2.5 py-1 rounded-full bg-zinc-900 border border-zinc-800 text-[11px] text-zinc-300 inline-flex items-center gap-1">
                     <Clock size={11} /> ~{selectedMapStore.tempo_medio_preparo_min} min
                   </span>
-                  {selectedMapStore.permite_meio_a_meio && (
-                    <span className="px-2.5 py-1 rounded-full bg-[#00E676]/15 border border-[#00E676]/30 text-[11px] font-bold text-[#00E676]">
-                      Meio a Meio
+                  {selectedMapStore.aceita_entrega && (
+                    <span className="px-2.5 py-1 rounded-full bg-[#00E676]/15 border border-[#00E676]/35 text-[11px] font-bold text-[#00E676] inline-flex items-center gap-1">
+                      <Truck size={12} />
+                      Entrega ·{" "}
+                      {selectedMapStore.taxa_entrega > 0
+                        ? `Frete ${formatBrl(selectedMapStore.taxa_entrega)}`
+                        : "Frete grátis"}
+                    </span>
+                  )}
+                  {selectedMapStore.aceita_retirada && (
+                    <span className="px-2.5 py-1 rounded-full bg-[#00E676]/15 border border-[#00E676]/35 text-[11px] font-bold text-[#00E676] inline-flex items-center gap-1">
+                      <Store size={12} />
+                      Retirada no balcão
                     </span>
                   )}
                 </div>
@@ -542,26 +552,26 @@ export default function PizzasDiscoveryPage() {
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2">
-                  {store.permite_meio_a_meio && (
-                    <span className="px-2.5 py-1 rounded-full bg-emerald-500/15 border border-emerald-500/35 text-[11px] font-bold text-[#00E676]">
-                      Meio a Meio
-                    </span>
-                  )}
-
                   {store.aceita_entrega ? (
-                    <span className="px-2.5 py-1 rounded-full bg-[#00E676]/15 border border-[#00E676]/30 text-[11px] font-semibold text-[#00E676] inline-flex items-center gap-1">
+                    <span
+                      data-testid={`pizza-store-delivery-badge-${store.user_id}`}
+                      className="px-2.5 py-1 rounded-full bg-[#00E676]/15 border border-[#00E676]/35 text-[11px] font-bold text-[#00E676] inline-flex items-center gap-1"
+                    >
                       <Truck size={12} />
                       Entrega · {store.taxa_entrega > 0 ? `Frete ${formatBrl(store.taxa_entrega)}` : "Frete grátis"}
                     </span>
                   ) : (
-                    <span className="px-2.5 py-1 rounded-full bg-amber-500/10 border border-amber-500/30 text-[11px] font-semibold text-amber-300 inline-flex items-center gap-1">
+                    <span className="px-2.5 py-1 rounded-full bg-amber-500/10 border border-amber-500/30 text-[11px] font-bold text-amber-300 inline-flex items-center gap-1">
                       <Store size={12} />
                       Somente Retirada no Local
                     </span>
                   )}
 
                   {store.aceita_entrega && store.aceita_retirada && (
-                    <span className="px-2.5 py-1 rounded-full bg-zinc-900 border border-zinc-800 text-[11px] font-semibold text-zinc-300 inline-flex items-center gap-1">
+                    <span
+                      data-testid={`pizza-store-pickup-badge-${store.user_id}`}
+                      className="px-2.5 py-1 rounded-full bg-[#00E676]/15 border border-[#00E676]/35 text-[11px] font-bold text-[#00E676] inline-flex items-center gap-1"
+                    >
                       <Store size={12} />
                       Retirada no balcão
                     </span>

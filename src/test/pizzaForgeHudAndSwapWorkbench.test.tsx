@@ -152,7 +152,7 @@ describe("v1.39.2 — Pizza Forge Game Wizard, Multi-Pizza LocalStorage, Floatin
     expect(promo1Tab.className).toContain("font-extrabold");
   });
 
-  it("2. Regressão Multi-Pizza + localStorage + Floating Cart HUD + Pizza Forge SVG Disc", async () => {
+  it("2. Regressão Multi-Pizza + localStorage + Dock de Ação Ouro/Âmbar + Economia R$ 27,10", async () => {
     render(
       <MemoryRouter initialEntries={["/app/pizzas/pizzaria-forge-1"]}>
         <Routes>
@@ -161,29 +161,22 @@ describe("v1.39.2 — Pizza Forge Game Wizard, Multi-Pizza LocalStorage, Floatin
       </MemoryRouter>,
     );
 
-    // 1ª Pizza meia-a-meia: Camarão (84) + Mussarela (44,90)
-    fireEvent.click(await screen.findByTestId("pizza-select-flavor-camarao"));
-    expect(screen.getByTestId("pizza-forge-svg-disc")).toBeTruthy();
-    expect(screen.getByTestId("pizza-forge-stepper")).toBeTruthy();
-    fireEvent.click(screen.getByTestId("builder-mode-half"));
-    fireEvent.click(screen.getByTestId("builder-half2-opt-mussarela"));
-    fireEvent.click(screen.getByTestId("builder-add-to-cart-btn"));
+    // Escolhe 4 sabores no Step 1 -> 2 pizzas meia-a-meia no Step 2 (Camarão+Mussarela e Filé+Calabresa)
+    fireEvent.click(await screen.findByTestId("wizard-flavor-add-camarao"));
+    fireEvent.click(screen.getByTestId("wizard-flavor-add-mussarela"));
+    fireEvent.click(screen.getByTestId("wizard-flavor-add-file"));
+    fireEvent.click(screen.getByTestId("wizard-flavor-add-calabresa"));
+    fireEvent.click(screen.getByTestId("wizard-step1-next-btn"));
 
-    expect(screen.getByTestId("pizza-hud-count").textContent).toContain("1 pizza");
+    fireEvent.click(await screen.findByTestId("wizard-step2-pair-all-btn"));
 
-    // 2ª Pizza meia-a-meia: Filé Mignon (72) + Calabresa (44,90) — NÃO pode apagar a 1ª!
-    fireEvent.click(screen.getByTestId("pizza-select-flavor-file"));
-    fireEvent.click(screen.getByTestId("builder-mode-half"));
-    fireEvent.click(screen.getByTestId("builder-half2-opt-calabresa"));
-    fireEvent.click(screen.getByTestId("builder-add-to-cart-btn"));
+    // Volta para Step 1 -> Dock de Ação mantém as 2 pizzas com economia R$ 27,10 sem apagar nenhuma!
+    fireEvent.click(screen.getByTestId("wizard-step2-back-btn"));
+    expect(await screen.findByTestId("wizard-dock-status")).toBeTruthy();
+    expect(screen.getByTestId("wizard-dock-status").textContent).toContain("2 PIZZAS NO PEDIDO");
+    expect(screen.getByTestId("pizza-hud-savings-badge").textContent).toContain("27,10");
 
-    // Ambas permanecem no HUD com badge de economia R$ 27,10 e mini-preview completo
-    expect(screen.getByTestId("pizza-hud-count").textContent).toContain("2 pizzas");
-    expect(screen.getByTestId("pizza-hud-preview").textContent).toContain("Camarão com Catupiry");
-    expect(screen.getByTestId("pizza-hud-preview").textContent).toContain("Filé Mignon com Cheddar");
-    expect(screen.getByTestId("pizza-hud-savings-badge").textContent).toContain("R$ 27,10");
-
-    // Persistência em localStorage por loja
+    // Persistência em localStorage por loja com cartItemIds únicos
     const rawSaved = window.localStorage.getItem(getPizzaCartStorageKey("pizzaria-forge-1"));
     expect(rawSaved).toBeTruthy();
     const parsed = JSON.parse(rawSaved!);

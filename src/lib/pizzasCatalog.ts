@@ -18,7 +18,7 @@ export type PizzaIngredientePrincipalKey =
 
 export type PizzaTamanhoKey = "broto" | "media" | "grande" | "familia";
 
-export type PizzaSortMode = "alfabetica" | "preco_asc" | "preco_desc";
+export type PizzaSortMode = "alfabetica" | "alfabetica_desc" | "preco_asc" | "preco_desc";
 
 export const PIZZA_GRUPOS_CARDAPIO = [
   "Promoção 1",

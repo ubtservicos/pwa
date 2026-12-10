@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import {
   ArrowLeft,
@@ -6,7 +6,6 @@ import {
   Check,
   ChevronDown,
   ChevronUp,
-  Clock,
   CreditCard,
   Crosshair,
   Edit3,
@@ -20,6 +19,7 @@ import {
   QrCode,
   Search,
   ShoppingBag,
+  SlidersHorizontal,
   Sparkles,
   Store,
   Truck,
@@ -85,7 +85,6 @@ import {
 } from "@/components/pizza/PizzaWizardTypes";
 
 type QuickChipKey =
-  | "all"
   | "frango"
   | "calabresa"
   | "queijos"
@@ -95,14 +94,20 @@ type QuickChipKey =
   | "doces";
 
 const QUICK_CHIPS: ReadonlyArray<{ key: QuickChipKey; label: string }> = [
-  { key: "all", label: "Todos" },
   { key: "frango", label: "Frango" },
   { key: "calabresa", label: "Calabresa" },
   { key: "queijos", label: "Queijos" },
   { key: "bacon", label: "Bacon" },
   { key: "frutos_do_mar", label: "Frutos do Mar" },
   { key: "vegetais", label: "Vegetariana" },
-  { key: "doces", label: "Doce" },
+  { key: "doces", label: "Doces" },
+];
+
+const SORT_OPTIONS: ReadonlyArray<{ key: PizzaSortMode; label: string }> = [
+  { key: "alfabetica", label: "Listar: A–Z" },
+  { key: "alfabetica_desc", label: "Listar: Z–A" },
+  { key: "preco_asc", label: "+ Baratas" },
+  { key: "preco_desc", label: "+ Caras" },
 ];
 
 const WIZARD_STEPS_META: ReadonlyArray<{ key: PizzaWizardStep; shortNum: string; label: string }> = [
@@ -121,8 +126,8 @@ function inferDefaultGrupo(secao: PizzaSecaoKey, ing: PizzaIngredientePrincipalK
   return "Tradicionais";
 }
 
-function matchesQuickChip(item: ForgeVitrineItem, chip: QuickChipKey): boolean {
-  if (chip === "all") return true;
+function matchesQuickChip(item: ForgeVitrineItem, chip: QuickChipKey | null): boolean {
+  if (!chip) return true;
   if (chip === "frango") {
     return (
       item.ingrediente_principal === "frango" ||
@@ -203,9 +208,22 @@ export default function PizzaCatalogPage() {
 
   // Filtros e ordenação do Step 1
   const [search, setSearch] = useState("");
-  const [activeGroupTab, setActiveGroupTab] = useState<string>("all");
-  const [activeChip, setActiveChip] = useState<QuickChipKey>("all");
+  const [activePromo, setActivePromo] = useState<string | null>(null);
+  const [activeChip, setActiveChip] = useState<QuickChipKey | null>(null);
   const [sortMode, setSortMode] = useState<PizzaSortMode>("alfabetica");
+  const [filterMenuOpen, setFilterMenuOpen] = useState(false);
+  const filterMenuRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!filterMenuOpen) return;
+    const handleOutside = (e: MouseEvent) => {
+      if (filterMenuRef.current && !filterMenuRef.current.contains(e.target as Node)) {
+        setFilterMenuOpen(false);
+      }
+    };
+    document.addEventListener("mousedown", handleOutside);
+    return () => document.removeEventListener("mousedown", handleOutside);
+  }, [filterMenuOpen]);
 
   // Carrinho persistido em localStorage por loja
   const [cartItems, setCartItems] = useState<PizzaCartItem[]>(() => {
@@ -522,34 +540,31 @@ export default function PizzaCatalogPage() {
     }));
   }, [customBebidas, catalogBebidas]);
 
-  const groupTabs = useMemo(() => {
+  // Exatamente até 2 promoções fixas (Promoção 1 e Promoção 2) com preço Grande
+  const promoCards = useMemo(() => {
     const counts = new Map<string, { count: number; minGrande: number }>();
     for (const item of pizzaFlavors) {
-      const g = item.grupo_cardapio || "Tradicionais";
+      const g = (item.grupo_cardapio || "").trim();
+      if (g !== "Promoção 1" && g !== "Promoção 2") continue;
       const cur = counts.get(g) || { count: 0, minGrande: Infinity };
       cur.count += 1;
       cur.minGrande = Math.min(cur.minGrande, item.preco_venda);
       counts.set(g, cur);
     }
 
-    const tabs: Array<{ key: string; label: string; isPromo: boolean; minPrice?: number; count: number }> = [
-      { key: "all", label: "Todos", isPromo: false, count: pizzaFlavors.length },
-    ];
-
-    for (const g of PIZZA_GRUPOS_CARDAPIO) {
-      const info = counts.get(g);
-      if (info && info.count > 0) {
-        tabs.push({
-          key: g,
-          label: isPromoGrupoCardapio(g) ? `🔥 ${g}` : g,
-          isPromo: isPromoGrupoCardapio(g),
-          minPrice: Number.isFinite(info.minGrande) ? info.minGrande : undefined,
+    const promos: Array<{ key: "Promoção 1" | "Promoção 2"; label: string; minPrice: number; count: number }> = [];
+    for (const key of ["Promoção 1", "Promoção 2"] as const) {
+      const info = counts.get(key);
+      if (info && info.count > 0 && Number.isFinite(info.minGrande)) {
+        promos.push({
+          key,
+          label: `🔥 ${key}`,
+          minPrice: info.minGrande,
           count: info.count,
         });
       }
     }
-
-    return tabs;
+    return promos;
   }, [pizzaFlavors]);
 
   const availableSizes = useMemo(() => {
@@ -596,7 +611,7 @@ export default function PizzaCatalogPage() {
   const displayedFlavors = useMemo(() => {
     const q = search.trim().toLowerCase();
     const filtered = pizzaFlavors.filter((item) => {
-      if (activeGroupTab !== "all" && item.grupo_cardapio !== activeGroupTab) return false;
+      if (activePromo && item.grupo_cardapio !== activePromo) return false;
       if (!matchesQuickChip(item, activeChip)) return false;
       if (q) {
         const hay = [
@@ -619,10 +634,12 @@ export default function PizzaCatalogPage() {
       } else if (sortMode === "preco_desc") {
         const diff = b.preco_venda - a.preco_venda;
         if (diff !== 0) return diff;
+      } else if (sortMode === "alfabetica_desc") {
+        return b.nome.localeCompare(a.nome, "pt-BR", { sensitivity: "base" });
       }
       return a.nome.localeCompare(b.nome, "pt-BR", { sensitivity: "base" });
     });
-  }, [pizzaFlavors, activeGroupTab, activeChip, search, sortMode]);
+  }, [pizzaFlavors, activePromo, activeChip, search, sortMode]);
 
   // Separa pizzas e bebidas no estado
   const wizardPizzas = useMemo(
@@ -1322,15 +1339,23 @@ export default function PizzaCatalogPage() {
   };
 
   const totalSelectedInStep1 = selectedFlavors.length + wizardPizzas.length;
+  const activeSortLabel =
+    SORT_OPTIONS.find((opt) => opt.key === sortMode)?.label || "Listar: A–Z";
+  const hasCustomSort = sortMode !== "alfabetica";
 
   return (
-    <div className="min-h-dvh bg-[#09090B] text-white pb-64">
-      {/* Cabeçalho Fixo do Wizard Game de 5 Steps */}
+    <div
+      data-testid="pizza-wizard-viewport"
+      className="h-[calc(100dvh-64px)] flex flex-col overflow-hidden bg-[#09090B] text-white"
+    >
+      {/* ===================================================================== */}
+      {/* BLOCO 1 (shrink-0): CABEÇALHO + STEPPER + BARRA FIXA DO STEP 1        */}
+      {/* ===================================================================== */}
       <div
         data-testid="pizza-5step-header"
-        className="sticky top-0 z-40 bg-[#09090B]/95 backdrop-blur-md border-b border-zinc-800/90"
+        className="shrink-0 z-40 bg-[#09090B]/95 backdrop-blur-md border-b border-zinc-800/90"
       >
-        <div className="max-w-xl mx-auto px-4 pt-4 pb-3 space-y-3">
+        <div className="max-w-xl mx-auto px-4 pt-3.5 pb-3 space-y-2.5">
           <div className="flex items-center gap-3">
             <button
               type="button"
@@ -1346,8 +1371,14 @@ export default function PizzaCatalogPage() {
                 <span className="truncate">{store?.nome_fantasia || "Cardápio da Pizzaria"}</span>
               </h1>
               {store && (
-                <p className="text-[11px] text-zinc-400 m-0 truncate">
+                <p
+                  data-testid="pizza-store-header-subline"
+                  className="text-[11px] text-zinc-400 m-0 truncate"
+                >
                   {formatPizzaStoreAddress(store)} · ~{store.tempo_medio_preparo_min} min
+                  {store.aceita_entrega
+                    ? ` · Frete ${store.taxa_entrega > 0 ? formatBrl(store.taxa_entrega) : "Grátis"}`
+                    : " · Somente Retirada"}
                 </p>
               )}
             </div>
@@ -1403,134 +1434,117 @@ export default function PizzaCatalogPage() {
               );
             })}
           </div>
-        </div>
-      </div>
 
-      {/* Corpo Principal do Wizard */}
-      <div className="max-w-xl mx-auto px-4 pt-4 space-y-4">
-        {toastMsg && (
-          <div
-            data-testid="pizza-catalog-toast"
-            className="rounded-xl bg-emerald-500/15 border border-emerald-400/50 px-3.5 py-2.5 text-xs font-extrabold text-emerald-300 flex items-center gap-2"
-          >
-            <Check size={15} className="stroke-[3]" />
-            <span>{toastMsg}</span>
-          </div>
-        )}
+          {/* BARRA FIXA DE 3 LINHAS DO STEP 1 (Busca+Filtro | 7 Chips Liga/Desliga | 2 Promoções grid-cols-2) */}
+          {!loading && store && wizardStep === 1 && (
+            <div data-testid="pizza-step1-fixed-filters" className="space-y-2 pt-0.5">
+              {/* Linha 1: Busca + Botão Filtro dedicado com popover de 4 ordenações */}
+              <div className="flex items-center gap-2">
+                <div className="relative flex-1 min-w-0">
+                  <Search
+                    size={15}
+                    className="absolute left-3.5 top-1/2 -translate-y-1/2 text-zinc-400 pointer-events-none"
+                  />
+                  <input
+                    type="text"
+                    data-testid="pizza-search-input"
+                    value={search}
+                    onChange={(e) => setSearch(e.target.value)}
+                    placeholder="Buscar sabor ou ingrediente..."
+                    className="w-full h-10 pl-9 pr-8 rounded-xl bg-[#121215] border border-zinc-700 focus:border-emerald-400 text-xs text-white placeholder-zinc-400 outline-none"
+                  />
+                  {search && (
+                    <button
+                      type="button"
+                      aria-label="Limpar busca"
+                      onClick={() => setSearch("")}
+                      className="absolute right-2 top-1/2 -translate-y-1/2 p-1 text-zinc-400 hover:text-white bg-transparent border-0 cursor-pointer"
+                    >
+                      <X size={14} />
+                    </button>
+                  )}
+                </div>
 
-        {errorMsg && (
-          <div className="rounded-xl bg-rose-500/10 border border-rose-500/35 p-3.5 text-xs text-rose-200">
-            {errorMsg}
-          </div>
-        )}
-
-        {loading ? (
-          <div className="py-16 flex flex-col items-center justify-center gap-2 text-zinc-400 text-xs">
-            <Loader2 size={22} className="animate-spin text-emerald-400" />
-            <span>Carregando cardápio da pizzaria...</span>
-          </div>
-        ) : !store ? null : wizardStep === 1 ? (
-          /* ================================================================= */
-          /* STEP 1 — ESCOLHA TODOS OS SABORES QUE VOCÊ DESEJA                  */
-          /* ================================================================= */
-          <div data-testid="wizard-step-1" className="space-y-3.5">
-            <div className="flex items-center justify-between gap-2">
-              <div>
-                <h2 className="text-base font-extrabold text-white m-0">
-                  Escolha todos os sabores desejados
-                </h2>
-                <p className="text-xs text-zinc-400 m-0">
-                  Toque em <strong className="text-emerald-300">+</strong> para adicionar sabores e depois defina tamanhos e ½ + ½.
-                </p>
-              </div>
-              {store.aceita_entrega && (
-                <span className="shrink-0 inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-emerald-500/10 border border-emerald-500/30 text-emerald-300 text-[11px] font-bold">
-                  <Truck size={11} />
-                  {store.taxa_entrega > 0 ? formatBrl(store.taxa_entrega) : "Grátis"}
-                </span>
-              )}
-            </div>
-
-            {/* Busca instantânea + Abas AAA + Chips rápidos */}
-            <div className="space-y-2.5">
-              <div className="relative">
-                <Search
-                  size={15}
-                  className="absolute left-3.5 top-1/2 -translate-y-1/2 text-zinc-400 pointer-events-none"
-                />
-                <input
-                  type="text"
-                  data-testid="pizza-search-input"
-                  value={search}
-                  onChange={(e) => setSearch(e.target.value)}
-                  placeholder="Buscar sabor ou ingrediente (ex.: camarão, catupiry, bacon...)"
-                  className="w-full h-11 pl-9 pr-9 rounded-xl bg-[#121215] border border-zinc-700 focus:border-emerald-400 text-xs text-white placeholder-zinc-400 outline-none"
-                />
-                {search && (
+                <div ref={filterMenuRef} className="relative shrink-0">
                   <button
                     type="button"
-                    aria-label="Limpar busca"
-                    onClick={() => setSearch("")}
-                    className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-zinc-400 hover:text-white bg-transparent border-0 cursor-pointer"
+                    data-testid="pizza-filter-menu-btn"
+                    aria-expanded={filterMenuOpen}
+                    aria-haspopup="menu"
+                    onClick={() => setFilterMenuOpen((prev) => !prev)}
+                    className={`h-10 px-3.5 rounded-xl border text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer transition ${
+                      hasCustomSort || filterMenuOpen
+                        ? "bg-amber-400 text-zinc-950 border-amber-300 shadow-[0_0_12px_rgba(251,191,36,0.3)]"
+                        : "bg-[#121215] text-zinc-100 border-zinc-700 hover:border-zinc-500"
+                    }`}
                   >
-                    <X size={14} />
+                    <SlidersHorizontal size={14} />
+                    <span>Filtro</span>
+                    {hasCustomSort && (
+                      <span
+                        data-testid="pizza-filter-active-dot"
+                        className="w-1.5 h-1.5 rounded-full bg-zinc-950"
+                      />
+                    )}
                   </button>
-                )}
-              </div>
 
-              {/* Abas de Grupos — Contraste WCAG AAA + no-scrollbar */}
-              <div
-                data-testid="pizza-group-tabs"
-                className="flex gap-2 overflow-x-auto no-scrollbar scrollbar-none pb-0.5"
-              >
-                {groupTabs.map((tab) => {
-                  const active = activeGroupTab === tab.key;
-                  return (
-                    <button
-                      key={tab.key}
-                      type="button"
-                      data-testid={`pizza-group-tab-${tab.key}`}
-                      onClick={() => setActiveGroupTab(tab.key)}
-                      className={`min-h-[42px] py-2.5 px-4 whitespace-nowrap shrink-0 rounded-xl text-xs border transition cursor-pointer flex items-center gap-1.5 ${
-                        active
-                          ? tab.isPromo
-                            ? "bg-amber-400 text-zinc-950 font-extrabold shadow-[0_0_16px_rgba(251,191,36,0.35)] border-amber-300"
-                            : "bg-emerald-400 text-zinc-950 font-extrabold shadow-[0_0_14px_rgba(52,211,153,0.3)] border-emerald-300"
-                          : tab.isPromo
-                            ? "bg-amber-500/10 text-amber-200 border-amber-500/30 hover:bg-amber-500/20 font-bold"
-                            : "bg-[#121215] text-zinc-200 border-zinc-700/80 hover:border-zinc-500 font-bold"
-                      }`}
+                  {filterMenuOpen && (
+                    <div
+                      role="menu"
+                      data-testid="pizza-filter-popover"
+                      className="absolute right-0 mt-1.5 w-48 rounded-2xl bg-[#121215] border border-zinc-700 shadow-2xl p-1.5 z-50 space-y-1"
                     >
-                      <span>{tab.label}</span>
-                      {tab.isPromo && tab.minPrice !== undefined && (
-                        <span
-                          className={`text-[10px] font-mono font-extrabold px-1.5 py-0.5 rounded-md ${
-                            active
-                              ? "bg-zinc-950/15 text-zinc-950"
-                              : "bg-amber-500/20 text-amber-200"
-                          }`}
-                        >
-                          {formatBrl(tab.minPrice)}
-                        </span>
-                      )}
-                    </button>
-                  );
-                })}
+                      <p className="text-[10px] uppercase tracking-wider font-extrabold text-zinc-400 px-2.5 pt-1 pb-0.5 m-0">
+                        Ordenar cardápio
+                      </p>
+                      {SORT_OPTIONS.map((opt) => {
+                        const selected = sortMode === opt.key;
+                        return (
+                          <button
+                            key={opt.key}
+                            type="button"
+                            role="menuitemradio"
+                            aria-checked={selected}
+                            data-testid={`pizza-sort-${opt.key}`}
+                            onClick={() => {
+                              setSortMode(opt.key);
+                              setFilterMenuOpen(false);
+                            }}
+                            className={`w-full px-2.5 py-2 rounded-xl text-left text-xs font-bold flex items-center justify-between gap-2 border-0 cursor-pointer transition ${
+                              selected
+                                ? "bg-amber-400 text-zinc-950 font-extrabold"
+                                : "bg-transparent text-zinc-200 hover:bg-zinc-800"
+                            }`}
+                          >
+                            <span>{opt.label}</span>
+                            {selected && <Check size={13} className="stroke-[3]" />}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
               </div>
 
-              {/* Chips rápidos + Ordenação */}
-              <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar scrollbar-none pb-0.5">
+              {/* Linha 2: 7 Chips de Sabores (SEM "Todos", toggle Liga/Desliga) */}
+              <div
+                data-testid="pizza-flavor-chips-row"
+                className="flex items-center gap-1.5 overflow-x-auto no-scrollbar scrollbar-none pb-0.5"
+              >
                 {QUICK_CHIPS.map((chip) => {
                   const active = activeChip === chip.key;
                   return (
                     <button
                       key={chip.key}
                       type="button"
+                      aria-pressed={active}
                       data-testid={`pizza-ing-filter-${chip.key}`}
-                      onClick={() => setActiveChip(chip.key)}
-                      className={`min-h-[38px] py-2 px-3.5 whitespace-nowrap shrink-0 rounded-full text-xs border cursor-pointer transition inline-flex items-center gap-1.5 ${
+                      onClick={() =>
+                        setActiveChip((prev) => (prev === chip.key ? null : chip.key))
+                      }
+                      className={`min-h-[36px] py-1.5 px-3 whitespace-nowrap shrink-0 rounded-full text-xs border cursor-pointer transition inline-flex items-center gap-1.5 ${
                         active
-                          ? "bg-emerald-500 text-zinc-950 font-bold border-emerald-400"
+                          ? "bg-emerald-400 text-zinc-950 font-extrabold border-emerald-300 shadow-[0_0_12px_rgba(52,211,153,0.3)]"
                           : "bg-zinc-900 text-zinc-200 border-zinc-700/80 hover:border-zinc-500 font-semibold"
                       }`}
                     >
@@ -1539,290 +1553,343 @@ export default function PizzaCatalogPage() {
                     </button>
                   );
                 })}
-                <span className="text-zinc-700 px-0.5 shrink-0">|</span>
-                {(
-                  [
-                    { key: "alfabetica", label: "A→Z" },
-                    { key: "preco_asc", label: "Menor R$" },
-                    { key: "preco_desc", label: "Maior R$" },
-                  ] as const
-                ).map((opt) => (
-                  <button
-                    key={opt.key}
-                    type="button"
-                    data-testid={`pizza-sort-${opt.key}`}
-                    onClick={() => setSortMode(opt.key)}
-                    className={`min-h-[38px] py-2 px-3 whitespace-nowrap shrink-0 rounded-full text-xs font-bold border cursor-pointer transition ${
-                      sortMode === opt.key
-                        ? "bg-zinc-100 text-zinc-950 border-zinc-100"
-                        : "bg-zinc-900 text-zinc-200 border-zinc-700/80 hover:border-zinc-500"
-                    }`}
-                  >
-                    {opt.label}
-                  </button>
-                ))}
               </div>
-            </div>
 
-            {/* Lista de Sabores com Acordeão de Detalhes + Contador +/- + Montar Rápido */}
-            {displayedFlavors.length === 0 ? (
-              <div className="rounded-2xl bg-[#121215] border border-zinc-800 p-8 text-center space-y-2">
-                <Pizza size={28} className="mx-auto text-zinc-600" />
-                <p className="text-sm font-bold text-zinc-200 m-0">
-                  Nenhum sabor encontrado com esse filtro.
-                </p>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setSearch("");
-                    setActiveGroupTab("all");
-                    setActiveChip("all");
-                  }}
-                  className="mt-2 px-4 py-2 rounded-xl bg-zinc-800 text-xs font-bold text-white border-0 cursor-pointer"
+              {/* Linha 3: Somente 2 Promoções Liga/Desliga ABAIXO dos Chips (grid-cols-2, 100% na tela) */}
+              {promoCards.length > 0 && (
+                <div
+                  data-testid="pizza-promo-grid"
+                  className={`grid gap-2 ${
+                    promoCards.length >= 2 ? "grid-cols-2" : "grid-cols-1"
+                  }`}
                 >
-                  Limpar filtros
-                </button>
+                  {promoCards.map((promo) => {
+                    const active = activePromo === promo.key;
+                    return (
+                      <button
+                        key={promo.key}
+                        type="button"
+                        aria-pressed={active}
+                        data-testid={`pizza-group-tab-${promo.key}`}
+                        onClick={() =>
+                          setActivePromo((prev) => (prev === promo.key ? null : promo.key))
+                        }
+                        className={`min-h-[40px] py-2 px-3 rounded-xl text-xs border transition cursor-pointer flex items-center justify-between gap-1.5 ${
+                          active
+                            ? "bg-amber-400 text-zinc-950 font-extrabold shadow-[0_0_16px_rgba(251,191,36,0.35)] border-amber-300"
+                            : "bg-amber-500/10 text-amber-200 border-amber-500/35 hover:bg-amber-500/20 font-bold"
+                        }`}
+                      >
+                        <span className="truncate">{promo.label}</span>
+                        <span
+                          className={`text-[11px] font-mono font-extrabold px-1.5 py-0.5 rounded-md shrink-0 ${
+                            active
+                              ? "bg-zinc-950/15 text-zinc-950"
+                              : "bg-amber-500/20 text-amber-200"
+                          }`}
+                        >
+                          {formatBrl(promo.minPrice)}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* ===================================================================== */}
+      {/* BLOCO 2 (flex-1 min-h-0 overflow-y-auto): ÁREA EXCLUSIVA DE ROLAGEM   */}
+      {/* ===================================================================== */}
+      <div
+        data-testid="pizza-wizard-scroll-area"
+        className="flex-1 min-h-0 overflow-y-auto"
+      >
+        <div className="max-w-xl mx-auto px-4 pt-4 pb-6 space-y-4">
+          {toastMsg && (
+            <div
+              data-testid="pizza-catalog-toast"
+              className="rounded-xl bg-emerald-500/15 border border-emerald-400/50 px-3.5 py-2.5 text-xs font-extrabold text-emerald-300 flex items-center gap-2"
+            >
+              <Check size={15} className="stroke-[3]" />
+              <span>{toastMsg}</span>
+            </div>
+          )}
+
+          {errorMsg && (
+            <div className="rounded-xl bg-rose-500/10 border border-rose-500/35 p-3.5 text-xs text-rose-200">
+              {errorMsg}
+            </div>
+          )}
+
+          {loading ? (
+            <div className="py-16 flex flex-col items-center justify-center gap-2 text-zinc-400 text-xs">
+              <Loader2 size={22} className="animate-spin text-emerald-400" />
+              <span>Carregando cardápio da pizzaria...</span>
+            </div>
+          ) : !store ? null : wizardStep === 1 ? (
+            /* ================================================================= */
+            /* STEP 1 — ESCOLHA TODOS OS SABORES QUE VOCÊ DESEJA                  */
+            /* ================================================================= */
+            <div data-testid="wizard-step-1" className="space-y-3">
+              {/* Título 100% Full-Width sem nenhum badge competindo ao lado */}
+              <div className="w-full space-y-1">
+                <h2
+                  data-testid="wizard-step-title"
+                  className="w-full text-base font-extrabold text-white m-0"
+                >
+                  Escolha todos os sabores desejados
+                </h2>
+                <p className="w-full text-xs text-zinc-400 m-0">
+                  Toque em <strong className="text-emerald-300">+ Quero</strong> para escolher os sabores
+                  {hasCustomSort ? ` · Ordenado por ${activeSortLabel}` : ""}.
+                </p>
               </div>
-            ) : (
-              <div data-testid="pizza-catalog-list" className="space-y-2.5">
-                {displayedFlavors.map((item) => {
-                  const minPrice = getMinPriceForItem(item);
-                  const isPromo = item.em_promocao || isPromoGrupoCardapio(item.grupo_cardapio);
-                  const diet = getPizzaDietaryBadge(
-                    item.nome,
-                    item.descricao,
-                    item.ingredientes_tags,
-                  );
-                  const trayCount = trayCountByFlavor.get(item.item_id) || 0;
-                  const isExpanded = expandedDetailId === item.item_id;
 
-                  return (
-                    <div
-                      key={item.item_id}
-                      data-testid={`pizza-card-${item.item_id}`}
-                      className={`rounded-2xl border transition overflow-hidden ${
-                        trayCount > 0
-                          ? "bg-emerald-500/10 border-emerald-400/55"
-                          : "bg-[#121215] border-zinc-800/90 hover:border-zinc-700"
-                      }`}
-                    >
-                      <div className="px-3.5 py-3 flex items-center justify-between gap-2.5">
-                        <div className="min-w-0 flex-1 space-y-1">
-                          <button
-                            type="button"
-                            data-testid={`pizza-expand-details-${item.item_id}`}
-                            onClick={() =>
-                              setExpandedDetailId(isExpanded ? null : item.item_id)
-                            }
-                            className="w-full text-left bg-transparent border-0 p-0 cursor-pointer space-y-1"
-                          >
-                            <div className="flex items-center flex-wrap gap-1.5">
-                              <h3 className="text-sm font-extrabold text-white m-0 leading-tight">
-                                {item.nome}
-                              </h3>
-                              <span
-                                className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-extrabold ${
-                                  isPromo
-                                    ? "bg-amber-500/20 text-amber-200 border border-amber-400/40"
-                                    : "bg-zinc-900 text-zinc-300 border border-zinc-700"
-                                }`}
-                              >
-                                {isPromo && <Flame size={10} className="text-amber-300" />}
-                                {item.promo_badge || item.grupo_cardapio}
-                              </span>
-                              {diet && (
-                                <span className="text-[10px] font-bold text-zinc-300">
-                                  {diet.emoji}
+              {/* Lista de Sabores com Acordeão de Detalhes + Contador +/- (SEM botão ½) */}
+              {displayedFlavors.length === 0 ? (
+                <div className="rounded-2xl bg-[#121215] border border-zinc-800 p-8 text-center space-y-2">
+                  <Pizza size={28} className="mx-auto text-zinc-600" />
+                  <p className="text-sm font-bold text-zinc-200 m-0">
+                    Nenhum sabor encontrado com esse filtro.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSearch("");
+                      setActivePromo(null);
+                      setActiveChip(null);
+                      setSortMode("alfabetica");
+                    }}
+                    className="mt-2 px-4 py-2 rounded-xl bg-zinc-800 text-xs font-bold text-white border-0 cursor-pointer"
+                  >
+                    Limpar filtros
+                  </button>
+                </div>
+              ) : (
+                <div data-testid="pizza-catalog-list" className="space-y-2.5">
+                  {displayedFlavors.map((item) => {
+                    const minPrice = getMinPriceForItem(item);
+                    const isPromo = item.em_promocao || isPromoGrupoCardapio(item.grupo_cardapio);
+                    const diet = getPizzaDietaryBadge(
+                      item.nome,
+                      item.descricao,
+                      item.ingredientes_tags,
+                    );
+                    const trayCount = trayCountByFlavor.get(item.item_id) || 0;
+                    const isExpanded = expandedDetailId === item.item_id;
+
+                    return (
+                      <div
+                        key={item.item_id}
+                        data-testid={`pizza-card-${item.item_id}`}
+                        className={`rounded-2xl border transition overflow-hidden ${
+                          trayCount > 0
+                            ? "bg-emerald-500/10 border-emerald-400/55"
+                            : "bg-[#121215] border-zinc-800/90 hover:border-zinc-700"
+                        }`}
+                      >
+                        <div className="px-3.5 py-3 flex items-center justify-between gap-2.5">
+                          <div className="min-w-0 flex-1 space-y-1">
+                            <button
+                              type="button"
+                              data-testid={`pizza-expand-details-${item.item_id}`}
+                              onClick={() =>
+                                setExpandedDetailId(isExpanded ? null : item.item_id)
+                              }
+                              className="w-full text-left bg-transparent border-0 p-0 cursor-pointer space-y-1"
+                            >
+                              <div className="flex items-center flex-wrap gap-1.5">
+                                <h3 className="text-sm font-extrabold text-white m-0 leading-tight">
+                                  {item.nome}
+                                </h3>
+                                <span
+                                  className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-extrabold ${
+                                    isPromo
+                                      ? "bg-amber-500/20 text-amber-200 border border-amber-400/40"
+                                      : "bg-zinc-900 text-zinc-300 border border-zinc-700"
+                                  }`}
+                                >
+                                  {isPromo && <Flame size={10} className="text-amber-300" />}
+                                  {item.promo_badge || item.grupo_cardapio}
                                 </span>
-                              )}
-                            </div>
-
-                            <div className="flex items-center gap-2 flex-wrap">
-                              <span className="text-xs font-mono font-extrabold text-emerald-400">
-                                Grande {formatBrl(getItemPriceForSize(item, "grande"))}
-                              </span>
-                              <span className="text-[11px] text-zinc-400 font-mono">
-                                · a partir de {formatBrl(minPrice)}
-                              </span>
-                              <span className="inline-flex items-center gap-0.5 text-[10px] font-bold text-zinc-400">
-                                <Info size={10} />
-                                {isExpanded ? (
-                                  <ChevronUp size={11} />
-                                ) : (
-                                  <ChevronDown size={11} />
+                                {diet && (
+                                  <span className="text-[10px] font-bold text-zinc-300">
+                                    {diet.emoji}
+                                  </span>
                                 )}
-                              </span>
-                            </div>
-                          </button>
-                        </div>
+                              </div>
 
-                        {/* Controles: Contador +/- do Step 1 + Montar Rápido */}
-                        <div className="flex items-center gap-1.5 shrink-0">
-                          {trayCount > 0 ? (
-                            <div className="inline-flex items-center gap-1 rounded-xl bg-[#09090B] border border-emerald-400/60 p-1">
-                              <button
-                                type="button"
-                                data-testid={`wizard-flavor-dec-${item.item_id}`}
-                                aria-label={`Remover ${item.nome}`}
-                                onClick={() => handleDecrementFlavorFromTray(item.item_id)}
-                                className="w-7 h-7 rounded-lg bg-zinc-900 text-white border-0 flex items-center justify-center cursor-pointer"
-                              >
-                                <Minus size={13} />
-                              </button>
-                              <span
-                                data-testid={`wizard-flavor-count-${item.item_id}`}
-                                className="w-5 text-center font-mono text-xs font-black text-emerald-300"
-                              >
-                                {trayCount}
-                              </span>
+                              <div className="flex items-center gap-2 flex-wrap">
+                                <span className="text-xs font-mono font-extrabold text-emerald-400">
+                                  Grande {formatBrl(getItemPriceForSize(item, "grande"))}
+                                </span>
+                                <span className="text-[11px] text-zinc-400 font-mono">
+                                  · a partir de {formatBrl(minPrice)}
+                                </span>
+                                <span className="inline-flex items-center gap-0.5 text-[10px] font-bold text-zinc-400">
+                                  <Info size={10} />
+                                  {isExpanded ? (
+                                    <ChevronUp size={11} />
+                                  ) : (
+                                    <ChevronDown size={11} />
+                                  )}
+                                </span>
+                              </div>
+                            </button>
+                          </div>
+
+                          {/* Controle único do Step 1: + Quero ou - N + (sem botão ½) */}
+                          <div className="flex items-center shrink-0">
+                            {trayCount > 0 ? (
+                              <div className="inline-flex items-center gap-1 rounded-xl bg-[#09090B] border border-emerald-400/60 p-1">
+                                <button
+                                  type="button"
+                                  data-testid={`wizard-flavor-dec-${item.item_id}`}
+                                  aria-label={`Remover ${item.nome}`}
+                                  onClick={() => handleDecrementFlavorFromTray(item.item_id)}
+                                  className="w-7 h-7 rounded-lg bg-zinc-900 text-white border-0 flex items-center justify-center cursor-pointer"
+                                >
+                                  <Minus size={13} />
+                                </button>
+                                <span
+                                  data-testid={`wizard-flavor-count-${item.item_id}`}
+                                  className="w-5 text-center font-mono text-xs font-black text-emerald-300"
+                                >
+                                  {trayCount}
+                                </span>
+                                <button
+                                  type="button"
+                                  data-testid={`wizard-flavor-add-${item.item_id}`}
+                                  aria-label={`Adicionar mais ${item.nome}`}
+                                  onClick={() => handleAddFlavorToTray(item)}
+                                  className="w-7 h-7 rounded-lg bg-emerald-400 text-zinc-950 border-0 flex items-center justify-center cursor-pointer"
+                                >
+                                  <Plus size={13} className="stroke-[3]" />
+                                </button>
+                              </div>
+                            ) : (
                               <button
                                 type="button"
                                 data-testid={`wizard-flavor-add-${item.item_id}`}
-                                aria-label={`Adicionar mais ${item.nome}`}
                                 onClick={() => handleAddFlavorToTray(item)}
-                                className="w-7 h-7 rounded-lg bg-emerald-400 text-zinc-950 border-0 flex items-center justify-center cursor-pointer"
+                                className="h-9 px-3.5 rounded-xl bg-emerald-400 hover:bg-emerald-300 text-zinc-950 border-0 font-extrabold text-xs inline-flex items-center gap-1 cursor-pointer"
                               >
-                                <Plus size={13} className="stroke-[3]" />
+                                <Plus size={14} className="stroke-[3]" />
+                                <span>Quero</span>
                               </button>
-                            </div>
-                          ) : (
-                            <button
-                              type="button"
-                              data-testid={`wizard-flavor-add-${item.item_id}`}
-                              onClick={() => handleAddFlavorToTray(item)}
-                              className="h-9 px-3 rounded-xl bg-emerald-400 hover:bg-emerald-300 text-zinc-950 border-0 font-extrabold text-xs inline-flex items-center gap-1 cursor-pointer"
-                            >
-                              <Plus size={14} className="stroke-[3]" />
-                              <span>Quero</span>
-                            </button>
-                          )}
-
-                          <button
-                            type="button"
-                            data-testid={`pizza-select-flavor-${item.item_id}`}
-                            aria-label={`Montar pizza rápida ${item.nome}`}
-                            title="Montar pizza individual rápida"
-                            onClick={() => openForgeForNewPizza(item)}
-                            className="h-9 px-2.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-zinc-300 hover:text-emerald-300 text-[11px] font-bold cursor-pointer"
-                          >
-                            ½
-                          </button>
-                        </div>
-                      </div>
-
-                      {/* Micro-acordeão de Detalhes (foto condicional absorvida 100% se null!) */}
-                      {isExpanded && (
-                        <div
-                          data-testid={`pizza-accordion-details-${item.item_id}`}
-                          className="px-3.5 pb-3.5 pt-2 border-t border-zinc-800/80 bg-[#09090B]/70 space-y-2.5"
-                        >
-                          {item.foto_url && (
-                            <div className="w-full h-36 rounded-xl overflow-hidden bg-zinc-950">
-                              <img
-                                src={item.foto_url}
-                                alt={item.nome}
-                                className="w-full h-full object-cover"
-                              />
-                            </div>
-                          )}
-                          {item.descricao && (
-                            <p className="text-xs text-zinc-300 m-0 leading-relaxed">
-                              <strong className="text-zinc-100">Ingredientes:</strong> {item.descricao}
-                            </p>
-                          )}
-                          <div className="grid grid-cols-4 gap-1.5">
-                            {availableSizes.map((sz) => (
-                              <div
-                                key={`${item.item_id}-sz-${sz.key}`}
-                                className="rounded-lg bg-[#121215] border border-zinc-800 px-2 py-1.5 text-center"
-                              >
-                                <span className="block text-[10px] font-bold text-zinc-400">
-                                  {sz.label}
-                                </span>
-                                <span className="block text-[11px] font-mono font-extrabold text-emerald-400">
-                                  {formatBrl(getItemPriceForSize(item, sz.key))}
-                                </span>
-                              </div>
-                            ))}
+                            )}
                           </div>
                         </div>
-                      )}
-                    </div>
-                  );
-                })}
-              </div>
-            )}
-          </div>
-        ) : wizardStep === 2 ? (
-          /* ================================================================= */
-          /* STEP 2 — TAMANHOS E INTEIRA VS MEIA A MEIA                         */
-          /* ================================================================= */
-          <PizzaStep2AssemblyBoard
-            pizzas={wizardPizzas}
-            availableSizes={availableSizes}
-            allFlavors={pizzaFlavors}
-            allowsHalfAndHalf={store.permite_meio_a_meio}
-            getItemPriceForSize={getItemPriceForSize}
-            onChangeSize={handleStep2ChangeSize}
-            onPairTwoWholePizzas={handleStep2PairTwoWholes}
-            onPairAllWholePizzas={handleStep2PairAllWholes}
-            onConvertWholeToHalfWithFlavor={handleStep2ConvertWholeWithFlavor}
-            onSplitHalfIntoTwoWholes={handleStep2SplitHalf}
-            onRemovePizza={handleRemoveCartItem}
-            onAddMoreFlavors={() => setWizardStep(1)}
-          />
-        ) : wizardStep === 3 ? (
-          /* ================================================================= */
-          /* STEP 3 — REORGANIZAR SABORES (DRAG & DROP + TOQUE + OTIMIZADOR)    */
-          /* ================================================================= */
-          <PizzaStep3ReorderBoard
-            pizzas={wizardPizzas}
-            onReplacePizzas={handleStep3ReplacePizzas}
-            onGoToStep2={() => setWizardStep(2)}
-          />
-        ) : wizardStep === 4 ? (
-          /* ================================================================= */
-          /* STEP 4 — ESCOLHER A BORDA DE CADA PIZZA                            */
-          /* ================================================================= */
-          <PizzaStep4Bordas
-            pizzas={wizardPizzas}
-            bordas={effectiveBordas}
-            onSelectBorda={handleStep4SelectBorda}
-            onApplyBordaToAll={handleStep4ApplyBordaToAll}
-          />
-        ) : wizardStep === 5 ? (
-          /* ================================================================= */
-          /* STEP 5 — ESCOLHER SUA BEBIDA                                       */
-          /* ================================================================= */
-          <PizzaStep5Bebidas
-            bebidas={effectiveBebidas}
-            drinkQuantities={drinkQuantities}
-            onChangeDrinkQty={handleStep5ChangeDrinkQty}
-          />
-        ) : (
-          /* ================================================================= */
-          /* CARRINHO FINAL — ENTREGA/BALCÃO, PIX/CARTÃO, EDITAR E CONCLUIR    */
-          /* ================================================================= */
-          <div data-testid="wizard-step-cart" className="space-y-4">
-            <div className="flex items-center justify-between gap-2">
-              <div>
-                <h2 className="text-base font-extrabold text-white m-0">
-                  Resumo Final do Pedido
+
+                        {/* Micro-acordeão de Detalhes (foto condicional absorvida 100% se null!) */}
+                        {isExpanded && (
+                          <div
+                            data-testid={`pizza-accordion-details-${item.item_id}`}
+                            className="px-3.5 pb-3.5 pt-2 border-t border-zinc-800/80 bg-[#09090B]/70 space-y-2.5"
+                          >
+                            {item.foto_url && (
+                              <div className="w-full h-36 rounded-xl overflow-hidden bg-zinc-950">
+                                <img
+                                  src={item.foto_url}
+                                  alt={item.nome}
+                                  className="w-full h-full object-cover"
+                                />
+                              </div>
+                            )}
+                            {item.descricao && (
+                              <p className="text-xs text-zinc-300 m-0 leading-relaxed">
+                                <strong className="text-zinc-100">Ingredientes:</strong> {item.descricao}
+                              </p>
+                            )}
+                            <div className="grid grid-cols-4 gap-1.5">
+                              {availableSizes.map((sz) => (
+                                <div
+                                  key={`${item.item_id}-sz-${sz.key}`}
+                                  className="rounded-lg bg-[#121215] border border-zinc-800 px-2 py-1.5 text-center"
+                                >
+                                  <span className="block text-[10px] font-bold text-zinc-400">
+                                    {sz.label}
+                                  </span>
+                                  <span className="block text-[11px] font-mono font-extrabold text-emerald-400">
+                                    {formatBrl(getItemPriceForSize(item, sz.key))}
+                                  </span>
+                                </div>
+                              ))}
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          ) : wizardStep === 2 ? (
+            /* ================================================================= */
+            /* STEP 2 — TAMANHOS E INTEIRA VS MEIA A MEIA                         */
+            /* ================================================================= */
+            <PizzaStep2AssemblyBoard
+              pizzas={wizardPizzas}
+              availableSizes={availableSizes}
+              allFlavors={pizzaFlavors}
+              allowsHalfAndHalf={store.permite_meio_a_meio}
+              getItemPriceForSize={getItemPriceForSize}
+              onChangeSize={handleStep2ChangeSize}
+              onPairTwoWholePizzas={handleStep2PairTwoWholes}
+              onPairAllWholePizzas={handleStep2PairAllWholes}
+              onConvertWholeToHalfWithFlavor={handleStep2ConvertWholeWithFlavor}
+              onSplitHalfIntoTwoWholes={handleStep2SplitHalf}
+              onRemovePizza={handleRemoveCartItem}
+              onAddMoreFlavors={() => setWizardStep(1)}
+            />
+          ) : wizardStep === 3 ? (
+            /* ================================================================= */
+            /* STEP 3 — REORGANIZAR SABORES (DRAG & DROP + TOQUE + OTIMIZADOR)    */
+            /* ================================================================= */
+            <PizzaStep3ReorderBoard
+              pizzas={wizardPizzas}
+              onReplacePizzas={handleStep3ReplacePizzas}
+              onGoToStep2={() => setWizardStep(2)}
+            />
+          ) : wizardStep === 4 ? (
+            /* ================================================================= */
+            /* STEP 4 — ESCOLHER A BORDA DE CADA PIZZA                            */
+            /* ================================================================= */
+            <PizzaStep4Bordas
+              pizzas={wizardPizzas}
+              bordas={effectiveBordas}
+              onSelectBorda={handleStep4SelectBorda}
+              onApplyBordaToAll={handleStep4ApplyBordaToAll}
+            />
+          ) : wizardStep === 5 ? (
+            /* ================================================================= */
+            /* STEP 5 — ESCOLHER SUA BEBIDA                                       */
+            /* ================================================================= */
+            <PizzaStep5Bebidas
+              bebidas={effectiveBebidas}
+              drinkQuantities={drinkQuantities}
+              onChangeDrinkQty={handleStep5ChangeDrinkQty}
+            />
+          ) : (
+            /* ================================================================= */
+            /* CARRINHO FINAL — ENTREGA/BALCÃO, PIX/CARTÃO, EDITAR E CONCLUIR    */
+            /* ================================================================= */
+            <div data-testid="wizard-step-cart" className="space-y-4">
+              {/* Título 100% Full-Width sem botão competindo ao lado */}
+              <div className="w-full space-y-1">
+                <h2
+                  data-testid="wizard-step-title"
+                  className="w-full text-base font-extrabold text-white m-0"
+                >
+                  Revise seu carrinho
                 </h2>
-                <p className="text-xs text-zinc-400 m-0">
-                  Revise suas pizzas, bordas, bebidas, endereço e forma de pagamento.
+                <p className="w-full text-xs text-zinc-400 m-0">
+                  Confira suas pizzas, bordas, bebidas, endereço e forma de pagamento antes de concluir.
                 </p>
               </div>
-              <button
-                type="button"
-                data-testid="wizard-cart-edit-top-btn"
-                onClick={() => setWizardStep(2)}
-                className="px-3 py-1.5 rounded-xl bg-zinc-900 border border-zinc-700 text-xs font-bold text-emerald-300 inline-flex items-center gap-1 cursor-pointer shrink-0"
-              >
-                <Edit3 size={12} />
-                <span>Editar</span>
-              </button>
-            </div>
 
             {/* Pizzas montadas */}
             <div className="rounded-2xl bg-[#121215] border border-zinc-800 p-4 space-y-2.5">
@@ -2112,64 +2179,125 @@ export default function PizzaCatalogPage() {
             )}
           </div>
         )}
+        </div>
       </div>
 
       {/* ===================================================================== */}
-      {/* RODAPÉ FIXO DO WIZARD EM z-[1600] ACIMA DA BOTTOM NAV (1500)          */}
+      {/* BLOCO 3 (shrink-0): DOCK DE AÇÃO DEDICADO EM OURO/ÂMBAR (ZERO OVERLAP) */}
       {/* ===================================================================== */}
-      {!loading && store && (
-        <>
-          {wizardStep === 1 && selectedFlavors.length > 0 ? (
-            <div
-              data-testid="wizard-step1-tray-bar"
-              className="fixed left-0 right-0 bottom-[76px] md:bottom-6 z-[1600] px-4 pointer-events-none"
-            >
-              <div className="max-w-xl mx-auto pointer-events-auto rounded-2xl bg-zinc-950/95 backdrop-blur-md border border-emerald-500/55 shadow-[0_8px_32px_rgba(16,185,129,0.28)] p-3 space-y-2.5">
-                <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar scrollbar-none">
-                  {selectedFlavors.map((entry) => (
+      {!loading &&
+        store &&
+        ((wizardStep === 1 && (selectedFlavors.length > 0 || cartItems.length > 0)) ||
+          wizardStep !== 1) && (
+          <div
+            data-testid="wizard-action-dock"
+            className="shrink-0 relative z-[1600] bg-zinc-950 border-t-2 border-amber-500/45 shadow-[0_-8px_24px_rgba(0,0,0,0.65)] px-4 py-3"
+          >
+            <div className="max-w-xl mx-auto space-y-2.5">
+              {wizardStep === 1 && selectedFlavors.length > 0 ? (
+                <>
+                  <div className="flex items-center justify-between gap-2">
                     <span
-                      key={entry.entryId}
-                      className="shrink-0 inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-zinc-900 border border-emerald-400/45 text-[11px] font-bold text-emerald-200"
+                      data-testid="wizard-dock-status"
+                      className="text-[10px] uppercase tracking-wider font-extrabold text-amber-300"
                     >
-                      <span>{entry.nome}</span>
-                      <button
-                        type="button"
-                        aria-label={`Remover ${entry.nome}`}
-                        onClick={() => handleRemoveTrayEntry(entry.entryId)}
-                        className="text-zinc-400 hover:text-rose-300 bg-transparent border-0 p-0 cursor-pointer flex items-center"
-                      >
-                        <X size={11} />
-                      </button>
+                      PRÓXIMA AÇÃO · {totalSelectedInStep1}{" "}
+                      {totalSelectedInStep1 === 1 ? "SABOR ESCOLHIDO" : "SABORES ESCOLHIDOS"}
                     </span>
-                  ))}
-                </div>
-                <button
-                  type="button"
-                  data-testid="wizard-step1-next-btn"
-                  onClick={handleAdvanceFromStep1}
-                  className="w-full h-12 px-4 rounded-xl bg-emerald-400 hover:bg-emerald-300 text-zinc-950 border-0 font-extrabold text-sm flex items-center justify-between gap-2 shadow-[0_0_18px_rgba(52,211,153,0.3)] cursor-pointer"
-                >
-                  <span>Avançar: Tamanhos & Montagem ({totalSelectedInStep1})</span>
-                  <ArrowRight size={17} className="stroke-[3]" />
-                </button>
-              </div>
-            </div>
-          ) : wizardStep === 1 && cartItems.length > 0 ? (
-            <PizzaFloatingCartHud
-              cartItems={cartItems}
-              subtotal={effectiveSubtotal}
-              savingsAmount={liveOptimization.hasSavings ? liveOptimization.savingsAmount : 0}
-              pulseKey={hudPulseKey}
-              onOpenCart={handleProceedToCartModal}
-            />
-          ) : wizardStep !== 1 ? (
-            <div
-              data-testid="wizard-step-footer"
-              className="fixed left-0 right-0 bottom-[76px] md:bottom-6 z-[1600] px-4 pointer-events-none"
-            >
-              <div className="max-w-xl mx-auto pointer-events-auto rounded-2xl bg-zinc-950/95 backdrop-blur-md border border-zinc-800 shadow-2xl p-3 flex items-center gap-2.5">
-                {wizardStep === "cart" ? (
-                  <>
+                    <button
+                      type="button"
+                      onClick={() => setSelectedFlavors([])}
+                      className="text-[11px] font-bold text-zinc-400 hover:text-rose-300 bg-transparent border-0 p-0 cursor-pointer"
+                    >
+                      Limpar
+                    </button>
+                  </div>
+
+                  <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar scrollbar-none">
+                    {selectedFlavors.map((entry) => (
+                      <span
+                        key={entry.entryId}
+                        className="shrink-0 inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-zinc-900 border border-amber-400/45 text-[11px] font-bold text-amber-200"
+                      >
+                        <span>{entry.nome}</span>
+                        <button
+                          type="button"
+                          aria-label={`Remover ${entry.nome}`}
+                          onClick={() => handleRemoveTrayEntry(entry.entryId)}
+                          className="text-zinc-400 hover:text-rose-300 bg-transparent border-0 p-0 cursor-pointer flex items-center"
+                        >
+                          <X size={11} />
+                        </button>
+                      </span>
+                    ))}
+                  </div>
+
+                  <button
+                    type="button"
+                    data-testid="wizard-step1-next-btn"
+                    onClick={handleAdvanceFromStep1}
+                    className="w-full h-12 px-4 rounded-xl bg-amber-400 hover:bg-amber-300 active:bg-amber-500 text-zinc-950 border-0 font-extrabold text-sm flex items-center justify-between gap-2 shadow-[0_0_22px_rgba(251,191,36,0.38)] cursor-pointer transition"
+                  >
+                    <span>Avançar: Tamanhos & Montagem ({totalSelectedInStep1})</span>
+                    <ArrowRight size={17} className="stroke-[3]" />
+                  </button>
+                </>
+              ) : wizardStep === 1 && cartItems.length > 0 ? (
+                <>
+                  <div className="flex items-center justify-between gap-2">
+                    <span
+                      data-testid="wizard-dock-status"
+                      className="text-[10px] uppercase tracking-wider font-extrabold text-amber-300"
+                    >
+                      PRÓXIMA AÇÃO · {wizardPizzas.length}{" "}
+                      {wizardPizzas.length === 1 ? "PIZZA NO PEDIDO" : "PIZZAS NO PEDIDO"}
+                    </span>
+                    {liveOptimization.hasSavings && (
+                      <span
+                        data-testid="pizza-hud-savings-badge"
+                        className="text-[10px] font-extrabold text-amber-200 bg-amber-500/20 border border-amber-400/40 px-2 py-0.5 rounded-full"
+                      >
+                        ⚡ Economize {formatBrl(liveOptimization.savingsAmount)}
+                      </span>
+                    )}
+                  </div>
+                  <div className="flex items-center gap-2.5">
+                    <button
+                      type="button"
+                      data-testid="wizard-step1-next-btn"
+                      onClick={handleAdvanceFromStep1}
+                      className="h-12 px-3.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-zinc-200 font-bold text-xs cursor-pointer shrink-0"
+                    >
+                      Montagem
+                    </button>
+                    <button
+                      type="button"
+                      data-testid="pizza-goto-cart-btn"
+                      onClick={handleProceedToCartModal}
+                      className="flex-1 h-12 px-4 rounded-xl bg-amber-400 hover:bg-amber-300 active:bg-amber-500 text-zinc-950 border-0 font-extrabold text-sm flex items-center justify-between gap-2 shadow-[0_0_22px_rgba(251,191,36,0.38)] cursor-pointer transition"
+                    >
+                      <span className="inline-flex items-center gap-1.5">
+                        <ShoppingBag size={16} className="stroke-[2.5]" />
+                        <span>Ver Carrinho</span>
+                      </span>
+                      <span className="font-mono font-black">{formatBrl(effectiveSubtotal)}</span>
+                    </button>
+                  </div>
+                </>
+              ) : wizardStep === "cart" ? (
+                <>
+                  <div className="flex items-center justify-between gap-2">
+                    <span
+                      data-testid="wizard-dock-status"
+                      className="text-[10px] uppercase tracking-wider font-extrabold text-amber-300"
+                    >
+                      PRÓXIMA AÇÃO · FINALIZAR PEDIDO
+                    </span>
+                    <span className="text-[11px] font-mono font-extrabold text-zinc-300">
+                      {selectedPayMethod === "pix" ? "PIX · 0%" : "Cartão"}
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-2.5">
                     <button
                       type="button"
                       data-testid="wizard-cart-edit-order-btn"
@@ -2184,7 +2312,7 @@ export default function PizzaCatalogPage() {
                       data-testid="wizard-cart-finish-order-btn"
                       disabled={submittingOrder}
                       onClick={() => void handleCreateOrder()}
-                      className="flex-1 h-12 px-4 rounded-xl bg-emerald-400 hover:bg-emerald-300 disabled:opacity-50 text-zinc-950 border-0 font-extrabold text-sm inline-flex items-center justify-center gap-2 shadow-[0_0_20px_rgba(52,211,153,0.35)] cursor-pointer"
+                      className="flex-1 h-12 px-4 rounded-xl bg-amber-400 hover:bg-amber-300 active:bg-amber-500 disabled:opacity-50 text-zinc-950 border-0 font-extrabold text-sm inline-flex items-center justify-center gap-2 shadow-[0_0_22px_rgba(251,191,36,0.38)] cursor-pointer transition"
                     >
                       {submittingOrder ? (
                         <>
@@ -2205,9 +2333,22 @@ export default function PizzaCatalogPage() {
                         </>
                       )}
                     </button>
-                  </>
-                ) : (
-                  <>
+                  </div>
+                </>
+              ) : (
+                <>
+                  <div className="flex items-center justify-between gap-2">
+                    <span
+                      data-testid="wizard-dock-status"
+                      className="text-[10px] uppercase tracking-wider font-extrabold text-amber-300"
+                    >
+                      PRÓXIMA AÇÃO · PASSO {wizardStep} DE 5
+                    </span>
+                    <span className="text-[11px] font-mono font-extrabold text-zinc-300">
+                      Parcial {formatBrl(effectiveSubtotal)}
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-2.5">
                     <button
                       type="button"
                       data-testid={`wizard-step${wizardStep}-back-btn`}
@@ -2227,7 +2368,7 @@ export default function PizzaCatalogPage() {
                         data-testid="wizard-step2-next-btn"
                         disabled={wizardPizzas.length === 0}
                         onClick={() => setWizardStep(3)}
-                        className="flex-1 h-12 px-4 rounded-xl bg-emerald-400 hover:bg-emerald-300 disabled:opacity-45 text-zinc-950 border-0 font-extrabold text-sm flex items-center justify-between gap-2 cursor-pointer"
+                        className="flex-1 h-12 px-4 rounded-xl bg-amber-400 hover:bg-amber-300 active:bg-amber-500 disabled:opacity-45 text-zinc-950 border-0 font-extrabold text-sm flex items-center justify-between gap-2 shadow-[0_0_22px_rgba(251,191,36,0.38)] cursor-pointer transition"
                       >
                         <span>Avançar: Reorganizar</span>
                         <span className="inline-flex items-center gap-1 font-mono font-black">
@@ -2242,7 +2383,7 @@ export default function PizzaCatalogPage() {
                         type="button"
                         data-testid="wizard-step3-next-btn"
                         onClick={() => setWizardStep(4)}
-                        className="flex-1 h-12 px-4 rounded-xl bg-emerald-400 hover:bg-emerald-300 text-zinc-950 border-0 font-extrabold text-sm flex items-center justify-between gap-2 cursor-pointer"
+                        className="flex-1 h-12 px-4 rounded-xl bg-amber-400 hover:bg-amber-300 active:bg-amber-500 text-zinc-950 border-0 font-extrabold text-sm flex items-center justify-between gap-2 shadow-[0_0_22px_rgba(251,191,36,0.38)] cursor-pointer transition"
                       >
                         <span>Avançar: Escolher Bordas</span>
                         <span className="inline-flex items-center gap-1 font-mono font-black">
@@ -2257,7 +2398,7 @@ export default function PizzaCatalogPage() {
                         type="button"
                         data-testid="wizard-step4-next-btn"
                         onClick={() => setWizardStep(5)}
-                        className="flex-1 h-12 px-4 rounded-xl bg-emerald-400 hover:bg-emerald-300 text-zinc-950 border-0 font-extrabold text-sm flex items-center justify-between gap-2 cursor-pointer"
+                        className="flex-1 h-12 px-4 rounded-xl bg-amber-400 hover:bg-amber-300 active:bg-amber-500 text-zinc-950 border-0 font-extrabold text-sm flex items-center justify-between gap-2 shadow-[0_0_22px_rgba(251,191,36,0.38)] cursor-pointer transition"
                       >
                         <span>Avançar: Escolher Bebidas</span>
                         <span className="inline-flex items-center gap-1 font-mono font-black">
@@ -2272,7 +2413,7 @@ export default function PizzaCatalogPage() {
                         type="button"
                         data-testid="wizard-step5-goto-cart-btn"
                         onClick={() => setWizardStep("cart")}
-                        className="flex-1 h-12 px-4 rounded-xl bg-amber-400 hover:bg-amber-300 text-zinc-950 border-0 font-extrabold text-sm flex items-center justify-between gap-2 shadow-[0_0_18px_rgba(251,191,36,0.35)] cursor-pointer"
+                        className="flex-1 h-12 px-4 rounded-xl bg-amber-400 hover:bg-amber-300 active:bg-amber-500 text-zinc-950 border-0 font-extrabold text-sm flex items-center justify-between gap-2 shadow-[0_0_22px_rgba(251,191,36,0.38)] cursor-pointer transition"
                       >
                         <span className="inline-flex items-center gap-1.5">
                           <ShoppingBag size={16} className="stroke-[2.5]" />
@@ -2281,13 +2422,12 @@ export default function PizzaCatalogPage() {
                         <span className="font-mono font-black">{formatBrl(effectiveSubtotal)}</span>
                       </button>
                     )}
-                  </>
-                )}
-              </div>
+                  </div>
+                </>
+              )}
             </div>
-          ) : null}
-        </>
-      )}
+          </div>
+        )}
 
       {/* Modal Rápido Pizza Forge (para botão ½ e edição rápida) */}
       {forgeSession && store && (

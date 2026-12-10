@@ -215,11 +215,11 @@ export function PizzaStep3ReorderBoard({
 
   return (
     <div data-testid="wizard-step-3" className="space-y-4">
-      <div className="space-y-1">
-        <h2 className="text-base font-extrabold text-white m-0">
-          Reorganize os sabores das suas pizzas
+      <div className="w-full space-y-1">
+        <h2 data-testid="wizard-step-title" className="w-full text-base font-extrabold text-white m-0">
+          Reorganize os sabores
         </h2>
-        <p className="text-xs text-zinc-400 m-0">
+        <p className="w-full text-xs text-zinc-400 m-0">
           {hasSwappableHalfPizzas
             ? "Arraste qualquer metade (⠿) para outra pizza do mesmo tamanho ou toque em 2 metades para trocar de lugar."
             : "Confira como suas pizzas ficaram montadas. Se quiser combinar metades, você pode voltar ao passo anterior."}

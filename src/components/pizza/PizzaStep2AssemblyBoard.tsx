@@ -69,11 +69,11 @@ export function PizzaStep2AssemblyBoard({
 
   return (
     <div data-testid="wizard-step-2" className="space-y-4">
-      <div className="space-y-1">
-        <h2 className="text-base font-extrabold text-white m-0">
-          Escolha os tamanhos e monte Inteiras ou ½ + ½
+      <div className="w-full space-y-1">
+        <h2 data-testid="wizard-step-title" className="w-full text-base font-extrabold text-white m-0">
+          Tamanhos e Montagem
         </h2>
-        <p className="text-xs text-zinc-400 m-0">
+        <p className="w-full text-xs text-zinc-400 m-0">
           Defina o tamanho de cada pizza e decida quais sabores serão inteiros e quais serão meia-a-meia.
         </p>
       </div>

@@ -32,11 +32,11 @@ export function PizzaStep4Bordas({
 
   return (
     <div data-testid="wizard-step-4" className="space-y-4">
-      <div className="space-y-1">
-        <h2 className="text-base font-extrabold text-white m-0">
+      <div className="w-full space-y-1">
+        <h2 data-testid="wizard-step-title" className="w-full text-base font-extrabold text-white m-0">
           Escolha a borda de cada pizza
         </h2>
-        <p className="text-xs text-zinc-400 m-0">
+        <p className="w-full text-xs text-zinc-400 m-0">
           Deixe tradicional (grátis) ou adicione uma borda recheada em cada pizza.
         </p>
       </div>
@@ -145,11 +145,11 @@ export function PizzaStep5Bebidas({
 }: PizzaStep5BebidasProps) {
   return (
     <div data-testid="wizard-step-5" className="space-y-4">
-      <div className="space-y-1">
-        <h2 className="text-base font-extrabold text-white m-0">
-          Deseja adicionar alguma bebida?
+      <div className="w-full space-y-1">
+        <h2 data-testid="wizard-step-title" className="w-full text-base font-extrabold text-white m-0">
+          Escolha sua bebida
         </h2>
-        <p className="text-xs text-zinc-400 m-0">
+        <p className="w-full text-xs text-zinc-400 m-0">
           Opcional — escolha suas bebidas abaixo ou siga direto para o carrinho.
         </p>
       </div>

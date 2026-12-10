@@ -328,37 +328,36 @@ describe("v1.39.1 — Fix 503 PIX, GPS Estrito + ViaCEP, Modais Cardápio/Otimiz
       </MemoryRouter>,
     );
 
-    // 1ª Pizza meia-a-meia: Camarão (84) + Mussarela (44,90)
-    fireEvent.click(await screen.findByTestId("pizza-select-flavor-camarao"));
-    expect(screen.getByTestId("pizza-builder-modal")).toBeTruthy();
-    // foto_url = null -> zero <img> placeholder
-    expect(screen.queryByTestId("pizza-detail-photo")).toBeNull();
-    fireEvent.click(screen.getByTestId("builder-mode-half"));
-    fireEvent.click(screen.getByTestId("builder-half2-opt-mussarela"));
-    fireEvent.click(screen.getByTestId("builder-add-to-cart-btn"));
+    // Acordeão absorve espaço quando foto_url = null (zero <img>)
+    fireEvent.click(await screen.findByTestId("pizza-expand-details-camarao"));
+    expect(screen.getByTestId("pizza-accordion-details-camarao").querySelector("img")).toBeNull();
 
-    // 2ª Pizza meia-a-meia: Filé (72) + Calabresa (44,90)
-    fireEvent.click(screen.getByTestId("pizza-select-flavor-file"));
-    fireEvent.click(screen.getByTestId("builder-mode-half"));
-    fireEvent.click(screen.getByTestId("builder-half2-opt-calabresa"));
-    fireEvent.click(screen.getByTestId("builder-add-to-cart-btn"));
+    // Seleciona 4 sabores no Step 1 -> combina em 2 pizzas meia-a-meia no Step 2
+    fireEvent.click(screen.getByTestId("wizard-flavor-add-camarao"));
+    fireEvent.click(screen.getByTestId("wizard-flavor-add-mussarela"));
+    fireEvent.click(screen.getByTestId("wizard-flavor-add-file"));
+    fireEvent.click(screen.getByTestId("wizard-flavor-add-calabresa"));
+    fireEvent.click(screen.getByTestId("wizard-step1-next-btn"));
 
-    // Clica Finalizar -> abre Modal 2 (Otimizador) economizando R$ 27,10
-    fireEvent.click(screen.getByTestId("pizza-goto-cart-btn"));
-    expect(screen.getByTestId("pizza-optimizer-modal")).toBeTruthy();
-    expect(screen.getByTestId("pizza-optimizer-savings").textContent).toContain("R$ 27,10");
+    fireEvent.click(await screen.findByTestId("wizard-step2-pair-all-btn"));
+    fireEvent.click(screen.getByTestId("wizard-step2-next-btn"));
 
-    // Aceita economia -> abre Modal 3 (Carrinho) com PIX 0% vs Cartão +4,99% e retorno ao cardápio
-    fireEvent.click(screen.getByTestId("pizza-optimizer-accept-btn"));
-    expect(screen.getByTestId("pizza-cart-modal")).toBeTruthy();
-    expect(screen.getByTestId("cart-modal-pay-pix").textContent).toContain("Sem acréscimo");
-    expect(screen.getByTestId("cart-modal-pay-card").textContent).toContain("+4,99%");
-    expect(screen.getByTestId("cart-modal-back-to-menu-btn")).toBeTruthy();
+    // Step 3 exibe otimizador economizando R$ 27,10 -> aceita economia e segue ao Carrinho
+    const optBtn = await screen.findByTestId("wizard-step3-optimize-btn");
+    expect(optBtn.textContent).toContain("27,10");
+    fireEvent.click(optBtn);
+    fireEvent.click(screen.getByTestId("wizard-step3-next-btn"));
+    fireEvent.click(await screen.findByTestId("wizard-step4-next-btn"));
+    fireEvent.click(await screen.findByTestId("wizard-step5-goto-cart-btn"));
 
-    // Pode voltar ao cardápio mantendo carrinho
-    fireEvent.click(screen.getByTestId("cart-modal-back-to-menu-btn"));
-    expect(screen.queryByTestId("pizza-cart-modal")).toBeNull();
-    expect(screen.getByTestId("pizza-floating-cart-bar")).toBeTruthy();
+    // Carrinho exibe PIX 0% vs Cartão +4,99% e botão Editar pedido preservando tudo
+    expect(await screen.findByTestId("wizard-step-cart")).toBeTruthy();
+    expect(screen.getByTestId("wizard-cart-pay-pix").textContent).toContain("Sem acréscimo");
+    expect(screen.getByTestId("wizard-cart-pay-card").textContent).toContain("+4,99%");
+    expect(screen.getByTestId("wizard-cart-edit-order-btn")).toBeTruthy();
+
+    fireEvent.click(screen.getByTestId("wizard-cart-edit-order-btn"));
+    expect(await screen.findByTestId("wizard-step-2")).toBeTruthy();
   });
 
   it("5. PIN de 4 dígitos: cliente visualiza PIN em pedido pago, entregador abre modal 4 dígitos e RPC bloqueia PIN inválido", async () => {
