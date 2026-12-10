@@ -820,44 +820,67 @@ async function createMercadoPagoPayment(input: {
     ...(isCard ? { installments: input.installments } : {}),
   };
 
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 15000);
-  try {
-    const response = await fetch("https://api.mercadopago.com/v1/payments", {
-      method: "POST",
-      headers: {
-        "Authorization": `Bearer ${input.authToken}`,
-        "Content-Type": "application/json",
-        "Accept": "application/json",
-        "X-Idempotency-Key": input.idempotencyKey,
-      },
-      body: JSON.stringify(payload),
-      signal: controller.signal,
-    });
-    const raw = await response.text();
-    let data: Record<string, any>;
+  const maxAttempts = 2;
+  let lastResult: MpResult = {
+    ok: false,
+    httpStatus: 502,
+    outcomeUnknown: true,
+    data: { error: "gateway_network_error", message: "Falha de rede ao comunicar com o Mercado Pago." },
+  };
+
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 15000);
     try {
-      data = raw ? JSON.parse(raw) : {};
-    } catch {
-      data = { error: "invalid_gateway_response", message: "Mercado Pago retornou uma resposta inválida." };
+      const response = await fetch("https://api.mercadopago.com/v1/payments", {
+        method: "POST",
+        headers: {
+          "Authorization": `Bearer ${input.authToken}`,
+          "Content-Type": "application/json",
+          "Accept": "application/json",
+          "X-Idempotency-Key": input.idempotencyKey,
+        },
+        body: JSON.stringify(payload),
+        signal: controller.signal,
+      });
+      const raw = await response.text();
+      let data: Record<string, any>;
+      try {
+        data = raw ? JSON.parse(raw) : {};
+      } catch {
+        data = { error: "invalid_gateway_response", message: "Mercado Pago retornou uma resposta inválida." };
+      }
+      lastResult = { ok: response.ok, httpStatus: response.status, data };
+      // Retry idempotente (mesma X-Idempotency-Key) apenas em falhas transitórias 5xx do Mercado Pago
+      if (response.ok || response.status < 500 || attempt === maxAttempts) {
+        return lastResult;
+      }
+      console.warn(
+        `[payment-gateway] MP transient HTTP ${response.status} on attempt ${attempt}; retrying idempotently...`,
+      );
+    } catch (error) {
+      const timeoutError = error instanceof DOMException && error.name === "AbortError";
+      lastResult = {
+        ok: false,
+        httpStatus: timeoutError ? 504 : 502,
+        outcomeUnknown: true,
+        data: {
+          error: timeoutError ? "gateway_timeout" : "gateway_network_error",
+          message: timeoutError
+            ? "Timeout ao comunicar com o Mercado Pago."
+            : "Falha de rede ao comunicar com o Mercado Pago.",
+        },
+      };
+      if (attempt === maxAttempts) {
+        return lastResult;
+      }
+    } finally {
+      clearTimeout(timeout);
     }
-    return { ok: response.ok, httpStatus: response.status, data };
-  } catch (error) {
-    const timeoutError = error instanceof DOMException && error.name === "AbortError";
-    return {
-      ok: false,
-      httpStatus: timeoutError ? 504 : 502,
-      outcomeUnknown: true,
-      data: {
-        error: timeoutError ? "gateway_timeout" : "gateway_network_error",
-        message: timeoutError
-          ? "Timeout ao comunicar com o Mercado Pago."
-          : "Falha de rede ao comunicar com o Mercado Pago.",
-      },
-    };
-  } finally {
-    clearTimeout(timeout);
+    await new Promise((r) => setTimeout(r, 550));
   }
+
+  return lastResult;
 }
 
 function ledgerStatus(mpStatus: string | undefined, failure: boolean): string {
@@ -1195,6 +1218,14 @@ function translateMercadoPagoError(data: Record<string, any>): string {
     : "";
   const combined = `${rawMessage} ${causeDescriptions}`.toLowerCase();
 
+  if (
+    combined.includes("internal_error") ||
+    combined.includes("internal server error") ||
+    combined.includes("service unavailable") ||
+    combined.includes("bad gateway")
+  ) {
+    return "Instabilidade momentânea na API do Mercado Pago. Tente novamente em alguns segundos.";
+  }
   if (combined.includes("without key enabled for qr render")) {
     return "Chave PIX ainda não está ativada para QR Code na conta Mercado Pago recebedora. Ative a chave PIX (CNPJ 68.394.558/0001-32) no app Mercado Pago e tente novamente.";
   }
@@ -2649,7 +2680,8 @@ async function handlePayment(req: Request, body: Record<string, any>, customerId
         : 422;
     return json(req, {
       success: false,
-      error: mpResult.outcomeUnknown ? "payment_outcome_unknown" : "payment_rejected",
+      error: mpResult.outcomeUnknown ? "payment_outcome_unknown" : mpResult.httpStatus >= 500 ? "gateway_transient_error" : "payment_rejected",
+      retryable: mpResult.httpStatus >= 500 || Boolean(mpResult.outcomeUnknown),
       status: mpStatus || "rejected",
       status_detail: mpResult.data?.status_detail || null,
       message: mpResult.outcomeUnknown

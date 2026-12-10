@@ -21,6 +21,10 @@ export interface PizzaStoreSummary {
   multiplicador_broto: number;
   multiplicador_media: number;
   multiplicador_familia: number;
+  avaliacao_media?: number | null;
+  total_avaliacoes?: number;
+  grandePriceMin?: number | null;
+  grandePriceMax?: number | null;
 }
 
 export interface PizzaCartItem {
@@ -186,15 +190,18 @@ export function writePizzaCartForStore(
   }
 }
 
+const PIZZA_WIZARD_V3_PREFIX = "ubt_pizza_wizard_v3:";
+
 export function clearPizzaCartForStore(prestadorId?: string): void {
   if (typeof window === "undefined") return;
   try {
     if (prestadorId) {
       window.localStorage.removeItem(getPizzaCartStorageKey(prestadorId));
+      window.localStorage.removeItem(`${PIZZA_WIZARD_V3_PREFIX}${prestadorId}`);
     } else {
       for (let i = window.localStorage.length - 1; i >= 0; i--) {
         const k = window.localStorage.key(i);
-        if (k && k.startsWith(PIZZA_CART_V2_PREFIX)) {
+        if (k && (k.startsWith(PIZZA_CART_V2_PREFIX) || k.startsWith(PIZZA_WIZARD_V3_PREFIX))) {
           window.localStorage.removeItem(k);
         }
       }

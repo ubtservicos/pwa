@@ -12,12 +12,13 @@ import {
   Pizza,
   RefreshCw,
   Search,
+  Star,
   Store,
   Truck,
 } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import { UBTMap, UBATUBA_CENTER, isValidLatLng } from "@/components/UBTMap";
-import { formatBrl, type PizzaTamanhoKey } from "@/lib/pizzasCatalog";
+import { formatBrl, resolvePizzaPriceForSize, type PizzaTamanhoKey } from "@/lib/pizzasCatalog";
 import {
   calculatePizzaDistanceKm,
   formatPizzaDistanceKm,
@@ -82,7 +83,7 @@ export default function PizzasDiscoveryPage() {
       const { data, error } = await supabase
         .from("prestador_pizza")
         .select(
-          "user_id, nome_fantasia, rua, numero, bairro, cidade, latitude, longitude, online, aceita_entrega, aceita_retirada, taxa_entrega, aviso_frete_ativo, horario_funcionamento, tempo_medio_preparo_min, permite_meio_a_meio, tamanhos_ativos, multiplicador_broto, multiplicador_media, multiplicador_familia",
+          "user_id, nome_fantasia, rua, numero, bairro, cidade, latitude, longitude, online, aceita_entrega, aceita_retirada, taxa_entrega, aviso_frete_ativo, horario_funcionamento, tempo_medio_preparo_min, permite_meio_a_meio, tamanhos_ativos, multiplicador_broto, multiplicador_media, multiplicador_familia, avaliacao_media, total_avaliacoes",
         )
         .eq("kyc_status", "approved")
         .eq("online", true)
@@ -90,31 +91,109 @@ export default function PizzasDiscoveryPage() {
 
       if (error) throw error;
 
-      const normalized: PizzaStoreSummary[] = (Array.isArray(data) ? data : []).map((row: any) => ({
-        user_id: String(row.user_id),
-        nome_fantasia: String(row.nome_fantasia || "Pizzaria Parceira UBT"),
-        rua: row.rua ?? null,
-        numero: row.numero ?? null,
-        bairro: row.bairro ?? null,
-        cidade: row.cidade ?? "Ubatuba",
-        latitude: typeof row.latitude === "number" ? row.latitude : row.latitude ? Number(row.latitude) : null,
-        longitude: typeof row.longitude === "number" ? row.longitude : row.longitude ? Number(row.longitude) : null,
-        online: Boolean(row.online),
-        aceita_entrega: row.aceita_entrega !== false,
-        aceita_retirada: row.aceita_retirada !== false,
-        taxa_entrega: Number(row.taxa_entrega || 0),
-        aviso_frete_ativo: row.aviso_frete_ativo !== false,
-        horario_funcionamento: row.horario_funcionamento ?? null,
-        tempo_medio_preparo_min: Number(row.tempo_medio_preparo_min || 40),
-        permite_meio_a_meio: row.permite_meio_a_meio !== false,
-        tamanhos_ativos:
-          Array.isArray(row.tamanhos_ativos) && row.tamanhos_ativos.length > 0
-            ? (row.tamanhos_ativos as PizzaTamanhoKey[])
-            : ["broto", "media", "grande", "familia"],
-        multiplicador_broto: Number(row.multiplicador_broto || 0.65),
-        multiplicador_media: Number(row.multiplicador_media || 0.85),
-        multiplicador_familia: Number(row.multiplicador_familia || 1.25),
-      }));
+      const rawRows = Array.isArray(data) ? data : [];
+      const storeIds = rawRows.map((r: any) => String(r.user_id)).filter(Boolean);
+
+      // Calcula dinamicamente a faixa de preços da Pizza Grande por pizzaria
+      const priceRangeByStore = new Map<string, { min: number; max: number }>();
+      if (storeIds.length > 0) {
+        try {
+          const { data: cfgRows } = await supabase
+            .from("prestador_pizza_cardapio_config")
+            .select("prestador_id, item_id, preco_venda, precos_tamanhos")
+            .in("prestador_id", storeIds)
+            .eq("ativo", true)
+            .eq("em_estoque", true);
+
+          const activeCfgs = Array.isArray(cfgRows) ? cfgRows : [];
+          if (activeCfgs.length > 0) {
+            const itemIds = Array.from(
+              new Set(activeCfgs.map((c: any) => String(c.item_id)).filter(Boolean)),
+            );
+            let nonFlavorIds = new Set<string>();
+            if (itemIds.length > 0) {
+              try {
+                const { data: catRows } = await supabase
+                  .from("pizza_catalogo_itens")
+                  .select("id, secao")
+                  .in("id", itemIds);
+                if (Array.isArray(catRows)) {
+                  nonFlavorIds = new Set(
+                    catRows
+                      .filter((c: any) => c.secao === "bordas" || c.secao === "bebidas")
+                      .map((c: any) => String(c.id)),
+                  );
+                }
+              } catch {
+                // fallback silencioso
+              }
+            }
+
+            for (const cfg of activeCfgs) {
+              if (cfg.item_id && nonFlavorIds.has(String(cfg.item_id))) continue;
+              const pid = String(cfg.prestador_id || "");
+              if (!pid) continue;
+              const grandePrice = resolvePizzaPriceForSize(
+                Number(cfg.preco_venda || 0),
+                "grande",
+                cfg.precos_tamanhos && typeof cfg.precos_tamanhos === "object"
+                  ? cfg.precos_tamanhos
+                  : null,
+              );
+              if (!Number.isFinite(grandePrice) || grandePrice <= 0) continue;
+              const cur = priceRangeByStore.get(pid);
+              if (!cur) {
+                priceRangeByStore.set(pid, { min: grandePrice, max: grandePrice });
+              } else {
+                cur.min = Math.min(cur.min, grandePrice);
+                cur.max = Math.max(cur.max, grandePrice);
+              }
+            }
+          }
+        } catch {
+          // fallback silencioso se mock/RLS não expuser cardápio
+        }
+      }
+
+      const normalized: PizzaStoreSummary[] = rawRows.map((row: any) => {
+        const uid = String(row.user_id);
+        const range = priceRangeByStore.get(uid);
+        const rawRating =
+          row.avaliacao_media !== null && row.avaliacao_media !== undefined
+            ? Number(row.avaliacao_media)
+            : null;
+        return {
+          user_id: uid,
+          nome_fantasia: String(row.nome_fantasia || "Pizzaria Parceira UBT"),
+          rua: row.rua ?? null,
+          numero: row.numero ?? null,
+          bairro: row.bairro ?? null,
+          cidade: row.cidade ?? "Ubatuba",
+          latitude:
+            typeof row.latitude === "number" ? row.latitude : row.latitude ? Number(row.latitude) : null,
+          longitude:
+            typeof row.longitude === "number" ? row.longitude : row.longitude ? Number(row.longitude) : null,
+          online: Boolean(row.online),
+          aceita_entrega: row.aceita_entrega !== false,
+          aceita_retirada: row.aceita_retirada !== false,
+          taxa_entrega: Number(row.taxa_entrega || 0),
+          aviso_frete_ativo: row.aviso_frete_ativo !== false,
+          horario_funcionamento: row.horario_funcionamento ?? null,
+          tempo_medio_preparo_min: Number(row.tempo_medio_preparo_min || 40),
+          permite_meio_a_meio: row.permite_meio_a_meio !== false,
+          tamanhos_ativos:
+            Array.isArray(row.tamanhos_ativos) && row.tamanhos_ativos.length > 0
+              ? (row.tamanhos_ativos as PizzaTamanhoKey[])
+              : ["broto", "media", "grande", "familia"],
+          multiplicador_broto: Number(row.multiplicador_broto || 0.65),
+          multiplicador_media: Number(row.multiplicador_media || 0.85),
+          multiplicador_familia: Number(row.multiplicador_familia || 1.25),
+          avaliacao_media: rawRating !== null && Number.isFinite(rawRating) ? rawRating : null,
+          total_avaliacoes: Number(row.total_avaliacoes || 0),
+          grandePriceMin: range ? range.min : null,
+          grandePriceMax: range ? range.max : null,
+        };
+      });
 
       setStores(normalized);
     } catch (err: any) {
@@ -265,7 +344,7 @@ export default function PizzasDiscoveryPage() {
             </button>
           </div>
 
-          <div className="flex items-center gap-2 overflow-x-auto pb-1">
+          <div className="flex items-center gap-2 overflow-x-auto no-scrollbar scrollbar-none pb-1">
             {DISTANCE_OPTIONS.map((opt) => {
               const active = distanceLimit === opt.value;
               return (
@@ -415,16 +494,42 @@ export default function PizzasDiscoveryPage() {
               >
                 <div className="flex items-start justify-between gap-3">
                   <div className="min-w-0">
-                    <div className="flex items-center gap-2">
+                    <div className="flex items-center gap-2 flex-wrap">
                       <span className="w-2 h-2 rounded-full bg-[#00E676] shrink-0" />
                       <h2 className="text-base font-bold text-white m-0 truncate">
                         {store.nome_fantasia}
                       </h2>
+                      <span
+                        data-testid={`pizza-store-rating-${store.user_id}`}
+                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-500/15 border border-amber-400/40 text-amber-300 text-[11px] font-extrabold shrink-0"
+                      >
+                        <Star size={11} className="fill-amber-400 text-amber-400" />
+                        {store.total_avaliacoes && store.total_avaliacoes > 0 && store.avaliacao_media ? (
+                          <span>
+                            {store.avaliacao_media.toFixed(1).replace(".", ",")} ({store.total_avaliacoes})
+                          </span>
+                        ) : (
+                          <span>Novo</span>
+                        )}
+                      </span>
                     </div>
                     <p className="text-xs text-zinc-400 m-0 mt-1 flex items-center gap-1">
                       <MapPin size={12} className="text-zinc-500 shrink-0" />
                       <span className="truncate">{formatPizzaStoreAddress(store)}</span>
                     </p>
+                    {store.grandePriceMin !== null &&
+                      store.grandePriceMin !== undefined &&
+                      store.grandePriceMax !== null &&
+                      store.grandePriceMax !== undefined && (
+                        <p
+                          data-testid={`pizza-store-price-range-${store.user_id}`}
+                          className="text-xs font-extrabold text-emerald-300 font-mono m-0 mt-1.5"
+                        >
+                          {store.grandePriceMin === store.grandePriceMax
+                            ? `Grandes: ${formatBrl(store.grandePriceMin)}`
+                            : `Grandes: de ${formatBrl(store.grandePriceMin)} a ${formatBrl(store.grandePriceMax)}`}
+                        </p>
+                      )}
                   </div>
                   <div className="flex flex-col items-end gap-1 shrink-0">
                     <span className="px-2.5 py-1 rounded-full bg-[#09090B] border border-zinc-800 text-[11px] font-mono text-[#00E676]">

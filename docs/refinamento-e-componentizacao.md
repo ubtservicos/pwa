@@ -1849,3 +1849,30 @@ Na **Fase 3**, o motor financeiro e o webhook de liquidação consultarão `publ
 - **Mesa de Troca Manual de Metades ("Swap Workbench") + Otimizador (`src/lib/pizzaComboOptimizer.ts`, `src/components/pizza/PizzaCartCheckoutModal.tsx`):**
   - Novo helper puro `swapPizzaHalves(cartItems, sourceRef, targetRef)` com etiquetas dietéticas automáticas (`🌿 Sem carne`, `🦐 Frutos do Mar`, `🍫 Doce`), troca em 2 toques com preview ao vivo do delta de preço, botão `Desfazer troca`, banner de otimização 1-clique, botão `+ Adicionar outra pizza` e checkout transparente (`Entrega` + GPS/ViaCEP vs `Retirada`, `PIX 0%` vs `Cartão +4,99%`).
 - **Testes, SW `v53` & Release HML:** nova suíte `src/test/pizzaForgeHudAndSwapWorkbench.test.tsx`; SW atualizado para `v53` (`ubt-v53-prod-20261209` / `/sw.js?v=20261209_v53`); publicado exclusivamente em `main` com tag `v1.39.2-pizza-forge-game-wizard-hud-and-swap-workbench`.
+
+
+
+
+---
+
+### v1.39.3 — Fix 502 PIX de Pizzas, Vitrine com Faixa Dinâmica de Preço Grande + Estrelas, e Novo Wizard Game em 5 Steps + Carrinho com Drag & Drop de Metades, Bordas e Bebidas (`v1.39.3-fix-pix-502-discovery-price-range-and-5step-pizza-wizard`)
+- **Trava Estrita de Ambiente (Exclusivamente Homologação — `main` / `xqujubbqcfqxkfczbidq`):** aplicado exclusivamente em `main` e Homologação; `prod` (`14e836e8fe3b7da68327045f3f75e5271a4f5113`) e Produção (`bfqidoduceusbqlnrsol`) permanecem 100% intocados; `public.nfse_config_fiscal` e `public.nfse_emissoes` 100% preservados.
+- **Diagnóstico & Correção do `HTTP 502 (Bad Gateway)` / `internal_error` no PIX (`supabase/functions/payment-gateway/index.ts`):**
+  - Causa raiz: a API Sandbox do Mercado Pago devolveu erro transitório `HTTP 500 {"error":"internal_error","message":"internal_error"}`; `createMercadoPagoPayment` não aplicava retry idempotente em `5xx`, devolvia `502` imediato e `translateMercadoPagoError` deixava vazar `"internal_error"` cru para a UI.
+  - Adicionado retry idempotente (`maxAttempts = 2`, backoff `550 ms` usando exatamente a mesma `X-Idempotency-Key`) em falhas `5xx` ou de rede do MP, tradução PT-BR limpa para `internal_error` / `bad gateway` / `service unavailable`, e resposta estruturada com `gateway_transient_error` e `retryable: true`.
+  - Implantado em Homologação (`--no-verify-jwt`) e provado ao vivo no pedido multi-pizza `58ff7e20-a7ca-4534-8e4b-0f394e22c6ed` (`R$ 148,90 + R$ 12,00 = R$ 160,90`): `HTTP 200`, `payment_id = 1356955243`, rota `seller_oauth_split`, `qr_code` (173 chars) + `qr_code_base64` (3708 chars), split exato em centavos: `application_fee = R$ 14,89` (`10%` sobre `subtotal_produtos`, `0%` sobre frete) e `provider_amount = R$ 146,01`.
+- **Upgrade da Vitrine de Pizzas (`src/pages/PizzasDiscoveryPage.tsx`, `src/lib/pizzaCart.ts`):**
+  - Cálculo dinâmico da faixa de preços no tamanho **Grande** por pizzaria (excluindo bordas/bebidas), exibindo `Grandes: de R$ 44,90 a R$ 84,00` (ou valor único quando só há 1 preço);
+  - Badge de estrelas com média e total de avaliações (`★ 4,9 (24)` ou `★ Novo` quando sem avaliações);
+  - Remoção de scrollbar cinza nos chips de distância via `.no-scrollbar`.
+- **Schema de Bordas, Bebidas & Avaliações + Seed HML (`supabase/migrations/20261210010000_pizza_bordas_bebidas_and_rating_hml.sql`):**
+  - Criadas tabelas `public.prestador_pizza_bordas` e `public.prestador_pizza_bebidas` com RLS completa (leitura pública de ativos + gestão pelo prestador/estabelecimento/admin), adicionadas colunas `avaliacao_media` e `total_avaliacoes` em `prestador_pizza`, `itens_detalhados jsonb` em `pizza_pedidos`, e `borda_custom_id` / `bebida_id` em `pizza_pedido_itens` (com `sabor_1_id` anulável para bebidas de tabela dedicada sem quebrar FKs).
+  - Seed em Homologação para `Teste Pizzaria`: 5 bordas (Tradicional Grátis, Catupiry Original, Cheddar Cremoso, Chocolate ao Leite, Cream Cheese), 7 bebidas e nota `4.90 (24)`.
+- **Novo Wizard Game em 5 Steps + Carrinho Final (`src/pages/PizzaCatalogPage.tsx` + `src/components/pizza/PizzaWizardTypes.ts`, `PizzaStep2AssemblyBoard.tsx`, `PizzaStep3ReorderBoard.tsx`, `PizzaStep4And5BordasBebidas.tsx`):**
+  - **Step 1 (Sabores):** busca sticky, abas de grupos AAA (`Promoção 1/2/3`, `Tradicionais`, `Especiais`, `Frutos do Mar`, `Doces`), chips rápidos, acordeão de ingredientes/foto condicional/preços por tamanho, contador `- / N / +` e bandeja fixa com chips removíveis + `Avançar: Tamanhos & Montagem (N) →`;
+  - **Step 2 (Tamanhos & Montagem):** mini disco SVG, seletor de tamanho, atalho 1-toque `Combinar em ½ + ½`, combinar com outro sabor ou escolher 2ª metade, desmembrar em 2 inteiras, `+ Escolher mais sabores` e remover;
+  - **Step 3 (Reorganizar):** **Drag & Drop real** (HTML5 DnD no desktop + Touch Pointer Drag na alça `⠿` com `elementFromPoint` no mobile) + fallback 2-toques, tags dietéticas (`🌿`, `🦐`, `🍫`), botão `⚡ Otimizar e Economizar` e `Desfazer`;
+  - **Step 4 (Bordas):** seleção individual por pizza + atalho `Aplicar mesma borda em todas`;
+  - **Step 5 (Bebidas):** contadores `- / 0 / +` opcionais + `Ir para carrinho`;
+  - **Carrinho Final:** resumo completo (pizzas + bordas + bebidas), `Entrega` (+ modal estrito GPS/ViaCEP) vs `Retirada no Balcão (Grátis)`, `PIX (0%)` vs `Cartão (+4,99%)`, persistência de rascunho em `localStorage` (`ubt_pizza_wizard_v3:${prestadorId}`), botão **`Editar pedido`** (preservando 100% do estado) e **`Concluir Pedido`**.
+- **Testes, SW `v54` & Release HML:** nova suíte `src/test/pizza502DiscoveryAnd5StepWizard.test.tsx`; SW atualizado para `v54` (`ubt-v54-prod-20261210` / `/sw.js?v=20261210_v54`); publicado exclusivamente em `main` com tag `v1.39.3-fix-pix-502-discovery-price-range-and-5step-pizza-wizard`.
