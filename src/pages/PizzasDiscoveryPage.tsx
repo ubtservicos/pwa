@@ -267,10 +267,22 @@ export default function PizzasDiscoveryPage() {
                   Pizzas em Ubatuba
                 </h1>
               </div>
-              <p className="text-xs text-zinc-400 m-0 flex items-center gap-1">
-                <Navigation size={11} className="text-[#00E676]" />
-                <span>{hasGpsFix ? "Ordenado pela sua localização" : "Referência: Centro de Ubatuba"}</span>
-              </p>
+              {hasGpsFix ? (
+                <p className="text-xs text-zinc-400 m-0 flex items-center gap-1">
+                  <Navigation size={11} className="text-[#00E676]" />
+                  <span>Ordenado pela sua localização</span>
+                </p>
+              ) : (
+                <button
+                  type="button"
+                  data-testid="pizzas-activate-gps-btn"
+                  onClick={requestUserLocation}
+                  className="text-xs text-emerald-300 hover:text-emerald-200 m-0 p-0 bg-transparent border-0 flex items-center gap-1 cursor-pointer font-semibold"
+                >
+                  <Navigation size={11} className="text-[#00E676]" />
+                  <span>Ative o GPS para ver a distância</span>
+                </button>
+              )}
             </div>
           </div>
 
@@ -456,9 +468,11 @@ export default function PizzasDiscoveryPage() {
                       <span className="truncate">{formatPizzaStoreAddress(selectedMapStore)}</span>
                     </p>
                   </div>
-                  <span className="px-2.5 py-1 rounded-full bg-zinc-900 border border-zinc-800 text-[11px] font-mono text-[#00E676] shrink-0">
-                    {formatPizzaDistanceKm(selectedMapStore.distanceKm)}
-                  </span>
+                  {selectedMapStore.distanceKm !== null && (
+                    <span className="px-2.5 py-1 rounded-full bg-zinc-900 border border-zinc-800 text-[11px] font-mono text-[#00E676] shrink-0">
+                      {formatPizzaDistanceKm(selectedMapStore.distanceKm)}
+                    </span>
+                  )}
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2">
@@ -542,9 +556,11 @@ export default function PizzasDiscoveryPage() {
                       )}
                   </div>
                   <div className="flex flex-col items-end gap-1 shrink-0">
-                    <span className="px-2.5 py-1 rounded-full bg-[#09090B] border border-zinc-800 text-[11px] font-mono text-[#00E676]">
-                      {formatPizzaDistanceKm(store.distanceKm)}
-                    </span>
+                    {store.distanceKm !== null && (
+                      <span className="px-2.5 py-1 rounded-full bg-[#09090B] border border-zinc-800 text-[11px] font-mono text-[#00E676]">
+                        {formatPizzaDistanceKm(store.distanceKm)}
+                      </span>
+                    )}
                     <span className="text-[11px] text-zinc-400 inline-flex items-center gap-1">
                       <Clock size={11} /> ~{store.tempo_medio_preparo_min} min
                     </span>

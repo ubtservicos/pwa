@@ -169,6 +169,19 @@ export default function AdegaPedidoPage() {
     void fetchPedido();
   }, [fetchPedido]);
 
+  // Limpa imediatamente qualquer erro de pagamento anterior quando o pedido estiver pago ou avançar de status
+  useEffect(() => {
+    if (!pedido) return;
+    if (
+      pedido.payment_status === "paid" ||
+      ["confirmed", "preparing", "out_for_delivery", "ready_for_pickup", "completed"].includes(
+        pedido.status,
+      )
+    ) {
+      setErrorMsg(null);
+    }
+  }, [pedido?.payment_status, pedido?.status]);
+
   // Sincronização em tempo real do pedido + polling fallback
   useEffect(() => {
     if (!id) return;
@@ -214,6 +227,7 @@ export default function AdegaPedidoPage() {
           body: { action: "check_adega_pix_status", pedido_id: id },
         });
         if (data?.status === "approved" || data?.payment_status === "paid") {
+          setErrorMsg(null);
           setPedido((prev) =>
             prev
               ? {
@@ -395,8 +409,11 @@ export default function AdegaPedidoPage() {
           </div>
         )}
 
-        {errorMsg && (
-          <div className="rounded-xl px-4 py-3 bg-rose-500/10 border border-rose-500/35 text-xs text-rose-200">
+        {errorMsg && !isPaid && (
+          <div
+            data-testid="pedido-error-banner"
+            className="rounded-xl px-4 py-3 bg-rose-500/10 border border-rose-500/35 text-xs text-rose-200"
+          >
             {errorMsg}
           </div>
         )}
@@ -519,7 +536,10 @@ export default function AdegaPedidoPage() {
               <button
                 type="button"
                 data-testid="adega-pay-tab-pix"
-                onClick={() => setPayTab("pix")}
+                onClick={() => {
+                  setErrorMsg(null);
+                  setPayTab("pix");
+                }}
                 className={`py-2.5 rounded-lg text-xs font-extrabold border-0 inline-flex items-center justify-center gap-1.5 cursor-pointer ${
                   payTab === "pix"
                     ? "bg-[#00E676] text-[#09090B]"
@@ -532,7 +552,10 @@ export default function AdegaPedidoPage() {
               <button
                 type="button"
                 data-testid="adega-pay-tab-card"
-                onClick={() => setPayTab("card")}
+                onClick={() => {
+                  setErrorMsg(null);
+                  setPayTab("card");
+                }}
                 className={`py-2.5 rounded-lg text-xs font-extrabold border-0 inline-flex items-center justify-center gap-1.5 cursor-pointer ${
                   payTab === "card"
                     ? "bg-[#00E676] text-[#09090B]"
@@ -609,6 +632,7 @@ export default function AdegaPedidoPage() {
                     card_total_charged: cardBreakdown.chargedAmount,
                   }}
                   onSuccess={() => {
+                    setErrorMsg(null);
                     setPedido((prev) =>
                       prev
                         ? {

@@ -3199,6 +3199,199 @@ async function handleCheckRidePixStatus(
   }, 200);
 }
 
+/**
+ * Simulador Seguro de Aprovação PIX — EXCLUSIVO HOMOLOGAÇÃO + SUPER ADMIN (v1.39.5).
+ * Trava Fail-Closed Tripla:
+ * 1) NFSE_AMBIENTE === 'homologacao' && paymentEnvironment() === 'sandbox' (em Produção -> HTTP 403 forbidden_in_production)
+ * 2) JWT autenticado de Super Admin (validado em public.usuarios / public.profiles)
+ * 3) Pedido existente e pendente/aguardando pagamento
+ */
+async function handleSimulateHmlDeliveryPixApproval(
+  req: Request,
+  body: Record<string, any>,
+  userId: string,
+  serviceType: "pizza" | "adega",
+): Promise<Response> {
+  // TRAVA 1 (Fail-Closed): Exclusivo Homologação
+  const nfseAmbiente = (Deno.env.get("NFSE_AMBIENTE") || "").trim().toLowerCase();
+  const mpEnv = paymentEnvironment();
+  if (nfseAmbiente !== "homologacao" || mpEnv !== "sandbox") {
+    throw new HttpError(
+      403,
+      "forbidden_in_production",
+      "Simulação de aprovação PIX é estritamente proibida fora do ambiente de Homologação.",
+    );
+  }
+
+  // TRAVA 2: Exclusivo Super Admin
+  const [{ data: uRow }, { data: pRow }] = await Promise.all([
+    adminClient().from("usuarios").select("role, email").eq("id", userId).maybeSingle(),
+    adminClient().from("profiles").select("role, email").eq("id", userId).maybeSingle(),
+  ]);
+  const roleU = String(uRow?.role || "").trim().toLowerCase();
+  const roleP = String(pRow?.role || "").trim().toLowerCase();
+  const email = String(uRow?.email || pRow?.email || "").trim().toLowerCase();
+  const isSuperAdmin =
+    roleU === "super_admin" ||
+    roleP === "super_admin" ||
+    email === "fepasantander@gmail.com";
+
+  if (!isSuperAdmin) {
+    throw new HttpError(
+      403,
+      "super_admin_required",
+      "Apenas Super Admin pode simular aprovação PIX em Homologação.",
+    );
+  }
+
+  // TRAVA 3: Pedido existente e elegível
+  const orderId = assertUuid(body.pedido_id ?? body.order_id ?? body.service_id, "pedido_id");
+  const tableName = serviceType === "pizza" ? "pizza_pedidos" : "adega_pedidos";
+  const { data: order, error: orderErr } = await adminClient()
+    .from(tableName)
+    .select("id, tomador_id, prestador_id, subtotal, taxa_entrega, total, status, payment_status, mp_payment_id")
+    .eq("id", orderId)
+    .maybeSingle();
+
+  if (orderErr || !order) {
+    throw new HttpError(404, "order_not_found", "Pedido não encontrado.");
+  }
+  if (order.status === "cancelled") {
+    throw new HttpError(409, "order_cancelled", "Não é possível aprovar um pedido cancelado.");
+  }
+  if (order.payment_status === "paid") {
+    return json(req, {
+      success: true,
+      simulated: true,
+      already_paid: true,
+      payment_status: "paid",
+      status: order.status,
+    }, 200);
+  }
+
+  const nowIso = new Date().toISOString();
+  const simPaymentId = String(order.mp_payment_id || `hml_sim_pix_${orderId.slice(0, 8)}_${Date.now()}`);
+
+  // Promove pagamentos_split pendente existente ou cria registro aprovado para alimentar o ledger real
+  const { data: existingSplit } = await adminClient()
+    .from("pagamentos_split")
+    .select("id, transaction_id, taxa_ubt_pct_aplicada, application_fee")
+    .eq("service_type", serviceType)
+    .eq("service_id", orderId)
+    .order("created_at", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+
+  let splitRowId: string | null = existingSplit?.id ? String(existingSplit.id) : null;
+  let splitTxId: string | null = existingSplit?.transaction_id ? String(existingSplit.transaction_id) : null;
+  let ubtPctApplied = Number(existingSplit?.taxa_ubt_pct_aplicada || 0);
+  let ubtFeeApplied = Number(existingSplit?.application_fee || 0);
+
+  if (splitRowId) {
+    await adminClient()
+      .from("pagamentos_split")
+      .update({
+        status: "approved",
+        payment_method: "pix",
+        gateway_payment_id: simPaymentId,
+        gateway_status: "approved",
+        gateway_status_detail: "hml_simulated_pix_accredited",
+        updated_at: nowIso,
+      })
+      .eq("id", splitRowId);
+  } else {
+    const subtotalProdutos = roundCents(Math.max(0, Number(order.subtotal || order.total || 0)));
+    const taxaEntrega = roundCents(Math.max(0, Number(order.taxa_entrega || 0)));
+    const platformSettings = await fetchPlatformFinancialSettings();
+    const split = await computeSplitAmounts(
+      subtotalProdutos,
+      0,
+      platformSettings.ubtTotalFeePercent,
+      taxaEntrega,
+    );
+    const txId = `hml-sim-pix-${orderId.slice(0, 8)}-${Date.now()}`;
+    const { data: insertedSplit } = await adminClient()
+      .from("pagamentos_split")
+      .insert({
+        transaction_id: txId,
+        service_type: serviceType,
+        service_id: orderId,
+        tomador_id: order.tomador_id,
+        prestador_id: order.prestador_id,
+        payment_method: "pix",
+        payment_route: "platform_fallback",
+        environment: "sandbox",
+        base_amount: split.base_amount,
+        subtotal_produtos: split.subtotal_produtos,
+        taxa_entrega: split.taxa_entrega,
+        taxa_ubt_pct_aplicada: split.taxa_ubt_pct_aplicada,
+        fee_pct: 0,
+        fee_amount: 0,
+        card_fee_amount: 0,
+        card_fee_percent_applied: 0,
+        charged_amount: split.total_amount,
+        total_amount: split.total_amount,
+        prestador_amount: split.prestador_amount,
+        ubt_amount: split.ubt_amount,
+        comunidade_amount: split.comunidade_amount,
+        premio_trabalhador: split.premio_trabalhador,
+        premio_consumidor: split.premio_consumidor,
+        padrinho_tomador_amount: split.padrinho_tomador_amount,
+        padrinho_prestador_amount: split.padrinho_prestador_amount,
+        padrinho_amount: split.padrinho_amount,
+        application_fee: split.application_fee,
+        gateway_payment_id: simPaymentId,
+        gateway_status: "approved",
+        gateway_status_detail: "hml_simulated_pix_accredited",
+        status: "approved",
+        updated_at: nowIso,
+      })
+      .select("id, transaction_id")
+      .maybeSingle();
+
+    splitRowId = insertedSplit?.id ? String(insertedSplit.id) : null;
+    splitTxId = insertedSplit?.transaction_id ? String(insertedSplit.transaction_id) : txId;
+    ubtPctApplied = split.taxa_ubt_pct_aplicada;
+    ubtFeeApplied = split.application_fee;
+  }
+
+  await populateSplitLedgerSafe({
+    pagamentoId: splitRowId,
+    transactionId: splitTxId,
+  });
+
+  const nextStatus = order.status === "pending" ? "confirmed" : order.status;
+  await adminClient()
+    .from(tableName)
+    .update({
+      payment_status: "paid",
+      payment_method: "pix",
+      status: nextStatus,
+      mp_payment_id: simPaymentId,
+      ...(ubtPctApplied > 0 ? { taxa_ubt_pct_aplicada: ubtPctApplied } : {}),
+      ...(ubtFeeApplied > 0 ? { taxa_ubt_valor: ubtFeeApplied } : {}),
+      updated_at: nowIso,
+    })
+    .eq("id", orderId);
+
+  await logAuditEvent("hml_simulated_pix_approval", "approved", {
+    service_type: serviceType,
+    service_id: orderId,
+    payment_id: simPaymentId,
+    simulated_by: userId,
+    nfse_ambiente: nfseAmbiente,
+  });
+
+  return json(req, {
+    success: true,
+    simulated: true,
+    environment: "homologacao",
+    payment_status: "paid",
+    status: nextStatus,
+    payment_id: simPaymentId,
+  }, 200);
+}
+
 serve(async (req: Request): Promise<Response> => {
   if (req.method === "OPTIONS") {
     return new Response(null, { status: 204, headers: corsHeaders(req) });
@@ -3243,6 +3436,12 @@ serve(async (req: Request): Promise<Response> => {
     }
     if (["check_mototaxi_pix_status", "check_carro_pix_status", "check_ambulante_pix_status", "check_diarista_pix_status", "check_adega_pix_status", "check_pizza_pix_status", "check_ride_pix_status", "verify_pix_payment"].includes(action)) {
       return await handleCheckRidePixStatus(req, body, userId);
+    }
+    if (action === "simulate_hml_pizza_pix_approval") {
+      return await handleSimulateHmlDeliveryPixApproval(req, body, userId, "pizza");
+    }
+    if (action === "simulate_hml_adega_pix_approval") {
+      return await handleSimulateHmlDeliveryPixApproval(req, body, userId, "adega");
     }
     if (["create_payment_intent", "checkout", "create_mototaxi_pix_charge", "create_carro_pix_charge", "create_ambulante_pix_charge", "create_diarista_pix_charge", "create_adega_pix_charge", "create_pizza_pix_charge", "create_ride_pix_charge"].includes(action)) {
       return await handlePayment(req, body, userId);

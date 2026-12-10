@@ -178,6 +178,8 @@ export interface GpsAddressNumberModalProps {
   initialAddress: string;
   onClose: () => void;
   onConfirm: (result: GpsConfirmedAddress) => void;
+  onRequestGps?: () => void;
+  gpsLoading?: boolean;
 }
 
 export function GpsAddressNumberModal({
@@ -185,6 +187,8 @@ export function GpsAddressNumberModal({
   initialAddress,
   onClose,
   onConfirm,
+  onRequestGps,
+  gpsLoading = false,
 }: GpsAddressNumberModalProps) {
   const [cep, setCep] = useState("");
   const [cepLoading, setCepLoading] = useState(false);
@@ -341,6 +345,33 @@ export function GpsAddressNumberModal({
 
         {/* Form */}
         <form onSubmit={handleSubmit} className="p-5 space-y-4">
+          {/* Botão GPS Chamativo de largura total */}
+          {onRequestGps && (
+            <button
+              type="button"
+              data-testid="gps-modal-use-gps-btn"
+              disabled={gpsLoading}
+              onClick={onRequestGps}
+              className="w-full p-3.5 rounded-2xl border border-emerald-400/60 bg-emerald-500/15 hover:bg-emerald-500/25 disabled:opacity-50 text-left flex items-center gap-3 cursor-pointer transition"
+            >
+              <div className="w-9 h-9 rounded-xl bg-emerald-400 text-zinc-950 flex items-center justify-center shrink-0">
+                {gpsLoading ? (
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                ) : (
+                  <Crosshair className="w-4 h-4" />
+                )}
+              </div>
+              <div className="min-w-0 flex-1">
+                <p className="text-xs font-extrabold text-emerald-300 m-0">
+                  📍 Usar meu GPS para preencher a rua exata
+                </p>
+                <p className="text-[11px] text-zinc-300 m-0 mt-0.5">
+                  Identificamos sua rua automaticamente — você só digita o número
+                </p>
+              </div>
+            </button>
+          )}
+
           {/* Busca rápida por CEP (ViaCEP) */}
           <div className="rounded-2xl bg-[#09090B]/80 border border-zinc-800 p-3 space-y-2">
             <label

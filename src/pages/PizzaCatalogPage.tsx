@@ -213,6 +213,7 @@ export default function PizzaCatalogPage() {
   const [sortMode, setSortMode] = useState<PizzaSortMode>("alfabetica");
   const [filterMenuOpen, setFilterMenuOpen] = useState(false);
   const filterMenuRef = useRef<HTMLDivElement | null>(null);
+  const scrollContainerRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     if (!filterMenuOpen) return;
@@ -224,6 +225,22 @@ export default function PizzaCatalogPage() {
     document.addEventListener("mousedown", handleOutside);
     return () => document.removeEventListener("mousedown", handleOutside);
   }, [filterMenuOpen]);
+
+  // Scroll automático para o topo em toda troca de step
+  useEffect(() => {
+    if (scrollContainerRef.current && typeof scrollContainerRef.current.scrollTo === "function") {
+      scrollContainerRef.current.scrollTo({ top: 0, behavior: "smooth" });
+    } else if (scrollContainerRef.current) {
+      scrollContainerRef.current.scrollTop = 0;
+    }
+    if (typeof window !== "undefined" && typeof window.scrollTo === "function") {
+      try {
+        window.scrollTo(0, 0);
+      } catch {
+        // jsdom fallback
+      }
+    }
+  }, [wizardStep]);
 
   // Carrinho persistido em localStorage por loja
   const [cartItems, setCartItems] = useState<PizzaCartItem[]>(() => {
@@ -1438,12 +1455,21 @@ export default function PizzaCatalogPage() {
           {/* BARRA FIXA DE 3 LINHAS DO STEP 1 (Busca+Filtro | 7 Chips Liga/Desliga | 2 Promoções grid-cols-2) */}
           {!loading && store && wizardStep === 1 && (
             <div data-testid="pizza-step1-fixed-filters" className="space-y-2 pt-0.5">
-              {/* Linha 1: Busca + Botão Filtro dedicado com popover de 4 ordenações */}
+              {/* Linha 1: Busca com foco chamativo + Botão Ordenar dedicado com popover de 4 ordenações */}
               <div className="flex items-center gap-2">
-                <div className="relative flex-1 min-w-0">
+                <div
+                  data-testid="pizza-search-wrapper"
+                  className={`relative flex-1 min-w-0 flex items-center rounded-xl border transition-all duration-150 bg-[#121215] focus-within:border-amber-400 focus-within:ring-2 focus-within:ring-amber-400/40 focus-within:bg-zinc-900/95 focus-within:shadow-[0_0_18px_rgba(251,191,36,0.22)] ${
+                    search.trim().length > 0
+                      ? "border-amber-400/80 bg-zinc-900/95 shadow-[0_0_14px_rgba(251,191,36,0.18)]"
+                      : "border-zinc-700"
+                  }`}
+                >
                   <Search
                     size={15}
-                    className="absolute left-3.5 top-1/2 -translate-y-1/2 text-zinc-400 pointer-events-none"
+                    className={`ml-3 shrink-0 pointer-events-none ${
+                      search.trim().length > 0 ? "text-amber-300" : "text-zinc-400"
+                    }`}
                   />
                   <input
                     type="text"
@@ -1451,16 +1477,18 @@ export default function PizzaCatalogPage() {
                     value={search}
                     onChange={(e) => setSearch(e.target.value)}
                     placeholder="Buscar sabor ou ingrediente..."
-                    className="w-full h-10 pl-9 pr-8 rounded-xl bg-[#121215] border border-zinc-700 focus:border-emerald-400 text-xs text-white placeholder-zinc-400 outline-none"
+                    className="w-full h-10 pl-2 pr-2 bg-transparent border-0 text-xs text-white placeholder-zinc-400 outline-none"
                   />
-                  {search && (
+                  {search.trim().length > 0 && (
                     <button
                       type="button"
+                      data-testid="pizza-search-clear-btn"
                       aria-label="Limpar busca"
                       onClick={() => setSearch("")}
-                      className="absolute right-2 top-1/2 -translate-y-1/2 p-1 text-zinc-400 hover:text-white bg-transparent border-0 cursor-pointer"
+                      className="mr-1.5 px-2 py-1 rounded-lg bg-amber-400/20 hover:bg-amber-400/30 text-amber-300 text-[11px] font-bold border-0 cursor-pointer inline-flex items-center gap-1 shrink-0"
                     >
-                      <X size={14} />
+                      <span>Limpar</span>
+                      <X size={12} />
                     </button>
                   )}
                 </div>
@@ -1479,7 +1507,7 @@ export default function PizzaCatalogPage() {
                     }`}
                   >
                     <SlidersHorizontal size={14} />
-                    <span>Filtro</span>
+                    <span>Ordenar</span>
                     {hasCustomSort && (
                       <span
                         data-testid="pizza-filter-active-dot"
@@ -1526,7 +1554,7 @@ export default function PizzaCatalogPage() {
                 </div>
               </div>
 
-              {/* Linha 2: 7 Chips de Sabores (SEM "Todos", toggle Liga/Desliga) */}
+              {/* Linha 2: 7 Chips de Sabores (SEM "Todos", toggle Liga/Desliga + Resgate automático da busca) */}
               <div
                 data-testid="pizza-flavor-chips-row"
                 className="flex items-center gap-1.5 overflow-x-auto no-scrollbar scrollbar-none pb-0.5"
@@ -1539,9 +1567,14 @@ export default function PizzaCatalogPage() {
                       type="button"
                       aria-pressed={active}
                       data-testid={`pizza-ing-filter-${chip.key}`}
-                      onClick={() =>
-                        setActiveChip((prev) => (prev === chip.key ? null : chip.key))
-                      }
+                      onClick={() => {
+                        const prevSearch = search.trim();
+                        if (prevSearch.length > 0) {
+                          setSearch("");
+                          showToast(`Busca "${prevSearch}" limpa para mostrar ${chip.label}`);
+                        }
+                        setActiveChip((prev) => (prev === chip.key ? null : chip.key));
+                      }}
                       className={`min-h-[36px] py-1.5 px-3 whitespace-nowrap shrink-0 rounded-full text-xs border cursor-pointer transition inline-flex items-center gap-1.5 ${
                         active
                           ? "bg-emerald-400 text-zinc-950 font-extrabold border-emerald-300 shadow-[0_0_12px_rgba(52,211,153,0.3)]"
@@ -1571,9 +1604,14 @@ export default function PizzaCatalogPage() {
                         type="button"
                         aria-pressed={active}
                         data-testid={`pizza-group-tab-${promo.key}`}
-                        onClick={() =>
-                          setActivePromo((prev) => (prev === promo.key ? null : promo.key))
-                        }
+                        onClick={() => {
+                          const prevSearch = search.trim();
+                          if (prevSearch.length > 0) {
+                            setSearch("");
+                            showToast(`Busca "${prevSearch}" limpa para mostrar ${promo.key}`);
+                          }
+                          setActivePromo((prev) => (prev === promo.key ? null : promo.key));
+                        }}
                         className={`min-h-[40px] py-2 px-3 rounded-xl text-xs border transition cursor-pointer flex items-center justify-between gap-1.5 ${
                           active
                             ? "bg-amber-400 text-zinc-950 font-extrabold shadow-[0_0_16px_rgba(251,191,36,0.35)] border-amber-300"
@@ -1604,6 +1642,7 @@ export default function PizzaCatalogPage() {
       {/* BLOCO 2 (flex-1 min-h-0 overflow-y-auto): ÁREA EXCLUSIVA DE ROLAGEM   */}
       {/* ===================================================================== */}
       <div
+        ref={scrollContainerRef}
         data-testid="pizza-wizard-scroll-area"
         className="flex-1 min-h-0 overflow-y-auto"
       >
@@ -1650,22 +1689,33 @@ export default function PizzaCatalogPage() {
 
               {/* Lista de Sabores com Acordeão de Detalhes + Contador +/- (SEM botão ½) */}
               {displayedFlavors.length === 0 ? (
-                <div className="rounded-2xl bg-[#121215] border border-zinc-800 p-8 text-center space-y-2">
-                  <Pizza size={28} className="mx-auto text-zinc-600" />
-                  <p className="text-sm font-bold text-zinc-200 m-0">
-                    Nenhum sabor encontrado com esse filtro.
+                <div
+                  data-testid="pizza-empty-search-state"
+                  className="rounded-2xl bg-[#121215] border border-amber-500/35 p-8 text-center space-y-3"
+                >
+                  <Pizza size={30} className="mx-auto text-amber-300" />
+                  <p className="text-sm font-extrabold text-white m-0">
+                    {search.trim()
+                      ? `Não encontramos "${search.trim()}" neste cardápio`
+                      : "Nenhum sabor encontrado com esse filtro."}
+                  </p>
+                  <p className="text-xs text-zinc-400 m-0">
+                    {search.trim()
+                      ? "Limpe a busca abaixo ou toque em um chip de ingrediente para ver outros sabores."
+                      : "Limpe os filtros para ver todo o cardápio da pizzaria."}
                   </p>
                   <button
                     type="button"
+                    data-testid="pizza-empty-clear-search-btn"
                     onClick={() => {
                       setSearch("");
                       setActivePromo(null);
                       setActiveChip(null);
                       setSortMode("alfabetica");
                     }}
-                    className="mt-2 px-4 py-2 rounded-xl bg-zinc-800 text-xs font-bold text-white border-0 cursor-pointer"
+                    className="mt-1 px-5 py-3 rounded-xl bg-amber-400 hover:bg-amber-300 text-zinc-950 text-xs font-extrabold border-0 cursor-pointer shadow-[0_0_16px_rgba(251,191,36,0.3)]"
                   >
-                    Limpar filtros
+                    Limpar busca e ver todos os sabores
                   </button>
                 </div>
               ) : (
@@ -1997,27 +2047,37 @@ export default function PizzaCatalogPage() {
               </div>
 
               {modalidade === "entrega" && (
-                <div className="rounded-2xl bg-[#121215] border border-zinc-800 p-3 space-y-2">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-[11px] font-bold text-zinc-300 flex items-center gap-1.5">
-                      <MapPin size={13} className="text-emerald-400" />
-                      Endereço de Entrega
-                    </span>
-                    <button
-                      type="button"
-                      data-testid="wizard-cart-gps-btn"
-                      disabled={gpsLoading}
-                      onClick={handleUseGps}
-                      className="px-2.5 py-1 rounded-lg bg-emerald-500/15 border border-emerald-400/40 text-emerald-300 text-[11px] font-extrabold inline-flex items-center gap-1 cursor-pointer"
-                    >
+                <div className="rounded-2xl bg-[#121215] border border-zinc-800 p-3.5 space-y-2.5">
+                  <span className="text-[11px] font-bold text-zinc-300 flex items-center gap-1.5">
+                    <MapPin size={13} className="text-emerald-400" />
+                    Endereço de Entrega
+                  </span>
+
+                  {/* Botão GPS Chamativo de largura total */}
+                  <button
+                    type="button"
+                    data-testid="wizard-cart-gps-btn"
+                    disabled={gpsLoading}
+                    onClick={handleUseGps}
+                    className="w-full p-3 rounded-2xl border border-emerald-400/60 bg-emerald-500/15 hover:bg-emerald-500/25 disabled:opacity-50 text-left flex items-center gap-3 cursor-pointer transition"
+                  >
+                    <div className="w-9 h-9 rounded-xl bg-emerald-400 text-zinc-950 flex items-center justify-center shrink-0">
                       {gpsLoading ? (
-                        <Loader2 size={12} className="animate-spin" />
+                        <Loader2 size={16} className="animate-spin" />
                       ) : (
-                        <Crosshair size={12} />
+                        <Crosshair size={16} />
                       )}
-                      <span>GPS / CEP</span>
-                    </button>
-                  </div>
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <p className="text-xs font-extrabold text-emerald-300 m-0">
+                        📍 Usar meu GPS para preencher a rua exata
+                      </p>
+                      <p className="text-[11px] text-zinc-300 m-0 mt-0.5">
+                        Identificamos sua rua automaticamente — você só digita o número
+                      </p>
+                    </div>
+                  </button>
+
                   {enderecoEntrega ? (
                     <div className="flex items-center justify-between gap-2 rounded-xl bg-[#09090B] border border-zinc-800 px-3 py-2">
                       <span
@@ -2047,7 +2107,7 @@ export default function PizzaCatalogPage() {
                       }}
                       className="w-full py-2.5 px-3 rounded-xl bg-[#09090B] border border-dashed border-amber-400/55 text-xs font-bold text-amber-200 text-left cursor-pointer"
                     >
-                      + Informar rua exata, CEP e número de entrega
+                      Ou digite pelo CEP / nome da rua manualmente →
                     </button>
                   )}
                 </div>
@@ -2337,12 +2397,14 @@ export default function PizzaCatalogPage() {
                 </>
               ) : (
                 <>
-                  <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center justify-between gap-2 flex-wrap">
                     <span
                       data-testid="wizard-dock-status"
                       className="text-[10px] uppercase tracking-wider font-extrabold text-amber-300"
                     >
-                      PRÓXIMA AÇÃO · PASSO {wizardStep} DE 5
+                      {wizardStep === 2 && liveOptimization.hasSavings
+                        ? `⚡ ECONOMIA DISPONÍVEL DE ${formatBrl(liveOptimization.savingsAmount)} NO PRÓXIMO PASSO!`
+                        : `PRÓXIMA AÇÃO · PASSO ${wizardStep} DE 5`}
                     </span>
                     <span className="text-[11px] font-mono font-extrabold text-zinc-300">
                       Parcial {formatBrl(effectiveSubtotal)}
@@ -2370,8 +2432,12 @@ export default function PizzaCatalogPage() {
                         onClick={() => setWizardStep(3)}
                         className="flex-1 h-12 px-4 rounded-xl bg-amber-400 hover:bg-amber-300 active:bg-amber-500 disabled:opacity-45 text-zinc-950 border-0 font-extrabold text-sm flex items-center justify-between gap-2 shadow-[0_0_22px_rgba(251,191,36,0.38)] cursor-pointer transition"
                       >
-                        <span>Avançar: Reorganizar</span>
-                        <span className="inline-flex items-center gap-1 font-mono font-black">
+                        <span className="truncate">
+                          {liveOptimization.hasSavings
+                            ? `Reorganizar e economizar ${formatBrl(liveOptimization.savingsAmount)}`
+                            : "Avançar: Reorganizar"}
+                        </span>
+                        <span className="inline-flex items-center gap-1 font-mono font-black shrink-0">
                           {formatBrl(effectiveSubtotal)}
                           <ArrowRight size={15} className="stroke-[3]" />
                         </span>
@@ -2580,6 +2646,8 @@ export default function PizzaCatalogPage() {
         initialAddress={gpsInitialAddress}
         onClose={() => setGpsModalOpen(false)}
         onConfirm={handleConfirmGpsModal}
+        onRequestGps={handleUseGps}
+        gpsLoading={gpsLoading}
       />
     </div>
   );

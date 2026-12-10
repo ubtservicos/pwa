@@ -373,9 +373,11 @@ export default function AdegasDiscoveryPage() {
                       <span className="truncate">{formatAdegaAddress(selectedMapStore)}</span>
                     </p>
                   </div>
-                  <span className="px-2.5 py-1 rounded-full bg-zinc-900 border border-zinc-800 text-[11px] font-mono text-[#00E676] shrink-0">
-                    {formatDistanceKm(selectedMapStore.distanceKm)}
-                  </span>
+                  {selectedMapStore.distanceKm !== null && (
+                    <span className="px-2.5 py-1 rounded-full bg-zinc-900 border border-zinc-800 text-[11px] font-mono text-[#00E676] shrink-0">
+                      {formatDistanceKm(selectedMapStore.distanceKm)}
+                    </span>
+                  )}
                 </div>
 
                 <div className="flex flex-wrap gap-2">
@@ -426,9 +428,11 @@ export default function AdegasDiscoveryPage() {
                       <span className="truncate">{formatAdegaAddress(store)}</span>
                     </p>
                   </div>
-                  <span className="px-2.5 py-1 rounded-full bg-[#09090B] border border-zinc-800 text-[11px] font-mono text-[#00E676] shrink-0">
-                    {formatDistanceKm(store.distanceKm)}
-                  </span>
+                  {store.distanceKm !== null && (
+                    <span className="px-2.5 py-1 rounded-full bg-[#09090B] border border-zinc-800 text-[11px] font-mono text-[#00E676] shrink-0">
+                      {formatDistanceKm(store.distanceKm)}
+                    </span>
+                  )}
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2">

@@ -16,9 +16,11 @@ import {
   Store,
   Truck,
   XCircle,
+  Zap,
 } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import { extractEdgeFunctionErrorMessage } from "@/lib/edgeFunctionError";
+import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { PIZZA_TAMANHOS, formatBrl } from "@/lib/pizzasCatalog";
 import { formatPizzaStoreAddress } from "@/lib/pizzaCart";
 import CheckoutUniversal from "@/components/Payment/CheckoutUniversal";
@@ -93,10 +95,24 @@ const PICKUP_STEPS: Array<{ key: PizzaOrderStatus; label: string }> = [
   { key: "completed", label: "Concluído" },
 ];
 
+function isStrictHmlRuntime(): boolean {
+  const supaUrl = String(import.meta.env.VITE_SUPABASE_URL || "").toLowerCase();
+  if (supaUrl.includes("bfqidoduceusbqlnrsol")) return false;
+  if (supaUrl.includes("xqujubbqcfqxkfczbidq")) return true;
+  if (typeof window !== "undefined") {
+    const host = window.location.hostname.toLowerCase();
+    if (host.includes("homologacao") || host === "localhost" || host === "127.0.0.1") {
+      return true;
+    }
+  }
+  return false;
+}
+
 export default function PizzaPedidoPage() {
   const { id } = useParams<{ id: string }>();
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
+  const currentUser = useCurrentUser();
   const { creditCardFeePercent } = useCheckoutFeeConfig();
 
   const [pedido, setPedido] = useState<PizzaPedidoRow | null>(null);
@@ -109,6 +125,7 @@ export default function PizzaPedidoPage() {
     searchParams.get("pay") === "card" ? "card" : "pix",
   );
   const [pixLoading, setPixLoading] = useState(false);
+  const [simulatingPix, setSimulatingPix] = useState(false);
   const [pixData, setPixData] = useState<{
     qr_code?: string;
     qr_code_base64?: string;
@@ -174,6 +191,19 @@ export default function PizzaPedidoPage() {
     void fetchPedido();
   }, [fetchPedido]);
 
+  // Limpa imediatamente qualquer erro de pagamento anterior quando o pedido estiver pago ou avançar de status
+  useEffect(() => {
+    if (!pedido) return;
+    if (
+      pedido.payment_status === "paid" ||
+      ["confirmed", "preparing", "out_for_delivery", "ready_for_pickup", "completed"].includes(
+        pedido.status,
+      )
+    ) {
+      setErrorMsg(null);
+    }
+  }, [pedido?.payment_status, pedido?.status]);
+
   useEffect(() => {
     if (!id) return;
     const channel = supabase
@@ -217,6 +247,7 @@ export default function PizzaPedidoPage() {
           body: { action: "check_pizza_pix_status", pedido_id: id },
         });
         if (data?.status === "approved" || data?.payment_status === "paid") {
+          setErrorMsg(null);
           setPedido((prev) =>
             prev
               ? {
@@ -286,6 +317,42 @@ export default function PizzaPedidoPage() {
     }
   };
 
+  const handleSimulateHmlPixApproval = async () => {
+    if (!pedido) return;
+    setSimulatingPix(true);
+    setErrorMsg(null);
+    try {
+      const { data, error } = await supabase.functions.invoke("payment-gateway", {
+        body: { action: "simulate_hml_pizza_pix_approval", pedido_id: pedido.id },
+      });
+      if (error || data?.error || data?.success === false) {
+        const realMsg = await extractEdgeFunctionErrorMessage(
+          error,
+          data,
+          "Falha ao simular aprovação PIX em Homologação.",
+        );
+        throw new Error(realMsg);
+      }
+      setErrorMsg(null);
+      setPedido((prev) =>
+        prev
+          ? {
+              ...prev,
+              payment_status: "paid",
+              payment_method: "pix",
+              status: prev.status === "pending" ? "confirmed" : prev.status,
+            }
+          : prev,
+      );
+      showTempToast("⚡ Pagamento PIX simulado (HML) confirmado!");
+      void fetchPedido();
+    } catch (err: any) {
+      setErrorMsg(err?.message || "Falha ao simular aprovação PIX em Homologação.");
+    } finally {
+      setSimulatingPix(false);
+    }
+  };
+
   const handleCopyPix = async () => {
     const code = pixData?.qr_code || pedido?.pix_copy_paste;
     if (!code) return;
@@ -343,6 +410,10 @@ export default function PizzaPedidoPage() {
 
   const isPaid = pedido.payment_status === "paid";
   const isCancelled = pedido.status === "cancelled";
+  const isSuperAdminUser =
+    String(currentUser?.role || "").toLowerCase() === "super_admin" ||
+    String(currentUser?.email || "").toLowerCase() === "fepasantander@gmail.com";
+  const canShowHmlPixSimulator = !isPaid && !isCancelled && isSuperAdminUser && isStrictHmlRuntime();
   const steps = pedido.modalidade === "entrega" ? DELIVERY_STEPS : PICKUP_STEPS;
   const activeStepIdx = steps.findIndex((s) => s.key === pedido.status);
   const baseTotal = Number(pedido.total || 0);
@@ -397,8 +468,11 @@ export default function PizzaPedidoPage() {
           </div>
         )}
 
-        {errorMsg && (
-          <div className="rounded-xl px-4 py-3 bg-rose-500/10 border border-rose-500/35 text-xs text-rose-200">
+        {errorMsg && !isPaid && (
+          <div
+            data-testid="pedido-error-banner"
+            className="rounded-xl px-4 py-3 bg-rose-500/10 border border-rose-500/35 text-xs text-rose-200"
+          >
             {errorMsg}
           </div>
         )}
@@ -521,7 +595,10 @@ export default function PizzaPedidoPage() {
               <button
                 type="button"
                 data-testid="pizza-pay-tab-pix"
-                onClick={() => setPayTab("pix")}
+                onClick={() => {
+                  setErrorMsg(null);
+                  setPayTab("pix");
+                }}
                 className={`py-2.5 rounded-lg text-xs font-extrabold border-0 inline-flex items-center justify-center gap-1.5 cursor-pointer ${
                   payTab === "pix"
                     ? "bg-[#00E676] text-[#09090B]"
@@ -534,7 +611,10 @@ export default function PizzaPedidoPage() {
               <button
                 type="button"
                 data-testid="pizza-pay-tab-card"
-                onClick={() => setPayTab("card")}
+                onClick={() => {
+                  setErrorMsg(null);
+                  setPayTab("card");
+                }}
                 className={`py-2.5 rounded-lg text-xs font-extrabold border-0 inline-flex items-center justify-center gap-1.5 cursor-pointer ${
                   payTab === "card"
                     ? "bg-[#00E676] text-[#09090B]"
@@ -593,6 +673,27 @@ export default function PizzaPedidoPage() {
                     </span>
                   </button>
                 )}
+
+                {canShowHmlPixSimulator && (
+                  <button
+                    type="button"
+                    data-testid="pizza-hml-simulate-pix-btn"
+                    disabled={simulatingPix}
+                    onClick={() => void handleSimulateHmlPixApproval()}
+                    className="w-full py-2.5 px-3 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-400/50 text-amber-200 text-xs font-extrabold inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
+                  >
+                    {simulatingPix ? (
+                      <Loader2 size={14} className="animate-spin" />
+                    ) : (
+                      <Zap size={14} className="text-amber-300" />
+                    )}
+                    <span>
+                      {simulatingPix
+                        ? "Simulando aprovação PIX..."
+                        : "⚡ Simular Pagamento PIX (Somente HML)"}
+                    </span>
+                  </button>
+                )}
               </div>
             ) : (
               <div data-testid="pizza-card-panel">
@@ -609,6 +710,7 @@ export default function PizzaPedidoPage() {
                     card_total_charged: cardBreakdown.chargedAmount,
                   }}
                   onSuccess={() => {
+                    setErrorMsg(null);
                     setPedido((prev) =>
                       prev
                         ? {
