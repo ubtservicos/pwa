@@ -32,17 +32,32 @@ import { logSystem } from "@/services/LoggingService";
 type Periodo = "semana" | "mes" | "ano" | "todos";
 type ActiveTab = "geral" | "split" | "categories" | "entities";
 
+type FinancialCategory =
+  | "Pizzas"
+  | "Adegas"
+  | "Mototáxi"
+  | "Carros"
+  | "Diarista"
+  | "Ambulante"
+  | "Coco & Cia / Reciclagem"
+  | "Arte & Cultura"
+  | "Geral";
+
+type FinancialTxStatus = "confirmed" | "refunded" | "pending" | "attempt_failed";
+
 interface TransactionRow {
   id: string;
   date: string;
-  category: "Mototáxi" | "Carros" | "Diarista" | "Ambulante" | "Reciclagem" | "Geral";
+  category: FinancialCategory;
   type: "entrada" | "saida" | "split" | "doacao";
   description: string;
   amount: number;
-  status: "confirmed" | "pending" | "cancelled";
+  status: FinancialTxStatus;
+  statusLabel?: string;
   paymentMethod?: string;
   providerAmount?: number;
   ubtAmount?: number;
+  totalUbtFee?: number;
   entityAmount?: number;
   prizeWorkerAmount?: number;
   prizeConsumerAmount?: number;
@@ -51,6 +66,49 @@ interface TransactionRow {
   serviceId?: string;
   gatewayPaymentId?: string;
   recipient?: string;
+}
+
+const CANONICAL_CATEGORIES: ReadonlyArray<{
+  name: Exclude<FinancialCategory, "Geral">;
+  color: string;
+  bg: string;
+  exemptNote?: string;
+}> = [
+  { name: "Pizzas", color: "#F97316", bg: "rgba(249,115,22,0.12)" },
+  { name: "Adegas", color: "#EC4899", bg: "rgba(236,72,153,0.12)" },
+  { name: "Mototáxi", color: "#2B6EE8", bg: "rgba(43,110,232,0.10)" },
+  { name: "Carros", color: "#06B6D4", bg: "rgba(6,182,212,0.12)" },
+  { name: "Diarista", color: "#0DB87E", bg: "rgba(13,184,126,0.10)" },
+  { name: "Ambulante", color: "#F5A623", bg: "rgba(245,166,35,0.12)" },
+  { name: "Coco & Cia / Reciclagem", color: "#9B59B6", bg: "rgba(155,89,182,0.12)" },
+  { name: "Arte & Cultura", color: "#A855F7", bg: "rgba(168,85,247,0.12)", exemptNote: "Isento 0%" },
+];
+
+const CATEGORY_STYLE_MAP: Record<FinancialCategory, { color: string; bg: string }> = {
+  Pizzas: { color: "#F97316", bg: "rgba(249,115,22,0.12)" },
+  Adegas: { color: "#EC4899", bg: "rgba(236,72,153,0.12)" },
+  Mototáxi: { color: "#2B6EE8", bg: "rgba(43,110,232,0.10)" },
+  Carros: { color: "#06B6D4", bg: "rgba(6,182,212,0.12)" },
+  Diarista: { color: "#0DB87E", bg: "rgba(13,184,126,0.10)" },
+  Ambulante: { color: "#F5A623", bg: "rgba(245,166,35,0.12)" },
+  "Coco & Cia / Reciclagem": { color: "#9B59B6", bg: "rgba(155,89,182,0.12)" },
+  "Arte & Cultura": { color: "#A855F7", bg: "rgba(168,85,247,0.12)" },
+  Geral: { color: "#94A3B8", bg: "rgba(148,163,184,0.12)" },
+};
+
+export function mapServiceTypeToCategory(serviceType?: string | null): FinancialCategory {
+  const s = String(serviceType || "").trim().toLowerCase();
+  if (s === "pizza" || s === "pizzas" || s === "pizzaria") return "Pizzas";
+  if (s === "adega" || s === "adegas") return "Adegas";
+  if (s === "mototaxi" || s === "mototaxista" || s === "mototaxistas") return "Mototáxi";
+  if (s === "carro" || s === "carros") return "Carros";
+  if (s === "diarista" || s === "diaristas") return "Diarista";
+  if (s === "ambulante" || s === "ambulantes") return "Ambulante";
+  if (s === "coco" || s === "reciclagem" || s === "coleta_seletiva" || s === "coco_cia") {
+    return "Coco & Cia / Reciclagem";
+  }
+  if (s === "arte_cultura" || s === "arte" || s === "cultura") return "Arte & Cultura";
+  return "Geral";
 }
 
 const formatPaymentMethodLabel = (method?: string | null): string => {
@@ -74,12 +132,12 @@ const ENTITIES = [
 // Helper to generate historical baseline transactions to populate charts realistically
 const generateBaselineTransactions = (): TransactionRow[] => {
   const txs: TransactionRow[] = [];
-  const categories: TransactionRow["category"][] = ["Mototáxi", "Diarista", "Ambulante", "Reciclagem"];
+  const categories: TransactionRow["category"][] = ["Mototáxi", "Diarista", "Ambulante", "Coco & Cia / Reciclagem"];
   const descriptions: Record<string, string[]> = {
     "Mototáxi": ["Corrida - Centro para Praia Grande", "Carona Express - Itaguá", "Entrega de Encomenda - Perequê-Açu", "Corrida - Toninhas"],
     "Diarista": ["Limpa Completa - Apt 12 Centro", "Serviço de Limpeza - Res. Praia Dura", "Diarista - Casa de Veraneio Tenório"],
     "Ambulante": ["Venda de Coco Gelado - Quiosque", "Porção de Milho Cozido - Areia", "Venda de Pamonha Doce - Praia Grande"],
-    "Reciclagem": ["Coleta Coletiva - Côco & Cia", "Descarte Vidro - Ponto Centro", "Entrega Sucata Triagem"]
+    "Coco & Cia / Reciclagem": ["Coleta Coletiva - Côco & Cia", "Descarte Vidro - Ponto Centro", "Entrega Sucata Triagem"]
   };
 
   // Generate 120 transactions over the last 30 days
@@ -99,9 +157,9 @@ const generateBaselineTransactions = (): TransactionRow[] => {
     else if (category === "Ambulante") amount = 7 + (i * 3) % 25;
     else amount = 15 + (i * 4) % 45;
 
-    // 80% confirmed, 12% pending, 8% cancelled
+    // 80% confirmed, 12% pending, 8% attempt_failed
     const rand = i % 25;
-    const status: TransactionRow["status"] = rand < 20 ? "confirmed" : rand < 23 ? "pending" : "cancelled";
+    const status: TransactionRow["status"] = rand < 20 ? "confirmed" : rand < 23 ? "pending" : "attempt_failed";
 
     txs.push({
       id: `base_${1000 + i}`,
@@ -128,10 +186,10 @@ export default function AdminFinanceiroPage() {
   const [activeTab, setActiveTab] = useState<ActiveTab>("geral");
   const [page, setPage] = useState(0);
   
-  // Table search and filters
+  // Table search and filters (padrão = Confirmados para não poluir com tentativas recusadas/abandonadas)
   const [searchQuery, setSearchQuery] = useState("");
   const [filterCategory, setFilterCategory] = useState<string>("all");
-  const [filterType, setFilterType] = useState<string>("all");
+  const [filterType, setFilterType] = useState<string>("confirmed");
 
   // Real Database state
   const [loading, setLoading] = useState(true);
@@ -218,37 +276,72 @@ export default function AdminFinanceiroPage() {
       const validStatus: TransactionRow["status"] =
         ["approved", "paid", "confirmed", "captured", "authorized"].includes(rawStatus)
           ? "confirmed"
-          : ["pending", "in_process", "in_mediation"].includes(rawStatus)
-            ? "pending"
-            : "cancelled";
+          : ["refunded", "charged_back", "chargeback"].includes(rawStatus)
+            ? "refunded"
+            : ["pending", "in_process", "in_mediation"].includes(rawStatus)
+              ? "pending"
+              : "attempt_failed";
 
-      let category: TransactionRow["category"] = "Geral";
-      if (p.service_type === "mototaxi") category = "Mototáxi";
-      else if (p.service_type === "carro") category = "Carros";
-      else if (p.service_type === "diarista") category = "Diarista";
-      else if (p.service_type === "ambulante") category = "Ambulante";
-      else if (p.service_type === "coco") category = "Reciclagem";
-
+      const category = mapServiceTypeToCategory(p.service_type);
       const methodLabel = formatPaymentMethodLabel(p.payment_method);
       const shortService = p.service_id ? ` · #${String(p.service_id).slice(0, 8).toUpperCase()}` : "";
-      const grossAmount = Number(p.total_amount ?? p.amount ?? 0);
+      const grossAmount = Number(p.charged_amount ?? p.total_amount ?? p.amount ?? 0);
+
+      const ubtAmt = Number(p.ubt_amount ?? 0);
+      const entityAmt = Number(p.entity_amount ?? 0);
+      const prizeWorkerAmt = Number(p.prize_worker_amount ?? 0);
+      const prizeConsumerAmt = Number(p.prize_consumer_amount ?? 0);
+      const godparentTomadorAmt = Number(p.godparent_tomador_amount ?? 0);
+      const godparentPrestadorAmt = Number(p.godparent_prestador_amount ?? 0);
+      const godparentFallback =
+        godparentTomadorAmt + godparentPrestadorAmt > 0
+          ? godparentTomadorAmt + godparentPrestadorAmt
+          : Number(p.godparent_amount ?? 0);
+      const totalRowUbtFee = Number(
+        (
+          p.application_fee ??
+          ubtAmt + entityAmt + prizeWorkerAmt + prizeConsumerAmt + godparentFallback
+        ).toFixed(2),
+      );
+
+      let statusLabel = "Confirmado";
+      let description = `${category}${shortService} via ${methodLabel}`;
+      if (validStatus === "refunded") {
+        statusLabel = "Estornado";
+        description = `${category}${shortService} · Estornado (${methodLabel})`;
+      } else if (validStatus === "pending") {
+        statusLabel = "Pendente";
+      } else if (validStatus === "attempt_failed") {
+        if (methodLabel === "PIX") {
+          statusLabel = "Tentativa não concluída (PIX)";
+          description = `${category}${shortService} · Tentativa não concluída (PIX)`;
+        } else if (methodLabel === "Cartão") {
+          statusLabel = "Cartão recusado";
+          description = `${category}${shortService} · Cartão recusado`;
+        } else {
+          statusLabel = "Tentativa cancelada";
+          description = `${category}${shortService} · Tentativa cancelada`;
+        }
+      }
 
       txs.push({
         id: p.id,
         date: p.created_at || p.updated_at || new Date().toISOString(),
         category,
         type: "entrada",
-        description: `${category}${shortService} via ${methodLabel}`,
+        description,
         amount: grossAmount,
         status: validStatus,
+        statusLabel,
         paymentMethod: methodLabel,
         providerAmount: Number(p.provider_amount ?? 0),
-        ubtAmount: Number(p.ubt_amount ?? 0),
-        entityAmount: Number(p.entity_amount ?? 0),
-        prizeWorkerAmount: Number(p.prize_worker_amount ?? 0),
-        prizeConsumerAmount: Number(p.prize_consumer_amount ?? 0),
-        godparentTomadorAmount: Number(p.godparent_tomador_amount ?? 0),
-        godparentPrestadorAmount: Number(p.godparent_prestador_amount ?? 0),
+        ubtAmount: ubtAmt,
+        totalUbtFee: totalRowUbtFee,
+        entityAmount: entityAmt,
+        prizeWorkerAmount: prizeWorkerAmt,
+        prizeConsumerAmount: prizeConsumerAmt,
+        godparentTomadorAmount: godparentTomadorAmt,
+        godparentPrestadorAmount: godparentPrestadorAmt,
         serviceId: p.service_id || undefined,
         gatewayPaymentId: p.gateway_payment_id || undefined,
       });
@@ -256,9 +349,9 @@ export default function AdminFinanceiroPage() {
 
     // Map payouts
     payouts.forEach((po) => {
-      const validStatus: TransactionRow["status"] = 
+      const validStatus: TransactionRow["status"] =
         po.status === "paid" ? "confirmed" :
-        po.status === "failed" ? "cancelled" : "pending";
+        po.status === "failed" ? "attempt_failed" : "pending";
 
       txs.push({
         id: po.id,
@@ -273,15 +366,10 @@ export default function AdminFinanceiroPage() {
 
     // Map disputes
     disputes.forEach((disp) => {
-      const validStatus: TransactionRow["status"] = 
+      const validStatus: TransactionRow["status"] =
         disp.status === "closed" || disp.status.startsWith("resolved") ? "confirmed" : "pending";
 
-      let category: TransactionRow["category"] = "Geral";
-      if (disp.service_type === "mototaxi") category = "Mototáxi";
-      else if (disp.service_type === "carro") category = "Carros";
-      else if (disp.service_type === "diarista") category = "Diarista";
-      else if (disp.service_type === "ambulante") category = "Ambulante";
-      else if (disp.service_type === "coco") category = "Reciclagem";
+      const category = mapServiceTypeToCategory(disp.service_type);
 
       txs.push({
         id: disp.id,
@@ -296,29 +384,25 @@ export default function AdminFinanceiroPage() {
 
     // Map refunds
     refunds.forEach((ref) => {
-      const validStatus: TransactionRow["status"] = 
-        ref.status === "processed" ? "confirmed" :
-        ref.status === "failed" ? "cancelled" : "pending";
+      const validStatus: TransactionRow["status"] =
+        ref.status === "processed" ? "refunded" :
+        ref.status === "failed" ? "attempt_failed" : "pending";
 
       txs.push({
         id: ref.id,
         date: ref.created_at || new Date().toISOString(),
-        category: "Geral",
+        category: mapServiceTypeToCategory(ref.service_type),
         type: "saida",
         description: `Reembolso #${ref.id.slice(0, 4)} - ${ref.reason}`,
         amount: Number(ref.amount || 0),
-        status: validStatus
+        status: validStatus,
+        statusLabel: validStatus === "refunded" ? "Estornado" : undefined,
       });
     });
 
     // Map cancellations
     cancellations.forEach((can) => {
-      let category: TransactionRow["category"] = "Geral";
-      if (can.service_type === "mototaxi") category = "Mototáxi";
-      else if (can.service_type === "carro") category = "Carros";
-      else if (can.service_type === "diarista") category = "Diarista";
-      else if (can.service_type === "ambulante") category = "Ambulante";
-      else if (can.service_type === "coco") category = "Reciclagem";
+      const category = mapServiceTypeToCategory(can.service_type);
 
       txs.push({
         id: can.id,
@@ -357,6 +441,10 @@ export default function AdminFinanceiroPage() {
 
     // Split breakdowns directly from settled pagamentos_split rows in the active period
     const platformRevenue = confirmedPayments.reduce((acc, t) => acc + Number(t.ubtAmount || 0), 0);
+    const totalUbtFee = confirmedPayments.reduce(
+      (acc, t) => acc + Number(t.totalUbtFee ?? t.ubtAmount ?? 0),
+      0,
+    );
     const prizeWorker = confirmedPayments.reduce((acc, t) => acc + Number(t.prizeWorkerAmount || 0), 0);
     const prizeConsumer = confirmedPayments.reduce((acc, t) => acc + Number(t.prizeConsumerAmount || 0), 0);
     const awardsAccumulated = prizeWorker + prizeConsumer;
@@ -371,6 +459,7 @@ export default function AdminFinanceiroPage() {
       totalPending,
       totalTransactions,
       platformRevenue,
+      totalUbtFee,
       awardsAccumulated,
       collectiveDonations,
       providerVolume,
@@ -379,31 +468,25 @@ export default function AdminFinanceiroPage() {
     };
   }, [periodFilteredTransactions]);
 
-  // Category breakdown calculations
+  // Category breakdown calculations (100% das 8 categorias reais fechando exatamente 100% do GMV)
   const categoryData = useMemo(() => {
-    const categories: TransactionRow["category"][] = ["Mototáxi", "Carros", "Diarista", "Ambulante", "Reciclagem"];
-    const colors: Record<string, string> = {
-      "Mototáxi": "#2B6EE8",
-      "Carros": "#06B6D4",
-      "Diarista": "#0DB87E",
-      "Ambulante": "#F5A623",
-      "Reciclagem": "#9B59B6"
-    };
-
-    return categories.map((cat) => {
-      const catConfirmed = periodFilteredTransactions.filter(t => t.category === cat && t.status === "confirmed" && t.type === "entrada");
+    return CANONICAL_CATEGORIES.map((meta) => {
+      const catConfirmed = periodFilteredTransactions.filter(
+        (t) => t.category === meta.name && t.status === "confirmed" && t.type === "entrada",
+      );
       const totalAmount = catConfirmed.reduce((acc, t) => acc + t.amount, 0);
       const count = catConfirmed.length;
       const ticketMedio = count > 0 ? totalAmount / count : 0;
       const percentage = financialTotals.totalGmv > 0 ? (totalAmount / financialTotals.totalGmv) * 100 : 0;
 
       return {
-        name: cat,
+        name: meta.name,
         amount: totalAmount,
         percentage,
         count,
         ticketMedio,
-        color: colors[cat]
+        color: meta.color,
+        exemptNote: meta.exemptNote,
       };
     });
   }, [periodFilteredTransactions, financialTotals]);
@@ -441,7 +524,14 @@ export default function AdminFinanceiroPage() {
         (t.paymentMethod && t.paymentMethod.toLowerCase().includes(q));
       
       const matchesCategory = filterCategory === "all" || t.category === filterCategory;
-      const matchesStatus = filterType === "all" || t.status === filterType;
+      const matchesStatus =
+        filterType === "all"
+          ? true
+          : filterType === "confirmed"
+            ? t.status === "confirmed" || t.status === "refunded"
+            : filterType === "attempts"
+              ? t.status === "attempt_failed"
+              : t.status === filterType;
 
       return matchesSearch && matchesCategory && matchesStatus;
     });
@@ -515,10 +605,11 @@ export default function AdminFinanceiroPage() {
     toast.show("Percentuais restaurados ao padrão UBT.");
   };
 
-  const STATUS_PILL: Record<string, { bg: string; color: string; label: string }> = {
-    confirmed: { bg: "rgba(13,184,126,0.10)", color: "#0DB87E", label: "Confirmado" },
-    pending: { bg: "rgba(245,166,35,0.10)", color: "#F5A623", label: "Pendente" },
-    cancelled: { bg: "rgba(232,64,64,0.08)", color: "#E84040", label: "Cancelado" },
+  const STATUS_PILL: Record<FinancialTxStatus, { bg: string; color: string; label: string }> = {
+    confirmed: { bg: "rgba(13,184,126,0.12)", color: "#0DB87E", label: "Confirmado" },
+    refunded: { bg: "rgba(168,85,247,0.14)", color: "#C084FC", label: "Estornado" },
+    pending: { bg: "rgba(245,166,35,0.12)", color: "#F5A623", label: "Pendente" },
+    attempt_failed: { bg: "rgba(232,64,64,0.10)", color: "#E84040", label: "Tentativa não concluída" },
   };
 
   return (
@@ -659,11 +750,41 @@ export default function AdminFinanceiroPage() {
           {/* Dashboard KPIs Grid */}
           <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: 16, marginBottom: 24 }}>
             {[
-              { label: "Volume Total (GMV)", value: formatBR(financialTotals.totalGmv), sub: "Serviços efetuados", Icon: DollarSign, color: "#2B6EE8" },
-              { label: "Faturamento UBT (4%)", value: formatBR(financialTotals.platformRevenue), sub: "Receita líquida retida", Icon: TrendingUp, color: "#0DB87E" },
-              { label: "Fração Prêmios (3%)", value: formatBR(financialTotals.awardsAccumulated), sub: "Trabalhador & Consumidor", Icon: Award, color: "#9B59B6" },
-              { label: "Doado Coletivo (2%)", value: formatBR(financialTotals.collectiveDonations), sub: "Fundo social ONGs", Icon: Heart, color: "#F5A623" },
-              { label: "Repassado Prestadores (90%)", value: formatBR(financialTotals.providerVolume), sub: "Volume trabalhadores", Icon: Gift, color: "var(--admin-subtle)" }
+              {
+                label: "Volume Total (GMV)",
+                value: formatBR(financialTotals.totalGmv),
+                sub: "Serviços confirmados",
+                Icon: DollarSign,
+                color: "#2B6EE8",
+              },
+              {
+                label: "UBT Líquido (7,5%)",
+                value: formatBR(financialTotals.platformRevenue),
+                sub: `Taxa UBT Total (10% · NFS-e): ${formatBR(financialTotals.totalUbtFee)}`,
+                Icon: TrendingUp,
+                color: "#0DB87E",
+              },
+              {
+                label: "Fundo Prêmios (1%)",
+                value: formatBR(financialTotals.awardsAccumulated),
+                sub: "0,5% Trab. + 0,5% Cons.",
+                Icon: Award,
+                color: "#9B59B6",
+              },
+              {
+                label: "Entidades Sociais (0,5%)",
+                value: formatBR(financialTotals.collectiveDonations),
+                sub: "Fundo social ONGs",
+                Icon: Heart,
+                color: "#F5A623",
+              },
+              {
+                label: "Repassado Prestadores (90% + Frete)",
+                value: formatBR(financialTotals.providerVolume),
+                sub: "Volume trabalhadores + frete",
+                Icon: Gift,
+                color: "var(--admin-subtle)",
+              },
             ].map((k) => (
               <Card key={k.label} style={{ padding: 20, position: "relative" }}>
                 <div
@@ -908,7 +1029,10 @@ export default function AdminFinanceiroPage() {
                   const perimeter = 2 * Math.PI * 40; // 251.2
                   
                   return categoryData.map((c, i) => {
-                    const strokeDash = (c.amount / financialTotals.totalGmv) * perimeter;
+                    const strokeDash =
+                      financialTotals.totalGmv > 0
+                        ? (c.amount / financialTotals.totalGmv) * perimeter
+                        : 0;
                     const strokeOffset = perimeter - strokeDash + accumulatedOffset;
                     accumulatedOffset -= strokeDash;
                     
@@ -962,7 +1086,14 @@ export default function AdminFinanceiroPage() {
                   <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
                     <div style={{ width: 8, height: 28, borderRadius: 2, background: c.color }} />
                     <div>
-                      <span style={{ fontFamily: "DM Sans", fontSize: 14, fontWeight: 600, color: "var(--admin-text)" }}>{c.name}</span>
+                      <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                        <span style={{ fontFamily: "DM Sans", fontSize: 14, fontWeight: 600, color: "var(--admin-text)" }}>{c.name}</span>
+                        {c.exemptNote && (
+                          <Pill bg="rgba(168,85,247,0.14)" color="#C084FC" size="sm">
+                            {c.exemptNote}
+                          </Pill>
+                        )}
+                      </div>
                       <div style={{ fontFamily: "DM Sans", fontSize: 11, color: "var(--admin-muted)" }}>
                         {c.count} transações · Ticket {formatBR(c.ticketMedio)}
                       </div>
@@ -993,7 +1124,7 @@ export default function AdminFinanceiroPage() {
               Fundo Coletivo de Solidariedade
             </h3>
             <p style={{ fontFamily: "DM Sans", fontSize: 12, color: "var(--admin-muted)", marginTop: 4, marginBottom: 20 }}>
-              Corresponde a <strong>2.0%</strong> do volume total transacionado na plataforma, destinado a apoiar entidades e ONGs de Ubatuba.
+              Corresponde a <strong>0,5%</strong> do volume de serviços transacionados na plataforma, destinado a apoiar entidades e ONGs de Ubatuba.
             </p>
 
             <div style={{ background: "rgba(155, 89, 182, 0.06)", border: "1px dashed rgba(155, 89, 182, 0.25)", borderRadius: 14, padding: 20, textAlign: "center", marginBottom: 20 }}>
@@ -1092,6 +1223,7 @@ export default function AdminFinanceiroPage() {
             <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
               <Filter size={12} color="var(--admin-subtle)" />
               <select
+                data-testid="financeiro-category-filter"
                 value={filterCategory}
                 onChange={(e) => {
                   setFilterCategory(e.target.value);
@@ -1111,16 +1243,17 @@ export default function AdminFinanceiroPage() {
                 }}
               >
                 <option value="all">Todas Categorias</option>
-                <option value="Mototáxi">Mototáxi</option>
-                <option value="Carros">Carros</option>
-                <option value="Diarista">Diarista</option>
-                <option value="Ambulante">Ambulante</option>
-                <option value="Reciclagem">Reciclagem</option>
+                {CANONICAL_CATEGORIES.map((cat) => (
+                  <option key={cat.name} value={cat.name}>
+                    {cat.name}
+                  </option>
+                ))}
               </select>
             </div>
             
             {/* Status Select Filter */}
             <select
+              data-testid="financeiro-status-filter"
               value={filterType}
               onChange={(e) => {
                 setFilterType(e.target.value);
@@ -1139,10 +1272,11 @@ export default function AdminFinanceiroPage() {
                 cursor: "pointer"
               }}
             >
-              <option value="all">Todos Status</option>
-              <option value="confirmed">Confirmado</option>
-              <option value="pending">Pendente</option>
-              <option value="cancelled">Cancelado</option>
+              <option value="confirmed">Confirmados (Padrão)</option>
+              <option value="refunded">Estornados</option>
+              <option value="pending">Pendentes</option>
+              <option value="attempts">Tentativas Canceladas/Recusadas</option>
+              <option value="all">Todos os Logs</option>
             </select>
           </div>
         </div>
@@ -1185,30 +1319,22 @@ export default function AdminFinanceiroPage() {
             <tbody>
               {pagedTransactions.map((t) => {
                 const sp = STATUS_PILL[t.status] || STATUS_PILL.confirmed;
+                const catStyle = CATEGORY_STYLE_MAP[t.category] || CATEGORY_STYLE_MAP.Geral;
+                const displayStatusLabel = t.statusLabel || sp.label;
                 return (
                   <tr key={t.id} style={{ borderBottom: "1px solid var(--admin-border)", transition: "background 0.15s ease" }}>
                     <td style={{ padding: "14px 20px", fontFamily: "DM Sans", fontSize: 13, color: "var(--admin-muted)" }}>
                       #{t.id.slice(0, 6)}
                     </td>
                     <td style={{ padding: "14px 20px", fontFamily: "DM Sans", fontSize: 13, color: "var(--admin-subtle)" }}>
-                      {new Date(t.date).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" })}
+                      {new Date(t.date).toLocaleString("pt-BR", {
+                        timeZone: "America/Sao_Paulo",
+                        dateStyle: "short",
+                        timeStyle: "short",
+                      })}
                     </td>
                     <td style={{ padding: "14px 20px" }}>
-                      <Pill
-                        bg={
-                          t.category === "Mototáxi" ? "rgba(43,110,232,0.08)" :
-                          t.category === "Carros" ? "rgba(6,182,212,0.12)" :
-                          t.category === "Diarista" ? "rgba(13,184,126,0.08)" :
-                          t.category === "Ambulante" ? "rgba(245,166,35,0.08)" : "rgba(155, 89, 182, 0.08)"
-                        }
-                        color={
-                          t.category === "Mototáxi" ? "#2B6EE8" :
-                          t.category === "Carros" ? "#06B6D4" :
-                          t.category === "Diarista" ? "#0DB87E" :
-                          t.category === "Ambulante" ? "#F5A623" : "#9B59B6"
-                        }
-                        size="sm"
-                      >
+                      <Pill bg={catStyle.bg} color={catStyle.color} size="sm">
                         {t.category}
                       </Pill>
                     </td>
@@ -1221,7 +1347,7 @@ export default function AdminFinanceiroPage() {
                         {t.paymentMethod || "Outro"}
                       </Pill>
                     </td>
-                    <td style={{ padding: "14px 20px", fontFamily: "DM Sans", fontSize: 13, color: "var(--admin-text)", maxWidth: 260, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                    <td style={{ padding: "14px 20px", fontFamily: "DM Sans", fontSize: 13, color: "var(--admin-text)", maxWidth: 280, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
                       {t.description}
                     </td>
                     <td style={{ padding: "14px 20px", textAlign: "right", fontFamily: "Syne", fontSize: 14, fontWeight: 700, color: t.type === "saida" ? "#E84040" : "#0DB87E" }}>
@@ -1230,11 +1356,23 @@ export default function AdminFinanceiroPage() {
                     <td style={{ padding: "14px 20px", textAlign: "right", fontFamily: "DM Sans", fontSize: 13, color: "var(--admin-subtle)" }}>
                       {t.providerAmount != null ? formatBR(t.providerAmount) : "—"}
                     </td>
-                    <td style={{ padding: "14px 20px", textAlign: "right", fontFamily: "DM Sans", fontSize: 13, color: "#0DB87E", fontWeight: 600 }}>
+                    <td
+                      style={{ padding: "14px 20px", textAlign: "right", fontFamily: "DM Sans", fontSize: 13, color: "#0DB87E", fontWeight: 600 }}
+                      title={
+                        t.totalUbtFee != null
+                          ? `Líquido UBT (7,5%): ${formatBR(t.ubtAmount ?? 0)} | Taxa Total UBT (10% · NFS-e): ${formatBR(t.totalUbtFee)}`
+                          : undefined
+                      }
+                    >
                       {t.ubtAmount != null ? formatBR(t.ubtAmount) : "—"}
+                      {t.totalUbtFee != null && t.totalUbtFee > (t.ubtAmount ?? 0) + 0.005 && (
+                        <div style={{ fontSize: 10, color: "var(--admin-muted)", fontWeight: 500 }}>
+                          Total 10%: {formatBR(t.totalUbtFee)}
+                        </div>
+                      )}
                     </td>
                     <td style={{ padding: "14px 20px" }}>
-                      <Pill bg={sp.bg} color={sp.color} size="sm">{sp.label}</Pill>
+                      <Pill bg={sp.bg} color={sp.color} size="sm">{displayStatusLabel}</Pill>
                     </td>
                   </tr>
                 );

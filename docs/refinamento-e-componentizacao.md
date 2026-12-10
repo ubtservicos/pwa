@@ -1921,3 +1921,28 @@ Na **Fase 3**, o motor financeiro e o webhook de liquidação consultarão `publ
   - Nova action `simulate_hml_pizza_pix_approval` (e `adega`) em `payment-gateway` com **trava tripla fail-closed** (`NFSE_AMBIENTE === 'homologacao'` + `paymentEnvironment() === 'sandbox'`, JWT Super Admin e pedido elegível — retornando sempre **`HTTP 403 / forbidden_in_production`** em Produção) e botão discreto `⚡ Simular Pagamento PIX (Somente HML)` restrito a Super Admin em HML.
 - **Testes, SW `v56` & Release Concomitante (Fase A HML → Fase B Produção):**
   - Nova suíte `src/test/pizzaUsabilityDndFocusGpsAndBannerFix.test.tsx`; SW atualizado para **`v56`** (`ubt-v56-prod-20261210` / `/sw.js?v=20261210_v56`); publicado em `main` + `prod` e `payment-gateway` reimplantado em HML e Produção.
+
+
+
+
+---
+
+### v1.39.6 — Fechamento Financeiro & Operacional de Delivery: Sync `/app/gerenciar` (Pizzas/Adegas + Fuso São Paulo), `/admin/financeiro` (8 Categorias sem Fallback "Geral", Filtro Limpo de Tentativas e KPIs Reais do Split), Blindagem da Cozinha para Pedidos Não Pagos e Entregador Vinculado em HML (`v1.39.6-finance-sync-breakdown-categories-gerenciar-and-kitchen-guard`)
+- **Migration DDL Pura (`supabase/migrations/20261210020000_get_user_payment_history_include_pizza_adega.sql` — HML & PROD, zero seed):**
+  - Atualizadas `public.get_user_payment_history()` e `public.admin_list_financial_transactions()` para incluir `public.pizza_pedidos` e `public.adega_pedidos` (com fallback seguro por `ps.provider_id`), mantendo 100% da assinatura de retorno e devolvendo pedidos pagos de Pizzas e Adegas tanto para o cliente (`tomador`) quanto para o estabelecimento (`prestador`).
+- **Fix `/app/gerenciar` & `Entradas` do Estabelecimento ([PaymentHistoryService.ts](file:///c:/Users/MacInBox/Documents/profissional/ubt/pwa/src/services/PaymentHistoryService.ts), [dateFilter.ts](file:///c:/Users/MacInBox/Documents/profissional/ubt/pwa/src/utils/dateFilter.ts), [GerenciarPage.tsx](file:///c:/Users/MacInBox/Documents/profissional/ubt/pwa/src/pages/GerenciarPage.tsx), [EstabelecimentoGerenciarPage.tsx](file:///c:/Users/MacInBox/Documents/profissional/ubt/pwa/src/pages/estabelecimento/EstabelecimentoGerenciarPage.tsx)):**
+  - `paymentToTransaction` formata explicitamente `Pizzas · Pedido #XXXX` e `Adegas · Pedido #XXXX` (além de `Arte & Cultura` e `Côco & Cia`);
+  - `getSaoPauloDateKey` + `filterTransactions` (`dia` / `Hoje` / `groupByDay` / `formatTime`) passaram a respeitar estritamente o fuso **`America/Sao_Paulo`** (eliminando deslocamento UTC);
+  - `GerenciarPage.tsx` complementa o histórico com fallback seguro em `pizza_pedidos`/`adega_pedidos` sem duplicar `paidServiceIds`; `EstabelecimentoGerenciarPage.tsx` passa a exibir o bloco **`Entradas (Pedidos Pagos)`** para `gestao`/`gerencia`.
+- **Fix `/admin/financeiro` ([AdminFinanceiroPage.tsx](file:///c:/Users/MacInBox/Documents/profissional/ubt/pwa/src/pages/admin/AdminFinanceiroPage.tsx)):**
+  - `mapServiceTypeToCategory()` mapeia todas as 8 categorias oficiais da UBT (`Pizzas`, `Adegas`, `Mototáxi`, `Carros`, `Diarista`, `Ambulante`, `Coco & Cia / Reciclagem` e `Arte & Cultura` marcada como `Isento 0%`), eliminando o fallback `"Geral"` e fazendo o `Breakdown Categorias` fechar **100%** do GMV confirmado;
+  - Filtro de status padrão alterado para **`Confirmados (Padrão)`** (exibindo confirmados + estornados e ocultando tentativas PIX abandonadas e cartões recusados por padrão), com opções explícitas `Confirmados (Padrão)`, `Estornados`, `Pendentes`, `Tentativas Canceladas/Recusadas` (`Tentativa não concluída (PIX)` / `Cartão recusado`) e `Todos os Logs`;
+  - Cards KPI atualizados para a regra real do split: **`UBT Líquido (7,5%)`** (subtítulo `Taxa UBT Total (10% · NFS-e)`), **`Fundo Prêmios (1%)`**, **`Entidades Sociais (0,5%)`** e **`Repassado Prestadores (90% + Frete)`**.
+- **Blindagem da Fila da Cozinha & UX de Despacho ([EstabelecimentoHomePage.tsx](file:///c:/Users/MacInBox/Documents/profissional/ubt/pwa/src/pages/estabelecimento/EstabelecimentoHomePage.tsx)):**
+  - Badge explícito por pedido na aba `Fila`: **`✓ PAGO`** (esmeralda) vs **`⏳ AGUARDANDO PAGAMENTO`** (âmbar);
+  - Pedidos não pagos têm `Iniciar Preparo`, `Despachar Entrega` / `Despachar para Entregador`, `Designar Entregador` e `Chamar Mototaxista UBT` desabilitados (além de guarda nos handlers); `Ganhos do dia` contabiliza apenas pedidos efetivamente pagos no fuso `America/Sao_Paulo`;
+  - Ao despachar entrega paga, exibe toast claro (`Pedido #XXXX saiu para entrega — confirme o PIN de 4 dígitos na aba Entrega`), alterna automaticamente para a aba **`Entrega`** destacando o card, e oferece **`Despachar para Entregador (<Nome>)`** ao lado de **`Entrega Própria da Loja`** quando há entregadores vinculados online.
+- **Seed de Entregador de Teste (EXCLUSIVO Homologação `xqujubbqcfqxkfczbidq`, zero dado em Produção):**
+  - Conta `entregador.pizzas@ubt.com.br` (`Entregador Teste UBT`, UID `d71e6c49-2c26-4ac1-9c2c-c468743c6993`) vinculada à `Teste Pizzaria` (`estabelecimento_entregador_vinculos` `approved` + `is_online_shift = true` e `estabelecimento_memberships` `role = 'prestador'`), autenticada ao vivo em HML com acesso imediato à rota `/app/prestador/pizzas/online` e contador **`1 online`** na loja.
+- **Testes, SW `v57` & Release Concomitante (Fase A HML → Fase B Produção):**
+  - Nova suíte `src/test/financeSyncBreakdownGerenciarAndKitchenGuard.test.tsx`; SW atualizado para **`v57`** (`ubt-v57-prod-20261210` / `/sw.js?v=20261210_v57`); publicado em `main` + `prod` com a migration DDL pura aplicada em HML e Produção.

@@ -2,6 +2,27 @@ import { Transaction, TransactionType } from "@/mocks/transactions";
 
 export type Periodo = "dia" | "semana" | "mes" | "custom";
 
+const SAO_PAULO_TZ = "America/Sao_Paulo";
+
+/**
+ * Retorna a data calendário YYYY-MM-DD estritamente no fuso America/Sao_Paulo,
+ * evitando deslocamento de dia quando o navegador/servidor roda em UTC.
+ */
+export function getSaoPauloDateKey(input: Date | string): string {
+  const d = input instanceof Date ? input : new Date(input);
+  if (Number.isNaN(d.getTime())) return "";
+  try {
+    return new Intl.DateTimeFormat("en-CA", {
+      timeZone: SAO_PAULO_TZ,
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+    }).format(d);
+  } catch {
+    return d.toISOString().slice(0, 10);
+  }
+}
+
 export const filterByPeriod = (
   txs: Transaction[],
   periodo: Periodo,
@@ -10,9 +31,8 @@ export const filterByPeriod = (
 ): Transaction[] => {
   const now = new Date();
   if (periodo === "dia") {
-    const start = new Date();
-    start.setHours(0, 0, 0, 0);
-    return txs.filter((t) => new Date(t.date) >= start);
+    const todaySp = getSaoPauloDateKey(now);
+    return txs.filter((t) => getSaoPauloDateKey(t.date) === todaySp);
   }
   if (periodo === "semana") {
     const start = new Date(now);
@@ -43,7 +63,7 @@ export const groupByDay = (
 ): Record<string, Transaction[]> =>
   txs.reduce(
     (acc, t) => {
-      const key = new Date(t.date).toDateString();
+      const key = getSaoPauloDateKey(t.date) || new Date(t.date).toDateString();
       acc[key] = [...(acc[key] || []), t];
       return acc;
     },
@@ -52,17 +72,23 @@ export const groupByDay = (
 
 export const formatDayLabel = (dateStr: string): string => {
   const d = new Date(dateStr);
-  const today = new Date();
-  today.setHours(0, 0, 0, 0);
-  const yesterday = new Date(today);
-  yesterday.setDate(today.getDate() - 1);
-  if (d >= today) return "Hoje";
-  if (d >= yesterday) return "Ontem";
-  return d.toLocaleDateString("pt-BR", { day: "numeric", month: "long" });
+  const targetSp = getSaoPauloDateKey(d);
+  const now = new Date();
+  const todaySp = getSaoPauloDateKey(now);
+  const yesterday = new Date(now.getTime() - 24 * 60 * 60 * 1000);
+  const yesterdaySp = getSaoPauloDateKey(yesterday);
+  if (targetSp === todaySp) return "Hoje";
+  if (targetSp === yesterdaySp) return "Ontem";
+  return d.toLocaleDateString("pt-BR", {
+    timeZone: SAO_PAULO_TZ,
+    day: "numeric",
+    month: "long",
+  });
 };
 
 export const formatTime = (dateStr: string): string =>
   new Date(dateStr).toLocaleTimeString("pt-BR", {
+    timeZone: SAO_PAULO_TZ,
     hour: "2-digit",
     minute: "2-digit",
   });

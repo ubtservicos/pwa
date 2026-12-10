@@ -44,6 +44,16 @@ interface TeamMemberSummary {
   ativo?: boolean;
 }
 
+interface PaidOrderEntry {
+  id: string;
+  total: number;
+  subtotal?: number | null;
+  taxa_entrega?: number | null;
+  payment_method?: string | null;
+  status?: string | null;
+  created_at: string;
+}
+
 export interface EstabelecimentoGerenciarPageProps {
   accessContextOverride?: AccessContextData | null;
 }
@@ -90,6 +100,7 @@ export default function EstabelecimentoGerenciarPage({
   const [establishment, setEstablishment] = useState<EstablishmentRow | null>(null);
   const [opsSummary, setOpsSummary] = useState<ProviderOpsSummary | null>(null);
   const [team, setTeam] = useState<TeamMemberSummary[]>([]);
+  const [paidEntries, setPaidEntries] = useState<PaidOrderEntry[]>([]);
   const [loading, setLoading] = useState(true);
   const [savingOps, setSavingOps] = useState(false);
   const [savingPix, setSavingPix] = useState(false);
@@ -161,7 +172,14 @@ export default function EstabelecimentoGerenciarPage({
         }
       }
 
-      const [opsRes, teamRes] = await Promise.all([
+      const ordersTable =
+        normCat === "pizzas" || normCat === "pizza" || normCat === "pizzaria"
+          ? "pizza_pedidos"
+          : normCat === "adegas" || normCat === "adega"
+            ? "adega_pedidos"
+            : null;
+
+      const [opsRes, teamRes, paidOrdersRes] = await Promise.all([
         targetUid && (normCat === "pizzas" || normCat === "pizza" || normCat === "pizzaria")
           ? (supabase as any)
               .from("prestador_pizza")
@@ -182,18 +200,36 @@ export default function EstabelecimentoGerenciarPage({
           .select("id, role, ativo")
           .eq("estabelecimento_id", id)
           .eq("ativo", true),
+        targetUid && ordersTable && canViewFinancial
+          ? Promise.resolve(
+              (supabase as any)
+                .from(ordersTable)
+                .select("id, total, subtotal, taxa_entrega, payment_method, status, created_at")
+                .eq("prestador_id", targetUid)
+                .eq("payment_status", "paid")
+                .order("created_at", { ascending: false })
+                .limit(20),
+            ).catch(() => ({ data: [], error: null }))
+          : Promise.resolve({ data: [], error: null }),
       ]);
 
       const loadedOps = (opsRes?.data as ProviderOpsSummary | null) || null;
       setOpsSummary(loadedOps);
       hydrateOpsForm(loadedOps);
       setTeam(Array.isArray(teamRes?.data) ? (teamRes.data as TeamMemberSummary[]) : []);
+      setPaidEntries(
+        Array.isArray(paidOrdersRes?.data)
+          ? (paidOrdersRes.data as PaidOrderEntry[]).filter(
+              (o) => String(o.status || "").toLowerCase() !== "cancelled",
+            )
+          : [],
+      );
     } catch (err: any) {
       toast.error(err?.message || "Erro ao carregar painel de gestão do estabelecimento.");
     } finally {
       setLoading(false);
     }
-  }, [id, user?.uid, hydrateOpsForm]);
+  }, [id, user?.uid, hydrateOpsForm, canViewFinancial]);
 
   useEffect(() => {
     void loadData();
@@ -838,6 +874,76 @@ export default function EstabelecimentoGerenciarPage({
                         Apenas o Gestor do estabelecimento pode alterar chave Pix, Mercado Pago ou senha.
                       </span>
                     </div>
+                  </div>
+                )}
+              </section>
+            )}
+
+            {/* Entradas & Histórico de Pedidos Pagos (somente gestao e gerencia) */}
+            {canViewFinancial && (
+              <section
+                data-testid="estab-gerenciar-entradas-section"
+                className="rounded-2xl bg-[#121215] border border-zinc-800 p-4 space-y-3"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <div>
+                    <h2 className="font-display text-sm font-extrabold text-white m-0">
+                      Entradas (Pedidos Pagos)
+                    </h2>
+                    <p className="text-[11px] text-zinc-400 m-0 mt-0.5">
+                      Histórico recente de pedidos pagos da loja
+                    </p>
+                  </div>
+                  <span
+                    data-testid="estab-gerenciar-entradas-total"
+                    className="font-mono text-sm font-black text-[#00E676]"
+                  >
+                    R${" "}
+                    {paidEntries
+                      .reduce((acc, o) => acc + Number(o.total || 0), 0)
+                      .toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                  </span>
+                </div>
+
+                {paidEntries.length === 0 ? (
+                  <p className="text-xs text-zinc-500 m-0 py-2">
+                    Nenhum pedido pago registrado ainda.
+                  </p>
+                ) : (
+                  <div className="space-y-2">
+                    {paidEntries.map((entry) => (
+                      <div
+                        key={entry.id}
+                        data-testid={`estab-gerenciar-entrada-${entry.id}`}
+                        className="rounded-xl bg-[#09090B] border border-zinc-800 px-3 py-2.5 flex items-center justify-between gap-2 text-xs"
+                      >
+                        <div className="min-w-0">
+                          <p className="font-bold text-white m-0">
+                            Pedido #{entry.id.slice(0, 8).toUpperCase()}
+                          </p>
+                          <p className="text-[11px] text-zinc-400 m-0 mt-0.5">
+                            {entry.payment_method
+                              ? String(entry.payment_method).toLowerCase().includes("pix")
+                                ? "PIX"
+                                : "Cartão"
+                              : "Pago"}{" "}
+                            ·{" "}
+                            {new Date(entry.created_at).toLocaleString("pt-BR", {
+                              timeZone: "America/Sao_Paulo",
+                              dateStyle: "short",
+                              timeStyle: "short",
+                            })}
+                          </p>
+                        </div>
+                        <span className="font-mono font-extrabold text-[#00E676] shrink-0">
+                          + R${" "}
+                          {Number(entry.total || 0).toLocaleString("pt-BR", {
+                            minimumFractionDigits: 2,
+                            maximumFractionDigits: 2,
+                          })}
+                        </span>
+                      </div>
+                    ))}
                   </div>
                 )}
               </section>

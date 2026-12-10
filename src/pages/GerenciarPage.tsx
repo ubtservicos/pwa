@@ -261,8 +261,13 @@ const GerenciarPage = () => {
           .select('*')
           .or(`diarista_id.eq.${user.uid},tomador_id.eq.${user.uid}`);
 
-        // 3. Fetch mototaxi rides & carro rides
-        const [{ data: rides, error: errRides }, { data: carroRides, error: errCarroRides }] = await Promise.all([
+        // 3. Fetch mototaxi rides, carro rides, pizza orders & adega orders
+        const [
+          { data: rides, error: errRides },
+          { data: carroRides, error: errCarroRides },
+          { data: pizzaOrders, error: errPizzaOrders },
+          { data: adegaOrders, error: errAdegaOrders },
+        ] = await Promise.all([
           supabase
             .from('mototaxi_corridas')
             .select('*')
@@ -271,10 +276,18 @@ const GerenciarPage = () => {
             .from('carro_corridas')
             .select('*')
             .or(`prestador_id.eq.${user.uid},tomador_id.eq.${user.uid}`),
+          supabase
+            .from('pizza_pedidos')
+            .select('*')
+            .or(`prestador_id.eq.${user.uid},tomador_id.eq.${user.uid}`),
+          supabase
+            .from('adega_pedidos')
+            .select('*')
+            .or(`prestador_id.eq.${user.uid},tomador_id.eq.${user.uid}`),
         ]);
 
-        // Ledger financeiro enriquecido por JOIN seguro no banco.
-        const paymentHistory = await fetchUserPaymentHistory();
+        // Ledger financeiro enriquecido por JOIN seguro no banco (inclui Pizzas e Adegas).
+        const paymentHistory = await fetchUserPaymentHistory().catch(() => []);
         await reloadReferralSummary(user.uid);
 
         const list: Transaction[] = [];
@@ -392,6 +405,50 @@ const GerenciarPage = () => {
                 paymentMethod: r.payment_method,
                 durationMin: r.duration_min,
                 distanceKm: Number(r.distance_km || 0)
+              });
+            });
+        }
+
+        // Pedidos de Pizzas (fallback seguro caso não estejam ainda no retorno do ledger RPC)
+        if (pizzaOrders && !errPizzaOrders) {
+          pizzaOrders
+            .filter((p: any) => !paidServiceIds.has(p.id) && p.status !== 'cancelled')
+            .forEach((p: any) => {
+              const isPaidOrder = String(p.payment_status || '').toLowerCase() === 'paid';
+              const shortId = p.id ? `#${String(p.id).slice(0, 8).toUpperCase()}` : "";
+              list.push({
+                id: p.id,
+                type: p.tomador_id === user.uid ? 'saida' : 'entrada',
+                date: p.updated_at || p.created_at,
+                description: shortId ? `Pizzas · Pedido ${shortId}` : 'Pizzas · Pedido',
+                amount: Number(p.total || 0),
+                status: isPaidOrder ? 'confirmed' : 'pending',
+                serviceId: p.id,
+                serviceType: 'pizza',
+                destination: p.endereco_entrega || (p.modalidade === 'retirada' ? 'Retirada no balcão' : undefined),
+                paymentMethod: p.payment_method || undefined,
+              });
+            });
+        }
+
+        // Pedidos de Adegas (fallback seguro caso não estejam ainda no retorno do ledger RPC)
+        if (adegaOrders && !errAdegaOrders) {
+          adegaOrders
+            .filter((a: any) => !paidServiceIds.has(a.id) && a.status !== 'cancelled')
+            .forEach((a: any) => {
+              const isPaidOrder = String(a.payment_status || '').toLowerCase() === 'paid';
+              const shortId = a.id ? `#${String(a.id).slice(0, 8).toUpperCase()}` : "";
+              list.push({
+                id: a.id,
+                type: a.tomador_id === user.uid ? 'saida' : 'entrada',
+                date: a.updated_at || a.created_at,
+                description: shortId ? `Adegas · Pedido ${shortId}` : 'Adegas · Pedido',
+                amount: Number(a.total || 0),
+                status: isPaidOrder ? 'confirmed' : 'pending',
+                serviceId: a.id,
+                serviceType: 'adega',
+                destination: a.endereco_entrega || (a.modalidade === 'retirada' ? 'Retirada no balcão' : undefined),
+                paymentMethod: a.payment_method || undefined,
               });
             });
         }

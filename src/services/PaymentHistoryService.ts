@@ -80,39 +80,49 @@ export function paymentToTransaction(row: PaymentHistoryRow): Transaction {
       : "pending";
   const shortId = row.service_id ? `#${String(row.service_id).slice(0, 8).toUpperCase()}` : "";
   const normalizedServiceType = String(row.service_type || "").toLowerCase();
+  const isPizza = normalizedServiceType === "pizza" || normalizedServiceType === "pizzas";
+  const isAdega = normalizedServiceType === "adega" || normalizedServiceType === "adegas";
   const isCarro = normalizedServiceType === "carro";
   const isAmbulante = normalizedServiceType === "ambulante";
   const isDiarista = normalizedServiceType === "diarista";
-  const isCoco = normalizedServiceType === "coco";
-  const baseDesc = isCoco
-    ? "Côco & Cia"
-    : isDiarista
-      ? "Diária Diaristas UBT"
-      : isAmbulante
-        ? "Pedido Ambulantes UBT"
-        : isCarro
-          ? row.ride_type === "entrega"
-            ? "Entrega Carros UBT"
-            : "Corrida Carros UBT"
-          : row.ride_type === "entrega"
-            ? "Entrega Mototáxi UBT"
-            : "Corrida Mototáxi UBT";
+  const isCoco = normalizedServiceType === "coco" || normalizedServiceType === "coleta_seletiva";
+  const isArte = normalizedServiceType === "arte_cultura" || normalizedServiceType === "arte";
+  const baseDesc = isPizza
+    ? "Pizzas · Pedido"
+    : isAdega
+      ? "Adegas · Pedido"
+      : isArte
+        ? "Arte & Cultura"
+        : isCoco
+          ? "Côco & Cia"
+          : isDiarista
+            ? "Diária Diaristas UBT"
+            : isAmbulante
+              ? "Pedido Ambulantes UBT"
+              : isCarro
+                ? row.ride_type === "entrega"
+                  ? "Entrega Carros UBT"
+                  : "Corrida Carros UBT"
+                : row.ride_type === "entrega"
+                  ? "Entrega Mototáxi UBT"
+                  : "Corrida Mototáxi UBT";
+
+  const isNonRide = isPizza || isAdega || isAmbulante || isDiarista || isCoco || isArte;
 
   return {
     id: row.payment_id,
     type: isProvider ? "entrada" : "saida",
     date: row.paid_at,
-    description: shortId ? `${baseDesc} · ${shortId}` : baseDesc,
+    description: shortId ? `${baseDesc} ${isPizza || isAdega ? shortId : `· ${shortId}`}` : baseDesc,
     amount: Number(isProvider ? row.provider_amount : row.total_amount),
     status: mappedStatus,
     transactionId: row.transaction_id,
     serviceId: row.service_id,
     serviceType: row.service_type,
-    origin: isAmbulante || isDiarista ? (row.origin?.address || undefined) : (row.origin?.address || "Origem não informada"),
-    destination:
-      isAmbulante || isDiarista
-        ? (row.destination?.address || undefined)
-        : (row.destination?.address || "Destino não informado"),
+    origin: isNonRide ? (row.origin?.address || undefined) : (row.origin?.address || "Origem não informada"),
+    destination: isNonRide
+      ? (row.destination?.address || undefined)
+      : (row.destination?.address || "Destino não informado"),
     paymentMethod: row.payment_method || undefined,
     durationMin: row.duration_min || undefined,
     distanceKm: row.distance_km == null ? undefined : Number(row.distance_km),

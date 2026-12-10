@@ -32,6 +32,12 @@ import {
 import { isPreLaunchAllowedEmail } from "@/lib/preLaunchAllowlist";
 import { formatCategoryLabel, type EstablishmentRow } from "@/pages/admin/AdminEstabelecimentosPage";
 import { DeliveryPinConfirmModal } from "@/components/shared/DeliveryPinConfirmModal";
+import { getSaoPauloDateKey } from "@/utils/dateFilter";
+
+export function isEstablishmentOrderPaid(order: { payment_status?: string | null }): boolean {
+  const pay = String(order.payment_status || "").trim().toLowerCase();
+  return pay === "paid" || pay === "approved" || pay === "confirmed";
+}
 
 type OrderTabKey = "fila" | "entrega" | "finalizados";
 
@@ -82,12 +88,7 @@ function formatBRL(value: number): string {
 function isSameLocalDay(isoDate: string): boolean {
   const dt = new Date(isoDate);
   if (Number.isNaN(dt.getTime())) return false;
-  const now = new Date();
-  return (
-    dt.getFullYear() === now.getFullYear() &&
-    dt.getMonth() === now.getMonth() &&
-    dt.getDate() === now.getDate()
-  );
+  return getSaoPauloDateKey(dt) === getSaoPauloDateKey(new Date());
 }
 
 function resolveOrdersTable(categoria?: string | null): "pizza_pedidos" | "adega_pedidos" | null {
@@ -125,6 +126,7 @@ export default function EstabelecimentoHomePage({
   const [togglingOpen, setTogglingOpen] = useState(false);
   const [updatingOrderId, setUpdatingOrderId] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<OrderTabKey>("fila");
+  const [highlightedOrderId, setHighlightedOrderId] = useState<string | null>(null);
 
   const effectiveEmail = accessCtx?.email || user?.email || null;
   const isSuperAdminOrAllowed =
@@ -308,6 +310,11 @@ export default function EstabelecimentoHomePage({
   const handleAdvanceOrder = async (order: EstablishmentOrderRow, nextStatus: string) => {
     const ordersTable = resolveOrdersTable(establishment?.categoria_principal);
     if (!ordersTable) return;
+    const nextLower = String(nextStatus || "").toLowerCase();
+    if (!isEstablishmentOrderPaid(order) && nextLower !== "cancelled" && nextLower !== "canceled") {
+      toast.error("Aguardando pagamento confirmado para iniciar preparo ou despacho.");
+      return;
+    }
     setUpdatingOrderId(order.id);
     try {
       const { error } = await (supabase as any)
@@ -318,13 +325,28 @@ export default function EstabelecimentoHomePage({
       setOrders((prev) =>
         prev.map((o) => (o.id === order.id ? { ...o, status: nextStatus } : o)),
       );
-      toast.success("Status do pedido atualizado!");
+      const shortCode = order.id.slice(0, 8).toUpperCase();
+      if (nextLower === "out_for_delivery") {
+        toast.success(
+          `Pedido #${shortCode} saiu para entrega — confirme o PIN de 4 dígitos na aba Entrega`,
+        );
+        setActiveTab("entrega");
+        setHighlightedOrderId(order.id);
+      } else if (nextLower === "ready_for_pickup") {
+        toast.success(
+          `Pedido #${shortCode} pronto para retirada — finalize na aba Entrega`,
+        );
+        setActiveTab("entrega");
+        setHighlightedOrderId(order.id);
+      } else {
+        toast.success("Status do pedido atualizado!");
+      }
 
       // Gatilho automático não-bloqueante de NFS-e ao concluir pedido pago (v1.39.0)
       const dispatchCat = resolveDispatchCategory(establishment?.categoria_principal);
       if (
         nextStatus === "completed" &&
-        String(order.payment_status || "").toLowerCase() === "paid" &&
+        isEstablishmentOrderPaid(order) &&
         dispatchCat
       ) {
         void supabase.functions
@@ -337,6 +359,74 @@ export default function EstabelecimentoHomePage({
       }
     } catch (err: any) {
       toast.error(err?.message || "Erro ao atualizar status do pedido.");
+    } finally {
+      setUpdatingOrderId(null);
+    }
+  };
+
+  const handleDispatchToDriver = async (order: EstablishmentOrderRow, driverUserId: string) => {
+    const ordersTable = resolveOrdersTable(establishment?.categoria_principal);
+    const cat = resolveDispatchCategory(establishment?.categoria_principal);
+    if (!ordersTable || !cat || !driverUserId) return;
+    if (!isEstablishmentOrderPaid(order)) {
+      toast.error("Aguardando pagamento confirmado para despachar entrega.");
+      return;
+    }
+    setUpdatingOrderId(order.id);
+    try {
+      let assignedName =
+        order.entregador_nome ||
+        driverVinculos.find((v) => v.entregador_user_id === driverUserId)?.entregador_nome ||
+        "Entregador";
+      let assignedFrete = order.entregador_frete_valor ?? Number(order.taxa_entrega || 0);
+
+      if (order.entregador_user_id !== driverUserId) {
+        const { data: assignData, error: assignErr } = await (supabase as any).rpc(
+          "establishment_assign_order_entregador",
+          {
+            p_categoria: cat,
+            p_pedido_id: order.id,
+            p_entregador_user_id: driverUserId,
+          },
+        );
+        if (assignErr) throw assignErr;
+        if ((assignData as any)?.entregador_nome) {
+          assignedName = (assignData as any).entregador_nome;
+        }
+        if ((assignData as any)?.entregador_frete_valor != null) {
+          assignedFrete = Number((assignData as any).entregador_frete_valor);
+        }
+      }
+
+      const { error: statusErr } = await (supabase as any)
+        .from(ordersTable)
+        .update({ status: "out_for_delivery", updated_at: new Date().toISOString() })
+        .eq("id", order.id);
+      if (statusErr) throw statusErr;
+
+      setOrders((prev) =>
+        prev.map((o) =>
+          o.id === order.id
+            ? {
+                ...o,
+                status: "out_for_delivery",
+                entregador_user_id: driverUserId,
+                entregador_nome: assignedName,
+                entregador_assignment_status: "assigned",
+                entregador_frete_valor: assignedFrete,
+              }
+            : o,
+        ),
+      );
+      setSwappingOrderId(null);
+      const shortCode = order.id.slice(0, 8).toUpperCase();
+      toast.success(
+        `Pedido #${shortCode} saiu para entrega com ${assignedName} — confirme o PIN de 4 dígitos na aba Entrega`,
+      );
+      setActiveTab("entrega");
+      setHighlightedOrderId(order.id);
+    } catch (err: any) {
+      toast.error(err?.message || "Não foi possível despachar o pedido para o entregador.");
     } finally {
       setUpdatingOrderId(null);
     }
@@ -370,6 +460,10 @@ export default function EstabelecimentoHomePage({
   const handleAssignDriver = async (order: EstablishmentOrderRow, driverUserId: string) => {
     const cat = resolveDispatchCategory(establishment?.categoria_principal);
     if (!cat || !driverUserId) return;
+    if (!isEstablishmentOrderPaid(order)) {
+      toast.error("Aguardando pagamento confirmado antes de designar entregador.");
+      return;
+    }
     setUpdatingOrderId(order.id);
     try {
       const { data, error } = await (supabase as any).rpc(
@@ -480,8 +574,7 @@ export default function EstabelecimentoHomePage({
         if (!isSameLocalDay(o.created_at)) return false;
         const st = String(o.status || "").toLowerCase();
         if (st === "cancelled" || st === "canceled") return false;
-        const pay = String(o.payment_status || "").toLowerCase();
-        return pay === "paid" || ["confirmed", "preparing", "out_for_delivery", "ready_for_pickup", "completed", "delivered"].includes(st);
+        return isEstablishmentOrderPaid(o);
       })
       .reduce((acc, o) => acc + Number(o.total || 0), 0);
   }, [orders]);
@@ -840,20 +933,56 @@ export default function EstabelecimentoHomePage({
             <div className="space-y-3" data-testid={`estab-orders-list-${activeTab}`}>
               {currentTabOrders.map((order) => {
                 const isDelivery = order.modalidade === "entrega" || order.modalidade === "delivery";
+                const isPaid = isEstablishmentOrderPaid(order);
                 const busy = updatingOrderId === order.id;
+                const isHighlighted = highlightedOrderId === order.id;
+                const selectedDriverId =
+                  order.entregador_user_id ||
+                  selectedDriverByOrder[order.id] ||
+                  onlineDrivers[0]?.entregador_user_id ||
+                  "";
+                const selectedDriverName =
+                  (order.entregador_user_id && order.entregador_nome) ||
+                  onlineDrivers.find((d) => d.entregador_user_id === selectedDriverId)
+                    ?.entregador_nome ||
+                  onlineDrivers[0]?.entregador_nome ||
+                  "Entregador";
+
                 return (
                   <article
                     key={order.id}
                     data-testid={`estab-order-card-${order.id}`}
-                    className="rounded-2xl bg-[#121215] border border-zinc-800 p-4 space-y-3"
+                    data-highlighted={isHighlighted ? "true" : "false"}
+                    className={`rounded-2xl bg-[#121215] border p-4 space-y-3 transition-all ${
+                      isHighlighted
+                        ? "border-[#00E676] ring-2 ring-[#00E676]/35 shadow-[0_0_24px_rgba(0,230,118,0.18)]"
+                        : !isPaid && activeTab === "fila"
+                          ? "border-amber-500/40"
+                          : "border-zinc-800"
+                    }`}
                   >
                     <div className="flex items-start justify-between gap-2">
-                      <div>
-                        <div className="flex items-center gap-2">
-                          <Package size={15} className="text-[#00E676]" />
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <Package size={15} className="text-[#00E676] shrink-0" />
                           <span className="text-xs font-mono font-bold text-white">
                             Pedido #{order.id.slice(0, 8).toUpperCase()}
                           </span>
+                          {isPaid ? (
+                            <span
+                              data-testid={`estab-order-paid-badge-${order.id}`}
+                              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#00E676]/15 border border-[#00E676]/40 text-[10px] font-extrabold text-[#00E676]"
+                            >
+                              ✓ PAGO
+                            </span>
+                          ) : (
+                            <span
+                              data-testid={`estab-order-unpaid-badge-${order.id}`}
+                              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-500/15 border border-amber-500/45 text-[10px] font-extrabold text-amber-300"
+                            >
+                              ⏳ AGUARDANDO PAGAMENTO
+                            </span>
+                          )}
                         </div>
                         <p className="text-[11px] text-zinc-400 m-0 mt-1">
                           {isDelivery ? "Entrega" : "Retirada no balcão"} •{" "}
@@ -863,10 +992,22 @@ export default function EstabelecimentoHomePage({
                           })}
                         </p>
                       </div>
-                      <span className="font-display text-sm font-extrabold text-[#00E676]">
+                      <span className="font-display text-sm font-extrabold text-[#00E676] shrink-0">
                         {formatBRL(order.total)}
                       </span>
                     </div>
+
+                    {!isPaid && activeTab === "fila" && (
+                      <div
+                        data-testid={`estab-order-unpaid-guard-${order.id}`}
+                        className="rounded-xl bg-amber-500/10 border border-amber-500/35 px-3 py-2 flex items-center gap-2 text-[11px] font-semibold text-amber-200"
+                      >
+                        <Clock size={13} className="text-amber-400 shrink-0" />
+                        <span>
+                          Aguardando pagamento confirmado para iniciar preparo ou despacho.
+                        </span>
+                      </div>
+                    )}
 
                     {isDelivery && order.endereco_entrega && (
                       <div className="rounded-xl bg-[#09090B] border border-zinc-800 px-3 py-2 flex items-start gap-2 text-xs text-zinc-300">
@@ -937,6 +1078,7 @@ export default function EstabelecimentoHomePage({
                                   <select
                                     aria-label={`Selecionar entregador para pedido ${order.id}`}
                                     data-testid={`estab-assign-driver-select-${order.id}`}
+                                    disabled={!isPaid || busy}
                                     value={
                                       selectedDriverByOrder[order.id] ??
                                       onlineDrivers[0]?.entregador_user_id ??
@@ -948,7 +1090,7 @@ export default function EstabelecimentoHomePage({
                                         [order.id]: e.target.value,
                                       }))
                                     }
-                                    className="flex-1 h-9 px-2.5 rounded-lg bg-[#121215] border border-zinc-700 text-xs text-white outline-none"
+                                    className="flex-1 h-9 px-2.5 rounded-lg bg-[#121215] border border-zinc-700 text-xs text-white outline-none disabled:opacity-50"
                                   >
                                     {onlineDrivers.map((d) => (
                                       <option key={d.entregador_user_id} value={d.entregador_user_id}>
@@ -959,14 +1101,14 @@ export default function EstabelecimentoHomePage({
                                   <button
                                     type="button"
                                     data-testid={`estab-assign-driver-btn-${order.id}`}
-                                    disabled={busy}
+                                    disabled={!isPaid || busy}
                                     onClick={() => {
                                       const chosen =
                                         selectedDriverByOrder[order.id] ??
                                         onlineDrivers[0]?.entregador_user_id;
                                       if (chosen) void handleAssignDriver(order, chosen);
                                     }}
-                                    className="h-9 px-3 rounded-lg bg-[#00E676] hover:bg-[#00d36b] text-[#09090B] border-0 text-[11px] font-extrabold whitespace-nowrap cursor-pointer disabled:opacity-50"
+                                    className="h-9 px-3 rounded-lg bg-[#00E676] hover:bg-[#00d36b] text-[#09090B] border-0 text-[11px] font-extrabold whitespace-nowrap cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
                                   >
                                     Designar Entregador
                                   </button>
@@ -992,6 +1134,7 @@ export default function EstabelecimentoHomePage({
                           <button
                             type="button"
                             data-testid={`estab-call-mototaxi-${order.id}`}
+                            disabled={!isPaid || busy}
                             onClick={() =>
                               navigate(
                                 `/app/mototaxi?mode=entrega&destino=${encodeURIComponent(
@@ -999,7 +1142,7 @@ export default function EstabelecimentoHomePage({
                                 )}`,
                               )
                             }
-                            className="w-full h-9 px-3 rounded-xl bg-[#121215] hover:bg-zinc-900 border border-[#00E676]/45 text-[#00E676] text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                            className="w-full h-9 px-3 rounded-xl bg-[#121215] hover:bg-zinc-900 border border-[#00E676]/45 text-[#00E676] text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
                           >
                             <Bike size={14} />
                             <span>Chamar Mototaxista UBT</span>
@@ -1008,30 +1151,57 @@ export default function EstabelecimentoHomePage({
                       )}
 
                     {activeTab === "fila" && canOperateOrders && (
-                      <div className="flex flex-wrap gap-2">
-                        {order.status !== "preparing" && (
+                      <div className="space-y-2">
+                        <div className="flex flex-wrap gap-2">
+                          {order.status !== "preparing" && (
+                            <button
+                              type="button"
+                              data-testid={`estab-start-prep-btn-${order.id}`}
+                              disabled={!isPaid || busy}
+                              onClick={() => void handleAdvanceOrder(order, "preparing")}
+                              className="flex-1 h-9 px-3 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-xs font-bold text-white cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                            >
+                              Iniciar Preparo
+                            </button>
+                          )}
+                          {isDelivery && onlineDrivers.length > 0 && selectedDriverId ? (
+                            <button
+                              type="button"
+                              data-testid={`estab-dispatch-to-driver-btn-${order.id}`}
+                              disabled={!isPaid || busy}
+                              onClick={() => void handleDispatchToDriver(order, selectedDriverId)}
+                              className="flex-1 h-9 px-3 rounded-xl bg-[#00E676] hover:bg-[#00d36b] text-[#09090B] border-0 text-xs font-extrabold cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                            >
+                              Despachar para Entregador ({selectedDriverName})
+                            </button>
+                          ) : (
+                            <button
+                              type="button"
+                              data-testid={`estab-dispatch-own-btn-${order.id}`}
+                              disabled={!isPaid || busy}
+                              onClick={() =>
+                                void handleAdvanceOrder(
+                                  order,
+                                  isDelivery ? "out_for_delivery" : "ready_for_pickup",
+                                )
+                              }
+                              className="flex-1 h-9 px-3 rounded-xl bg-[#00E676] hover:bg-[#00d36b] text-[#09090B] border-0 text-xs font-extrabold cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                            >
+                              {isDelivery ? "Despachar Entrega" : "Pronto p/ Retirada"}
+                            </button>
+                          )}
+                        </div>
+                        {isDelivery && onlineDrivers.length > 0 && selectedDriverId && (
                           <button
                             type="button"
-                            disabled={busy}
-                            onClick={() => void handleAdvanceOrder(order, "preparing")}
-                            className="flex-1 h-9 px-3 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-xs font-bold text-white cursor-pointer disabled:opacity-50"
+                            data-testid={`estab-dispatch-own-btn-${order.id}`}
+                            disabled={!isPaid || busy}
+                            onClick={() => void handleAdvanceOrder(order, "out_for_delivery")}
+                            className="w-full h-9 px-3 rounded-xl bg-[#09090B] hover:bg-zinc-900 border border-zinc-700 text-zinc-200 text-xs font-bold cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
                           >
-                            Iniciar Preparo
+                            Entrega Própria da Loja
                           </button>
                         )}
-                        <button
-                          type="button"
-                          disabled={busy}
-                          onClick={() =>
-                            void handleAdvanceOrder(
-                              order,
-                              isDelivery ? "out_for_delivery" : "ready_for_pickup",
-                            )
-                          }
-                          className="flex-1 h-9 px-3 rounded-xl bg-[#00E676] hover:bg-[#00d36b] text-[#09090B] border-0 text-xs font-extrabold cursor-pointer disabled:opacity-50"
-                        >
-                          {isDelivery ? "Despachar Entrega" : "Pronto p/ Retirada"}
-                        </button>
                       </div>
                     )}
 
