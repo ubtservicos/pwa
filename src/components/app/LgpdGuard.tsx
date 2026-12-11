@@ -5,6 +5,7 @@ import { fetchAccessContext } from "@/hooks/useAccessContext";
 import {
   PRE_LAUNCH_MODE,
   getActiveEstablishmentMembership,
+  isCocoCollectorAccount,
   isEntregadorOnlyAccount,
   resolveAdminDestination,
   resolveEstablishmentAppHomeRoute,
@@ -126,18 +127,34 @@ export default function LgpdGuard({ children }: LgpdGuardProps) {
           }
         }
 
-        let hasApprovedEntregadorLink = isEntregadorOnly;
-        if (!hasApprovedEntregadorLink && !instantEmailBypass && !isAllowedInEstabApp && PRE_LAUNCH_MODE) {
+        let hasApprovedFieldProviderLink =
+          isEntregadorOnly || isCocoCollectorAccount(accessCtx);
+        if (
+          !hasApprovedFieldProviderLink &&
+          !instantEmailBypass &&
+          !isAllowedInEstabApp &&
+          PRE_LAUNCH_MODE
+        ) {
           try {
-            const { data: approvedLink } = await (supabase as any)
-              .from("estabelecimento_entregador_vinculos")
-              .select("id")
-              .eq("entregador_user_id", authUser.id)
-              .eq("status", "approved")
-              .limit(1)
-              .maybeSingle();
-            if (approvedLink?.id) {
-              hasApprovedEntregadorLink = true;
+            const [{ data: approvedLink }, { data: approvedCocoColab }] = await Promise.all([
+              (supabase as any)
+                .from("estabelecimento_entregador_vinculos")
+                .select("id")
+                .eq("entregador_user_id", authUser.id)
+                .eq("status", "approved")
+                .limit(1)
+                .maybeSingle(),
+              (supabase as any)
+                .from("coco_colaboradores")
+                .select("id")
+                .eq("user_id", authUser.id)
+                .eq("is_ativo", true)
+                .eq("status_aprovacao", "aprovado")
+                .limit(1)
+                .maybeSingle(),
+            ]);
+            if (approvedLink?.id || approvedCocoColab?.id) {
+              hasApprovedFieldProviderLink = true;
             }
           } catch {
             // fallback silencioso
@@ -147,7 +164,7 @@ export default function LgpdGuard({ children }: LgpdGuardProps) {
         const canEnterApp =
           instantEmailBypass ||
           isAllowedInEstabApp ||
-          hasApprovedEntregadorLink ||
+          hasApprovedFieldProviderLink ||
           canBypassPreLaunchAppLock({
             email: authUser.email || accessCtx?.email,
             isSuperAdmin: accessCtx?.global_role === "super_admin",

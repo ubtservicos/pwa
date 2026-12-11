@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { AdvancedMarker } from "@vis.gl/react-google-maps";
 import {
+  AlertTriangle,
   ArrowLeft,
   Check,
   CheckCircle2,
@@ -12,18 +13,26 @@ import {
   Truck,
   X,
 } from "lucide-react";
-import { getMaterial } from "@/mocks/cocoMateriais";
+import { getMaterial, getMaterialsList } from "@/mocks/cocoMateriais";
 import { CaminhaoMarker, ColetaMarker } from "@/lib/mapIcons";
 import { formatDist, haversineKm } from "@/utils/geo";
 import UBTMap, { isValidLatLng } from "@/components/UBTMap";
 import { supabase } from "@/lib/supabase";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
+import { useAccessContext } from "@/hooks/useAccessContext";
+import { isCocoCollectorAccount } from "@/lib/accessControl";
 import { useSimpleToast } from "@/hooks/useToast2";
 import { useGeolocation } from "@/hooks/useGeolocation";
 import { trackEvent } from "@/services/AnalyticsService";
 import { logSystem } from "@/services/LoggingService";
 import Toast from "@/components/auth/Toast";
 import { resolveCocoPontoPhotoUrl } from "@/utils/cocoStorage";
+
+export const COCO_OCCURRENCE_REASONS = [
+  "Material não encontrado no local",
+  "Local fechado / sem acesso",
+  "Material contaminado / fora do padrão",
+] as const;
 
 interface CaminhaoVinculado {
   id: string;
@@ -62,6 +71,7 @@ interface PontoOperacional {
 const CocoOnlinePage = () => {
   const navigate = useNavigate();
   const user = useCurrentUser();
+  const { context: accessCtx } = useAccessContext();
   const { toast: toastState, showToast } = useSimpleToast();
 
   const [activeCaminhaoId, setActiveCaminhaoId] = useState<string>(() => {
@@ -82,6 +92,9 @@ const CocoOnlinePage = () => {
   const [selectedPonto, setSelectedPonto] = useState<PontoOperacional | null>(null);
   const [selectedPhotoUrl, setSelectedPhotoUrl] = useState<string | null>(null);
   const [confirmingId, setConfirmingId] = useState<string | null>(null);
+  const [occurrenceTarget, setOccurrenceTarget] = useState<PontoOperacional | null>(null);
+  const [occurrenceReason, setOccurrenceReason] = useState<string>(COCO_OCCURRENCE_REASONS[0]);
+  const [submittingOccurrence, setSubmittingOccurrence] = useState(false);
   const [mounted, setMounted] = useState(false);
 
   useEffect(() => {
@@ -134,6 +147,8 @@ const CocoOnlinePage = () => {
         user.role === "superadmin" ||
         user.role === "cocoecia" ||
         user.role === "cocoecia-dirigentes" ||
+        accessCtx?.global_role === "super_admin" ||
+        accessCtx?.global_role === "admin" ||
         colabData?.perfil === "alta_gestao";
 
       const linked = (allApprovedTrucks || []).filter((tr: any) => {
@@ -144,22 +159,31 @@ const CocoOnlinePage = () => {
         return isAdminOrGestao;
       }) as CaminhaoVinculado[];
 
-      setMyTrucks(linked);
+      // Fallback amigável: se é coletor aprovado em association_memberships e existe apenas 1 caminhão aprovado,
+      // permite visualizar caso o admin ainda esteja vinculando colaboradores_ids.
+      const effectiveLinked =
+        linked.length > 0
+          ? linked
+          : isCocoCollectorAccount(accessCtx) && (allApprovedTrucks || []).length === 1
+            ? (allApprovedTrucks as CaminhaoVinculado[])
+            : [];
+
+      setMyTrucks(effectiveLinked);
 
       // Resolver caminhão ativo
       let targetId = activeCaminhaoId;
-      if (targetId && !linked.some((t) => t.id === targetId)) {
+      if (targetId && !effectiveLinked.some((t) => t.id === targetId)) {
         targetId = "";
         localStorage.removeItem("caminhaoId");
       }
-      if (!targetId && linked.length === 1) {
-        targetId = linked[0].id;
+      if (!targetId && effectiveLinked.length === 1) {
+        targetId = effectiveLinked[0].id;
         localStorage.setItem("caminhaoId", targetId);
         setActiveCaminhaoId(targetId);
       }
 
       if (targetId) {
-        const found = linked.find((t) => t.id === targetId) || null;
+        const found = effectiveLinked.find((t) => t.id === targetId) || null;
         setCaminhao(found);
         if (found) {
           setIsOnline(Boolean(found.is_online));
@@ -311,6 +335,61 @@ const CocoOnlinePage = () => {
       showToast(`Erro ao confirmar coleta: ${err?.message || "tente novamente"}`);
     } finally {
       setConfirmingId(null);
+    }
+  };
+
+  // Registrar ocorrência / recusa (status = 'recusado') sem alert/confirm nativo
+  const handleConfirmOccurrence = async () => {
+    const ponto = occurrenceTarget;
+    if (!ponto || submittingOccurrence || !occurrenceReason.trim()) return;
+    setSubmittingOccurrence(true);
+    const startTime = Date.now();
+    try {
+      let rpcDone = false;
+      if (typeof (supabase as any).rpc === "function") {
+        const { error: rpcErr } = await (supabase as any).rpc("registrar_ocorrencia_ponto_coco", {
+          p_ponto_id: ponto.id,
+          p_motivo: occurrenceReason.trim(),
+          p_caminhao_id: activeCaminhaoId || null,
+        });
+        if (!rpcErr) {
+          rpcDone = true;
+        } else if (!/does not exist|Could not find the function/i.test(String(rpcErr.message || ""))) {
+          throw rpcErr;
+        }
+      }
+
+      if (!rpcDone) {
+        const { error: updErr } = await supabase
+          .from("coco_pontos")
+          .update({
+            status: "recusado",
+            motivo_ocorrencia: occurrenceReason.trim(),
+            caminhao_id: activeCaminhaoId || ponto.caminhaoId || null,
+          } as any)
+          .eq("id", ponto.id);
+        if (updErr) throw updErr;
+      }
+
+      setPontos((prev) => prev.filter((item) => item.id !== ponto.id));
+      if (selectedPonto?.id === ponto.id) {
+        setSelectedPonto(null);
+      }
+      setOccurrenceTarget(null);
+
+      const duration = Date.now() - startTime;
+      logSystem("INFO", "COCO", "pickup_occurrence_recorded", "success", duration, undefined, undefined, {
+        ponto_id: ponto.id,
+        motivo: occurrenceReason.trim(),
+      });
+      showToast(`⚠️ Ocorrência registrada: ${occurrenceReason.trim()}`);
+    } catch (err: any) {
+      logSystem("ERROR", "COCO", "pickup_occurrence_recorded", "failed", undefined, err?.message, err?.code, {
+        ponto_id: ponto.id,
+      });
+      showToast(`Erro ao registrar ocorrência: ${err?.message || "tente novamente"}`);
+    } finally {
+      setSubmittingOccurrence(false);
     }
   };
 
@@ -792,6 +871,33 @@ const CocoOnlinePage = () => {
               </button>
             </div>
 
+            <div
+              data-testid={`coco-selected-materials-${selectedPonto.id}`}
+              style={{ display: "flex", flexWrap: "wrap", gap: 6, marginTop: 10 }}
+            >
+              {getMaterialsList(selectedPonto.material).map((mat) => (
+                <span
+                  key={mat.id}
+                  data-testid={`coco-selected-material-badge-${mat.id}`}
+                  style={{
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: 4,
+                    padding: "3px 8px",
+                    borderRadius: 999,
+                    fontSize: 11,
+                    fontWeight: 700,
+                    background: `${mat.cor}22`,
+                    border: `1px solid ${mat.cor}66`,
+                    color: "#F9FAFB",
+                  }}
+                >
+                  <span>{mat.emoji}</span>
+                  <span>{mat.nome.split("/")[0].trim()}</span>
+                </span>
+              ))}
+            </div>
+
             {(selectedPonto.quantidadeEstimada || selectedPonto.localArmazenamento) && (
               <div style={{ marginTop: 8, fontSize: 12, color: "#D1D5DB" }}>
                 {selectedPonto.quantidadeEstimada && <div>Volume: {selectedPonto.quantidadeEstimada}</div>}
@@ -840,6 +946,7 @@ const CocoOnlinePage = () => {
               </a>
               <button
                 type="button"
+                data-testid={`coco-confirm-selected-btn-${selectedPonto.id}`}
                 disabled={confirmingId === selectedPonto.id}
                 onClick={() => handleConfirmarColeta(selectedPonto)}
                 style={{
@@ -863,6 +970,34 @@ const CocoOnlinePage = () => {
                 {confirmingId === selectedPonto.id ? "Confirmando..." : "OK · Confirmar Coleta"}
               </button>
             </div>
+            <button
+              type="button"
+              data-testid={`coco-selected-occurrence-btn-${selectedPonto.id}`}
+              disabled={confirmingId === selectedPonto.id || submittingOccurrence}
+              onClick={() => {
+                setOccurrenceReason(COCO_OCCURRENCE_REASONS[0]);
+                setOccurrenceTarget(selectedPonto);
+              }}
+              style={{
+                width: "100%",
+                marginTop: 8,
+                padding: "9px 12px",
+                borderRadius: 10,
+                background: "rgba(245,158,11,0.10)",
+                border: "1px solid rgba(245,158,11,0.35)",
+                color: "#FCD34D",
+                fontSize: 11,
+                fontWeight: 700,
+                cursor: "pointer",
+                display: "inline-flex",
+                alignItems: "center",
+                justifyContent: "center",
+                gap: 6,
+              }}
+            >
+              <AlertTriangle size={13} />
+              <span>Ocorrência / Não encontrado</span>
+            </button>
           </div>
         )}
 
@@ -915,13 +1050,15 @@ const CocoOnlinePage = () => {
           ) : (
             <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
               {sortedPontos.map((p) => {
-                const m = getMaterial(p.material);
+                const materialsList = getMaterialsList(p.material);
+                const primaryMat = materialsList[0] || getMaterial(p.material);
                 const dist = haversineKm(myLocation.lat, myLocation.lng, p.lat, p.lng);
                 const isBusy = confirmingId === p.id;
 
                 return (
                   <div
                     key={p.id}
+                    data-testid={`coco-ponto-card-${p.id}`}
                     onClick={() => setSelectedPonto(p)}
                     style={{
                       background: "#111827",
@@ -929,84 +1066,146 @@ const CocoOnlinePage = () => {
                       borderRadius: 14,
                       padding: 14,
                       display: "flex",
-                      alignItems: "center",
-                      gap: 12,
+                      flexDirection: "column",
+                      gap: 10,
                       cursor: "pointer",
                     }}
                   >
-                    <div
-                      style={{
-                        width: 40,
-                        height: 40,
-                        borderRadius: 12,
-                        background: `${m.cor}22`,
-                        border: `1px solid ${m.cor}55`,
-                        display: "flex",
-                        alignItems: "center",
-                        justifyContent: "center",
-                        fontSize: 20,
-                        flexShrink: 0,
-                      }}
-                    >
-                      {m.emoji}
-                    </div>
-
-                    <div style={{ flex: 1, minWidth: 0 }}>
+                    <div style={{ display: "flex", alignItems: "flex-start", gap: 12 }}>
                       <div
                         style={{
-                          fontSize: 13,
-                          fontWeight: 700,
-                          color: "#FFFFFF",
+                          width: 40,
+                          height: 40,
+                          borderRadius: 12,
+                          background: `${primaryMat.cor}22`,
+                          border: `1px solid ${primaryMat.cor}55`,
                           display: "flex",
                           alignItems: "center",
-                          gap: 4,
+                          justifyContent: "center",
+                          fontSize: 20,
+                          flexShrink: 0,
                         }}
                       >
-                        <MapPin size={12} color="#10B981" style={{ flexShrink: 0 }} />
-                        <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-                          {p.address}
-                        </span>
+                        {primaryMat.emoji}
                       </div>
-                      <div style={{ fontSize: 11, color: "#9CA3AF", marginTop: 3 }}>
-                        {formatDist(dist)} · {m.nome}
-                        {p.quantidadeEstimada ? ` · ${p.quantidadeEstimada}` : ""}
-                      </div>
-                      {p.localArmazenamento && (
-                        <div style={{ fontSize: 11, color: "#6EE7B7", marginTop: 2 }}>
-                          📍 {p.localArmazenamento}
+
+                      <div style={{ flex: 1, minWidth: 0 }}>
+                        <div
+                          style={{
+                            fontSize: 13,
+                            fontWeight: 700,
+                            color: "#FFFFFF",
+                            display: "flex",
+                            alignItems: "center",
+                            gap: 4,
+                          }}
+                        >
+                          <MapPin size={12} color="#10B981" style={{ flexShrink: 0 }} />
+                          <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                            {p.address}
+                          </span>
                         </div>
-                      )}
+
+                        <div
+                          data-testid={`coco-ponto-materials-${p.id}`}
+                          style={{ display: "flex", flexWrap: "wrap", gap: 5, marginTop: 6 }}
+                        >
+                          {materialsList.map((mat) => (
+                            <span
+                              key={mat.id}
+                              data-testid={`coco-ponto-material-badge-${p.id}-${mat.id}`}
+                              style={{
+                                display: "inline-flex",
+                                alignItems: "center",
+                                gap: 4,
+                                padding: "2px 7px",
+                                borderRadius: 999,
+                                fontSize: 10,
+                                fontWeight: 700,
+                                background: `${mat.cor}22`,
+                                border: `1px solid ${mat.cor}66`,
+                                color: "#F3F4F6",
+                              }}
+                            >
+                              <span>{mat.emoji}</span>
+                              <span>{mat.nome.split("/")[0].trim()}</span>
+                            </span>
+                          ))}
+                        </div>
+
+                        <div style={{ fontSize: 11, color: "#9CA3AF", marginTop: 5 }}>
+                          {formatDist(dist)}
+                          {p.quantidadeEstimada ? ` · ${p.quantidadeEstimada}` : ""}
+                        </div>
+                        {p.localArmazenamento && (
+                          <div style={{ fontSize: 11, color: "#6EE7B7", marginTop: 2 }}>
+                            📍 {p.localArmazenamento}
+                          </div>
+                        )}
+                      </div>
                     </div>
 
-                    <button
-                      type="button"
-                      disabled={isBusy}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        handleConfirmarColeta(p);
-                      }}
-                      style={{
-                        padding: "9px 12px",
-                        borderRadius: 10,
-                        background: "#10B981",
-                        border: "none",
-                        color: "#0B0F14",
-                        fontFamily: "Syne",
-                        fontSize: 11,
-                        fontWeight: 800,
-                        textTransform: "uppercase",
-                        letterSpacing: "0.05em",
-                        cursor: isBusy ? "wait" : "pointer",
-                        display: "inline-flex",
-                        alignItems: "center",
-                        gap: 4,
-                        flexShrink: 0,
-                        boxShadow: "0 0 14px rgba(16,185,129,0.28)",
-                      }}
-                    >
-                      <Check size={14} />
-                      {isBusy ? "..." : "OK"}
-                    </button>
+                    <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                      <button
+                        type="button"
+                        data-testid={`coco-occurrence-btn-${p.id}`}
+                        disabled={isBusy || submittingOccurrence}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setOccurrenceReason(COCO_OCCURRENCE_REASONS[0]);
+                          setOccurrenceTarget(p);
+                        }}
+                        style={{
+                          flex: 1,
+                          padding: "8px 10px",
+                          borderRadius: 10,
+                          background: "rgba(245,158,11,0.10)",
+                          border: "1px solid rgba(245,158,11,0.35)",
+                          color: "#FCD34D",
+                          fontSize: 11,
+                          fontWeight: 700,
+                          cursor: "pointer",
+                          display: "inline-flex",
+                          alignItems: "center",
+                          justifyContent: "center",
+                          gap: 5,
+                        }}
+                      >
+                        <AlertTriangle size={12} />
+                        <span>Ocorrência / Não encontrado</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        data-testid={`coco-confirm-btn-${p.id}`}
+                        disabled={isBusy}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleConfirmarColeta(p);
+                        }}
+                        style={{
+                          padding: "9px 14px",
+                          borderRadius: 10,
+                          background: "#10B981",
+                          border: "none",
+                          color: "#0B0F14",
+                          fontFamily: "Syne",
+                          fontSize: 11,
+                          fontWeight: 800,
+                          textTransform: "uppercase",
+                          letterSpacing: "0.05em",
+                          cursor: isBusy ? "wait" : "pointer",
+                          display: "inline-flex",
+                          alignItems: "center",
+                          gap: 4,
+                          flexShrink: 0,
+                          boxShadow: "0 0 14px rgba(16,185,129,0.28)",
+                        }}
+                      >
+                        <Check size={14} />
+                        {isBusy ? "..." : "OK"}
+                      </button>
+                    </div>
                   </div>
                 );
               })}
@@ -1014,6 +1213,153 @@ const CocoOnlinePage = () => {
           )}
         </div>
       </div>
+
+      {/* Modal Dark Gamer/Bet: Registrar Ocorrência / Não encontrado (zero window.confirm) */}
+      {occurrenceTarget && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          data-testid="coco-occurrence-modal"
+          onClick={() => !submittingOccurrence && setOccurrenceTarget(null)}
+          style={{
+            position: "fixed",
+            inset: 0,
+            zIndex: 10050,
+            background: "rgba(0,0,0,0.82)",
+            backdropFilter: "blur(4px)",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            padding: 16,
+          }}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            style={{
+              width: "100%",
+              maxWidth: 420,
+              background: "#121215",
+              border: "1px solid rgba(245,158,11,0.45)",
+              borderRadius: 20,
+              padding: 20,
+              color: "#F9FAFB",
+              boxShadow: "0 20px 50px rgba(0,0,0,0.65)",
+            }}
+          >
+            <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 10 }}>
+              <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                <div
+                  style={{
+                    width: 38,
+                    height: 38,
+                    borderRadius: 12,
+                    background: "rgba(245,158,11,0.16)",
+                    border: "1px solid rgba(245,158,11,0.4)",
+                    color: "#FBBF24",
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    flexShrink: 0,
+                  }}
+                >
+                  <AlertTriangle size={18} />
+                </div>
+                <div>
+                  <h3 style={{ fontFamily: "Syne", fontSize: 16, fontWeight: 800, margin: 0, color: "#FFFFFF" }}>
+                    Registrar Ocorrência
+                  </h3>
+                  <p style={{ fontSize: 12, color: "#A1A1AA", margin: "2px 0 0" }}>
+                    {occurrenceTarget.address}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                disabled={submittingOccurrence}
+                onClick={() => setOccurrenceTarget(null)}
+                aria-label="Fechar modal de ocorrência"
+                style={{ background: "none", border: "none", color: "#A1A1AA", cursor: "pointer", padding: 4 }}
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            <div style={{ marginTop: 14, display: "flex", flexDirection: "column", gap: 8 }}>
+              {COCO_OCCURRENCE_REASONS.map((reason) => {
+                const selected = occurrenceReason === reason;
+                return (
+                  <button
+                    key={reason}
+                    type="button"
+                    data-testid={`coco-occurrence-reason-${reason}`}
+                    onClick={() => setOccurrenceReason(reason)}
+                    style={{
+                      width: "100%",
+                      textAlign: "left",
+                      padding: "11px 13px",
+                      borderRadius: 12,
+                      background: selected ? "rgba(245,158,11,0.16)" : "#09090B",
+                      border: selected ? "1px solid #F59E0B" : "1px solid #27272A",
+                      color: selected ? "#FEF3C7" : "#D4D4D8",
+                      fontSize: 13,
+                      fontWeight: selected ? 700 : 500,
+                      cursor: "pointer",
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "space-between",
+                      gap: 8,
+                    }}
+                  >
+                    <span>{reason}</span>
+                    {selected && <Check size={15} color="#FBBF24" />}
+                  </button>
+                );
+              })}
+            </div>
+
+            <div style={{ display: "flex", gap: 8, marginTop: 18 }}>
+              <button
+                type="button"
+                disabled={submittingOccurrence}
+                onClick={() => setOccurrenceTarget(null)}
+                style={{
+                  flex: 1,
+                  height: 42,
+                  borderRadius: 12,
+                  background: "#18181B",
+                  border: "1px solid #3F3F46",
+                  color: "#D4D4D8",
+                  fontSize: 12,
+                  fontWeight: 700,
+                  cursor: "pointer",
+                }}
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                data-testid="coco-occurrence-confirm-btn"
+                disabled={submittingOccurrence || !occurrenceReason.trim()}
+                onClick={() => void handleConfirmOccurrence()}
+                style={{
+                  flex: 1.4,
+                  height: 42,
+                  borderRadius: 12,
+                  background: "#F59E0B",
+                  border: "none",
+                  color: "#09090B",
+                  fontFamily: "Syne",
+                  fontSize: 12,
+                  fontWeight: 800,
+                  cursor: submittingOccurrence ? "wait" : "pointer",
+                }}
+              >
+                {submittingOccurrence ? "Registrando..." : "Confirmar Ocorrência"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       <Toast message={toastState.msg} visible={toastState.visible} />
     </div>

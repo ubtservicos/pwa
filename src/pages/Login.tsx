@@ -14,6 +14,7 @@ import { trackEvent } from "@/services/AnalyticsService";
 import { logSystem } from "@/services/LoggingService";
 import { clearAccessContextCache, fetchAccessContext } from "@/hooks/useAccessContext";
 import {
+  isCocoCollectorOnlyAccount,
   isEntregadorOnlyAccount,
   resolveAdminDestination,
   resolvePostLoginDestination,
@@ -67,6 +68,11 @@ const Login = () => {
     // Membro de equipe interna (gestao/gerencia/colaborador) entra no App do Estabelecimento
     if (staffEstabs.length > 0) {
       return `/app/estabelecimento/${staffEstabs[0].estabelecimento_id}/home`;
+    }
+
+    // Coletor PF da Côco & Cia (coleta_seletiva:prestador) vai direto para a Central de Coletas (sem /sou-fundador)
+    if (isCocoCollectorOnlyAccount(accessCtx)) {
+      return "/app/prestador/coco/online";
     }
 
     // Entregador (role='prestador') entra no App PF padrão (Início / Gerenciar / Config), sem shell de loja

@@ -21,6 +21,7 @@ import {
 } from "lucide-react";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { useAccessContext } from "@/hooks/useAccessContext";
+import { isCocoCollectorAccount } from "@/lib/accessControl";
 import { cleanNonPlaceholderName } from "@/hooks/useCanonicalUserPrefill";
 import { supabase } from "@/lib/supabase";
 import { sortVerticalItems } from "@/config/verticalFlags";
@@ -240,7 +241,7 @@ const PrestadorHome = () => {
   const isPizzaPending = pizzaKycStatus === "pending";
   const hasArteCultura = !!registeredServices.arteCultura;
   const isArteCulturaPending = arteCulturaKycStatus === "pending";
-  const hasCoco = !!registeredServices.coco;
+  const hasCoco = !!registeredServices.coco || isCocoCollectorAccount(accessCtx);
 
   const [pedidosAmbulante, setPedidosAmbulante] = useState<any[]>([]);
   const [activeCaminhao, setActiveCaminhao] = useState<any | null>(null);

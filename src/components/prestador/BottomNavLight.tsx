@@ -3,7 +3,12 @@ import { NavLink, useLocation, useNavigate } from "react-router-dom";
 import { Home, BarChart2, Settings, ShieldCheck, Building2, Store, X } from "lucide-react";
 import { useAccessContext } from "@/hooks/useAccessContext";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
-import { PRE_LAUNCH_MODE } from "@/lib/accessControl";
+import {
+  PRE_LAUNCH_MODE,
+  isCocoCollectorAccount,
+  isEntregadorOnlyAccount,
+  type AccessContextData,
+} from "@/lib/accessControl";
 import {
   canBypassPreLaunchAppLock,
   getBottomNavAdminAreas,
@@ -17,10 +22,14 @@ const items = [
   { to: "/app/config", label: "Config", Icon: Settings },
 ];
 
-const BottomNavLight = () => {
+const BottomNavLight = ({
+  accessContextOverride,
+}: { accessContextOverride?: AccessContextData | null } = {}) => {
   const navigate = useNavigate();
   const loc = useLocation();
-  const { context } = useAccessContext();
+  const accessHook = useAccessContext();
+  const context =
+    accessContextOverride !== undefined ? accessContextOverride : accessHook.context;
   const user = useCurrentUser();
   const [sheetOpen, setSheetOpen] = useState(false);
 
@@ -34,6 +43,8 @@ const BottomNavLight = () => {
   if (PRE_LAUNCH_MODE) {
     if (!isAuthenticated) return null;
     if (
+      !isEntregadorOnlyAccount(context) &&
+      !isCocoCollectorAccount(context) &&
       !canBypassPreLaunchAppLock({
         email: effectiveEmail,
         isSuperAdmin: context?.global_role === "super_admin",

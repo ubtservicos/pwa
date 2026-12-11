@@ -1946,3 +1946,24 @@ Na **Fase 3**, o motor financeiro e o webhook de liquidação consultarão `publ
   - Conta `entregador.pizzas@ubt.com.br` (`Entregador Teste UBT`, UID `d71e6c49-2c26-4ac1-9c2c-c468743c6993`) vinculada à `Teste Pizzaria` (`estabelecimento_entregador_vinculos` `approved` + `is_online_shift = true` e `estabelecimento_memberships` `role = 'prestador'`), autenticada ao vivo em HML com acesso imediato à rota `/app/prestador/pizzas/online` e contador **`1 online`** na loja.
 - **Testes, SW `v57` & Release Concomitante (Fase A HML → Fase B Produção):**
   - Nova suíte `src/test/financeSyncBreakdownGerenciarAndKitchenGuard.test.tsx`; SW atualizado para **`v57`** (`ubt-v57-prod-20261210` / `/sw.js?v=20261210_v57`); publicado em `main` + `prod` com a migration DDL pura aplicada em HML e Produção.
+
+
+
+
+---
+
+### v1.39.7 — Destrava de Coletor PF da Côco & Cia em `PRE_LAUNCH_MODE`, Polimento Operacional do Caminhão (Sem `alert()`, Multi-Materiais, Ocorrência/Recusa e GPS Destacado no Step 5) + Ativação/Vínculo de `José Coleta` em HML e Produção (`v1.39.7-coco-collector-prelaunch-bypass-truck-ux-and-jose-coleta-prod`)
+- **Migration DDL Pura (`supabase/migrations/20261211010000_coco_field_collaborator_and_occurrence_rpc.sql` — HML & PROD, zero seed):**
+  - Adicionada coluna `coco_pontos.motivo_ocorrencia text`;
+  - Atualizada `public.is_coco_field_collaborator()` para reconhecer automaticamente vínculos ativos em `public.association_memberships` (`categoria = 'coleta_seletiva'`, `role IN ('prestador','colaborador','gerencia','gestao')`, `is_active = true`);
+  - Criada RPC `SECURITY DEFINER` `public.registrar_ocorrencia_ponto_coco(p_ponto_id, p_motivo, p_caminhao_id)` gravando `status = 'recusado'`, `motivo_ocorrencia` e notificando o morador via `in_app_notifications`.
+- **Bypass de Coletor PF em `PRE_LAUNCH_MODE = true` ([accessControl.ts](file:///c:/Users/MacInBox/Documents/profissional/ubt/pwa/src/lib/accessControl.ts), [Login.tsx](file:///c:/Users/MacInBox/Documents/profissional/ubt/pwa/src/pages/Login.tsx), [LgpdGuard.tsx](file:///c:/Users/MacInBox/Documents/profissional/ubt/pwa/src/components/app/LgpdGuard.tsx), [GlobalBottomNav.tsx](file:///c:/Users/MacInBox/Documents/profissional/ubt/pwa/src/components/app/GlobalBottomNav.tsx), [BottomNav.tsx](file:///c:/Users/MacInBox/Documents/profissional/ubt/pwa/src/components/app/BottomNav.tsx), [BottomNavLight.tsx](file:///c:/Users/MacInBox/Documents/profissional/ubt/pwa/src/components/prestador/BottomNavLight.tsx), [PrestadorHome.tsx](file:///c:/Users/MacInBox/Documents/profissional/ubt/pwa/src/pages/PrestadorHome.tsx)):**
+  - Novos helpers `isCocoCollectorAccount(ctx)` e `isCocoCollectorOnlyAccount(ctx)` liberam login direto para `/app/prestador/coco/online` (sem cair em `/sou-fundador`), liberam `LgpdGuard` (incluindo fallback via `coco_colaboradores`) e exibem `BottomNavLight` para coletores da Côco & Cia, preservando o bloqueio estrito de PF comum em `/sou-fundador`.
+- **Polimento Operacional da Côco & Cia ([CocoPage.tsx](file:///c:/Users/MacInBox/Documents/profissional/ubt/pwa/src/pages/CocoPage.tsx), [CocoOnlinePage.tsx](file:///c:/Users/MacInBox/Documents/profissional/ubt/pwa/src/pages/CocoOnlinePage.tsx), [CocoCollectionWizardModal.tsx](file:///c:/Users/MacInBox/Documents/profissional/ubt/pwa/src/components/coco/CocoCollectionWizardModal.tsx), [cocoMateriais.ts](file:///c:/Users/MacInBox/Documents/profissional/ubt/pwa/src/mocks/cocoMateriais.ts)):**
+  - Removidos todos os 3 `alert()` nativos de `CocoPage.tsx`, substituídos por `toast.error` (Sonner) + banner inline Dark Gamer/Bet (`coco-wizard-error-banner`);
+  - Novo helper `getMaterialsList(raw)` renderiza badges individuais coloridos para cada material em `CocoOnlinePage.tsx` (ex.: `"plastico, vidro"` → `♻️ Plástico` + `🫙 Vidro`, sem cair em fallback genérico);
+  - Adicionado botão secundário **`Ocorrência / Não encontrado`** + modal Dark Gamer/Bet (`coco-occurrence-modal`, zero `window.confirm()`) com 3 motivos rápidos atualizando `coco_pontos.status = 'recusado'`;
+  - Step 5 do `CocoCollectionWizardModal` atualizado com botão full-width **`📍 Usar meu GPS para preencher a rua exata`** conectado ao `GpsAddressNumberModal` (GPS + ViaCEP).
+- **Ativação & Vínculo de `José Coleta` (`coco.coleta@ubt.com.br`) em Homologação e Produção:**
+  - Conta regularizada (`status = 'active'`, `cadastro_completo = true`, consentimentos LGPD), vinculada à associação **Côco & Cia** (`coleta_seletiva:prestador`), `coco_colaboradores` (`aprovado` / `is_ativo = true`) e `coco_caminhoes.colaboradores_ids` em ambos os ambientes, com módulo fiscal NFS-e de Produção 100% preservado.
+- **Testes, SW `v58` & Release Dual-Env:** nova suíte `src/test/cocoCollectorPrelaunchAndTruckUx.test.tsx`; SW atualizado para **`v58`** (`ubt-v58-prod-20261211` / `/sw.js?v=20261211_v58`); publicado em `main` e promovido fast-forward para `prod`.

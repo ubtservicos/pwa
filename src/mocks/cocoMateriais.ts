@@ -32,11 +32,25 @@ export const getMaterial = (id?: string | null): MaterialCoco => {
   return MATERIAIS_COCO.find((m) => m.id === norm) ?? MATERIAIS_COCO[MATERIAIS_COCO.length - 1];
 };
 
-export const formatMaterialsLabel = (raw?: string | null): string => {
+export const getMaterialsList = (raw?: string | null): MaterialCoco[] => {
   const parts = String(raw || "")
     .split(",")
     .map((p) => p.trim())
     .filter(Boolean);
-  if (parts.length === 0) return getMaterial("misto").nome;
-  return parts.map((p) => getMaterial(p).nome.split("/")[0].trim()).join(", ");
+  if (parts.length === 0) return [getMaterial("misto")];
+  const seen = new Set<string>();
+  const result: MaterialCoco[] = [];
+  for (const part of parts) {
+    const mat = getMaterial(part);
+    if (!seen.has(mat.id)) {
+      seen.add(mat.id);
+      result.push(mat);
+    }
+  }
+  return result.length > 0 ? result : [getMaterial("misto")];
+};
+
+export const formatMaterialsLabel = (raw?: string | null): string => {
+  const mats = getMaterialsList(raw);
+  return mats.map((m) => m.nome.split("/")[0].trim()).join(", ");
 };

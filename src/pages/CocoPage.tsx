@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, useMemo } from "react";
 import { useNavigate } from "react-router-dom";
 import { AdvancedMarker } from '@vis.gl/react-google-maps';
+import { toast } from "sonner";
 
 import { 
   ArrowLeft, 
@@ -105,6 +106,7 @@ const CocoPage = () => {
   const [localObservacao, setLocalObservacao] = useState<string>("");
   const [isWizardOpen, setIsWizardOpen] = useState(false);
   const [submittingPonto, setSubmittingPonto] = useState(false);
+  const [pontoErrorMsg, setPontoErrorMsg] = useState<string | null>(null);
   const [gpsConfirm, setGpsConfirm] = useState<{
     coords: { lat: number; lng: number };
     rawAddress: string;
@@ -403,8 +405,11 @@ const CocoPage = () => {
   };
 
   const confirmarPonto = async () => {
+    setPontoErrorMsg(null);
     if (!user.uid) {
-      alert("Você precisa estar logado para registrar um ponto.");
+      const msg = "Você precisa estar logado para registrar um ponto.";
+      setPontoErrorMsg(msg);
+      toast.error(msg);
       return;
     }
     const lat = coordenadas?.lat ?? center.lat;
@@ -413,7 +418,11 @@ const CocoPage = () => {
     // Validar Geofence
     const geoRes = validateGeofence(endereco, { lat, lng });
     if (!geoRes.inside) {
-      alert(geoRes.reason || "Atendimento indisponível: A UBT atende apenas no município de Ubatuba-SP.");
+      const msg =
+        geoRes.reason ||
+        "Atendimento indisponível: A UBT atende apenas no município de Ubatuba-SP.";
+      setPontoErrorMsg(msg);
+      toast.error(msg);
       return;
     }
 
@@ -474,7 +483,9 @@ const CocoPage = () => {
         "/app/coco"
       );
     } catch (err: any) {
-      alert("Erro ao salvar ponto no Supabase: " + err.message);
+      const msg = "Erro ao salvar ponto de coleta: " + (err?.message || "tente novamente.");
+      setPontoErrorMsg(msg);
+      toast.error(msg);
     } finally {
       setSubmittingPonto(false);
     }
@@ -1711,7 +1722,10 @@ const CocoPage = () => {
       {/* Modal de 5 Etapas Clicáveis com Multi-Seleção */}
       <CocoCollectionWizardModal
         isOpen={isWizardOpen}
-        onClose={() => setIsWizardOpen(false)}
+        onClose={() => {
+          setIsWizardOpen(false);
+          setPontoErrorMsg(null);
+        }}
         materiaisSel={materiaisSel}
         onToggleMaterial={(id) => toggleInArray(setMateriaisSel, id)}
         dicasMateriais={dicasMateriais}
@@ -1731,12 +1745,16 @@ const CocoPage = () => {
         uploadingPhoto={uploadingPhoto}
         onSelectPhotoFile={handleSelectPhotoFile}
         endereco={endereco}
-        onChangeEndereco={setEndereco}
+        onChangeEndereco={(val) => {
+          setEndereco(val);
+          if (pontoErrorMsg) setPontoErrorMsg(null);
+        }}
         locatingGps={locatingGps}
         onRequestGps={() => void useGps()}
         matchedBairroAgenda={matchedBairroAgenda}
         isBairroHoje={isBairroHoje}
         submitting={submittingPonto}
+        errorMessage={pontoErrorMsg}
         onSubmit={() => void confirmarPonto()}
       />
 

@@ -82,6 +82,7 @@ export interface CocoCollectionWizardModalProps {
   matchedBairroAgenda: any | null;
   isBairroHoje: boolean;
   submitting: boolean;
+  errorMessage?: string | null;
   onSubmit: () => void;
 }
 
@@ -113,6 +114,7 @@ export function CocoCollectionWizardModal({
   matchedBairroAgenda,
   isBairroHoje,
   submitting,
+  errorMessage,
   onSubmit,
 }: CocoCollectionWizardModalProps) {
   const [step, setStep] = useState<number>(1);
@@ -505,12 +507,45 @@ export function CocoCollectionWizardModal({
           {/* STEP 5: Endereço para coleta & Confirmação */}
           {step === 5 && (
             <div data-testid="coco-wizard-panel-5" className="space-y-4">
-              <div>
-                <label className="block text-[11px] uppercase tracking-wider font-bold text-zinc-400 mb-1.5">
-                  Endereço completo para coleta *
-                </label>
-                <div className="flex items-center gap-2">
-                  <div className="flex-1 flex items-center gap-2 rounded-xl bg-[#09090B] border border-emerald-500/40 focus-within:border-[#00E676] px-3 h-12">
+              {errorMessage && (
+                <div
+                  role="alert"
+                  data-testid="coco-wizard-error-banner"
+                  className="rounded-2xl bg-rose-500/15 border border-rose-500/45 px-3.5 py-2.5 text-xs font-semibold text-rose-200 leading-relaxed"
+                >
+                  {errorMessage}
+                </div>
+              )}
+
+              <div className="space-y-2.5">
+                <button
+                  type="button"
+                  data-testid="coco-wizard-gps-btn"
+                  onClick={onRequestGps}
+                  disabled={locatingGps}
+                  aria-label="Usar meu GPS para preencher a rua exata"
+                  className="w-full min-h-[54px] px-4 py-3 rounded-2xl bg-emerald-500/15 hover:bg-emerald-500/25 border-2 border-[#00E676]/65 text-left flex items-center gap-3 cursor-pointer transition-all disabled:opacity-60 shadow-[0_0_18px_rgba(0,230,118,0.16)]"
+                >
+                  <div className="w-10 h-10 rounded-xl bg-[#00E676] text-[#09090B] flex items-center justify-center shrink-0">
+                    <Crosshair className={`w-5 h-5 ${locatingGps ? "animate-spin" : ""}`} />
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <div className="text-xs sm:text-sm font-display font-extrabold text-white leading-tight">
+                      {locatingGps
+                        ? "Localizando sua rua via GPS..."
+                        : "📍 Usar meu GPS para preencher a rua exata"}
+                    </div>
+                    <div className="text-[11px] text-emerald-200/85 mt-0.5 leading-snug">
+                      Identifica sua rua pelo GPS ou permite buscar por CEP e confirmar o número.
+                    </div>
+                  </div>
+                </button>
+
+                <div>
+                  <label className="block text-[11px] uppercase tracking-wider font-bold text-zinc-400 mb-1.5">
+                    Endereço completo para coleta *
+                  </label>
+                  <div className="flex items-center gap-2 rounded-xl bg-[#09090B] border border-emerald-500/40 focus-within:border-[#00E676] px-3 h-12">
                     <MapPin className="w-4 h-4 text-[#00E676] shrink-0" />
                     <input
                       data-testid="coco-wizard-address-input"
@@ -521,23 +556,7 @@ export function CocoCollectionWizardModal({
                       className="flex-1 min-w-0 bg-transparent border-0 outline-none text-sm text-white placeholder-zinc-600"
                     />
                   </div>
-                  <button
-                    type="button"
-                    data-testid="coco-wizard-gps-btn"
-                    onClick={onRequestGps}
-                    disabled={locatingGps}
-                    aria-label="Usar GPS"
-                    title="Identificar rua pelo GPS e confirmar número"
-                    className="w-12 h-12 rounded-xl bg-[#00E676]/15 border border-[#00E676]/50 hover:bg-[#00E676]/25 text-[#00E676] flex items-center justify-center shrink-0 cursor-pointer disabled:opacity-60"
-                  >
-                    <Crosshair className={`w-5 h-5 ${locatingGps ? "animate-spin" : ""}`} />
-                  </button>
                 </div>
-                <p className="text-[11px] text-emerald-300/80 mt-1.5 mb-0">
-                  {locatingGps
-                    ? "Localizando sua rua via GPS..."
-                    : "Toque no alvo para localizar a rua via GPS e confirmar o número."}
-                </p>
               </div>
 
               {/* Aviso de Rota Automático */}

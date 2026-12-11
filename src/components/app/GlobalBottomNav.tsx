@@ -12,6 +12,7 @@ import {
 import {
   PRE_LAUNCH_MODE,
   getActiveEstablishmentMembership,
+  isCocoCollectorAccount,
   isEntregadorOnlyAccount,
   type AccessContextData,
 } from "@/lib/accessControl";
@@ -91,11 +92,12 @@ const GlobalBottomNav = ({ accessContextOverride }: GlobalBottomNavProps = {}) =
     );
   }
 
-  // Durante PRE_LAUNCH_MODE = true, renderiza para allowlist/Super Admin OU Entregador aprovado
+  // Durante PRE_LAUNCH_MODE = true, renderiza para allowlist/Super Admin, Entregador aprovado OU Coletor Côco & Cia
   if (PRE_LAUNCH_MODE) {
     if (!isAuthenticated) return null;
     const allowed =
       isEntregadorOnlyAccount(accessCtx) ||
+      isCocoCollectorAccount(accessCtx) ||
       canBypassPreLaunchAppLock({
         email: accessCtx?.email || user?.email,
         isSuperAdmin: accessCtx?.global_role === "super_admin",
@@ -105,6 +107,7 @@ const GlobalBottomNav = ({ accessContextOverride }: GlobalBottomNavProps = {}) =
 
   const isPrestador =
     ["prestador", "cocoecia", "cocoecia-colaborador", "cocoecia-dirigentes"].includes(user.role) ||
+    isCocoCollectorAccount(accessCtx) ||
     user.kycStatus === "approved" ||
     (() => {
       try {
@@ -123,10 +126,10 @@ const GlobalBottomNav = ({ accessContextOverride }: GlobalBottomNavProps = {}) =
     (path.startsWith("/app/config") && isPrestador);
 
   if (isPrestadorContext) {
-    return <BottomNavLight />;
+    return <BottomNavLight accessContextOverride={accessContextOverride} />;
   }
 
-  return <BottomNav />;
+  return <BottomNav accessContextOverride={accessContextOverride} />;
 };
 
 export default GlobalBottomNav;

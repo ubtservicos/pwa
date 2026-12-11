@@ -333,6 +333,45 @@ export function isEntregadorOnlyAccount(
 }
 
 /**
+ * Retorna `true` quando a conta possui vínculo ativo na vertical `coleta_seletiva`
+ * (Côco & Cia — coletor/motorista `prestador` ou operacional `colaborador`/`gerencia`/`gestao`),
+ * permitindo acesso ao App operacional de coleta mesmo em `PRE_LAUNCH_MODE = true`.
+ */
+export function isCocoCollectorAccount(
+  ctx: AccessContextData | null | undefined,
+): boolean {
+  if (!ctx || !ctx.user_id) return false;
+  return (ctx.memberships || []).some(
+    (m) =>
+      normalizeAssociationCategory(m.categoria) === "coleta_seletiva" &&
+      ["prestador", "colaborador", "gerencia", "gestao"].includes(
+        normalizeAssociationRole(m.role),
+      ),
+  );
+}
+
+/**
+ * Retorna `true` quando a conta PF possui vínculo em `coleta_seletiva` EXCLUSIVAMENTE
+ * como coletor de campo (`role === 'prestador'`), sem vínculos administrativos/operacionais
+ * de associação ou loja — direcionando diretamente para `/app/prestador/coco/online`.
+ */
+export function isCocoCollectorOnlyAccount(
+  ctx: AccessContextData | null | undefined,
+): boolean {
+  if (!ctx || !ctx.user_id) return false;
+  if (ctx.is_cnpj || ctx.global_role !== "usuario") return false;
+  const hasAdminAssoc = (ctx.memberships || []).some((m) => m.role !== "prestador");
+  if (hasAdminAssoc) return false;
+  const staffEstabs = getActiveEstablishmentMemberships(ctx);
+  if (staffEstabs.length > 0) return false;
+  return (ctx.memberships || []).some(
+    (m) =>
+      normalizeAssociationCategory(m.categoria) === "coleta_seletiva" &&
+      normalizeAssociationRole(m.role) === "prestador",
+  );
+}
+
+/**
  * Retorna a rota mobile-first `/app/estabelecimento/:id/home` para contas de Estabelecimento
  * não-Super-Admin com papel de equipe interna (`gestao`, `gerencia` ou `colaborador`).
  * - Super Admin / Admin global e Associações retornam `null` (mantêm fluxo desktop `/admin/*`).
@@ -414,6 +453,10 @@ export function resolvePostLoginDestination(
   }
   if (ctx.is_cnpj) {
     return resolveAdminDestination(ctx);
+  }
+  // Coletor PF da Côco & Cia (coleta_seletiva:prestador) vai direto para a Central de Coletas
+  if (isCocoCollectorOnlyAccount(ctx)) {
+    return "/app/prestador/coco/online";
   }
   // Entregador PF com vínculo ativo entra no App PF padrão (sem Cardápio/Admin de loja)
   if (isEntregadorOnlyAccount(ctx)) {
