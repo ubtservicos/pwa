@@ -58,9 +58,12 @@ const DiaristaAgendaPage = () => {
     }
 
     try {
+      // Seleção explícita SEM checkin_pin (sigilo estrito do PIN do cliente)
       const { data: agData, error: agError } = await supabase
         .from("diarista_agendamentos")
-        .select("*")
+        .select(
+          "id, status, diarista_id, tomador_id, data, hora, local, faixa_imovel, area_estimada_label, qtd_quartos, qtd_banheiros, tipo_limpeza, fornece_produtos, materiais_solicitados, valor_base, valor_materiais, valor_total, notes",
+        )
         .eq("diarista_id", user.uid)
         .order("data", { ascending: true });
 

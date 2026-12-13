@@ -1,20 +1,36 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { ArrowLeft, MapPin, Search, Sparkles } from "lucide-react";
+import {
+  ArrowLeft,
+  ArrowUpDown,
+  Check,
+  Crosshair,
+  Loader2,
+  MapPin,
+  PawPrint,
+  Search,
+  ShieldCheck,
+  Sparkles,
+  SprayCan,
+  Star,
+  X,
+} from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
-import { MATERIAIS_PADRAO } from "@/mocks/diaristasMateriais";
 import { haversineKm, formatDist } from "@/utils/geo";
 import { reverseGeocode } from "@/lib/geoService";
 import DiaristaTrustBadges, { parseDiaristaLocation } from "@/components/diaristas/DiaristaTrustBadges";
 import { formatBrlDiarista, resolveDiaristaPricingFromProfile } from "@/lib/diaristasSizing";
+import { toast } from "sonner";
 
-type Filtro = "todas" | "top" | "preco";
+type SortMode = "proximidade" | "avaliacao" | "menor_preco" | "az" | "experiencia";
 
-const FILTROS: { key: Filtro; label: string }[] = [
-  { key: "todas", label: "Todas" },
-  { key: "top", label: "⭐ Mais bem avaliadas" },
-  { key: "preco", label: "💰 Menor preço" },
+const SORT_OPTIONS: { key: SortMode; label: string }[] = [
+  { key: "proximidade", label: "Mais próximas" },
+  { key: "avaliacao", label: "Melhor avaliadas" },
+  { key: "menor_preco", label: "Menor preço (Kitnet)" },
+  { key: "az", label: "Ordem alfabética (A–Z)" },
+  { key: "experiencia", label: "Mais experientes" },
 ];
 
 const DIAS = ["seg", "ter", "qua", "qui", "sex", "sab", "dom"] as const;
@@ -29,6 +45,7 @@ interface DiaristaListing {
   valorPorM2: number;
   valorMinimo: number;
   valorKitnet: number;
+  valor3Quartos: number;
   minimoM2: number;
   rating: number;
   totalServicos: number;
@@ -48,39 +65,64 @@ interface DiaristaListing {
 const DiaristasBuscaPage = () => {
   const navigate = useNavigate();
   const user = useCurrentUser();
-  const [filtro, setFiltro] = useState<Filtro>("todas");
+  const [sortMode, setSortMode] = useState<SortMode>("proximidade");
+  const [sortMenuOpen, setSortMenuOpen] = useState(false);
   const [busca, setBusca] = useState("");
   const [diaristas, setDiaristas] = useState<DiaristaListing[]>([]);
   const [loading, setLoading] = useState(true);
+
+  // Toggle chips liga/desliga (sem pílula "Todas")
   const [soMulheres, setSoMulheres] = useState(false);
+  const [soKitProprio, setSoKitProprio] = useState(false);
+  const [soPets, setSoPets] = useState(false);
+  const [soAntecedentes, setSoAntecedentes] = useState(false);
+
   const [userCoords, setUserCoords] = useState<{ lat: number; lng: number }>(UBATUBA_CENTER);
   const [userLocationLabel, setUserLocationLabel] = useState<string>("Ubatuba, SP");
+  const [gpsStatus, setGpsStatus] = useState<"idle" | "loading" | "active" | "denied">("idle");
+  const sortMenuRef = useRef<HTMLDivElement | null>(null);
+
+  const requestUserGps = useCallback((silent = false) => {
+    if (typeof navigator === "undefined" || !navigator.geolocation) {
+      setGpsStatus("denied");
+      if (!silent) toast.info("GPS não disponível neste dispositivo.");
+      return;
+    }
+    setGpsStatus("loading");
+    navigator.geolocation.getCurrentPosition(
+      async (pos) => {
+        const coords = { lat: pos.coords.latitude, lng: pos.coords.longitude };
+        setUserCoords(coords);
+        setGpsStatus("active");
+        try {
+          const addr = await reverseGeocode(coords.lat, coords.lng);
+          if (addr) setUserLocationLabel(addr);
+        } catch {
+          // Keep fallback label
+        }
+      },
+      () => {
+        setGpsStatus("denied");
+        if (!silent) toast.info("Permita o GPS para ordenar pela menor distância.");
+      },
+      { enableHighAccuracy: false, timeout: 6000, maximumAge: 120_000 },
+    );
+  }, []);
 
   useEffect(() => {
-    let active = true;
-    if (typeof navigator !== "undefined" && navigator.geolocation) {
-      navigator.geolocation.getCurrentPosition(
-        async (pos) => {
-          if (!active) return;
-          const coords = { lat: pos.coords.latitude, lng: pos.coords.longitude };
-          setUserCoords(coords);
-          try {
-            const addr = await reverseGeocode(coords.lat, coords.lng);
-            if (active && addr) setUserLocationLabel(addr);
-          } catch {
-            // Keep clean fallback label
-          }
-        },
-        () => {
-          // Fallback cleanly to Ubatuba center
-        },
-        { enableHighAccuracy: false, timeout: 6000, maximumAge: 120_000 },
-      );
-    }
-    return () => {
-      active = false;
+    requestUserGps(true);
+  }, [requestUserGps]);
+
+  useEffect(() => {
+    if (!sortMenuOpen) return;
+    const handleOutside = (e: MouseEvent) => {
+      if (sortMenuRef.current && !sortMenuRef.current.contains(e.target as Node)) {
+        setSortMenuOpen(false);
+      }
     };
-  }, []);
+    document.addEventListener("mousedown", handleOutside);
+    return () => document.removeEventListener("mousedown", handleOutside);
+  }, [sortMenuOpen]);
 
   useEffect(() => {
     let active = true;
@@ -103,12 +145,17 @@ const DiaristasBuscaPage = () => {
         const formatted: DiaristaListing[] = (data || [])
           .filter((d: any) => d.is_online === true && d.kyc_status === "approved")
           .map((d: any) => {
-            const bairros = Array.isArray(d.bairros_atendimento) && d.bairros_atendimento.length > 0
-              ? d.bairros_atendimento
-              : typeof d.endereco === "string"
-                ? d.endereco.split(",").map((s: string) => s.trim()).filter(Boolean)
-                : [];
-            const bairroPrincipal = bairros[0] || (typeof d.endereco === "string" && d.endereco.trim()) || "Ubatuba";
+            const bairros =
+              Array.isArray(d.bairros_atendimento) && d.bairros_atendimento.length > 0
+                ? d.bairros_atendimento
+                : typeof d.endereco === "string"
+                  ? d.endereco
+                      .split(",")
+                      .map((s: string) => s.trim())
+                      .filter(Boolean)
+                  : [];
+            const bairroPrincipal =
+              bairros[0] || (typeof d.endereco === "string" && d.endereco.trim()) || "Ubatuba";
             const pricing = resolveDiaristaPricingFromProfile(d);
             return {
               uid: d.user_id,
@@ -117,6 +164,7 @@ const DiaristasBuscaPage = () => {
               valorPorM2: Number(d.valor_por_m2) || 0,
               valorMinimo: Number(d.valor_minimo) || 0,
               valorKitnet: pricing.valorKitnet,
+              valor3Quartos: pricing.valorAte3Quartos,
               minimoM2: Number(d.minimo_m2) || 40,
               rating: Number(d.rating) || 0,
               totalServicos: Number(d.total_servicos) || 0,
@@ -124,7 +172,10 @@ const DiaristasBuscaPage = () => {
               bairrosAtendimento: bairros,
               location: parseDiaristaLocation(d.location),
               materiais: Array.isArray(d.materiais) ? d.materiais : [],
-              disponibilidade: (d.disponibilidade && typeof d.disponibilidade === "object") ? d.disponibilidade : {},
+              disponibilidade:
+                d.disponibilidade && typeof d.disponibilidade === "object"
+                  ? d.disponibilidade
+                  : {},
               anosExperiencia: d.anos_experiencia != null ? Number(d.anos_experiencia) : null,
               levaKitProprio: Boolean(d.leva_kit_proprio),
               atendePets: Boolean(d.atende_pets),
@@ -145,142 +196,296 @@ const DiaristasBuscaPage = () => {
   }, []);
 
   const isTomadoraMulher = String(user?.sexo || "").toLowerCase() === "feminino";
+  const hasActiveToggleFilters = soMulheres || soKitProprio || soPets || soAntecedentes;
+
+  const matchesSearch = useCallback(
+    (d: DiaristaListing) => {
+      if (!busca.trim()) return true;
+      const q = busca.trim().toLowerCase();
+      return (
+        d.nome.toLowerCase().includes(q) ||
+        d.bairro.toLowerCase().includes(q) ||
+        d.bairrosAtendimento.some((b) => b.toLowerCase().includes(q))
+      );
+    },
+    [busca],
+  );
 
   const filtered = useMemo(() => {
-    return diaristas
-      .filter((d) => {
-        if (soMulheres && String(d.sexo || "").toLowerCase() !== "feminino") return false;
-        if (busca.trim()) {
-          const q = busca.trim().toLowerCase();
-          const matchNome = d.nome.toLowerCase().includes(q);
-          const matchBairro =
-            d.bairro.toLowerCase().includes(q) ||
-            d.bairrosAtendimento.some((b) => b.toLowerCase().includes(q));
-          return matchNome || matchBairro;
-        }
-        return true;
-      })
-      .sort((a, b) => {
-        if (filtro === "top") return b.rating - a.rating || b.totalServicos - a.totalServicos;
-        if (filtro === "preco") return a.valorKitnet - b.valorKitnet;
-        if (a.location && b.location) {
-          const distA = haversineKm(userCoords.lat, userCoords.lng, a.location.lat, a.location.lng);
-          const distB = haversineKm(userCoords.lat, userCoords.lng, b.location.lat, b.location.lng);
-          return distA - distB;
-        }
-        return b.rating - a.rating;
-      });
-  }, [filtro, busca, diaristas, soMulheres, userCoords]);
+    const base = diaristas.filter((d) => {
+      if (soMulheres && String(d.sexo || "").toLowerCase() !== "feminino") return false;
+      if (soKitProprio && !d.levaKitProprio) return false;
+      if (soPets && !d.atendePets) return false;
+      if (soAntecedentes && !d.antecedentesVerificado) return false;
+      return matchesSearch(d);
+    });
+
+    return [...base].sort((a, b) => {
+      if (sortMode === "avaliacao") return b.rating - a.rating || b.totalServicos - a.totalServicos;
+      if (sortMode === "menor_preco") return a.valorKitnet - b.valorKitnet;
+      if (sortMode === "az") return a.nome.localeCompare(b.nome, "pt-BR");
+      if (sortMode === "experiencia") return (b.anosExperiencia || 0) - (a.anosExperiencia || 0);
+      if (a.location && b.location) {
+        const distA = haversineKm(userCoords.lat, userCoords.lng, a.location.lat, a.location.lng);
+        const distB = haversineKm(userCoords.lat, userCoords.lng, b.location.lat, b.location.lng);
+        return distA - distB;
+      }
+      return b.rating - a.rating;
+    });
+  }, [
+    diaristas,
+    soMulheres,
+    soKitProprio,
+    soPets,
+    soAntecedentes,
+    matchesSearch,
+    sortMode,
+    userCoords,
+  ]);
+
+  // Auto-resgate: se busca tem resultados no catálogo geral mas os chips esconderam
+  const rescuedCount = useMemo(() => {
+    if (!busca.trim() || filtered.length > 0 || !hasActiveToggleFilters) return 0;
+    return diaristas.filter(matchesSearch).length;
+  }, [busca, filtered.length, hasActiveToggleFilters, diaristas, matchesSearch]);
+
+  const clearToggleFilters = () => {
+    setSoMulheres(false);
+    setSoKitProprio(false);
+    setSoPets(false);
+    setSoAntecedentes(false);
+  };
+
+  const activeSortLabel = SORT_OPTIONS.find((o) => o.key === sortMode)?.label ?? "Ordenar";
 
   return (
-    <div style={{ background: "#09090B", minHeight: "100svh", paddingBottom: 96 }}>
-      <header style={{ padding: "20px 24px 0", display: "flex", alignItems: "center", gap: 12 }}>
-        <button onClick={() => navigate("/app/home")} style={{ background: "none", border: "none", cursor: "pointer", padding: 0 }} aria-label="Voltar">
-          <ArrowLeft size={22} color="white" />
+    <div className="min-h-[100svh] bg-[#09090B] text-white pb-28">
+      <header className="px-5 pt-5 pb-3 flex items-center gap-3">
+        <button
+          type="button"
+          onClick={() => navigate("/app/home")}
+          aria-label="Voltar"
+          className="w-10 h-10 rounded-xl bg-[#121215] border border-zinc-800 flex items-center justify-center text-white hover:border-zinc-700 cursor-pointer shrink-0"
+        >
+          <ArrowLeft size={20} />
         </button>
-        <div style={{ flex: 1, minWidth: 0 }}>
-          <h1 style={{ fontFamily: "Syne", fontSize: 20, fontWeight: 700, color: "white", margin: 0 }}>Diaristas</h1>
-          <div style={{ display: "flex", alignItems: "center", gap: 4, marginTop: 2 }}>
-            <MapPin size={12} color="#0DB87E" />
-            <span style={{ fontFamily: "DM Sans", fontSize: 11, color: "rgba(255,255,255,0.55)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-              {userLocationLabel}
+        <div className="flex-1 min-w-0">
+          <h1 className="font-display text-xl font-extrabold text-white m-0 leading-tight">
+            Diaristas
+          </h1>
+          <button
+            type="button"
+            onClick={() => requestUserGps(false)}
+            data-testid="diaristas-gps-btn"
+            className="mt-0.5 inline-flex items-center gap-1.5 text-left bg-transparent border-0 p-0 cursor-pointer max-w-full"
+          >
+            {gpsStatus === "loading" ? (
+              <Loader2 size={12} className="text-[#00E676] animate-spin shrink-0" />
+            ) : gpsStatus === "denied" ? (
+              <Crosshair size={12} className="text-amber-400 shrink-0" />
+            ) : (
+              <MapPin size={12} className="text-[#00E676] shrink-0" />
+            )}
+            <span
+              className={`text-xs truncate ${
+                gpsStatus === "denied"
+                  ? "text-amber-300 font-semibold underline"
+                  : "text-zinc-400"
+              }`}
+            >
+              {gpsStatus === "denied" ? "Ative o GPS · Ubatuba, SP" : userLocationLabel}
             </span>
-          </div>
+          </button>
+        </div>
+
+        {/* Botão Ordenar */}
+        <div className="relative shrink-0" ref={sortMenuRef}>
+          <button
+            type="button"
+            data-testid="diaristas-sort-btn"
+            onClick={() => setSortMenuOpen((o) => !o)}
+            className={`inline-flex items-center gap-1.5 h-10 px-3 rounded-xl border text-xs font-bold cursor-pointer transition-colors ${
+              sortMode !== "proximidade"
+                ? "bg-amber-400 text-zinc-950 border-amber-300"
+                : "bg-[#121215] text-zinc-200 border-zinc-800 hover:border-zinc-700"
+            }`}
+          >
+            <ArrowUpDown size={14} />
+            <span>Ordenar</span>
+          </button>
+          {sortMenuOpen && (
+            <div
+              data-testid="diaristas-sort-popover"
+              className="absolute right-0 mt-2 w-56 rounded-2xl bg-[#121215] border border-zinc-800 shadow-2xl p-1.5 z-50"
+            >
+              <p className="px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-zinc-500 m-0">
+                Ordenar profissionais
+              </p>
+              {SORT_OPTIONS.map((opt) => {
+                const selected = sortMode === opt.key;
+                return (
+                  <button
+                    key={opt.key}
+                    type="button"
+                    onClick={() => {
+                      setSortMode(opt.key);
+                      setSortMenuOpen(false);
+                    }}
+                    className={`w-full flex items-center justify-between px-2.5 py-2 rounded-xl text-xs font-semibold text-left border-0 cursor-pointer transition-colors ${
+                      selected
+                        ? "bg-[#00E676]/15 text-[#00E676]"
+                        : "bg-transparent text-zinc-200 hover:bg-zinc-800/70"
+                    }`}
+                  >
+                    <span>{opt.label}</span>
+                    {selected && <Check size={14} />}
+                  </button>
+                );
+              })}
+            </div>
+          )}
         </div>
       </header>
 
-      <div style={{ padding: "14px 24px 0", display: "flex", gap: 8, overflowX: "auto", scrollbarWidth: "none" }}>
-        {FILTROS.map((f) => {
-          const active = filtro === f.key;
-          return (
+      {/* Busca destacada com foco esmeralda */}
+      <div className="px-5 mt-1">
+        <div className="flex items-center gap-2.5 bg-[#121215] border border-zinc-800 focus-within:border-[#00E676] focus-within:ring-2 focus-within:ring-[#00E676]/25 rounded-2xl h-12 px-3.5 transition-all">
+          <Search size={16} className="text-zinc-400 shrink-0" />
+          <input
+            value={busca}
+            onChange={(e) => setBusca(e.target.value)}
+            placeholder="Buscar por nome ou bairro em Ubatuba..."
+            aria-label="Buscar por nome ou bairro"
+            className="flex-1 bg-transparent border-0 outline-none text-sm text-white placeholder:text-zinc-500"
+          />
+          {busca.trim() && (
             <button
-              key={f.key}
               type="button"
-              onClick={() => setFiltro(f.key)}
-              style={{
-                background: active ? "#00FF66" : "rgba(255,255,255,0.06)",
-                border: active ? "none" : "1px solid rgba(255,255,255,0.08)",
-                color: active ? "#09090B" : "rgba(255,255,255,0.55)",
-                fontFamily: "DM Sans",
-                fontSize: 13,
-                fontWeight: active ? 600 : 400,
-                borderRadius: 999,
-                padding: "7px 16px",
-                flexShrink: 0,
-                cursor: "pointer",
-                whiteSpace: "nowrap",
-              }}
+              onClick={() => setBusca("")}
+              aria-label="Limpar busca"
+              className="w-6 h-6 rounded-full bg-zinc-800 text-zinc-300 flex items-center justify-center border-0 cursor-pointer"
             >
-              {f.label}
+              <X size={13} />
             </button>
-          );
-        })}
+          )}
+        </div>
       </div>
 
-      {isTomadoraMulher && (
-        <div style={{ padding: "14px 24px 0", display: "flex", alignItems: "center", justifyContent: "space-between" }}>
-          <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-            <span style={{ fontSize: 18 }}>👩</span>
-            <span style={{ fontFamily: "DM Sans", fontSize: 14, fontWeight: 600, color: "white" }}>Mostrar só mulheres</span>
-          </div>
+      {/* Chips liga/desliga (sem pílula "Todas" e sem scrollbar cinza) */}
+      <div className="px-5 mt-3 flex items-center gap-2 overflow-x-auto no-scrollbar pb-1">
+        <button
+          type="button"
+          aria-pressed={soKitProprio}
+          onClick={() => setSoKitProprio((v) => !v)}
+          className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full text-xs font-bold shrink-0 border cursor-pointer transition-all ${
+            soKitProprio
+              ? "bg-[#00E676] text-zinc-950 border-[#00E676]"
+              : "bg-[#121215] text-zinc-300 border-zinc-800 hover:border-zinc-700"
+          }`}
+        >
+          <SprayCan size={13} />
+          <span>Leva produtos</span>
+        </button>
+
+        <button
+          type="button"
+          aria-pressed={soPets}
+          onClick={() => setSoPets((v) => !v)}
+          className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full text-xs font-bold shrink-0 border cursor-pointer transition-all ${
+            soPets
+              ? "bg-[#00E676] text-zinc-950 border-[#00E676]"
+              : "bg-[#121215] text-zinc-300 border-zinc-800 hover:border-zinc-700"
+          }`}
+        >
+          <PawPrint size={13} />
+          <span>Aceita pets</span>
+        </button>
+
+        <button
+          type="button"
+          aria-pressed={soAntecedentes}
+          onClick={() => setSoAntecedentes((v) => !v)}
+          className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full text-xs font-bold shrink-0 border cursor-pointer transition-all ${
+            soAntecedentes
+              ? "bg-[#00E676] text-zinc-950 border-[#00E676]"
+              : "bg-[#121215] text-zinc-300 border-zinc-800 hover:border-zinc-700"
+          }`}
+        >
+          <ShieldCheck size={13} />
+          <span>Antecedentes</span>
+        </button>
+
+        {isTomadoraMulher && (
           <button
             type="button"
             role="switch"
             aria-checked={soMulheres}
             onClick={() => setSoMulheres((v) => !v)}
-            style={{
-              width: 44,
-              height: 24,
-              borderRadius: 12,
-              border: "none",
-              background: soMulheres ? "#00FF66" : "rgba(255,255,255,0.2)",
-              position: "relative",
-              cursor: "pointer",
-              transition: "0.2s",
-              padding: 0,
-            }}
+            className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full text-xs font-bold shrink-0 border cursor-pointer transition-all ${
+              soMulheres
+                ? "bg-amber-400 text-zinc-950 border-amber-300"
+                : "bg-[#121215] text-zinc-300 border-zinc-800 hover:border-zinc-700"
+            }`}
           >
-            <span
-              style={{
-                display: "block",
-                width: 20,
-                height: 20,
-                borderRadius: 10,
-                background: "white",
-                position: "absolute",
-                top: 2,
-                left: soMulheres ? 22 : 2,
-                transition: "0.2s",
-              }}
-            />
+            <span>👩 Mostrar só mulheres</span>
+          </button>
+        )}
+      </div>
+
+      {/* Subheader contagem + ordenação ativa */}
+      {!loading && diaristas.length > 0 && (
+        <div className="px-5 mt-2 flex items-center justify-between text-[11px] text-zinc-500">
+          <span>
+            {filtered.length}{" "}
+            {filtered.length === 1 ? "profissional disponível" : "profissionais disponíveis"}
+          </span>
+          <span className="text-zinc-400">{activeSortLabel}</span>
+        </div>
+      )}
+
+      {/* Auto-resgate da busca */}
+      {!loading && rescuedCount > 0 && (
+        <div className="mx-5 mt-3 rounded-2xl bg-amber-500/10 border border-amber-400/35 p-3.5 flex items-center justify-between gap-3">
+          <p className="text-xs text-amber-200 m-0">
+            Encontramos <strong>{rescuedCount}</strong> profissional(is) para "{busca.trim()}" fora dos filtros ativos.
+          </p>
+          <button
+            type="button"
+            onClick={clearToggleFilters}
+            className="px-3 py-1.5 rounded-xl bg-amber-400 text-zinc-950 text-xs font-extrabold border-0 cursor-pointer shrink-0"
+          >
+            Mostrar
           </button>
         </div>
       )}
 
-      <div style={{ margin: "12px 24px 0", display: "flex", alignItems: "center", gap: 10, background: "#18181B", border: "1px solid #27272A", borderRadius: 12, height: 48, padding: "0 14px" }}>
-        <Search size={16} color="rgba(255,255,255,0.40)" />
-        <input
-          value={busca}
-          onChange={(e) => setBusca(e.target.value)}
-          placeholder="Buscar por nome ou bairro..."
-          style={{ flex: 1, background: "transparent", border: "none", outline: "none", color: "white", fontFamily: "DM Sans", fontSize: 14 }}
-        />
-      </div>
-
-      <div style={{ padding: "14px 24px 0", display: "flex", flexDirection: "column", gap: 12 }}>
+      {/* Lista */}
+      <div className="px-5 mt-3 flex flex-col gap-3">
         {loading && (
-          <div style={{ textAlign: "center", marginTop: 48 }}>
-            <p style={{ fontFamily: "DM Sans", fontSize: 14, color: "rgba(255,255,255,0.55)" }}>Buscando diaristas disponíveis...</p>
+          <div className="text-center mt-12">
+            <Loader2 size={28} className="text-[#00E676] animate-spin mx-auto mb-2" />
+            <p className="text-sm text-zinc-400 m-0">Buscando diaristas disponíveis...</p>
           </div>
         )}
 
         {!loading && filtered.length === 0 && (
-          <div style={{ textAlign: "center", marginTop: 60 }}>
-            <Sparkles size={40} color="rgba(255,255,255,0.20)" style={{ margin: "0 auto" }} />
-            <p style={{ fontFamily: "Syne", fontSize: 16, fontWeight: 700, color: "white", marginTop: 12 }}>Nenhuma diarista encontrada.</p>
-            <p style={{ fontFamily: "DM Sans", fontSize: 13, color: "rgba(255,255,255,0.55)" }}>
+          <div className="text-center mt-14 px-4">
+            <Sparkles size={40} className="text-zinc-700 mx-auto" />
+            <p className="font-display text-base font-bold text-white mt-3 mb-1">
+              Nenhuma diarista encontrada.
+            </p>
+            <p className="text-xs text-zinc-400 m-0">
               Tente outro filtro ou aguarde profissionais ficarem online.
             </p>
+            {hasActiveToggleFilters && (
+              <button
+                type="button"
+                onClick={clearToggleFilters}
+                className="mt-4 px-4 py-2 rounded-xl bg-[#00E676] text-zinc-950 text-xs font-extrabold border-0 cursor-pointer"
+              >
+                Limpar filtros
+              </button>
+            )}
           </div>
         )}
 
@@ -295,42 +500,47 @@ const DiaristasBuscaPage = () => {
               <div
                 key={d.uid}
                 onClick={() => navigate(`/app/diaristas/${d.uid}`)}
-                style={{ background: "#18181B", border: "1px solid #27272A", borderRadius: 16, padding: 16, cursor: "pointer" }}
+                className="bg-[#121215] border border-zinc-800 hover:border-[#00E676]/50 rounded-2xl p-4 cursor-pointer transition-colors"
               >
-                <div style={{ display: "flex", gap: 12, alignItems: "flex-start" }}>
-                  <div style={{ width: 52, height: 52, borderRadius: 999, background: "rgba(0,255,102,0.15)", border: "2px solid rgba(0,255,102,0.30)", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
-                    <span style={{ fontFamily: "Syne", fontSize: 18, fontWeight: 700, color: "#00FF66" }}>
-                      {d.nome.split(" ").map((n) => n[0]).slice(0, 2).join("").toUpperCase()}
+                <div className="flex gap-3 items-start">
+                  <div className="w-13 h-13 rounded-full bg-[#00E676]/15 border-2 border-[#00E676]/35 flex items-center justify-center shrink-0">
+                    <span className="font-display text-lg font-extrabold text-[#00E676]">
+                      {d.nome
+                        .split(" ")
+                        .map((n) => n[0])
+                        .slice(0, 2)
+                        .join("")
+                        .toUpperCase()}
                     </span>
                   </div>
-                  <div style={{ flex: 1, minWidth: 0 }}>
-                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
-                      <span style={{ fontFamily: "Syne", fontSize: 16, fontWeight: 700, color: "white", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                  <div className="flex-1 min-w-0">
+                    <div className="flex items-start justify-between gap-2">
+                      <span className="font-display text-base font-bold text-white leading-snug">
                         {d.nome}
                       </span>
                       {String(d.sexo || "").toLowerCase() === "feminino" && (
-                        <span style={{ background: "rgba(155,89,182,0.15)", border: "1px solid rgba(155,89,182,0.30)", borderRadius: 999, padding: "2px 8px", fontFamily: "DM Sans", fontSize: 10, color: "#C084FC", whiteSpace: "nowrap" }}>
+                        <span className="bg-purple-500/15 border border-purple-500/30 rounded-full px-2 py-0.5 text-[10px] font-semibold text-purple-300 shrink-0">
                           👩 Feminino
                         </span>
                       )}
                     </div>
-                    <p style={{ fontFamily: "DM Sans", fontSize: 12, color: "rgba(255,255,255,0.55)", marginTop: 2, marginBottom: 0 }}>
+                    <p className="text-xs text-zinc-400 mt-0.5 mb-0">
                       {d.bairro}
                       {distText ? ` · ${distText}` : ""}
                     </p>
-                    <div style={{ display: "flex", alignItems: "center", gap: 4, marginTop: 4 }}>
+                    <div className="flex items-center gap-1.5 mt-1">
                       {d.totalServicos > 0 || d.rating > 0 ? (
                         <>
-                          <span style={{ color: "#F5A623", fontSize: 12 }}>★</span>
-                          <span style={{ fontFamily: "DM Sans", fontSize: 12, fontWeight: 600, color: "white" }}>
+                          <Star size={12} className="text-amber-400 fill-amber-400" />
+                          <span className="text-xs font-bold text-white">
                             {d.rating > 0 ? d.rating.toFixed(1) : "Novo"}
                           </span>
-                          <span style={{ fontFamily: "DM Sans", fontSize: 11, color: "rgba(255,255,255,0.45)" }}>
+                          <span className="text-[11px] text-zinc-500">
                             ({d.totalServicos} {d.totalServicos === 1 ? "serviço" : "serviços"})
                           </span>
                         </>
                       ) : (
-                        <span style={{ fontFamily: "DM Sans", fontSize: 11, color: "rgba(255,255,255,0.45)" }}>
+                        <span className="text-[11px] text-zinc-400">
                           Nova profissional verificada
                         </span>
                       )}
@@ -338,7 +548,7 @@ const DiaristasBuscaPage = () => {
                   </div>
                 </div>
 
-                <div style={{ marginTop: 10 }}>
+                <div className="mt-2.5">
                   <DiaristaTrustBadges
                     compact
                     info={{
@@ -353,51 +563,33 @@ const DiaristasBuscaPage = () => {
                   />
                 </div>
 
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginTop: 12, gap: 8 }}>
+                <div className="flex items-center justify-between gap-2 mt-3 pt-3 border-t border-zinc-800/80">
                   <div>
-                    <span style={{ fontFamily: "Syne", fontSize: 15, fontWeight: 700, color: "#00E676" }}>
+                    <span className="font-display text-sm font-extrabold text-[#00E676]">
                       A partir de {formatBrlDiarista(d.valorKitnet)}
                     </span>
-                    <span style={{ fontFamily: "DM Sans", fontSize: 11, color: "rgba(255,255,255,0.45)", marginLeft: 6 }}>
-                      (Kitnet · aprox. 25–40 m²)
+                    <span className="text-[11px] text-zinc-500 ml-1.5">
+                      (Kitnet · até {formatBrlDiarista(d.valor3Quartos)})
                     </span>
                   </div>
-                  <div style={{ display: "flex", gap: 4 }}>
+                  <div className="flex gap-1 shrink-0">
                     {DIAS.map((dia, i) => {
                       const ok = Boolean(d.disponibilidade[dia]);
                       return (
                         <div
                           key={dia}
-                          style={{
-                            width: 22,
-                            height: 22,
-                            borderRadius: 999,
-                            display: "flex",
-                            alignItems: "center",
-                            justifyContent: "center",
-                            background: ok ? "rgba(13,184,126,0.20)" : "rgba(255,255,255,0.04)",
-                          }}
+                          className={`w-5 h-5 rounded-full flex items-center justify-center text-[10px] font-bold ${
+                            ok
+                              ? "bg-[#00E676]/20 text-[#00E676]"
+                              : "bg-white/[0.04] text-zinc-600"
+                          }`}
                         >
-                          <span style={{ fontFamily: "DM Sans", fontSize: 10, fontWeight: 600, color: ok ? "#0DB87E" : "rgba(255,255,255,0.25)" }}>
-                            {LETRAS[i]}
-                          </span>
+                          {LETRAS[i]}
                         </div>
                       );
                     })}
                   </div>
                 </div>
-
-                {d.materiais.length > 0 && (
-                  <div style={{ display: "flex", alignItems: "center", gap: 6, marginTop: 10 }}>
-                    {d.materiais.map((mId) => {
-                      const m = MATERIAIS_PADRAO.find((x) => x.id === mId);
-                      return m ? <span key={mId} style={{ fontSize: 14 }}>{m.emoji}</span> : null;
-                    })}
-                    <span style={{ fontFamily: "DM Sans", fontSize: 11, color: "rgba(255,255,255,0.40)", marginLeft: 2 }}>
-                      Kit disponível
-                    </span>
-                  </div>
-                )}
               </div>
             );
           })}

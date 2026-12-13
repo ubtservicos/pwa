@@ -469,6 +469,8 @@ async function orchestrateApprovedPayment(mpPayment: MercadoPagoPaymentDetail): 
         payment_status: "paid",
         pix_charge_status: "approved",
         paid_at: paidTimestamp,
+        ...(split.taxa_ubt_pct_aplicada != null ? { taxa_ubt_pct_aplicada: split.taxa_ubt_pct_aplicada } : {}),
+        ...(split.application_fee_amount != null ? { taxa_ubt_valor: split.application_fee_amount } : {}),
         updated_at: paidTimestamp,
       })
       .eq("id", split.service_id);
@@ -489,6 +491,31 @@ async function orchestrateApprovedPayment(mpPayment: MercadoPagoPaymentDetail): 
       payload: { split_id: split.id, mp_payment_id: mpId, external_reference },
       errorDetails: ledgerErr.message,
     });
+  }
+
+  // --- Disparo automático assíncrono NFS-e para Diaristas (diária concluída e paga — não bloqueante) ---
+  if (
+    String(split.service_type || "").toLowerCase() === "diarista" &&
+    split.service_id &&
+    supabaseUrl &&
+    supabaseServiceRoleKey
+  ) {
+    try {
+      await fetch(`${supabaseUrl}/functions/v1/nfse-order-dispatch`, {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${supabaseServiceRoleKey}`,
+          apikey: supabaseServiceRoleKey,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          categoria: "diaristas",
+          pedido_id: split.service_id,
+        }),
+      });
+    } catch (nfseDispatchErr) {
+      console.error("[payment-webhook] non-blocking nfse-order-dispatch (diarista) failed:", nfseDispatchErr);
+    }
   }
 
   // --- Audit: order fulfilled ---
@@ -566,10 +593,16 @@ async function orchestrateReversedPayment(
     console.error(`[payment-webhook] reverse_split_ledger_for_payment failed for ${split.id}:`, reverseErr.message);
   }
 
-  // Sincronizar pedido de delivery (pizza_pedidos / adega_pedidos) + cancelar NFS-e autorizada (e101101) sem bloquear HTTP 200
+  // Sincronizar pedido/serviço (pizza_pedidos / adega_pedidos / diarista_agendamentos) + cancelar NFS-e autorizada (e101101) sem bloquear HTTP 200
   const svcType = String(split.service_type || "").toLowerCase();
   const ordersTable =
-    svcType === "pizza" ? "pizza_pedidos" : svcType === "adega" ? "adega_pedidos" : null;
+    svcType === "pizza"
+      ? "pizza_pedidos"
+      : svcType === "adega"
+        ? "adega_pedidos"
+        : svcType === "diarista"
+          ? "diarista_agendamentos"
+          : null;
   let authorizedNfseId: string | null = null;
 
   if (ordersTable && split.service_id) {
@@ -581,11 +614,20 @@ async function orchestrateReversedPayment(
 
     await supabaseAdmin
       .from(ordersTable)
-      .update({
-        payment_status: verifiedStatus === "refunded" ? "refunded" : "cancelled",
-        status: "cancelled",
-        updated_at: updatedAtIso,
-      })
+      .update(
+        svcType === "diarista"
+          ? {
+              payment_status: verifiedStatus === "refunded" ? "refunded" : "cancelled",
+              status: verifiedStatus === "refunded" ? "refunded" : "cancelled",
+              ...(verifiedStatus === "refunded" ? { refunded_at: updatedAtIso } : {}),
+              updated_at: updatedAtIso,
+            }
+          : {
+              payment_status: verifiedStatus === "refunded" ? "refunded" : "cancelled",
+              status: "cancelled",
+              updated_at: updatedAtIso,
+            },
+      )
       .eq("id", split.service_id);
 
     if (orderRow?.nfse_emissao_id) {

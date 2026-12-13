@@ -307,7 +307,7 @@ const App = () => (
                 <Route path="/app/prestador/pizzas/cardapio" element={<ProviderActivationGate verticalName="Pizzas" returnTo="/app/prestador/pizzas/cardapio" kycCategory="pizzas"><PrestadorPizzaCardapioPage /></ProviderActivationGate>} />
                 <Route path="/app/arte-cultura" element={<VerticalRouteGuard vertical="arte_cultura" redirectTo="/app/home"><ArteCulturaDiscoveryPage /></VerticalRouteGuard>} />
                 <Route path="/app/prestador/arte-cultura/eventos" element={<VerticalRouteGuard vertical="arte_cultura" redirectTo="/app/home"><PrestadorArteCulturaEventosPage /></VerticalRouteGuard>} />
-                <Route path="/app/prestador/diaristas/servico/:id" element={<VerticalRouteGuard vertical="diaristas" redirectTo="/app/home"><DiaristaGerenciarPage /></VerticalRouteGuard>} />
+                <Route path="/app/prestador/diaristas/servico/:id" element={<VerticalRouteGuard vertical="diaristas" redirectTo="/app/home"><ProviderActivationGate verticalName="Diaristas" returnTo="/app/prestador/diaristas/agenda"><DiaristaGerenciarPage /></ProviderActivationGate></VerticalRouteGuard>} />
                 <Route path="/app/config" element={<ConfigIndexPage />} />
                 <Route path="/app/config/perfil" element={<ConfigPerfilPage />} />
                 <Route path="/app/config/financeiro" element={<ConfigFinanceiroPage />} />

@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useMemo } from "react";
 import {
   Plus,
   Pencil,
@@ -8,9 +8,12 @@ import {
   Search,
   Package,
   RefreshCw,
+  AlertTriangle,
 } from "lucide-react";
 import { Card, Pill } from "@/components/admin/ui";
 import { useAdminToast } from "@/components/admin/AdminToast";
+import { SortableTableHeader } from "@/components/admin/SortableTableHeader";
+import { useTableSort } from "@/hooks/useTableSort";
 import { supabase } from "@/lib/supabase";
 
 interface MaterialItem {
@@ -29,6 +32,8 @@ export default function AdminDiaristasMateriaisPage() {
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingItem, setEditingItem] = useState<MaterialItem | null>(null);
   const [saving, setSaving] = useState(false);
+  const [deleteTarget, setDeleteTarget] = useState<MaterialItem | null>(null);
+  const [deleting, setDeleting] = useState(false);
 
   // Form state
   const [formId, setFormId] = useState("");
@@ -135,27 +140,49 @@ export default function AdminDiaristasMateriaisPage() {
     }
   };
 
-  const handleDelete = async (id: string) => {
-    if (!confirm("Tem certeza que deseja remover este material?")) return;
+  const handleConfirmDelete = async () => {
+    if (!deleteTarget || deleting) return;
+    setDeleting(true);
     try {
       const { error } = await supabase
         .from("diarista_materiais_padrao")
         .delete()
-        .eq("id", id);
+        .eq("id", deleteTarget.id);
 
       if (error) throw error;
       toast.show("Material excluído com sucesso!");
-      setMateriais((prev) => prev.filter((m) => m.id !== id));
+      setMateriais((prev) => prev.filter((m) => m.id !== deleteTarget.id));
+      setDeleteTarget(null);
     } catch (err: any) {
       console.error("Erro ao deletar material:", err);
       toast.show("Erro ao excluir: " + (err.message || "Falha na exclusão"));
+    } finally {
+      setDeleting(false);
     }
   };
 
-  const filtered = materiais.filter(
-    (m) =>
-      m.nome.toLowerCase().includes(search.toLowerCase()) ||
-      m.categoria.toLowerCase().includes(search.toLowerCase())
+  const filtered = useMemo(
+    () =>
+      materiais.filter(
+        (m) =>
+          m.nome.toLowerCase().includes(search.toLowerCase()) ||
+          m.categoria.toLowerCase().includes(search.toLowerCase()),
+      ),
+    [materiais, search],
+  );
+
+  const {
+    sortedRows: sortedMateriais,
+    sortConfig: matSort,
+    toggleSort: toggleMatSort,
+  } = useTableSort(
+    filtered,
+    {
+      nome: (m) => m.nome,
+      categoria: (m) => m.categoria,
+      preco_medio: (m) => m.preco_medio,
+    },
+    { key: "nome", direction: "asc" },
   );
 
   return (
@@ -215,13 +242,35 @@ export default function AdminDiaristasMateriaisPage() {
 
       {/* Table Card */}
       <Card className="w-full bg-zinc-900/90 border border-zinc-800 rounded-2xl shadow-xl overflow-hidden">
-        <div className="overflow-x-auto">
+        <div className="overflow-x-auto no-scrollbar">
           <table className="w-full text-left border-collapse">
             <thead>
               <tr className="border-b border-zinc-800 bg-zinc-950/40 text-zinc-400 text-xs uppercase tracking-wider">
-                <th className="py-3.5 px-4 font-semibold">Item</th>
-                <th className="py-3.5 px-4 font-semibold">Categoria</th>
-                <th className="py-3.5 px-4 font-semibold text-right">Preço Médio</th>
+                <SortableTableHeader
+                  label="Item"
+                  sortKey="nome"
+                  activeKey={matSort.key}
+                  direction={matSort.direction}
+                  onSort={toggleMatSort}
+                  className="py-3.5 px-4 font-semibold"
+                />
+                <SortableTableHeader
+                  label="Categoria"
+                  sortKey="categoria"
+                  activeKey={matSort.key}
+                  direction={matSort.direction}
+                  onSort={toggleMatSort}
+                  className="py-3.5 px-4 font-semibold"
+                />
+                <SortableTableHeader
+                  label="Preço Médio"
+                  sortKey="preco_medio"
+                  activeKey={matSort.key}
+                  direction={matSort.direction}
+                  onSort={toggleMatSort}
+                  align="right"
+                  className="py-3.5 px-4 font-semibold"
+                />
                 <th className="py-3.5 px-4 font-semibold text-center w-28">Ações</th>
               </tr>
             </thead>
@@ -233,14 +282,14 @@ export default function AdminDiaristasMateriaisPage() {
                     Carregando materiais do banco de dados...
                   </td>
                 </tr>
-              ) : filtered.length === 0 ? (
+              ) : sortedMateriais.length === 0 ? (
                 <tr>
                   <td colSpan={4} className="py-12 text-center text-zinc-400">
                     Nenhum material encontrado no banco de dados.
                   </td>
                 </tr>
               ) : (
-                filtered.map((item) => (
+                sortedMateriais.map((item) => (
                   <tr key={item.id} className="hover:bg-zinc-800/30 transition-colors group">
                     {/* Item (Emoji + Nome) */}
                     <td className="py-3.5 px-4">
@@ -296,8 +345,10 @@ export default function AdminDiaristasMateriaisPage() {
                           <Pencil size={15} />
                         </button>
                         <button
-                          onClick={() => handleDelete(item.id)}
+                          type="button"
+                          onClick={() => setDeleteTarget(item)}
                           title="Excluir item"
+                          data-testid={`delete-material-${item.id}`}
                           className="p-1.5 rounded-lg text-zinc-400 hover:text-rose-400 hover:bg-rose-950/40 transition-all cursor-pointer"
                         >
                           <Trash2 size={15} />
@@ -401,6 +452,67 @@ export default function AdminDiaristasMateriaisPage() {
               >
                 {saving ? <RefreshCw size={14} className="animate-spin" /> : <Check size={14} />}
                 {saving ? "Gravando..." : "Salvar no Supabase"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+      {/* Modal de Confirmação de Exclusão (Zero window.confirm) */}
+      {deleteTarget && (
+        <div
+          data-testid="delete-material-confirm-modal"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-xs"
+        >
+          <div className="w-full max-w-md max-h-[90dvh] flex flex-col overflow-hidden bg-[#121215] border border-zinc-800 rounded-2xl shadow-2xl">
+            <div className="shrink-0 flex items-center justify-between px-5 py-4 border-b border-zinc-800">
+              <div className="flex items-center gap-2.5">
+                <div className="w-9 h-9 rounded-xl bg-red-500/15 border border-red-500/30 flex items-center justify-center text-red-400">
+                  <AlertTriangle size={18} />
+                </div>
+                <h3 className="text-base font-bold text-white m-0">Remover material?</h3>
+              </div>
+              <button
+                type="button"
+                disabled={deleting}
+                onClick={() => setDeleteTarget(null)}
+                aria-label="Fechar"
+                className="text-zinc-400 hover:text-white p-1 rounded-lg bg-transparent border-0 cursor-pointer"
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            <div className="flex-1 min-h-0 overflow-y-auto px-5 py-4 text-sm text-zinc-300 space-y-2">
+              <p className="m-0">
+                Tem certeza que deseja remover{" "}
+                <strong className="text-white">
+                  {deleteTarget.emoji || "✨"} {deleteTarget.nome}
+                </strong>{" "}
+                do catálogo referencial de Diaristas?
+              </p>
+              <p className="text-xs text-zinc-500 m-0">
+                Esta ação remove o item da tabela <code>diarista_materiais_padrao</code> sem afetar agendamentos históricos.
+              </p>
+            </div>
+
+            <div className="shrink-0 flex items-center justify-end gap-2.5 px-5 py-4 border-t border-zinc-800 bg-[#09090B]/60">
+              <button
+                type="button"
+                disabled={deleting}
+                onClick={() => setDeleteTarget(null)}
+                className="px-4 py-2 rounded-xl text-zinc-300 hover:text-white bg-zinc-800 hover:bg-zinc-700 text-xs font-semibold border-0 cursor-pointer"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                data-testid="confirm-delete-material-btn"
+                disabled={deleting}
+                onClick={() => void handleConfirmDelete()}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-red-600 hover:bg-red-500 text-white text-xs font-bold border-0 cursor-pointer disabled:opacity-50"
+              >
+                {deleting ? <RefreshCw size={14} className="animate-spin" /> : <Trash2 size={14} />}
+                {deleting ? "Excluindo..." : "Confirmar exclusão"}
               </button>
             </div>
           </div>

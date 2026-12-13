@@ -14,9 +14,9 @@ function round2(value: number): number {
 }
 
 function normalizeOrderCategory(raw: unknown): {
-  serviceType: "pizza" | "adega";
-  categoriaPlural: "pizzas" | "adegas";
-  ordersTable: "pizza_pedidos" | "adega_pedidos";
+  serviceType: "pizza" | "adega" | "diarista";
+  categoriaPlural: "pizzas" | "adegas" | "diaristas";
+  ordersTable: "pizza_pedidos" | "adega_pedidos" | "diarista_agendamentos";
 } {
   const clean = String(raw || "").trim().toLowerCase();
   if (clean === "pizza" || clean === "pizzas" || clean === "pizzaria" || clean === "pizzarias") {
@@ -25,13 +25,17 @@ function normalizeOrderCategory(raw: unknown): {
   if (clean === "adega" || clean === "adegas") {
     return { serviceType: "adega", categoriaPlural: "adegas", ordersTable: "adega_pedidos" };
   }
-  throw new NfseHttpError(400, "invalid_categoria", "Categoria suportada: 'pizzas' ou 'adegas'.");
+  if (clean === "diarista" || clean === "diaristas") {
+    return { serviceType: "diarista", categoriaPlural: "diaristas", ordersTable: "diarista_agendamentos" };
+  }
+  throw new NfseHttpError(400, "invalid_categoria", "Categoria suportada: 'pizzas', 'adegas' ou 'diaristas'.");
 }
 
 async function resolveCallerAuthorization(
   req: Request,
   supabaseAdmin: any,
   order: { prestador_id: string | null; entregador_user_id: string | null; tomador_id: string | null },
+  serviceType: "pizza" | "adega" | "diarista",
 ): Promise<{ mode: "service_role" | "super_admin" | "operator"; userId: string | null }> {
   const authHeader = (req.headers.get("authorization") || "").trim();
   const token = authHeader.replace(/^Bearer\s+/i, "").trim();
@@ -65,13 +69,18 @@ async function resolveCallerAuthorization(
     return { mode: "super_admin", userId: callerId };
   }
 
-  // Entregador designado ou dono da loja
+  // Entregador designado ou dono da loja / diarista atribuída
   if (order.entregador_user_id === callerId || order.prestador_id === callerId) {
     return { mode: "operator", userId: callerId };
   }
 
+  // Em diaristas o tomador também pode acionar o despacho pós-pagamento concluído
+  if (serviceType === "diarista" && order.tomador_id === callerId) {
+    return { mode: "operator", userId: callerId };
+  }
+
   // Membro ativo do estabelecimento (gestao, gerencia, colaborador, prestador)
-  if (order.prestador_id) {
+  if (order.prestador_id && serviceType !== "diarista") {
     const { data: estabs } = await supabaseAdmin
       .from("estabelecimentos")
       .select("id")
@@ -95,7 +104,7 @@ async function resolveCallerAuthorization(
   throw new NfseHttpError(
     403,
     "forbidden",
-    "Apenas a equipe do estabelecimento, o entregador designado ou Super Admin podem despachar a NFS-e deste pedido.",
+    "Apenas a equipe autorizada do pedido/serviço ou Super Admin podem despachar a NFS-e.",
   );
 }
 
@@ -126,27 +135,53 @@ serve(async (req: Request): Promise<Response> => {
       throw new NfseHttpError(400, "invalid_pedido_id", "pedido_id deve ser um UUID válido.");
     }
 
-    const { data: order, error: orderErr } = await supabaseAdmin
+    const isDiarista = serviceType === "diarista";
+    const selectCols = isDiarista
+      ? "id, tomador_id, diarista_id, valor_base, valor_materiais, taxa_produtos, valor_total, status, payment_status, taxa_ubt_pct_aplicada, taxa_ubt_valor, nfse_emissao_id, nfse_dispatch_status"
+      : "id, tomador_id, prestador_id, entregador_user_id, modalidade, subtotal, taxa_entrega, total, status, payment_status, taxa_ubt_pct_aplicada, taxa_ubt_valor, nfse_emissao_id, nfse_dispatch_status";
+
+    const { data: rawOrder, error: orderErr } = await supabaseAdmin
       .from(ordersTable)
-      .select(
-        "id, tomador_id, prestador_id, entregador_user_id, modalidade, subtotal, taxa_entrega, total, status, payment_status, taxa_ubt_pct_aplicada, taxa_ubt_valor, nfse_emissao_id, nfse_dispatch_status",
-      )
+      .select(selectCols)
       .eq("id", pedidoId)
       .maybeSingle();
 
     if (orderErr) {
       throw new NfseHttpError(503, "order_lookup_failed", orderErr.message);
     }
-    if (!order) {
+    if (!rawOrder) {
       throw new NfseHttpError(404, "order_not_found", "Pedido não encontrado.");
     }
 
-    await resolveCallerAuthorization(req, supabaseAdmin, order);
+    const order = isDiarista
+      ? {
+          id: rawOrder.id,
+          tomador_id: rawOrder.tomador_id,
+          prestador_id: rawOrder.diarista_id ?? null,
+          entregador_user_id: null,
+          modalidade: "presencial",
+          subtotal: Number(rawOrder.valor_total ?? 0),
+          taxa_entrega: 0,
+          total: Number(rawOrder.valor_total ?? 0),
+          status: rawOrder.status,
+          payment_status: rawOrder.payment_status,
+          taxa_ubt_pct_aplicada: rawOrder.taxa_ubt_pct_aplicada,
+          taxa_ubt_valor: rawOrder.taxa_ubt_valor,
+          nfse_emissao_id: rawOrder.nfse_emissao_id,
+          nfse_dispatch_status: rawOrder.nfse_dispatch_status,
+        }
+      : rawOrder;
 
-    // 1) Gatilho estrito: SOMENTE quando payment_status === 'paid' E status === 'completed'
+    await resolveCallerAuthorization(req, supabaseAdmin, order, serviceType);
+
+    // 1) Gatilho estrito:
+    //    - Delivery (pizza/adega): payment_status === 'paid' E status === 'completed'
+    //    - Diaristas (pós-serviço): payment_status === 'paid' E status === 'paid' (checkout já concluído)
     const isPaid = String(order.payment_status || "").toLowerCase() === "paid";
     const isCompleted = String(order.status || "").toLowerCase() === "completed";
-    if (!isPaid || !isCompleted) {
+    const isDiaristaPaid = isDiarista && String(order.status || "").toLowerCase() === "paid";
+    const isEligible = isDiarista ? isPaid && isDiaristaPaid : isPaid && isCompleted;
+    if (!isEligible) {
       return jsonResponse(req, 200, {
         success: true,
         dispatched: false,

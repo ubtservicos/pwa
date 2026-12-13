@@ -25,7 +25,9 @@ import {
 import { supabase } from "@/lib/supabase";
 import { useAdminToast } from "@/components/admin/AdminToast";
 import { AssociationPixStatusBanner } from "@/components/admin/AssociationPixStatusBanner";
+import { SortableTableHeader } from "@/components/admin/SortableTableHeader";
 import { useAssociationPermissions } from "@/hooks/useAssociationPermissions";
+import { useTableSort } from "@/hooks/useTableSort";
 import {
   buildWhatsAppLink,
   formatDataFiliacao,
@@ -252,12 +254,30 @@ export default function AdminDiaristasAssociacaoPage() {
     );
   }, [diaristas, search]);
 
+  const {
+    sortedRows: sortedDiaristas,
+    sortConfig: assocSort,
+    toggleSort: toggleAssocSort,
+  } = useTableSort(
+    filteredDiaristas,
+    {
+      nome: (d) => d.nome,
+      associacao_nome: (d) => d.associacao_nome,
+      bairros: (d) => (Array.isArray(d.bairros_atendimento) ? d.bairros_atendimento.join(", ") : ""),
+      valor_por_m2: (d) => Number(d.valor_por_m2 || 0),
+      kyc_status: (d) => d.kyc_status || "pending",
+      total_servicos: (d) => Number(d.total_servicos || 0),
+      telefone: (d) => d.telefone || "",
+    },
+    { key: "nome", direction: "asc" },
+  );
+
   const allVisibleSelected =
-    filteredDiaristas.length > 0 && filteredDiaristas.every((d) => selectedIds.has(d.id));
+    sortedDiaristas.length > 0 && sortedDiaristas.every((d) => selectedIds.has(d.id));
 
   const toggleSelectAll = () => {
     if (allVisibleSelected) setSelectedIds(new Set());
-    else setSelectedIds(new Set(filteredDiaristas.map((d) => d.id)));
+    else setSelectedIds(new Set(sortedDiaristas.map((d) => d.id)));
   };
 
   const toggleSelectOne = (id: string) => {
@@ -696,7 +716,7 @@ export default function AdminDiaristasAssociacaoPage() {
           </div>
         </div>
 
-        <div className="overflow-x-auto">
+        <div className="overflow-x-auto no-scrollbar">
           <table className="w-full text-left border-collapse">
             <thead>
               <tr className="border-b border-zinc-800 text-[11px] font-mono uppercase text-zinc-500">
@@ -709,18 +729,69 @@ export default function AdminDiaristasAssociacaoPage() {
                     className="accent-[#00E676]"
                   />
                 </th>
-                <th className="py-2.5 px-3">Diarista</th>
-                {isConsolidatedView && <th className="py-2.5 px-3">Associação</th>}
-                <th className="py-2.5 px-3">Bairros de Atendimento</th>
-                <th className="py-2.5 px-3">Valor/m²</th>
-                <th className="py-2.5 px-3">Antecedentes / KYC</th>
-                <th className="py-2.5 px-3">Status / Serviços</th>
-                <th className="py-2.5 px-3">Contato</th>
+                <SortableTableHeader
+                  label="Diarista"
+                  sortKey="nome"
+                  activeKey={assocSort.key}
+                  direction={assocSort.direction}
+                  onSort={toggleAssocSort}
+                  className="py-2.5 px-3"
+                />
+                {isConsolidatedView && (
+                  <SortableTableHeader
+                    label="Associação"
+                    sortKey="associacao_nome"
+                    activeKey={assocSort.key}
+                    direction={assocSort.direction}
+                    onSort={toggleAssocSort}
+                    className="py-2.5 px-3"
+                  />
+                )}
+                <SortableTableHeader
+                  label="Bairros de Atendimento"
+                  sortKey="bairros"
+                  activeKey={assocSort.key}
+                  direction={assocSort.direction}
+                  onSort={toggleAssocSort}
+                  className="py-2.5 px-3"
+                />
+                <SortableTableHeader
+                  label="Valor/m²"
+                  sortKey="valor_por_m2"
+                  activeKey={assocSort.key}
+                  direction={assocSort.direction}
+                  onSort={toggleAssocSort}
+                  className="py-2.5 px-3"
+                />
+                <SortableTableHeader
+                  label="Antecedentes / KYC"
+                  sortKey="kyc_status"
+                  activeKey={assocSort.key}
+                  direction={assocSort.direction}
+                  onSort={toggleAssocSort}
+                  className="py-2.5 px-3"
+                />
+                <SortableTableHeader
+                  label="Status / Serviços"
+                  sortKey="total_servicos"
+                  activeKey={assocSort.key}
+                  direction={assocSort.direction}
+                  onSort={toggleAssocSort}
+                  className="py-2.5 px-3"
+                />
+                <SortableTableHeader
+                  label="Contato"
+                  sortKey="telefone"
+                  activeKey={assocSort.key}
+                  direction={assocSort.direction}
+                  onSort={toggleAssocSort}
+                  className="py-2.5 px-3"
+                />
                 <th className="py-2.5 px-3 text-right">Ações</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-zinc-800/70 text-xs">
-              {filteredDiaristas.length === 0 ? (
+              {sortedDiaristas.length === 0 ? (
                 <tr>
                   <td
                     colSpan={isConsolidatedView ? 9 : 8}
@@ -730,7 +801,7 @@ export default function AdminDiaristasAssociacaoPage() {
                   </td>
                 </tr>
               ) : (
-                filteredDiaristas.map((d) => {
+                sortedDiaristas.map((d) => {
                   const antBadge = getAntecedentesBadge(d);
                   const waHref = buildWhatsAppLink(
                     d.telefone,

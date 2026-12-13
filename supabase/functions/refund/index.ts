@@ -419,11 +419,17 @@ serve(async (req: Request): Promise<Response> => {
       console.error("[refund] reverse_split_ledger_for_payment failed:", reverseErr.message);
     }
 
-    // 4) Sincronizar pedido de delivery (pizza_pedidos / adega_pedidos) + cancelar NFS-e autorizada (e101101)
+    // 4) Sincronizar pedido/serviço (pizza_pedidos / adega_pedidos / diarista_agendamentos) + cancelar NFS-e autorizada (e101101)
     let nfseCancelResult: Record<string, unknown> | null = null;
     const svcType = String(split.service_type || "").toLowerCase();
     const ordersTable =
-      svcType === "pizza" ? "pizza_pedidos" : svcType === "adega" ? "adega_pedidos" : null;
+      svcType === "pizza"
+        ? "pizza_pedidos"
+        : svcType === "adega"
+          ? "adega_pedidos"
+          : svcType === "diarista"
+            ? "diarista_agendamentos"
+            : null;
 
     let authorizedNfseId: string | null = null;
     if (ordersTable && split.service_id) {
@@ -435,11 +441,20 @@ serve(async (req: Request): Promise<Response> => {
 
       await supabaseAdmin
         .from(ordersTable)
-        .update({
-          payment_status: "refunded",
-          status: "cancelled",
-          updated_at: nowIso,
-        })
+        .update(
+          svcType === "diarista"
+            ? {
+                payment_status: "refunded",
+                status: "refunded",
+                refunded_at: nowIso,
+                updated_at: nowIso,
+              }
+            : {
+                payment_status: "refunded",
+                status: "cancelled",
+                updated_at: nowIso,
+              },
+        )
         .eq("id", split.service_id);
 
       if (orderRow?.nfse_emissao_id) {

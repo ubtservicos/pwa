@@ -2390,7 +2390,7 @@ async function handlePayment(req: Request, body: Record<string, any>, customerId
   } else if (serviceType === "diarista") {
     const { data: agendamento, error: agError } = await adminClient()
       .from("diarista_agendamentos")
-      .select("id, tomador_id, diarista_id, status, valor_base, valor_materiais, valor_total, pix_payment_id, pix_transaction_id, pix_copy_paste, pix_qr_code_base64, pix_charge_status, pix_charge_expires_at")
+      .select("id, tomador_id, diarista_id, status, valor_base, valor_materiais, taxa_produtos, valor_total, pix_payment_id, pix_transaction_id, pix_copy_paste, pix_qr_code_base64, pix_charge_status, pix_charge_expires_at")
       .eq("id", serviceId)
       .maybeSingle();
     if (agError) {
@@ -2398,15 +2398,28 @@ async function handlePayment(req: Request, body: Record<string, any>, customerId
     }
     if (!agendamento) throw new HttpError(404, "booking_not_found", "Agendamento de diarista não encontrado.");
 
-    if (providerInitiatedRidePix) {
-      if (paymentMethodId !== "pix") {
-        throw new HttpError(400, "invalid_provider_pix_charge", "A cobrança presencial aceita apenas Pix.");
-      }
-      if (agendamento.diarista_id !== customerId || providerId !== customerId) {
-        throw new HttpError(403, "provider_not_assigned", "Somente a diarista atribuída pode gerar esta cobrança Pix.");
-      }
-    } else if (agendamento.tomador_id && agendamento.tomador_id !== customerId) {
-      throw new HttpError(403, "customer_not_assigned", "Somente o contratante do agendamento pode realizar este pagamento.");
+    // Fix P0 v1.42.0: Tanto o Cliente (Tomador) quanto a Diarista atribuída podem gerar cobrança Pix no checkout pós-serviço
+    const isDiaristaCaller = Boolean(agendamento.diarista_id) && agendamento.diarista_id === customerId;
+    const isTomadorCaller = Boolean(agendamento.tomador_id) && agendamento.tomador_id === customerId;
+
+    if (!isDiaristaCaller && !isTomadorCaller) {
+      throw new HttpError(
+        403,
+        "participant_not_assigned",
+        "Somente o contratante ou a diarista atribuída podem gerar ou pagar esta cobrança.",
+      );
+    }
+    if (providerInitiatedRidePix && paymentMethodId !== "pix") {
+      throw new HttpError(400, "invalid_provider_pix_charge", "A cobrança via create_diarista_pix_charge aceita apenas Pix.");
+    }
+    if (isDiaristaCaller && paymentMethodId !== "pix") {
+      throw new HttpError(400, "invalid_provider_pix_charge", "A cobrança presencial iniciada pela diarista aceita apenas Pix.");
+    }
+    if (!providerId && agendamento.diarista_id) {
+      providerId = assertUuid(agendamento.diarista_id, "provider_id");
+    }
+    if (agendamento.diarista_id && providerId && providerId !== agendamento.diarista_id) {
+      throw new HttpError(403, "provider_mismatch", "O prestador informado não corresponde à diarista deste agendamento.");
     }
 
     // Idempotency Guard 1: already paid
@@ -2435,8 +2448,8 @@ async function handlePayment(req: Request, body: Record<string, any>, customerId
       }, 200);
     }
 
-    if (["cancelled_tomador", "cancelled_diarista", "cancelled"].includes(String(agendamento.status || "").toLowerCase())) {
-      throw new HttpError(409, "booking_cancelled", "Agendamentos cancelados não podem ser pagos.");
+    if (["cancelled_tomador", "cancelled_diarista", "cancelled", "refunded"].includes(String(agendamento.status || "").toLowerCase())) {
+      throw new HttpError(409, "booking_cancelled", "Agendamentos cancelados ou estornados não podem ser pagos.");
     }
     if (String(agendamento.status || "").toLowerCase() !== "completed") {
       throw new HttpError(409, "booking_not_ready_for_payment", "O pagamento de diaristas é liberado somente ao final (após o check-out concluído).");
@@ -2445,8 +2458,8 @@ async function handlePayment(req: Request, body: Record<string, any>, customerId
       throw new HttpError(409, "booking_payer_missing", "O agendamento não possui um Tomador vinculado.");
     }
 
-    // Idempotency Guard 2: reuse active non-expired pending PIX charge
-    if (providerInitiatedRidePix && agendamento.pix_payment_id && agendamento.pix_copy_paste) {
+    // Idempotency Guard 2: reuse active non-expired pending PIX charge (both Tomador & Diarista)
+    if (normalizedMethodCategory === "pix" && agendamento.pix_payment_id && agendamento.pix_copy_paste) {
       const chargeSt = String(agendamento.pix_charge_status || "pending").toLowerCase();
       const notExpired = !agendamento.pix_charge_expires_at ||
         new Date(agendamento.pix_charge_expires_at).getTime() > Date.now() + 30_000;
@@ -2475,32 +2488,37 @@ async function handlePayment(req: Request, body: Record<string, any>, customerId
       }
     }
 
+    // Regra de negócio confirmada (v1.42.0): taxa UBT incide sobre valor_total completo (valor_base + taxa_produtos/materiais)
     const canonicalAmount = validateAmount(agendamento.valor_total);
     const chargeCalc = computeCanonicalCharge(canonicalAmount);
     const canonicalFeeAmount = chargeCalc.cardFeeAmount;
     const canonicalTotalAmount = chargeCalc.chargedAmount;
 
-    const matchesTotal = Math.abs(canonicalTotalAmount - (requestedAmount ?? 0)) <= 0.05;
-    const matchesBase = Math.abs(canonicalAmount - (requestedAmount ?? 0)) <= 0.02;
-    if (!matchesTotal && !matchesBase) {
-      throw new HttpError(409, "booking_amount_mismatch", "O valor da cobrança diverge do valor total registrado no agendamento.");
+    if (requestedAmount !== null) {
+      const matchesTotal = Math.abs(canonicalTotalAmount - requestedAmount) <= 0.05;
+      const matchesBase = Math.abs(canonicalAmount - requestedAmount) <= 0.02;
+      if (!matchesTotal && !matchesBase) {
+        throw new HttpError(409, "booking_amount_mismatch", "O valor da cobrança diverge do valor total registrado no agendamento.");
+      }
     }
 
     baseAmount = canonicalAmount;
+    deliveryFreightAmount = 0;
     feeAmount = canonicalFeeAmount;
     amount = canonicalTotalAmount;
     effectiveTomadorId = agendamento.tomador_id;
 
-    if (providerInitiatedRidePix) {
+    if (providerInitiatedRidePix || !body.payer_email) {
       const [{ data: payerAuth }, { data: payerProfile }] = await Promise.all([
         adminClient().auth.admin.getUserById(agendamento.tomador_id),
         adminClient().from("usuarios").select("nome, email, cpf").eq("id", agendamento.tomador_id).maybeSingle(),
       ]);
 
       const resolvedEmail = String(
+        body.payer_email ||
+        body.payer?.email ||
         payerAuth?.user?.email ||
         payerProfile?.email ||
-        body.payer_email ||
         `tomador+${agendamento.tomador_id.slice(0, 8)}@ubtservicos.com.br`
       ).trim().toLowerCase();
 
@@ -2510,9 +2528,9 @@ async function handlePayment(req: Request, body: Record<string, any>, customerId
       payerSource = {
         ...body,
         payer_email: resolvedEmail,
-        payer_first_name: payerFirstName || "Cliente",
-        payer_last_name: payerLastParts.join(" ") || "UBT",
-        payer_identification: payerCpf.length === 11 ? { type: "CPF", number: payerCpf } : undefined,
+        payer_first_name: body.payer_first_name || payerFirstName || "Cliente",
+        payer_last_name: body.payer_last_name || payerLastParts.join(" ") || "UBT",
+        payer_identification: body.payer_identification || (payerCpf.length === 11 ? { type: "CPF", number: payerCpf } : undefined),
       };
     }
   } else {
@@ -2774,9 +2792,12 @@ async function handlePayment(req: Request, body: Record<string, any>, customerId
       payment_method: normalizedMethodCategory,
       ...(normalizedMethodCategory === "pix" ? { pix_charge_status: "approved" } : { pix_charge_status: "cancelled" }),
       paid_at: paidNowIso,
+      taxa_ubt_pct_aplicada: split.taxa_ubt_pct_aplicada,
+      taxa_ubt_valor: split.application_fee,
       updated_at: paidNowIso,
     }).eq("id", serviceId);
     if (error) console.error("[payment-gateway] diarista_agendamentos status update failed", error.message);
+    await dispatchNfseForDiaristaBookingSafe(serviceId);
   }
 
   if (serviceType === "adega" && mpStatus === "approved") {
@@ -2862,7 +2883,10 @@ async function handlePayment(req: Request, body: Record<string, any>, customerId
       : serviceType === "diarista"
         ? "diarista_agendamentos"
         : null);
-  if (providerInitiatedRidePix && targetPixTable) {
+  const shouldPersistPixOnTable =
+    Boolean(targetPixTable) &&
+    (providerInitiatedRidePix || (serviceType === "diarista" && normalizedMethodCategory === "pix"));
+  if (shouldPersistPixOnTable && targetPixTable) {
     const pixCopyPaste = String(txData?.qr_code || "").trim();
     const pixQrCodeBase64 = String(txData?.qr_code_base64 || "").trim();
     if (!pixCopyPaste) {
@@ -2879,6 +2903,12 @@ async function handlePayment(req: Request, body: Record<string, any>, customerId
         pix_charge_status: mpStatus || "pending",
         pix_charge_created_at: new Date().toISOString(),
         pix_charge_expires_at: mpResult.data?.date_of_expiration || null,
+        ...(serviceType === "diarista"
+          ? {
+              taxa_ubt_pct_aplicada: split.taxa_ubt_pct_aplicada,
+              taxa_ubt_valor: split.application_fee,
+            }
+          : {}),
         updated_at: new Date().toISOString(),
       })
       .eq("id", serviceId);
@@ -3158,6 +3188,7 @@ async function handleCheckRidePixStatus(
           updated_at: nowIso,
         })
         .eq("id", ride.id);
+      await dispatchNfseForDiaristaBookingSafe(ride.id);
     } else {
       await adminClient()
         .from(rideTable)
@@ -3392,6 +3423,242 @@ async function handleSimulateHmlDeliveryPixApproval(
   }, 200);
 }
 
+async function dispatchNfseForDiaristaBookingSafe(agendamentoId: string): Promise<void> {
+  const supabaseUrl = (Deno.env.get("SUPABASE_URL") || "").trim();
+  const serviceRoleKey = (Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") || "").trim();
+  if (!supabaseUrl || !serviceRoleKey || !agendamentoId) return;
+  try {
+    await fetch(`${supabaseUrl}/functions/v1/nfse-order-dispatch`, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${serviceRoleKey}`,
+        apikey: serviceRoleKey,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        categoria: "diaristas",
+        pedido_id: agendamentoId,
+      }),
+    });
+  } catch (err) {
+    console.warn("[payment-gateway] non-blocking nfse-order-dispatch (diarista) failed:", err);
+  }
+}
+
+/**
+ * Simulador Seguro de Aprovação PIX para Diaristas — EXCLUSIVO HOMOLOGAÇÃO + SUPER ADMIN (v1.42.0).
+ * Trava Fail-Closed Tripla:
+ * 1) NFSE_AMBIENTE === 'homologacao' && paymentEnvironment() === 'sandbox' (em Produção -> HTTP 403 forbidden_in_production)
+ * 2) JWT autenticado de Super Admin (validado em public.usuarios / public.profiles)
+ * 3) Agendamento existente, não cancelado e pronto para pagamento (status === 'completed' ou já 'paid')
+ */
+async function handleSimulateHmlDiaristaPixApproval(
+  req: Request,
+  body: Record<string, any>,
+  userId: string,
+): Promise<Response> {
+  // TRAVA 1 (Fail-Closed): Exclusivo Homologação
+  const nfseAmbiente = (Deno.env.get("NFSE_AMBIENTE") || "").trim().toLowerCase();
+  const mpEnv = paymentEnvironment();
+  if (nfseAmbiente !== "homologacao" || mpEnv !== "sandbox") {
+    throw new HttpError(
+      403,
+      "forbidden_in_production",
+      "Simulação de aprovação PIX é estritamente proibida fora do ambiente de Homologação.",
+    );
+  }
+
+  // TRAVA 2: Exclusivo Super Admin
+  const [{ data: uRow }, { data: pRow }] = await Promise.all([
+    adminClient().from("usuarios").select("role, email").eq("id", userId).maybeSingle(),
+    adminClient().from("profiles").select("role, email").eq("id", userId).maybeSingle(),
+  ]);
+  const roleU = String(uRow?.role || "").trim().toLowerCase();
+  const roleP = String(pRow?.role || "").trim().toLowerCase();
+  const email = String(uRow?.email || pRow?.email || "").trim().toLowerCase();
+  const isSuperAdmin =
+    roleU === "super_admin" ||
+    roleP === "super_admin" ||
+    email === "fepasantander@gmail.com";
+
+  if (!isSuperAdmin) {
+    throw new HttpError(
+      403,
+      "super_admin_required",
+      "Apenas Super Admin pode simular aprovação PIX em Homologação.",
+    );
+  }
+
+  // TRAVA 3: Agendamento existente e elegível
+  const agendamentoId = assertUuid(
+    body.agendamento_id ?? body.pedido_id ?? body.order_id ?? body.service_id,
+    "agendamento_id",
+  );
+  const { data: booking, error: bookingErr } = await adminClient()
+    .from("diarista_agendamentos")
+    .select("id, tomador_id, diarista_id, valor_base, valor_materiais, taxa_produtos, valor_total, status, payment_status, pix_payment_id")
+    .eq("id", agendamentoId)
+    .maybeSingle();
+
+  if (bookingErr || !booking) {
+    throw new HttpError(404, "booking_not_found", "Agendamento de diarista não encontrado.");
+  }
+  if (["cancelled", "cancelled_tomador", "cancelled_diarista", "refunded"].includes(String(booking.status || "").toLowerCase())) {
+    throw new HttpError(409, "booking_cancelled", "Não é possível aprovar um agendamento cancelado ou estornado.");
+  }
+  if (booking.status === "paid" || booking.payment_status === "paid") {
+    await dispatchNfseForDiaristaBookingSafe(agendamentoId);
+    return json(req, {
+      success: true,
+      simulated: true,
+      already_paid: true,
+      payment_status: "paid",
+      status: "paid",
+    }, 200);
+  }
+  if (String(booking.status || "").toLowerCase() !== "completed") {
+    throw new HttpError(
+      409,
+      "booking_not_ready_for_payment",
+      "A simulação de PIX para Diaristas exige que o serviço esteja concluído (check-out realizado).",
+    );
+  }
+
+  const nowIso = new Date().toISOString();
+  const simPaymentId = String(booking.pix_payment_id || `hml_sim_pix_diarista_${agendamentoId.slice(0, 8)}_${Date.now()}`);
+
+  const { data: existingSplit } = await adminClient()
+    .from("pagamentos_split")
+    .select("id, transaction_id, taxa_ubt_pct_aplicada, application_fee_amount")
+    .eq("service_type", "diarista")
+    .eq("service_id", agendamentoId)
+    .order("created_at", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+
+  let splitRowId: string | null = existingSplit?.id ? String(existingSplit.id) : null;
+  let splitTxId: string | null = existingSplit?.transaction_id ? String(existingSplit.transaction_id) : null;
+  let ubtPctApplied = Number(existingSplit?.taxa_ubt_pct_aplicada || 0);
+  let ubtFeeApplied = Number(existingSplit?.application_fee_amount || 0);
+
+  if (splitRowId) {
+    await adminClient()
+      .from("pagamentos_split")
+      .update({
+        status: "approved",
+        payment_method: "pix",
+        gateway_payment_id: simPaymentId,
+        gateway_status: "approved",
+        gateway_status_detail: "hml_simulated_pix_accredited",
+        updated_at: nowIso,
+      })
+      .eq("id", splitRowId);
+  } else {
+    const valorTotal = roundMoney(Math.max(0, Number(booking.valor_total || 0)));
+    const platformSettings = await fetchPlatformFinancialSettings();
+    const { config } = await fetchSplitConfig(platformSettings);
+    const split = calculateSplitAmounts(
+      valorTotal,
+      config,
+      0,
+      0,
+      platformSettings.ubtTotalFeePercent,
+      0,
+    );
+    const txId = `hml-sim-pix-diarista-${agendamentoId.slice(0, 8)}-${Date.now()}`;
+    const { data: insertedSplit, error: insErr } = await adminClient()
+      .from("pagamentos_split")
+      .insert({
+        transaction_id: txId,
+        idempotency_key: txId,
+        service_type: "diarista",
+        service_id: agendamentoId,
+        tomador_id: booking.tomador_id,
+        provider_id: booking.diarista_id,
+        payment_method: "pix",
+        payment_route: "platform_fallback",
+        environment: "sandbox",
+        base_amount: split.base_amount,
+        subtotal_produtos: split.subtotal_produtos,
+        taxa_entrega: 0,
+        taxa_ubt_pct_aplicada: split.taxa_ubt_pct_aplicada,
+        card_fee_amount: 0,
+        card_fee_percent_applied: 0,
+        payment_method_fee_pct: 0,
+        payment_method_fee_amount: 0,
+        charged_amount: split.total_amount,
+        total_amount: split.total_amount,
+        provider_amount: split.prestador_amount,
+        ubt_amount: split.ubt_amount,
+        entity_amount: split.comunidade_amount,
+        prize_worker_amount: split.premio_trabalhador,
+        prize_consumer_amount: split.premio_consumidor,
+        godparent_tomador_amount: split.padrinho_tomador_amount,
+        godparent_prestador_amount: split.padrinho_prestador_amount,
+        godparent_amount: split.padrinho_amount,
+        application_fee_amount: split.application_fee,
+        platform_collected_amount: split.total_amount,
+        provider_payout_status: "pending",
+        provider_payout_amount: split.prestador_amount,
+        refunded_amount: 0,
+        gateway_payment_id: simPaymentId,
+        gateway_status: "approved",
+        gateway_status_detail: "hml_simulated_pix_accredited",
+        status: "approved",
+        updated_at: nowIso,
+      })
+      .select("id, transaction_id")
+      .maybeSingle();
+
+    if (insErr) {
+      throw new HttpError(503, "split_simulation_failed", `Falha ao registrar split simulado: ${insErr.message}`);
+    }
+    splitRowId = insertedSplit?.id ? String(insertedSplit.id) : null;
+    splitTxId = insertedSplit?.transaction_id ? String(insertedSplit.transaction_id) : txId;
+    ubtPctApplied = split.taxa_ubt_pct_aplicada;
+    ubtFeeApplied = split.application_fee;
+  }
+
+  await populateSplitLedgerSafe({
+    pagamentoId: splitRowId,
+    transactionId: splitTxId,
+  });
+
+  await adminClient()
+    .from("diarista_agendamentos")
+    .update({
+      payment_status: "paid",
+      payment_method: "pix",
+      status: "paid",
+      pix_payment_id: simPaymentId,
+      pix_charge_status: "approved",
+      paid_at: nowIso,
+      ...(ubtPctApplied > 0 ? { taxa_ubt_pct_aplicada: ubtPctApplied } : {}),
+      ...(ubtFeeApplied > 0 ? { taxa_ubt_valor: ubtFeeApplied } : {}),
+      updated_at: nowIso,
+    })
+    .eq("id", agendamentoId);
+
+  await dispatchNfseForDiaristaBookingSafe(agendamentoId);
+
+  await logAuditEvent("hml_simulated_pix_approval", "approved", {
+    service_type: "diarista",
+    service_id: agendamentoId,
+    payment_id: simPaymentId,
+    simulated_by: userId,
+    nfse_ambiente: nfseAmbiente,
+  });
+
+  return json(req, {
+    success: true,
+    simulated: true,
+    environment: "homologacao",
+    payment_status: "paid",
+    status: "paid",
+    payment_id: simPaymentId,
+  }, 200);
+}
+
 serve(async (req: Request): Promise<Response> => {
   if (req.method === "OPTIONS") {
     return new Response(null, { status: 204, headers: corsHeaders(req) });
@@ -3442,6 +3709,9 @@ serve(async (req: Request): Promise<Response> => {
     }
     if (action === "simulate_hml_adega_pix_approval") {
       return await handleSimulateHmlDeliveryPixApproval(req, body, userId, "adega");
+    }
+    if (action === "simulate_hml_diarista_pix_approval") {
+      return await handleSimulateHmlDiaristaPixApproval(req, body, userId);
     }
     if (["create_payment_intent", "checkout", "create_mototaxi_pix_charge", "create_carro_pix_charge", "create_ambulante_pix_charge", "create_diarista_pix_charge", "create_adega_pix_charge", "create_pizza_pix_charge", "create_ride_pix_charge"].includes(action)) {
       return await handlePayment(req, body, userId);

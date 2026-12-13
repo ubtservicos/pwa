@@ -15,6 +15,8 @@ import {
   ShieldCheck,
 } from "lucide-react";
 import { Card, Pill } from "@/components/admin/ui";
+import { SortableTableHeader } from "@/components/admin/SortableTableHeader";
+import { useTableSort } from "@/hooks/useTableSort";
 import { supabase } from "@/lib/supabase";
 import { useAssociationPermissions } from "@/hooks/useAssociationPermissions";
 
@@ -330,6 +332,22 @@ export default function AdminDiaristasDashboardPage() {
 
   const onlineDiaristasCount = diaristas.filter((d) => d.isOnline && d.kycStatus === "approved").length;
 
+  const {
+    sortedRows: sortedDiaristas,
+    sortConfig: diaristaSort,
+    toggleSort: toggleDiaristaSort,
+  } = useTableSort(
+    diaristas,
+    {
+      nome: (d) => d.nome,
+      kycStatus: (d) => `${d.kycStatus}_${d.isOnline ? "1" : "0"}`,
+      valorPorM2: (d) => d.valorPorM2,
+      bairros: (d) => d.bairros.join(", "),
+      rating: (d) => d.rating,
+    },
+    { key: "rating", direction: "desc" },
+  );
+
   return (
     <div className="p-4 sm:p-6 md:p-8 min-h-screen bg-[#09090B] text-zinc-100 font-sans">
       {/* Header */}
@@ -539,19 +557,55 @@ export default function AdminDiaristasDashboardPage() {
               Nenhuma diarista encontrada neste escopo.
             </p>
           ) : (
-            <div className="overflow-x-auto">
+            <div className="overflow-x-auto no-scrollbar">
               <table className="w-full text-left border-collapse text-xs">
                 <thead>
                   <tr className="border-b border-zinc-800 text-[11px] font-mono uppercase text-zinc-500">
-                    <th className="py-2 pr-3">Diarista</th>
-                    <th className="py-2 px-2">KYC / Status</th>
-                    <th className="py-2 px-2">Valor/m²</th>
-                    <th className="py-2 px-2">Bairros & Selos</th>
-                    <th className="py-2 pl-2 text-right">Nota</th>
+                    <SortableTableHeader
+                      label="Diarista"
+                      sortKey="nome"
+                      activeKey={diaristaSort.key}
+                      direction={diaristaSort.direction}
+                      onSort={toggleDiaristaSort}
+                      className="py-2 pr-3"
+                    />
+                    <SortableTableHeader
+                      label="KYC / Status"
+                      sortKey="kycStatus"
+                      activeKey={diaristaSort.key}
+                      direction={diaristaSort.direction}
+                      onSort={toggleDiaristaSort}
+                      className="py-2 px-2"
+                    />
+                    <SortableTableHeader
+                      label="Valor/m²"
+                      sortKey="valorPorM2"
+                      activeKey={diaristaSort.key}
+                      direction={diaristaSort.direction}
+                      onSort={toggleDiaristaSort}
+                      className="py-2 px-2"
+                    />
+                    <SortableTableHeader
+                      label="Bairros & Selos"
+                      sortKey="bairros"
+                      activeKey={diaristaSort.key}
+                      direction={diaristaSort.direction}
+                      onSort={toggleDiaristaSort}
+                      className="py-2 px-2"
+                    />
+                    <SortableTableHeader
+                      label="Nota"
+                      sortKey="rating"
+                      activeKey={diaristaSort.key}
+                      direction={diaristaSort.direction}
+                      onSort={toggleDiaristaSort}
+                      align="right"
+                      className="py-2 pl-2"
+                    />
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-zinc-800/70">
-                  {diaristas.map((d) => (
+                  {sortedDiaristas.map((d) => (
                     <tr key={d.id} className="hover:bg-white/[0.02]">
                       <td className="py-2.5 pr-3">
                         <div className="font-semibold text-zinc-100">{d.nome}</div>

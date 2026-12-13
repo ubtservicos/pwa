@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { useNavigate, useParams } from "react-router-dom";
+import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import {
   ArrowLeft,
   Clock,
@@ -17,12 +17,17 @@ import {
   Send,
   Receipt,
   MessageSquare,
+  KeyRound,
+  FlaskConical,
+  RotateCcw,
 } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import { MATERIAIS_PADRAO, MATERIAIS_DETALHADOS } from "@/mocks/diaristasMateriais";
 import SplitBreakdown from "@/components/mototaxi/SplitBreakdown";
 import CheckoutUniversal from "@/components/Payment/CheckoutUniversal";
 import { CheckoutPriceTransparencyCard } from "@/components/Payment/CheckoutPriceTransparencyCard";
+import { isStrictHmlRefundRuntime } from "@/components/admin/AdminRefundConfirmModal";
+import { extractEdgeFunctionErrorMessage } from "@/lib/edgeFunctionError";
 import { useCheckoutFeeConfig } from "@/hooks/useCheckoutFeeConfig";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { useDiaristaQuickMessages } from "@/hooks/useDiaristaQuickMessages";
@@ -58,21 +63,29 @@ interface Agendamento {
   pixQrCode?: string | null;
   pixQrCodeBase64?: string | null;
   pixPaymentId?: string | null;
+  checkinPin?: string | null;
+  pinVerifiedAt?: string | null;
+  refundedAt?: string | null;
 }
 
 const DiaristaAgendamentoPage = () => {
   const navigate = useNavigate();
   const { id } = useParams<{ id: string }>();
+  const [searchParams] = useSearchParams();
   const user = useCurrentUser();
   const [ag, setAg] = useState<Agendamento | null>(null);
   const [loading, setLoading] = useState(true);
   const [diaristaInfo, setDiaristaInfo] = useState<{ nome: string; rating: number; totalServicos: number } | null>(null);
 
   // Payment (ONLY at completed)
-  const [paymentTab, setPaymentTab] = useState<"pix" | "card">("pix");
+  const [paymentTab, setPaymentTab] = useState<"pix" | "card">(
+    searchParams.get("pay") === "card" ? "card" : "pix",
+  );
   const { creditCardFeePercent } = useCheckoutFeeConfig();
   const [pixData, setPixData] = useState<{ qr_code?: string; qr_code_base64?: string; payment_id?: string } | null>(null);
   const [pixLoading, setPixLoading] = useState(false);
+  const [simulatingPix, setSimulatingPix] = useState(false);
+  const [paymentError, setPaymentError] = useState<string | null>(null);
   const [copiedPix, setCopiedPix] = useState(false);
   const pollPixRef = useRef<number | null>(null);
 
@@ -144,15 +157,19 @@ const DiaristaAgendamentoPage = () => {
         checkoutAt: data.checkout_at || data.completed_at || null,
         paidAt: data.paid_at || null,
         paymentMethod: data.payment_method || null,
-        pixQrCode: data.pix_qr_code || null,
+        pixQrCode: data.pix_copy_paste || data.pix_qr_code || null,
         pixQrCodeBase64: data.pix_qr_code_base64 || null,
         pixPaymentId: data.pix_payment_id || null,
+        checkinPin: data.checkin_pin || null,
+        pinVerifiedAt: data.pin_verified_at || null,
+        refundedAt: data.refunded_at || null,
       };
       setAg(mapped);
 
-      if (data.pix_qr_code || data.pix_qr_code_base64 || data.pix_payment_id) {
+      const resolvedPixCode = data.pix_copy_paste || data.pix_qr_code || undefined;
+      if (resolvedPixCode || data.pix_qr_code_base64 || data.pix_payment_id) {
         setPixData({
-          qr_code: data.pix_qr_code || undefined,
+          qr_code: resolvedPixCode,
           qr_code_base64: data.pix_qr_code_base64 || undefined,
           payment_id: data.pix_payment_id || undefined,
         });
@@ -257,9 +274,22 @@ const DiaristaAgendamentoPage = () => {
     };
   }, [id, ag?.status, ag?.pixPaymentId, pixData?.payment_id]);
 
+  // Auto-clear payment error once paid
+  useEffect(() => {
+    if (ag?.status === "paid" || ag?.status === "refunded") {
+      setPaymentError(null);
+    }
+  }, [ag?.status]);
+
+  const canSimulateHmlPix =
+    isStrictHmlRefundRuntime() &&
+    (String(user?.role || "").toLowerCase() === "super_admin" ||
+      String(user?.email || "").toLowerCase() === "fepasantander@gmail.com");
+
   const handleGeneratePix = async () => {
     if (!ag || ag.status !== "completed" || pixLoading) return;
     setPixLoading(true);
+    setPaymentError(null);
     try {
       const baseAmount = Number(ag.valorTotal.toFixed(2));
       const { data, error } = await supabase.functions.invoke("payment-gateway", {
@@ -277,7 +307,12 @@ const DiaristaAgendamentoPage = () => {
         },
       });
       if (error || !data || data.error) {
-        throw new Error(data?.error || error?.message || "Erro ao gerar cobrança PIX.");
+        const realMsg = await extractEdgeFunctionErrorMessage(
+          error,
+          data,
+          "Não foi possível gerar o PIX agora.",
+        );
+        throw new Error(realMsg);
       }
       setPixData({
         qr_code: data.pix?.qr_code || data.qr_code,
@@ -286,9 +321,43 @@ const DiaristaAgendamentoPage = () => {
       });
       toast.success("PIX gerado! Copie o código ou escaneie o QR Code para pagar.");
     } catch (err: any) {
-      toast.error(err?.message || "Não foi possível gerar o PIX agora.");
+      const msg = err?.message || "Não foi possível gerar o PIX agora.";
+      setPaymentError(msg);
+      toast.error(msg);
     } finally {
       setPixLoading(false);
+    }
+  };
+
+  const handleSimulateHmlPix = async () => {
+    if (!ag || !canSimulateHmlPix || simulatingPix) return;
+    setSimulatingPix(true);
+    setPaymentError(null);
+    try {
+      const { data, error } = await supabase.functions.invoke("payment-gateway", {
+        body: {
+          action: "simulate_hml_diarista_pix_approval",
+          agendamento_id: ag.id,
+          service_id: ag.id,
+        },
+      });
+      if (error || !data || !data.success) {
+        const realMsg = await extractEdgeFunctionErrorMessage(
+          error,
+          data,
+          "Não foi possível simular a aprovação PIX em Homologação.",
+        );
+        throw new Error(realMsg);
+      }
+      setAg((prev) => (prev ? { ...prev, status: "paid", paymentMethod: "pix" } : prev));
+      setPaymentError(null);
+      toast.success("Pagamento PIX simulado em Homologação com sucesso! ✓");
+    } catch (err: any) {
+      const msg = err?.message || "Falha ao simular PIX em Homologação.";
+      setPaymentError(msg);
+      toast.error(msg);
+    } finally {
+      setSimulatingPix(false);
     }
   };
 
@@ -471,11 +540,40 @@ const DiaristaAgendamentoPage = () => {
       )}
 
       {ag.status === "confirmed" && (
-        <div style={{ background: "rgba(13,184,126,0.08)", border: "1px solid rgba(13,184,126,0.25)", borderRadius: 12, padding: 14, display: "flex", gap: 10, marginTop: 20 }}>
-          <CheckCircle size={16} color="#0DB87E" style={{ flexShrink: 0, marginTop: 2 }} />
-          <p style={{ fontFamily: "DM Sans", fontSize: 13, color: "white", margin: 0 }}>
-            Agendamento confirmado! Prepare-se para o dia {new Date(`${ag.data}T12:00:00`).toLocaleDateString("pt-BR")} às {ag.hora.slice(0, 5)}.
-          </p>
+        <div className="mt-5 space-y-3">
+          <div style={{ background: "rgba(13,184,126,0.08)", border: "1px solid rgba(13,184,126,0.25)", borderRadius: 12, padding: 14, display: "flex", gap: 10 }}>
+            <CheckCircle size={16} color="#0DB87E" style={{ flexShrink: 0, marginTop: 2 }} />
+            <p style={{ fontFamily: "DM Sans", fontSize: 13, color: "white", margin: 0 }}>
+              Agendamento confirmado! Prepare-se para o dia {new Date(`${ag.data}T12:00:00`).toLocaleDateString("pt-BR")} às {ag.hora.slice(0, 5)}.
+            </p>
+          </div>
+
+          {ag.checkinPin && (!user.uid || ag.tomadorId === user.uid) && (
+            <div
+              data-testid="diarista-checkin-pin-card"
+              className="rounded-2xl bg-amber-500/10 border border-amber-400/40 p-4 space-y-2.5"
+            >
+              <div className="flex items-center gap-2 text-amber-300">
+                <KeyRound size={16} className="shrink-0" />
+                <span className="font-display text-xs font-extrabold uppercase tracking-wider">
+                  PIN de Check-in (Início da Diária)
+                </span>
+              </div>
+              <div className="flex items-center justify-center gap-2.5 py-1">
+                {ag.checkinPin.split("").map((digit, idx) => (
+                  <span
+                    key={idx}
+                    className="w-12 h-14 rounded-xl bg-[#09090B] border-2 border-amber-400/60 flex items-center justify-center font-mono text-2xl font-black text-amber-300 shadow-inner"
+                  >
+                    {digit}
+                  </span>
+                ))}
+              </div>
+              <p className="text-xs text-zinc-200 leading-relaxed text-center m-0">
+                Informe estes 4 dígitos à diarista <strong>somente na chegada presencial</strong> para liberar o início do serviço.
+              </p>
+            </div>
+          )}
         </div>
       )}
 
@@ -527,6 +625,18 @@ const DiaristaAgendamentoPage = () => {
           >
             <Receipt size={16} /> Ver Comprovante / Extrato
           </button>
+        </div>
+      )}
+
+      {ag.status === "refunded" && (
+        <div className="mt-5 rounded-2xl bg-sky-500/10 border border-sky-400/35 p-4 flex items-start gap-3">
+          <RotateCcw size={18} className="text-sky-300 shrink-0 mt-0.5" />
+          <div>
+            <p className="font-display text-sm font-bold text-white m-0">Pagamento estornado</p>
+            <p className="text-xs text-zinc-300 mt-1 mb-0">
+              O estorno deste agendamento foi processado pela UBT e o serviço foi encerrado.
+            </p>
+          </div>
         </div>
       )}
 
@@ -639,7 +749,7 @@ const DiaristaAgendamentoPage = () => {
             </div>
           )}
 
-          <div style={{ display: "flex", gap: 6, overflowX: "auto", paddingBottom: 8, scrollbarWidth: "none" }}>
+          <div className="no-scrollbar" style={{ display: "flex", gap: 6, overflowX: "auto", paddingBottom: 8, scrollbarWidth: "none" }}>
             {presets.map((p) => (
               <button
                 key={p}
@@ -814,6 +924,16 @@ const DiaristaAgendamentoPage = () => {
             className="mb-3.5"
           />
 
+          {paymentError && ag.status === "completed" && (
+            <div
+              data-testid="diarista-payment-error-banner"
+              className="mb-3 rounded-xl bg-red-500/10 border border-red-500/35 px-3.5 py-2.5 flex items-start gap-2 text-xs text-red-200"
+            >
+              <AlertCircle size={15} className="text-red-400 shrink-0 mt-0.5" />
+              <span>{paymentError}</span>
+            </div>
+          )}
+
           {paymentTab === "pix" && (
             <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
               {pixData?.qr_code_base64 && (
@@ -868,6 +988,26 @@ const DiaristaAgendamentoPage = () => {
                     </>
                   ) : (
                     "Gerar QR Code Pix"
+                  )}
+                </button>
+              )}
+
+              {canSimulateHmlPix && (
+                <button
+                  type="button"
+                  data-testid="diarista-hml-simulate-pix-btn"
+                  disabled={simulatingPix}
+                  onClick={handleSimulateHmlPix}
+                  className="w-full py-3 rounded-xl bg-amber-400/15 hover:bg-amber-400/25 border border-amber-400/45 text-amber-200 text-xs font-extrabold flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
+                >
+                  {simulatingPix ? (
+                    <>
+                      <Loader2 size={14} className="animate-spin" /> Simulando aprovação PIX (HML)...
+                    </>
+                  ) : (
+                    <>
+                      <FlaskConical size={14} /> Simular Pagamento PIX (HML)
+                    </>
                   )}
                 </button>
               )}

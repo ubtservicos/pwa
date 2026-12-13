@@ -29,6 +29,7 @@ import {
 } from "@/hooks/useCanonicalUserPrefill";
 import { CheckoutPriceTransparencyCard } from "@/components/Payment/CheckoutPriceTransparencyCard";
 import { GpsAddressNumberModal } from "@/components/shared/GpsAddressNumberModal";
+import { reverseGeocode } from "@/lib/geoService";
 import { toast } from "sonner";
 import { validateGeofence } from "@/services/GeofenceService";
 import { trackEvent } from "@/services/AnalyticsService";
@@ -99,6 +100,38 @@ const DiaristaAgendarPage = () => {
   const [endereco, setEndereco] = useState(rideState?.origin?.address || "");
   const [complemento, setComplemento] = useState("");
   const [showGpsModal, setShowGpsModal] = useState(false);
+  const [gpsResolvedAddress, setGpsResolvedAddress] = useState<string>("");
+  const [gpsLoading, setGpsLoading] = useState(false);
+
+  const handleRequestGpsAddress = () => {
+    if (typeof navigator === "undefined" || !navigator.geolocation) {
+      toast.error("GPS não suportado neste dispositivo. Digite sua rua ou CEP.");
+      return;
+    }
+    setGpsLoading(true);
+    navigator.geolocation.getCurrentPosition(
+      async (pos) => {
+        try {
+          const resolved = await reverseGeocode(pos.coords.latitude, pos.coords.longitude);
+          if (resolved && resolved.trim()) {
+            setGpsResolvedAddress(resolved.trim());
+            toast.success("Endereço localizado via GPS. Confirme o número!");
+          } else {
+            toast.info("GPS obtido. Confirme o nome da rua ou busque pelo CEP.");
+          }
+        } catch {
+          toast.info("Não foi possível traduzir o GPS em rua. Busque pelo CEP.");
+        } finally {
+          setGpsLoading(false);
+        }
+      },
+      () => {
+        setGpsLoading(false);
+        toast.info("Permissão de GPS recusada ou indisponível. Digite o CEP ou endereço.");
+      },
+      { enableHighAccuracy: true, timeout: 8000, maximumAge: 60_000 },
+    );
+  };
 
   useEffect(() => {
     const savedAddr = formatCanonicalAddressLine(prefill.address);
@@ -984,7 +1017,9 @@ const DiaristaAgendarPage = () => {
       {/* Modal GPS de Endereço (z-index 10100) */}
       <GpsAddressNumberModal
         isOpen={showGpsModal}
-        initialAddress={geoAddress || endereco || "Ubatuba - SP"}
+        initialAddress={gpsResolvedAddress || geoAddress || endereco || "Ubatuba - SP"}
+        onRequestGps={handleRequestGpsAddress}
+        gpsLoading={gpsLoading}
         onClose={() => setShowGpsModal(false)}
         onConfirm={(res) => {
           setEndereco(res.fullAddress);

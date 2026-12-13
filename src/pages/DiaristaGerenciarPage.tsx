@@ -15,11 +15,14 @@ import {
   Send,
   MessageSquare,
   Receipt,
+  KeyRound,
+  RotateCcw,
 } from "lucide-react";
 import { MATERIAIS_PADRAO } from "@/mocks/diaristasMateriais";
 import PrimaryButtonLight from "@/components/prestador/PrimaryButtonLight";
 import { calcSplit, SPLIT_META, formatBRL } from "@/utils/ride";
 import { supabase } from "@/lib/supabase";
+import { extractEdgeFunctionErrorMessage } from "@/lib/edgeFunctionError";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { useDiaristaQuickMessages } from "@/hooks/useDiaristaQuickMessages";
 import { isTodayInSaoPaulo } from "@/components/diaristas/DiaristaTrustBadges";
@@ -32,6 +35,8 @@ type AgStatus =
   | "in_progress"
   | "completed"
   | "paid"
+  | "refunded"
+  | "cancelled"
   | "cancelled_diarista"
   | "cancelled_tomador";
 
@@ -74,6 +79,11 @@ const DiaristaGerenciarPage = () => {
   const [, tick] = useState(0);
   const [updating, setUpdating] = useState(false);
 
+  // Check-in PIN (4 dígitos fornecidos pelo cliente na chegada — NUNCA exibido na tela da diarista)
+  const [checkinPinInput, setCheckinPinInput] = useState("");
+  const [pinError, setPinError] = useState<string | null>(null);
+  const [pinAttempts, setPinAttempts] = useState<number>(0);
+
   // PIX presencial at completed
   const [pixData, setPixData] = useState<{ qr_code?: string; qr_code_base64?: string; payment_id?: string } | null>(null);
   const [pixLoading, setPixLoading] = useState(false);
@@ -103,9 +113,12 @@ const DiaristaGerenciarPage = () => {
   const fetchAgendamento = useCallback(async () => {
     if (!id) return;
     try {
+      // Seleção explícita SEM checkin_pin (sigilo estrito: PIN existe apenas no app do cliente)
       const { data, error } = await supabase
         .from("diarista_agendamentos")
-        .select("*")
+        .select(
+          "id, status, diarista_id, tomador_id, data, hora, local, materiais_solicitados, valor_base, valor_materiais, valor_total, payment_status, payment_method, notes, cancel_reason, checkin_at, started_at, checkout_at, completed_at, paid_at, refunded_at, pix_copy_paste, pix_qr_code_base64, pix_payment_id, pix_charge_status, faixa_imovel, area_estimada_label, qtd_quartos, qtd_banheiros, tipo_limpeza, fornece_produtos, taxa_produtos, pin_verified_at, pin_attempts",
+        )
         .eq("id", id)
         .maybeSingle();
 
@@ -132,6 +145,8 @@ const DiaristaGerenciarPage = () => {
             })()
           : data.local;
 
+      const resolvedPixCode = (data as any).pix_copy_paste || (data as any).pix_qr_code || null;
+
       const mapped: Agendamento = {
         id: data.id,
         status: data.status as AgStatus,
@@ -155,16 +170,17 @@ const DiaristaGerenciarPage = () => {
         checkinAt: data.checkin_at || data.started_at || null,
         checkoutAt: data.checkout_at || data.completed_at || null,
         paidAt: data.paid_at || null,
-        pixQrCode: data.pix_qr_code || null,
+        pixQrCode: resolvedPixCode,
         pixQrCodeBase64: data.pix_qr_code_base64 || null,
         pixPaymentId: data.pix_payment_id || null,
       };
       setAgendamento(mapped);
       setStatus(data.status as AgStatus);
+      setPinAttempts(Number((data as any).pin_attempts || 0));
 
-      if (data.pix_qr_code || data.pix_qr_code_base64 || data.pix_payment_id) {
+      if (resolvedPixCode || data.pix_qr_code_base64 || data.pix_payment_id) {
         setPixData({
-          qr_code: data.pix_qr_code || undefined,
+          qr_code: resolvedPixCode || undefined,
           qr_code_base64: data.pix_qr_code_base64 || undefined,
           payment_id: data.pix_payment_id || undefined,
         });
@@ -303,16 +319,40 @@ const DiaristaGerenciarPage = () => {
 
   const handleCheckin = async () => {
     if (!id || updating) return;
+    const cleanPin = checkinPinInput.replace(/\D/g, "");
+    if (cleanPin.length !== 4) {
+      setPinError("Digite os 4 dígitos do PIN informado pelo cliente.");
+      toast.error("Informe o PIN de 4 dígitos do cliente para iniciar.");
+      return;
+    }
     setUpdating(true);
+    setPinError(null);
     try {
-      const { data, error } = await supabase.rpc("checkin_diarista_agendamento", { p_agendamento_id: id });
+      const { data, error } = await supabase.rpc("checkin_diarista_agendamento", {
+        p_agendamento_id: id,
+        p_pin: cleanPin,
+      });
       if (error) throw error;
+      if (data && (data as any).ok === false) {
+        const attempts = Number((data as any).pin_attempts || pinAttempts + 1);
+        setPinAttempts(attempts);
+        const msg =
+          (data as any).message ||
+          "Código PIN incorreto. Confirme os 4 dígitos exibidos no app do cliente.";
+        setPinError(msg);
+        toast.error(msg);
+        return;
+      }
       const nowIso = (data as any)?.checkin_at || (data as any)?.started_at || new Date().toISOString();
       setStatus("in_progress");
       setAgendamento((prev) => (prev ? { ...prev, status: "in_progress", checkinAt: nowIso } : prev));
-      toast.success("Serviço iniciado! Cronômetro registrado.");
+      setCheckinPinInput("");
+      setPinError(null);
+      toast.success("PIN validado! Serviço iniciado e cronômetro registrado.");
     } catch (err: any) {
-      toast.error(err?.message || "Não foi possível iniciar o serviço.");
+      const msg = err?.message || "Não foi possível iniciar o serviço.";
+      setPinError(msg);
+      toast.error(msg);
     } finally {
       setUpdating(false);
     }
@@ -351,7 +391,12 @@ const DiaristaGerenciarPage = () => {
         },
       });
       if (error || !data || data.error) {
-        throw new Error(data?.error || error?.message || "Erro ao gerar cobrança PIX.");
+        const realMsg = await extractEdgeFunctionErrorMessage(
+          error,
+          data,
+          "Erro ao gerar cobrança PIX.",
+        );
+        throw new Error(realMsg);
       }
       setPixData({
         qr_code: data.pix?.qr_code || data.qr_code,
@@ -522,40 +567,78 @@ const DiaristaGerenciarPage = () => {
         </div>
       )}
 
-      {/* Confirmado: check-in em America/Sao_Paulo */}
+      {/* Confirmado: check-in em America/Sao_Paulo com PIN de 4 dígitos do cliente */}
       {status === "confirmed" && (
-        <div style={{ marginTop: 20 }}>
+        <div className="mt-5 space-y-3" data-testid="diarista-checkin-pin-box">
           <div style={{ background: "rgba(245,166,35,0.10)", border: "1px solid rgba(245,166,35,0.25)", borderRadius: 12, padding: 14, display: "flex", gap: 10 }}>
             <AlertTriangle size={18} color="#F5A623" style={{ flexShrink: 0 }} />
             <p style={{ fontFamily: "DM Sans", fontSize: 13, color: "#A1A1AA", margin: 0 }}>
-              Serviço agendado para {new Date(`${original.data}T12:00:00`).toLocaleDateString("pt-BR")} às {original.hora}. Prepare seus materiais.
+              Serviço agendado para {new Date(`${original.data}T12:00:00`).toLocaleDateString("pt-BR")} às {original.hora}. Ao chegar ao imóvel, solicite o <strong>PIN de 4 dígitos</strong> exibido no app do cliente.
             </p>
           </div>
-          <button
-            type="button"
-            disabled={!isToday || updating}
-            onClick={handleCheckin}
-            style={{
-              marginTop: 16,
-              width: "100%",
-              background: "#00FF66",
-              color: "#09090B",
-              border: "none",
-              borderRadius: 999,
-              padding: "14px",
-              fontFamily: "Syne",
-              fontSize: 14,
-              fontWeight: 700,
-              cursor: isToday && !updating ? "pointer" : "not-allowed",
-              opacity: isToday ? 1 : 0.4,
-            }}
-          >
-            {isToday ? "Iniciar serviço" : "Disponível no dia marcado"}
-          </button>
+
+          <div className="rounded-2xl bg-[#121215] border border-zinc-800 p-4 space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <label
+                htmlFor="diarista-checkin-pin-input"
+                className="flex items-center gap-2 text-xs font-extrabold uppercase tracking-wider text-amber-300"
+              >
+                <KeyRound size={15} />
+                <span>PIN de Check-in (4 dígitos)</span>
+              </label>
+              {pinAttempts > 0 && (
+                <span className="text-[11px] font-mono text-zinc-400">
+                  Tentativas: {pinAttempts}
+                </span>
+              )}
+            </div>
+
+            <input
+              id="diarista-checkin-pin-input"
+              data-testid="diarista-checkin-pin-input"
+              type="text"
+              inputMode="numeric"
+              autoComplete="one-time-code"
+              maxLength={4}
+              disabled={!isToday || updating}
+              value={checkinPinInput}
+              onChange={(e) => {
+                const digits = e.target.value.replace(/\D/g, "").slice(0, 4);
+                setCheckinPinInput(digits);
+                if (pinError) setPinError(null);
+              }}
+              placeholder="0000"
+              className="w-full h-14 rounded-xl bg-[#09090B] border border-zinc-700 focus:border-[#00E676] focus:ring-2 focus:ring-[#00E676]/25 text-center font-mono text-2xl font-black tracking-[0.5em] text-white placeholder:text-zinc-600 outline-none disabled:opacity-45"
+            />
+
+            {pinError && (
+              <p
+                data-testid="diarista-checkin-pin-error"
+                className="text-xs text-red-400 font-semibold text-center m-0"
+              >
+                {pinError}
+              </p>
+            )}
+
+            <button
+              type="button"
+              data-testid="diarista-checkin-submit-btn"
+              disabled={!isToday || updating || checkinPinInput.replace(/\D/g, "").length !== 4}
+              onClick={handleCheckin}
+              className="w-full py-3.5 rounded-full bg-[#00E676] hover:bg-[#00d36b] text-[#09090B] border-0 font-display text-sm font-extrabold cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+            >
+              {!isToday
+                ? "Disponível no dia marcado"
+                : updating
+                  ? "Validando PIN..."
+                  : "Validar PIN e Iniciar serviço"}
+            </button>
+          </div>
+
           <button
             type="button"
             onClick={() => setShowCancelModal(true)}
-            style={{ marginTop: 10, width: "100%", background: "transparent", color: "#E84040", border: "1px solid rgba(232,64,64,0.3)", borderRadius: 999, padding: "12px", fontFamily: "DM Sans", fontSize: 13, fontWeight: 600, cursor: "pointer" }}
+            style={{ width: "100%", background: "transparent", color: "#E84040", border: "1px solid rgba(232,64,64,0.3)", borderRadius: 999, padding: "12px", fontFamily: "DM Sans", fontSize: 13, fontWeight: 600, cursor: "pointer" }}
           >
             Cancelar agendamento
           </button>
@@ -833,7 +916,7 @@ const DiaristaGerenciarPage = () => {
             </div>
           )}
 
-          <div style={{ display: "flex", gap: 6, overflowX: "auto", paddingBottom: 8, scrollbarWidth: "none" }}>
+          <div className="no-scrollbar" style={{ display: "flex", gap: 6, overflowX: "auto", paddingBottom: 8, scrollbarWidth: "none" }}>
             {presets.map((p) => (
               <button
                 key={p}
@@ -874,6 +957,18 @@ const DiaristaGerenciarPage = () => {
             >
               <Send size={15} />
             </button>
+          </div>
+        </div>
+      )}
+
+      {status === "refunded" && (
+        <div className="mt-5 rounded-2xl bg-sky-500/10 border border-sky-400/35 p-4 flex items-start gap-3">
+          <RotateCcw size={18} className="text-sky-300 shrink-0 mt-0.5" />
+          <div>
+            <p className="font-display text-sm font-bold text-white m-0">Pagamento estornado</p>
+            <p className="text-xs text-zinc-300 mt-1 mb-0">
+              Este agendamento foi estornado administrativamente pela UBT.
+            </p>
           </div>
         </div>
       )}
