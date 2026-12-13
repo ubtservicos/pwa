@@ -1,4 +1,4 @@
-import { Check, CupSoda, Minus, Plus, Sparkles } from "lucide-react";
+import { Check, CupSoda, Lock, Minus, Plus, Sparkles } from "lucide-react";
 import { PIZZA_TAMANHOS, formatBrl } from "@/lib/pizzasCatalog";
 import { getPizzaItemKey, type PizzaCartItem } from "@/lib/pizzaCart";
 import type { PizzaBebidaOption, PizzaBordaOption } from "@/components/pizza/PizzaWizardTypes";
@@ -22,13 +22,15 @@ export function PizzaStep4Bordas({
       : [
           {
             id: "sem-borda",
-            nome: "Tradicional / Sem borda",
+            nome: "Sem borda recheada",
             descricao: "Massa tradicional sem recheio extra",
             preco: 0,
             source: "custom_table",
             ordem_exibicao: 0,
           },
         ];
+
+  const hasNoStuffedBorders = normalizedBordas.every((b) => b.preco <= 0);
 
   return (
     <div data-testid="wizard-step-4" className="space-y-4">
@@ -37,12 +39,26 @@ export function PizzaStep4Bordas({
           Escolha a borda de cada pizza
         </h2>
         <p className="w-full text-xs text-zinc-400 m-0">
-          Deixe tradicional (grátis) ou adicione uma borda recheada em cada pizza.
+          {hasNoStuffedBorders
+            ? "Esta pizzaria trabalha sem borda recheada no momento."
+            : "Deixe tradicional (grátis) ou adicione uma borda recheada em cada pizza."}
         </p>
       </div>
 
+      {hasNoStuffedBorders && (
+        <div
+          data-testid="step4-no-borders-notice"
+          className="rounded-2xl bg-amber-500/10 border border-amber-400/35 px-4 py-3 flex items-center gap-2.5 text-xs text-amber-200"
+        >
+          <Lock size={15} className="text-amber-300 shrink-0" />
+          <span>
+            Esta pizzaria trabalha sem borda recheada no momento — <strong>Sem borda recheada</strong> já está selecionada. Você pode avançar direto para Bebidas.
+          </span>
+        </div>
+      )}
+
       {/* Atalho: Aplicar mesma borda em todas quando >= 2 pizzas */}
-      {pizzas.length >= 2 && normalizedBordas.length > 1 && (
+      {!hasNoStuffedBorders && pizzas.length >= 2 && normalizedBordas.length > 1 && (
         <div className="rounded-2xl bg-[#121215] border border-zinc-800 p-3.5 space-y-2">
           <p className="text-[11px] font-extrabold uppercase tracking-wider text-amber-300 m-0 flex items-center gap-1.5">
             <Sparkles size={12} />
@@ -93,37 +109,56 @@ export function PizzaStep4Bordas({
                 </span>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                {normalizedBordas.map((b) => {
-                  const isFree = b.preco <= 0;
-                  const active = isFree ? !pizza.borda_id : pizza.borda_id === b.id;
-                  return (
-                    <button
-                      key={`${pKey}-${b.id}`}
-                      type="button"
-                      data-testid={`wizard-borda-opt-${idx}-${b.id}`}
-                      onClick={() => onSelectBorda(pKey, isFree ? null : b)}
-                      className={`p-3 rounded-xl border text-left flex items-center justify-between gap-2 cursor-pointer transition ${
-                        active
-                          ? "bg-emerald-400 text-zinc-950 border-emerald-300 font-extrabold shadow-[0_0_12px_rgba(52,211,153,0.25)]"
-                          : "bg-[#09090B] text-zinc-200 border-zinc-800 hover:border-zinc-600 font-bold"
-                      }`}
-                    >
-                      <span className="inline-flex items-center gap-1.5 text-xs min-w-0">
-                        {active && <Check size={14} className="stroke-[3] shrink-0" />}
-                        <span className="truncate">{b.nome}</span>
-                      </span>
-                      <span
-                        className={`text-xs font-mono shrink-0 ${
-                          active ? "text-zinc-950 font-black" : "text-emerald-400"
+              {hasNoStuffedBorders ? (
+                <button
+                  type="button"
+                  disabled
+                  aria-disabled="true"
+                  data-testid={`wizard-borda-locked-${idx}`}
+                  className="w-full p-3 rounded-xl border bg-emerald-400/20 text-emerald-200 border-emerald-400/50 font-extrabold text-left flex items-center justify-between gap-2 cursor-not-allowed opacity-90"
+                >
+                  <span className="inline-flex items-center gap-2 text-xs min-w-0">
+                    <Check size={14} className="stroke-[3] text-[#00E676] shrink-0" />
+                    <span className="truncate">Sem borda recheada</span>
+                  </span>
+                  <span className="inline-flex items-center gap-1.5 text-[11px] font-mono text-emerald-300 shrink-0">
+                    <Lock size={12} />
+                    <span>Padrão · Grátis</span>
+                  </span>
+                </button>
+              ) : (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  {normalizedBordas.map((b) => {
+                    const isFree = b.preco <= 0;
+                    const active = isFree ? !pizza.borda_id : pizza.borda_id === b.id;
+                    return (
+                      <button
+                        key={`${pKey}-${b.id}`}
+                        type="button"
+                        data-testid={`wizard-borda-opt-${idx}-${b.id}`}
+                        onClick={() => onSelectBorda(pKey, isFree ? null : b)}
+                        className={`p-3 rounded-xl border text-left flex items-center justify-between gap-2 cursor-pointer transition ${
+                          active
+                            ? "bg-emerald-400 text-zinc-950 border-emerald-300 font-extrabold shadow-[0_0_12px_rgba(52,211,153,0.25)]"
+                            : "bg-[#09090B] text-zinc-200 border-zinc-800 hover:border-zinc-600 font-bold"
                         }`}
                       >
-                        {b.preco > 0 ? `+${formatBrl(b.preco)}` : "Grátis"}
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
+                        <span className="inline-flex items-center gap-1.5 text-xs min-w-0">
+                          {active && <Check size={14} className="stroke-[3] shrink-0" />}
+                          <span className="truncate">{b.nome}</span>
+                        </span>
+                        <span
+                          className={`text-xs font-mono shrink-0 ${
+                            active ? "text-zinc-950 font-black" : "text-emerald-400"
+                          }`}
+                        >
+                          {b.preco > 0 ? `+${formatBrl(b.preco)}` : "Grátis"}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
             </div>
           );
         })}

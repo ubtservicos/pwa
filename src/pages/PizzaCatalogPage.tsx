@@ -519,32 +519,25 @@ export default function PizzaCatalogPage() {
     [allItems],
   );
 
-  // Bordas efetivas (prioriza tabela dedicada prestador_pizza_bordas, com fallback para catálogo)
+  // Bordas efetivas (v1.43.0): fonte ÚNICA = prestador_pizza_bordas da loja.
+  // Se a loja tiver 0 bordas recheadas ativas, NÃO injeta bordas genéricas de fallback:
+  // exibe apenas "Sem borda recheada" pré-selecionada e bloqueada no Step 4.
   const effectiveBordas = useMemo<PizzaBordaOption[]>(() => {
-    if (customBordas.length > 0) return customBordas;
-    const fromCatalog: PizzaBordaOption[] = catalogBordas.map((b, idx) => ({
-      id: b.item_id,
-      nome: b.nome,
-      descricao: b.descricao,
-      preco: b.preco_venda,
-      source: "catalog",
-      ordem_exibicao: (idx + 1) * 10,
-    }));
-    const hasFree = fromCatalog.some((b) => b.preco <= 0);
-    return hasFree
-      ? fromCatalog
-      : [
-          {
-            id: "sem-borda",
-            nome: "Tradicional / Sem borda",
-            descricao: "Massa tradicional sem recheio extra",
-            preco: 0,
-            source: "custom_table",
-            ordem_exibicao: 0,
-          },
-          ...fromCatalog,
-        ];
-  }, [customBordas, catalogBordas]);
+    const semBordaOption: PizzaBordaOption = {
+      id: "sem-borda",
+      nome: "Sem borda recheada",
+      descricao: "Massa tradicional sem recheio extra",
+      preco: 0,
+      source: "custom_table",
+      ordem_exibicao: 0,
+    };
+    const stuffed = customBordas.filter((b) => b.preco > 0);
+    if (stuffed.length === 0) {
+      return [semBordaOption];
+    }
+    const hasFree = customBordas.some((b) => b.preco <= 0);
+    return hasFree ? customBordas : [semBordaOption, ...stuffed];
+  }, [customBordas]);
 
   // Bebidas efetivas (prioriza tabela dedicada prestador_pizza_bebidas, com fallback para catálogo)
   const effectiveBebidas = useMemo<PizzaBebidaOption[]>(() => {

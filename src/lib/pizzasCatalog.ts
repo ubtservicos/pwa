@@ -23,7 +23,6 @@ export type PizzaSortMode = "alfabetica" | "alfabetica_desc" | "preco_asc" | "pr
 export const PIZZA_GRUPOS_CARDAPIO = [
   "Promoção 1",
   "Promoção 2",
-  "Promoção 3",
   "Tradicionais",
   "Especiais",
   "Frutos do Mar",
@@ -33,7 +32,7 @@ export const PIZZA_GRUPOS_CARDAPIO = [
 export type PizzaGrupoCardapio = (typeof PIZZA_GRUPOS_CARDAPIO)[number];
 
 export function isPromoGrupoCardapio(grupo?: string | null): boolean {
-  return /^promo[çc][ãa]o\s*[123]/i.test(String(grupo || "").trim());
+  return /^promo[çc][ãa]o\s*[12]/i.test(String(grupo || "").trim());
 }
 
 export interface PizzaSecaoMeta {

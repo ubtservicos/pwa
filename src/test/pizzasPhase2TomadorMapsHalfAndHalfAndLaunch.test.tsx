@@ -346,6 +346,21 @@ describe("v1.29.1 — Release 2 & Lançamento Oficial de Pizzas (Tomador Maps + 
           error: null,
         });
       }
+      if (table === "prestador_pizza_bordas") {
+        return makeChain(table, {
+          data: [
+            {
+              id: "borda-catupiry",
+              nome: "Borda de Catupiry",
+              descricao: "Catupiry original",
+              preco: 12,
+              ativo: true,
+              ordem_exibicao: 10,
+            },
+          ],
+          error: null,
+        });
+      }
       if (table === "pizza_catalogo_itens") {
         return makeChain(table, {
           data: [

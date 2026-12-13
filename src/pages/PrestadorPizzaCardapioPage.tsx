@@ -4,19 +4,22 @@ import {
   AlertTriangle,
   ArrowLeft,
   Check,
+  Copy,
+  CupSoda,
+  Download,
   Edit3,
+  Flame,
   Loader2,
   Pizza,
   Plus,
   RotateCcw,
   Search,
-  X,
+  Trash2,
 } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { resolveOperationalProviderScope } from "@/lib/establishmentProviderScope";
 import {
-  PIZZA_GRUPOS_CARDAPIO,
   PIZZA_INGREDIENTES_PRINCIPAIS,
   PIZZA_INGREDIENTE_LABELS,
   PIZZA_SECOES,
@@ -35,11 +38,101 @@ import {
   type PizzaTamanhoKey,
   type ResolvedPizzaProviderItem,
 } from "@/lib/pizzasCatalog";
+import {
+  PizzaMenuWizardModal,
+  type PizzaWizardDraft,
+  type PizzaWizardKind,
+} from "@/components/menu/PizzaMenuWizardModal";
 
 export interface PrestadorPizzaCardapioPageProps {
   overrideProviderUid?: string;
   backPath?: string;
   menuAccessMode?: "full" | "stock_only" | "read_only";
+}
+
+interface StoreBordaRow {
+  id: string;
+  prestador_id: string;
+  nome: string;
+  descricao: string | null;
+  preco: number;
+  ativo: boolean;
+  ordem_exibicao: number;
+}
+
+interface StoreBebidaRow {
+  id: string;
+  prestador_id: string;
+  nome: string;
+  volume: string | null;
+  categoria: string | null;
+  preco: number;
+  ativo: boolean;
+  em_estoque: boolean;
+  ordem_exibicao: number;
+}
+
+function buildEmptyPizzaStoreDraft(
+  kind: PizzaWizardKind = "sabor",
+  secao: PizzaSecaoKey = "especiais",
+): PizzaWizardDraft {
+  if (kind === "borda") {
+    return {
+      kind: "borda",
+      secao: "bordas",
+      ingrediente_principal: "bordas_adicionais",
+      grupo_cardapio: "Tradicionais",
+      em_promocao: false,
+      nome: "",
+      descricao: "",
+      ingredientes_tags: [],
+      preco: "12,00",
+      precos_tamanhos: {},
+      permite_meio_a_meio: false,
+      ativo_padrao: true,
+      ordem: "10",
+    };
+  }
+  if (kind === "bebida") {
+    return {
+      kind: "bebida",
+      secao: "bebidas",
+      ingrediente_principal: "bebidas",
+      grupo_cardapio: "Tradicionais",
+      em_promocao: false,
+      nome: "",
+      descricao: "",
+      volume: "2L",
+      bebida_categoria: "Refrigerantes",
+      ingredientes_tags: [],
+      preco: "14,00",
+      precos_tamanhos: {},
+      permite_meio_a_meio: false,
+      ativo_padrao: true,
+      ordem: "10",
+    };
+  }
+  const flavorSecao: PizzaSecaoKey = isPizzaFlavorSecao(secao) ? secao : "especiais";
+  return {
+    kind: "sabor",
+    secao: flavorSecao,
+    ingrediente_principal: flavorSecao === "doces" ? "doces" : "queijos",
+    grupo_cardapio:
+      flavorSecao === "doces"
+        ? "Doces"
+        : flavorSecao === "especiais"
+          ? "Especiais"
+          : "Tradicionais",
+    em_promocao: false,
+    nome: "",
+    descricao: "",
+    ingredientes_tags: [],
+    preco: "65,00",
+    precos_tamanhos: {},
+    permite_meio_a_meio: true,
+    ativo_padrao: true,
+    ordem: "100",
+  };
 }
 
 export default function PrestadorPizzaCardapioPage({
@@ -54,15 +147,22 @@ export default function PrestadorPizzaCardapioPage({
 
   const [catalogItems, setCatalogItems] = useState<PizzaCatalogItem[]>([]);
   const [configs, setConfigs] = useState<PizzaCardapioConfigRow[]>([]);
+  const [storeBordas, setStoreBordas] = useState<StoreBordaRow[]>([]);
+  const [storeBebidas, setStoreBebidas] = useState<StoreBebidaRow[]>([]);
   const [loading, setLoading] = useState(true);
+  const [importingKind, setImportingKind] = useState<"bordas" | "bebidas" | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
 
   const [activeGroup, setActiveGroup] = useState<"all" | "sabores" | "bordas" | "bebidas">("all");
   const [activeSecao, setActiveSecao] = useState<"all" | PizzaSecaoKey>("all");
-  const [activeIngrediente, setActiveIngrediente] = useState<"all" | PizzaIngredientePrincipalKey>("all");
+  const [activeIngrediente, setActiveIngrediente] = useState<"all" | PizzaIngredientePrincipalKey>(
+    "all",
+  );
   const [search, setSearch] = useState("");
   const [priceDrafts, setPriceDrafts] = useState<Record<string, string>>({});
+  const [bordaPriceDrafts, setBordaPriceDrafts] = useState<Record<string, string>>({});
+  const [bebidaPriceDrafts, setBebidaPriceDrafts] = useState<Record<string, string>>({});
   const [sizePriceDrafts, setSizePriceDrafts] = useState<
     Record<string, Partial<Record<PizzaTamanhoKey, string>>>
   >({});
@@ -79,17 +179,24 @@ export default function PrestadorPizzaCardapioPage({
   }>({ broto: 0.65, media: 0.85, familia: 1.25 });
   const [busyItemId, setBusyItemId] = useState<string | null>(null);
 
-  // Modal Adicionar Sabor / Editar
+  // Modal-Wizard 3 Passos
   const [showItemModal, setShowItemModal] = useState(false);
+  const [wizardTitle, setWizardTitle] = useState("Adicionar Sabor / Item Próprio");
   const [editingResolved, setEditingResolved] = useState<ResolvedPizzaProviderItem | null>(null);
-  const [itemSecao, setItemSecao] = useState<PizzaSecaoKey>("especiais");
-  const [itemIngrediente, setItemIngrediente] = useState<PizzaIngredientePrincipalKey>("queijos");
-  const [itemNome, setItemNome] = useState("");
-  const [itemDesc, setItemDesc] = useState("");
-  const [itemPreco, setItemPreco] = useState("65,00");
-  const [itemGrupoCardapio, setItemGrupoCardapio] = useState<string>("Tradicionais");
-  const [itemEmPromocao, setItemEmPromocao] = useState(false);
+  const [editingBorda, setEditingBorda] = useState<StoreBordaRow | null>(null);
+  const [editingBebida, setEditingBebida] = useState<StoreBebidaRow | null>(null);
+  const [wizardDraft, setWizardDraft] = useState<PizzaWizardDraft>(() =>
+    buildEmptyPizzaStoreDraft(),
+  );
   const [savingItem, setSavingItem] = useState(false);
+
+  // Modal Excluir Borda / Bebida (modal customizado)
+  const [deleteCustomTarget, setDeleteCustomTarget] = useState<{
+    kind: "borda" | "bebida";
+    id: string;
+    nome: string;
+  } | null>(null);
+  const [deletingCustom, setDeletingCustom] = useState(false);
 
   // Modal Resetar Cardápio Padrão (modal customizado)
   const [showResetModal, setShowResetModal] = useState(false);
@@ -107,7 +214,7 @@ export default function PrestadorPizzaCardapioPage({
         : (await resolveOperationalProviderScope(baseUid, "pizzas")).providerUid || baseUid;
       setEffectiveProviderUid(targetUid);
 
-      const [itemsRes, cfgRes, storeCfgRes] = await Promise.all([
+      const [itemsRes, cfgRes, storeCfgRes, bordasRes, bebidasRes] = await Promise.all([
         supabase
           .from("pizza_catalogo_itens")
           .select("*")
@@ -123,13 +230,54 @@ export default function PrestadorPizzaCardapioPage({
           .select("tamanhos_ativos, multiplicador_broto, multiplicador_media, multiplicador_familia")
           .eq("user_id", targetUid)
           .maybeSingle(),
+        Promise.resolve()
+          .then(() =>
+            supabase
+              .from("prestador_pizza_bordas")
+              .select("*")
+              .eq("prestador_id", targetUid)
+              .order("ordem_exibicao", { ascending: true })
+              .order("nome", { ascending: true }),
+          )
+          .catch(() => ({ data: [] as StoreBordaRow[], error: null })),
+        Promise.resolve()
+          .then(() =>
+            supabase
+              .from("prestador_pizza_bebidas")
+              .select("*")
+              .eq("prestador_id", targetUid)
+              .order("ordem_exibicao", { ascending: true })
+              .order("nome", { ascending: true }),
+          )
+          .catch(() => ({ data: [] as StoreBebidaRow[], error: null })),
       ]);
 
       if (itemsRes.error) throw itemsRes.error;
       const loadedItems = (itemsRes.data || []) as PizzaCatalogItem[];
       const loadedCfgs = (cfgRes.data || []) as PizzaCardapioConfigRow[];
+      const loadedBordas = Array.isArray(bordasRes?.data)
+        ? (bordasRes.data as StoreBordaRow[])
+        : [];
+      const loadedBebidas = Array.isArray(bebidasRes?.data)
+        ? (bebidasRes.data as StoreBebidaRow[])
+        : [];
+
       setCatalogItems(loadedItems);
       setConfigs(loadedCfgs);
+      setStoreBordas(loadedBordas);
+      setStoreBebidas(loadedBebidas);
+
+      const nextBordaDrafts: Record<string, string> = {};
+      for (const b of loadedBordas) {
+        nextBordaDrafts[b.id] = Number(b.preco || 0).toFixed(2).replace(".", ",");
+      }
+      setBordaPriceDrafts(nextBordaDrafts);
+
+      const nextBebidaDrafts: Record<string, string> = {};
+      for (const d of loadedBebidas) {
+        nextBebidaDrafts[d.id] = Number(d.preco || 0).toFixed(2).replace(".", ",");
+      }
+      setBebidaPriceDrafts(nextBebidaDrafts);
 
       const storeRow = storeCfgRes?.data as any;
       const resolvedSizes: PizzaTamanhoKey[] =
@@ -195,14 +343,32 @@ export default function PrestadorPizzaCardapioPage({
     if (activeGroup === "sabores") {
       return base.filter((r) => isPizzaFlavorSecao(r.item.secao));
     }
-    if (activeGroup === "bordas") {
-      return base.filter((r) => r.item.secao === "bordas");
-    }
-    if (activeGroup === "bebidas") {
-      return base.filter((r) => r.item.secao === "bebidas");
+    if (activeGroup === "all") {
+      return base;
     }
     return base;
   }, [mergedItems, activeGroup, activeSecao, activeIngrediente, search]);
+
+  const filteredBordas = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    if (!q) return storeBordas;
+    return storeBordas.filter(
+      (b) =>
+        b.nome.toLowerCase().includes(q) ||
+        String(b.descricao || "").toLowerCase().includes(q),
+    );
+  }, [storeBordas, search]);
+
+  const filteredBebidas = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    if (!q) return storeBebidas;
+    return storeBebidas.filter(
+      (d) =>
+        d.nome.toLowerCase().includes(q) ||
+        String(d.volume || "").toLowerCase().includes(q) ||
+        String(d.categoria || "").toLowerCase().includes(q),
+    );
+  }, [storeBebidas, search]);
 
   const defaultSizeKey: PizzaTamanhoKey = activeSizes.includes("grande")
     ? "grande"
@@ -221,7 +387,8 @@ export default function PrestadorPizzaCardapioPage({
       promo_badge: string | null;
     }>,
   ) => {
-    if (!effectiveProviderUid && !user?.uid) return;
+    const targetOwnerUid = effectiveProviderUid || user?.uid;
+    if (!targetOwnerUid) return;
     setBusyItemId(row.item.id);
     setErrorMsg(null);
     setFeedback(null);
@@ -247,16 +414,20 @@ export default function PrestadorPizzaCardapioPage({
             : null;
 
       const payload: PizzaCardapioConfigRow & { updated_at: string } = {
-        prestador_id: effectiveProviderUid || user!.uid!,
+        prestador_id: targetOwnerUid,
         item_id: row.item.id,
         nome_custom:
-          patch.nome_custom !== undefined ? patch.nome_custom : row.effectiveNome !== row.item.nome ? row.effectiveNome : null,
+          patch.nome_custom !== undefined
+            ? patch.nome_custom
+            : row.effectiveNome !== row.item.nome
+              ? row.effectiveNome
+              : null,
         descricao_custom:
           patch.descricao_custom !== undefined
             ? patch.descricao_custom
             : row.effectiveDescricao !== (row.item.descricao || "")
-            ? row.effectiveDescricao
-            : null,
+              ? row.effectiveDescricao
+              : null,
         preco_venda: patch.preco_venda !== undefined ? patch.preco_venda : row.effectivePreco,
         precos_tamanhos: nextPrecosTamanhos,
         grupo_cardapio: nextGrupo,
@@ -298,7 +469,8 @@ export default function PrestadorPizzaCardapioPage({
         }
         nextMap[sz] = Number(parsed.toFixed(2));
       }
-      const syncedBasePrice = nextMap[defaultSizeKey] ?? nextMap[activeSizes[0]] ?? row.effectivePreco;
+      const syncedBasePrice =
+        nextMap[defaultSizeKey] ?? nextMap[activeSizes[0]] ?? row.effectivePreco;
       setPriceDrafts((prev) => ({
         ...prev,
         [row.item.id]: syncedBasePrice.toFixed(2).replace(".", ","),
@@ -319,78 +491,481 @@ export default function PrestadorPizzaCardapioPage({
     void upsertConfig(row, { preco_venda: Number(parsed.toFixed(2)) });
   };
 
-  const openCreateOwnModal = () => {
+  // --- CRUD DIRETO: prestador_pizza_bordas ---
+  const handleToggleBordaAtivo = async (b: StoreBordaRow) => {
+    setBusyItemId(b.id);
+    setErrorMsg(null);
+    try {
+      const { error } = await supabase
+        .from("prestador_pizza_bordas")
+        .update({ ativo: !b.ativo, updated_at: new Date().toISOString() })
+        .eq("id", b.id);
+      if (error) throw error;
+      setStoreBordas((prev) =>
+        prev.map((row) => (row.id === b.id ? { ...row, ativo: !b.ativo } : row)),
+      );
+      setFeedback("Borda atualizada ✓");
+    } catch (err: any) {
+      setErrorMsg(err?.message || "Erro ao atualizar borda.");
+    } finally {
+      setBusyItemId(null);
+    }
+  };
+
+  const handleSaveBordaInlinePrice = async (b: StoreBordaRow) => {
+    const raw = bordaPriceDrafts[b.id] ?? String(b.preco);
+    const parsed = Number(raw.replace(",", ".").trim());
+    if (!Number.isFinite(parsed) || parsed < 0) {
+      setErrorMsg("Informe um preço válido para a borda.");
+      return;
+    }
+    setBusyItemId(b.id);
+    setErrorMsg(null);
+    try {
+      const nextPrice = Number(parsed.toFixed(2));
+      const { error } = await supabase
+        .from("prestador_pizza_bordas")
+        .update({ preco: nextPrice, updated_at: new Date().toISOString() })
+        .eq("id", b.id);
+      if (error) throw error;
+      setStoreBordas((prev) =>
+        prev.map((row) => (row.id === b.id ? { ...row, preco: nextPrice } : row)),
+      );
+      setFeedback("Preço da borda atualizado ✓");
+    } catch (err: any) {
+      setErrorMsg(err?.message || "Erro ao salvar preço da borda.");
+    } finally {
+      setBusyItemId(null);
+    }
+  };
+
+  const handleImportDefaultBordas = async () => {
+    const targetOwnerUid = effectiveProviderUid || user?.uid;
+    if (!targetOwnerUid || importingKind) return;
+    setImportingKind("bordas");
+    setErrorMsg(null);
+    try {
+      const globalBordas = catalogItems.filter(
+        (i) => i.secao === "bordas" && i.ativo_padrao !== false,
+      );
+      const fallbackRows =
+        globalBordas.length > 0
+          ? globalBordas.map((b, idx) => ({
+              prestador_id: targetOwnerUid,
+              nome: b.nome,
+              descricao: b.descricao || null,
+              preco: Number(b.preco_sugerido || 0),
+              ativo: true,
+              ordem_exibicao: (idx + 1) * 10,
+            }))
+          : [
+              {
+                prestador_id: targetOwnerUid,
+                nome: "Borda de Catupiry",
+                descricao: "Requeijão cremoso tipo Catupiry",
+                preco: 12,
+                ativo: true,
+                ordem_exibicao: 10,
+              },
+              {
+                prestador_id: targetOwnerUid,
+                nome: "Borda de Cheddar",
+                descricao: "Cheddar cremoso",
+                preco: 12,
+                ativo: true,
+                ordem_exibicao: 20,
+              },
+              {
+                prestador_id: targetOwnerUid,
+                nome: "Borda de Chocolate",
+                descricao: "Chocolate ao leite cremoso",
+                preco: 14,
+                ativo: true,
+                ordem_exibicao: 30,
+              },
+            ];
+
+      const { error } = await supabase.from("prestador_pizza_bordas").insert(fallbackRows);
+      if (error) throw error;
+      setFeedback(`${fallbackRows.length} bordas padrão UBT importadas ✓`);
+      await loadMenu();
+    } catch (err: any) {
+      setErrorMsg(err?.message || "Erro ao importar bordas padrão UBT.");
+    } finally {
+      setImportingKind(null);
+    }
+  };
+
+  // --- CRUD DIRETO: prestador_pizza_bebidas ---
+  const handleToggleBebidaAtivo = async (d: StoreBebidaRow) => {
+    setBusyItemId(d.id);
+    setErrorMsg(null);
+    try {
+      const nextActive = !(d.ativo && d.em_estoque);
+      const { error } = await supabase
+        .from("prestador_pizza_bebidas")
+        .update({
+          ativo: nextActive,
+          em_estoque: nextActive,
+          updated_at: new Date().toISOString(),
+        })
+        .eq("id", d.id);
+      if (error) throw error;
+      setStoreBebidas((prev) =>
+        prev.map((row) =>
+          row.id === d.id ? { ...row, ativo: nextActive, em_estoque: nextActive } : row,
+        ),
+      );
+      setFeedback("Bebida atualizada ✓");
+    } catch (err: any) {
+      setErrorMsg(err?.message || "Erro ao atualizar bebida.");
+    } finally {
+      setBusyItemId(null);
+    }
+  };
+
+  const handleSaveBebidaInlinePrice = async (d: StoreBebidaRow) => {
+    const raw = bebidaPriceDrafts[d.id] ?? String(d.preco);
+    const parsed = Number(raw.replace(",", ".").trim());
+    if (!Number.isFinite(parsed) || parsed < 0) {
+      setErrorMsg("Informe um preço válido para a bebida.");
+      return;
+    }
+    setBusyItemId(d.id);
+    setErrorMsg(null);
+    try {
+      const nextPrice = Number(parsed.toFixed(2));
+      const { error } = await supabase
+        .from("prestador_pizza_bebidas")
+        .update({ preco: nextPrice, updated_at: new Date().toISOString() })
+        .eq("id", d.id);
+      if (error) throw error;
+      setStoreBebidas((prev) =>
+        prev.map((row) => (row.id === d.id ? { ...row, preco: nextPrice } : row)),
+      );
+      setFeedback("Preço da bebida atualizado ✓");
+    } catch (err: any) {
+      setErrorMsg(err?.message || "Erro ao salvar preço da bebida.");
+    } finally {
+      setBusyItemId(null);
+    }
+  };
+
+  const handleImportDefaultBebidas = async () => {
+    const targetOwnerUid = effectiveProviderUid || user?.uid;
+    if (!targetOwnerUid || importingKind) return;
+    setImportingKind("bebidas");
+    setErrorMsg(null);
+    try {
+      const globalBebidas = catalogItems.filter(
+        (i) => i.secao === "bebidas" && i.ativo_padrao !== false,
+      );
+      const fallbackRows =
+        globalBebidas.length > 0
+          ? globalBebidas.map((d, idx) => ({
+              prestador_id: targetOwnerUid,
+              nome: d.nome,
+              volume: d.descricao || null,
+              categoria: "Bebidas",
+              preco: Number(d.preco_sugerido || 0),
+              ativo: true,
+              em_estoque: true,
+              ordem_exibicao: (idx + 1) * 10,
+            }))
+          : [
+              {
+                prestador_id: targetOwnerUid,
+                nome: "Coca-Cola",
+                volume: "2L",
+                categoria: "Refrigerantes",
+                preco: 15,
+                ativo: true,
+                em_estoque: true,
+                ordem_exibicao: 10,
+              },
+              {
+                prestador_id: targetOwnerUid,
+                nome: "Guaraná Antarctica",
+                volume: "2L",
+                categoria: "Refrigerantes",
+                preco: 13,
+                ativo: true,
+                em_estoque: true,
+                ordem_exibicao: 20,
+              },
+            ];
+
+      const { error } = await supabase.from("prestador_pizza_bebidas").insert(fallbackRows);
+      if (error) throw error;
+      setFeedback(`${fallbackRows.length} bebidas padrão UBT importadas ✓`);
+      await loadMenu();
+    } catch (err: any) {
+      setErrorMsg(err?.message || "Erro ao importar bebidas padrão UBT.");
+    } finally {
+      setImportingKind(null);
+    }
+  };
+
+  const handleConfirmDeleteCustom = async () => {
+    if (!deleteCustomTarget || deletingCustom) return;
+    setDeletingCustom(true);
+    setErrorMsg(null);
+    try {
+      const tbl =
+        deleteCustomTarget.kind === "borda"
+          ? "prestador_pizza_bordas"
+          : "prestador_pizza_bebidas";
+      const { error } = await supabase.from(tbl).delete().eq("id", deleteCustomTarget.id);
+      if (error) throw error;
+      if (deleteCustomTarget.kind === "borda") {
+        setStoreBordas((prev) => prev.filter((r) => r.id !== deleteCustomTarget.id));
+      } else {
+        setStoreBebidas((prev) => prev.filter((r) => r.id !== deleteCustomTarget.id));
+      }
+      setDeleteCustomTarget(null);
+      setFeedback("Item removido com sucesso ✓");
+    } catch (err: any) {
+      setErrorMsg(err?.message || "Erro ao excluir item.");
+    } finally {
+      setDeletingCustom(false);
+    }
+  };
+
+  // --- Aberturas do Modal-Wizard ---
+  const openCreateOwnModal = (forcedKind?: PizzaWizardKind) => {
     setEditingResolved(null);
+    setEditingBorda(null);
+    setEditingBebida(null);
+    const kind: PizzaWizardKind =
+      forcedKind ??
+      (activeGroup === "bordas"
+        ? "borda"
+        : activeGroup === "bebidas"
+          ? "bebida"
+          : "sabor");
     const sec: PizzaSecaoKey = activeSecao === "all" ? "especiais" : activeSecao;
-    setItemSecao(sec);
-    setItemIngrediente(
-      sec === "bordas" ? "bordas_adicionais" : sec === "bebidas" ? "bebidas" : "queijos",
+    setWizardTitle(
+      kind === "borda"
+        ? "Nova Borda Recheada"
+        : kind === "bebida"
+          ? "Nova Bebida"
+          : "Adicionar Sabor Próprio",
     );
-    setItemNome("");
-    setItemDesc("");
-    setItemPreco("65,00");
-    setItemGrupoCardapio(sec === "doces" ? "Doces" : sec === "especiais" ? "Especiais" : "Tradicionais");
-    setItemEmPromocao(false);
+    setWizardDraft(buildEmptyPizzaStoreDraft(kind, sec));
     setShowItemModal(true);
   };
 
   const openEditRowModal = (row: ResolvedPizzaProviderItem) => {
     setEditingResolved(row);
-    setItemSecao(row.item.secao);
-    setItemIngrediente(row.item.ingrediente_principal);
-    setItemNome(row.effectiveNome);
-    setItemDesc(row.effectiveDescricao);
-    setItemPreco(row.effectivePreco.toFixed(2).replace(".", ","));
-    setItemGrupoCardapio(row.effectiveGrupoCardapio || "Tradicionais");
-    setItemEmPromocao(Boolean(row.effectiveEmPromocao));
+    setEditingBorda(null);
+    setEditingBebida(null);
+    const cfg = configs.find((c) => c.item_id === row.item.id);
+    const allSizes = buildAllSizePrices(row.effectivePreco, cfg?.precos_tamanhos, sizeMultipliers);
+    setWizardTitle(`Editar: ${row.effectiveNome}`);
+    setWizardDraft({
+      id: row.item.id,
+      kind: isPizzaFlavorSecao(row.item.secao)
+        ? "sabor"
+        : row.item.secao === "bordas"
+          ? "borda"
+          : "bebida",
+      secao: row.item.secao,
+      ingrediente_principal: row.item.ingrediente_principal,
+      grupo_cardapio: row.effectiveGrupoCardapio || "Tradicionais",
+      em_promocao: Boolean(row.effectiveEmPromocao),
+      nome: row.effectiveNome,
+      descricao: row.effectiveDescricao,
+      ingredientes_tags: Array.isArray(row.item.ingredientes_tags)
+        ? [...row.item.ingredientes_tags]
+        : [],
+      preco: row.effectivePreco.toFixed(2).replace(".", ","),
+      precos_tamanhos: {
+        broto: allSizes.broto.toFixed(2).replace(".", ","),
+        media: allSizes.media.toFixed(2).replace(".", ","),
+        grande: allSizes.grande.toFixed(2).replace(".", ","),
+        familia: allSizes.familia.toFixed(2).replace(".", ","),
+      },
+      permite_meio_a_meio: Boolean(row.item.permite_meio_a_meio),
+      ativo_padrao: row.effectiveAtivo,
+      ordem: String(row.item.ordem ?? 100),
+    });
     setShowItemModal(true);
   };
 
-  const handleSaveItemModal = async () => {
-    if (!user?.uid) return;
-    if (!itemNome.trim()) {
-      setErrorMsg("Informe o nome do sabor ou item.");
-      return;
-    }
-    const parsedPrice = Number(itemPreco.replace(",", ".").trim());
-    if (!Number.isFinite(parsedPrice) || parsedPrice < 0) {
-      setErrorMsg("Informe um preço válido.");
-      return;
-    }
+  const openCloneRowModal = (row: ResolvedPizzaProviderItem) => {
+    setEditingResolved(null);
+    setEditingBorda(null);
+    setEditingBebida(null);
+    const cfg = configs.find((c) => c.item_id === row.item.id);
+    const allSizes = buildAllSizePrices(row.effectivePreco, cfg?.precos_tamanhos, sizeMultipliers);
+    setWizardTitle(`Duplicar: ${row.effectiveNome}`);
+    setWizardDraft({
+      kind: isPizzaFlavorSecao(row.item.secao)
+        ? "sabor"
+        : row.item.secao === "bordas"
+          ? "borda"
+          : "bebida",
+      secao: row.item.secao,
+      ingrediente_principal: row.item.ingrediente_principal,
+      grupo_cardapio: row.effectiveGrupoCardapio || "Tradicionais",
+      em_promocao: Boolean(row.effectiveEmPromocao),
+      nome: `${row.effectiveNome} (Especial)`,
+      descricao: row.effectiveDescricao,
+      ingredientes_tags: Array.isArray(row.item.ingredientes_tags)
+        ? [...row.item.ingredientes_tags]
+        : [],
+      preco: row.effectivePreco.toFixed(2).replace(".", ","),
+      precos_tamanhos: {
+        broto: allSizes.broto.toFixed(2).replace(".", ","),
+        media: allSizes.media.toFixed(2).replace(".", ","),
+        grande: allSizes.grande.toFixed(2).replace(".", ","),
+        familia: allSizes.familia.toFixed(2).replace(".", ","),
+      },
+      permite_meio_a_meio: Boolean(row.item.permite_meio_a_meio),
+      ativo_padrao: true,
+      ordem: "100",
+    });
+    setShowItemModal(true);
+  };
+
+  const openEditBordaModal = (b: StoreBordaRow, clone = false) => {
+    setEditingResolved(null);
+    setEditingBebida(null);
+    setEditingBorda(clone ? null : b);
+    setWizardTitle(clone ? `Duplicar: ${b.nome}` : `Editar Borda: ${b.nome}`);
+    setWizardDraft({
+      ...buildEmptyPizzaStoreDraft("borda"),
+      id: clone ? undefined : b.id,
+      nome: clone ? `${b.nome} (Cópia)` : b.nome,
+      descricao: b.descricao || "",
+      preco: Number(b.preco || 0).toFixed(2).replace(".", ","),
+    });
+    setShowItemModal(true);
+  };
+
+  const openEditBebidaModal = (d: StoreBebidaRow, clone = false) => {
+    setEditingResolved(null);
+    setEditingBorda(null);
+    setEditingBebida(clone ? null : d);
+    setWizardTitle(clone ? `Duplicar: ${d.nome}` : `Editar Bebida: ${d.nome}`);
+    setWizardDraft({
+      ...buildEmptyPizzaStoreDraft("bebida"),
+      id: clone ? undefined : d.id,
+      nome: clone ? `${d.nome} (Cópia)` : d.nome,
+      volume: d.volume || "",
+      bebida_categoria: d.categoria || "Refrigerantes",
+      preco: Number(d.preco || 0).toFixed(2).replace(".", ","),
+    });
+    setShowItemModal(true);
+  };
+
+  const handleSaveWizard = async (
+    resolved: PizzaWizardDraft,
+    computedSizePrices: PizzaSizePricesMap,
+  ) => {
+    const targetOwnerUid = effectiveProviderUid || user?.uid;
+    if (!targetOwnerUid) return;
+    const parsedPrice = Number(resolved.preco.replace(",", ".").trim());
 
     setSavingItem(true);
     setErrorMsg(null);
     try {
-      const effectivePromo = itemEmPromocao || isPromoGrupoCardapio(itemGrupoCardapio);
+      // 1) BORDA -> tabela dedicada prestador_pizza_bordas
+      if (resolved.kind === "borda" && !editingResolved) {
+        if (editingBorda) {
+          const { error } = await supabase
+            .from("prestador_pizza_bordas")
+            .update({
+              nome: resolved.nome.trim(),
+              descricao: resolved.descricao.trim() || null,
+              preco: Number(parsedPrice.toFixed(2)),
+              updated_at: new Date().toISOString(),
+            })
+            .eq("id", editingBorda.id);
+          if (error) throw error;
+        } else {
+          const { error } = await supabase.from("prestador_pizza_bordas").insert({
+            prestador_id: targetOwnerUid,
+            nome: resolved.nome.trim(),
+            descricao: resolved.descricao.trim() || null,
+            preco: Number(parsedPrice.toFixed(2)),
+            ativo: true,
+            ordem_exibicao: (storeBordas.length + 1) * 10,
+          });
+          if (error) throw error;
+        }
+        setShowItemModal(false);
+        setFeedback("Borda salva no cardápio ✓");
+        await loadMenu();
+        return;
+      }
+
+      // 2) BEBIDA -> tabela dedicada prestador_pizza_bebidas
+      if (resolved.kind === "bebida" && !editingResolved) {
+        if (editingBebida) {
+          const { error } = await supabase
+            .from("prestador_pizza_bebidas")
+            .update({
+              nome: resolved.nome.trim(),
+              volume: resolved.volume?.trim() || null,
+              categoria: resolved.bebida_categoria || "Bebidas",
+              preco: Number(parsedPrice.toFixed(2)),
+              updated_at: new Date().toISOString(),
+            })
+            .eq("id", editingBebida.id);
+          if (error) throw error;
+        } else {
+          const { error } = await supabase.from("prestador_pizza_bebidas").insert({
+            prestador_id: targetOwnerUid,
+            nome: resolved.nome.trim(),
+            volume: resolved.volume?.trim() || null,
+            categoria: resolved.bebida_categoria || "Bebidas",
+            preco: Number(parsedPrice.toFixed(2)),
+            ativo: true,
+            em_estoque: true,
+            ordem_exibicao: (storeBebidas.length + 1) * 10,
+          });
+          if (error) throw error;
+        }
+        setShowItemModal(false);
+        setFeedback("Bebida salva no cardápio ✓");
+        await loadMenu();
+        return;
+      }
+
+      // 3) SABOR DE PIZZA (Edição ou Criação com persistência imediata de grupo_cardapio, em_promocao, promo_badge e precos_tamanhos!)
+      const effectivePromo =
+        resolved.em_promocao || isPromoGrupoCardapio(resolved.grupo_cardapio);
+      const baseSyncedPrice =
+        computedSizePrices[defaultSizeKey] ?? Number(parsedPrice.toFixed(2));
+
       if (editingResolved) {
         await upsertConfig(editingResolved, {
-          nome_custom: itemNome.trim(),
-          descricao_custom: itemDesc.trim(),
-          preco_venda: Number(parsedPrice.toFixed(2)),
-          grupo_cardapio: itemGrupoCardapio,
+          nome_custom: resolved.nome.trim(),
+          descricao_custom: resolved.descricao.trim(),
+          preco_venda: baseSyncedPrice,
+          precos_tamanhos:
+            Object.keys(computedSizePrices).length > 0 ? computedSizePrices : undefined,
+          grupo_cardapio: resolved.grupo_cardapio,
           em_promocao: effectivePromo,
-          promo_badge: effectivePromo ? itemGrupoCardapio : null,
+          promo_badge: effectivePromo ? resolved.grupo_cardapio : null,
         });
         setPriceDrafts((prev) => ({
           ...prev,
-          [editingResolved.item.id]: parsedPrice.toFixed(2).replace(".", ","),
+          [editingResolved.item.id]: baseSyncedPrice.toFixed(2).replace(".", ","),
         }));
       } else {
-        const permiteMeioAMeio = itemSecao !== "bordas" && itemSecao !== "bebidas";
+        const permiteMeioAMeio = resolved.secao !== "bordas" && resolved.secao !== "bebidas";
         const { data: created, error } = await supabase
           .from("pizza_catalogo_itens")
           .insert({
-            prestador_id: effectiveProviderUid || user.uid,
-            secao: itemSecao,
-            ingrediente_principal: itemIngrediente,
-            nome: itemNome.trim(),
-            descricao: itemDesc.trim() || null,
-            ingredientes_tags: itemDesc
-              .toLowerCase()
-              .split(/[,\s]+/)
-              .filter((w) => w.length > 2)
-              .slice(0, 8),
-            preco_sugerido: Number(parsedPrice.toFixed(2)),
+            prestador_id: targetOwnerUid,
+            secao: resolved.secao,
+            ingrediente_principal: resolved.ingrediente_principal,
+            nome: resolved.nome.trim(),
+            descricao: resolved.descricao.trim() || null,
+            ingredientes_tags: resolved.ingredientes_tags,
+            preco_sugerido: baseSyncedPrice,
             permite_meio_a_meio: permiteMeioAMeio,
             ativo_padrao: true,
           })
@@ -399,17 +974,25 @@ export default function PrestadorPizzaCardapioPage({
         if (error) throw error;
 
         if (created?.id) {
-          await supabase.from("prestador_pizza_cardapio_config").upsert(
-            {
-              prestador_id: effectiveProviderUid || user.uid,
-              item_id: created.id,
-              preco_venda: Number(parsedPrice.toFixed(2)),
-              ativo: true,
-              em_estoque: true,
-              updated_at: new Date().toISOString(),
-            },
-            { onConflict: "prestador_id,item_id" },
-          );
+          // FIX v1.43.0: persiste grupo_cardapio, em_promocao, promo_badge e precos_tamanhos já na criação!
+          const { error: cfgErr } = await supabase
+            .from("prestador_pizza_cardapio_config")
+            .upsert(
+              {
+                prestador_id: targetOwnerUid,
+                item_id: created.id,
+                preco_venda: baseSyncedPrice,
+                precos_tamanhos: computedSizePrices,
+                grupo_cardapio: resolved.grupo_cardapio,
+                em_promocao: effectivePromo,
+                promo_badge: effectivePromo ? resolved.grupo_cardapio : null,
+                ativo: true,
+                em_estoque: true,
+                updated_at: new Date().toISOString(),
+              },
+              { onConflict: "prestador_id,item_id" },
+            );
+          if (cfgErr) throw cfgErr;
         }
         await loadMenu();
       }
@@ -422,20 +1005,21 @@ export default function PrestadorPizzaCardapioPage({
   };
 
   const handleConfirmResetDefault = async () => {
-    if (!user?.uid) return;
+    const targetOwnerUid = effectiveProviderUid || user?.uid;
+    if (!targetOwnerUid) return;
     setResetting(true);
     setErrorMsg(null);
     try {
       const { error: delCfgErr } = await supabase
         .from("prestador_pizza_cardapio_config")
         .delete()
-        .eq("prestador_id", effectiveProviderUid || user.uid);
+        .eq("prestador_id", targetOwnerUid);
       if (delCfgErr) throw delCfgErr;
 
       const { error: delOwnErr } = await supabase
         .from("pizza_catalogo_itens")
         .delete()
-        .eq("prestador_id", effectiveProviderUid || user.uid);
+        .eq("prestador_id", targetOwnerUid);
       if (delOwnErr) throw delOwnErr;
 
       setShowResetModal(false);
@@ -473,7 +1057,7 @@ export default function PrestadorPizzaCardapioPage({
                 </h1>
               </div>
               <p className="text-xs text-zinc-400 m-0">
-                Preços base (Grande 8 fatias), bordas e bebidas
+                Sabores (4 tamanhos), bordas e bebidas sincronizados com o App
               </p>
             </div>
           </div>
@@ -509,17 +1093,23 @@ export default function PrestadorPizzaCardapioPage({
           </div>
         )}
 
-        {/* Ação Adicionar Sabor Próprio + Busca + Filtros */}
+        {/* Ação Adicionar Item + Busca + Abas Principais */}
         <div className="space-y-3">
           {canEditPricesAndItems && (
             <button
               type="button"
               data-testid="pizza-add-own-item-btn"
-              onClick={openCreateOwnModal}
+              onClick={() => openCreateOwnModal()}
               className="w-full py-3 px-4 rounded-xl bg-[#00E676]/15 hover:bg-[#00E676]/25 border border-[#00E676]/40 text-[#00E676] text-xs font-extrabold inline-flex items-center justify-center gap-2 cursor-pointer"
             >
               <Plus size={15} />
-              <span>Adicionar Sabor / Item Próprio</span>
+              <span>
+                {activeGroup === "bordas"
+                  ? "Adicionar Nova Borda Recheada"
+                  : activeGroup === "bebidas"
+                    ? "Adicionar Nova Bebida"
+                    : "Adicionar Sabor / Item Próprio"}
+              </span>
             </button>
           )}
 
@@ -529,12 +1119,18 @@ export default function PrestadorPizzaCardapioPage({
               type="text"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Buscar sabor ou ingrediente..."
+              placeholder={
+                activeGroup === "bordas"
+                  ? "Buscar borda recheada..."
+                  : activeGroup === "bebidas"
+                    ? "Buscar bebida ou volume..."
+                    : "Buscar sabor ou ingrediente..."
+              }
               className="w-full pl-9 pr-3 py-2.5 rounded-xl bg-[#121215] border border-zinc-800 focus:border-[#00E676] text-xs text-white placeholder:text-zinc-500 outline-none"
             />
           </div>
 
-          {/* Abas principais touch-friendly: Sabores / Bordas / Bebidas */}
+          {/* Abas principais touch-friendly: Todos / Sabores / Bordas / Bebidas */}
           <div
             data-testid="pizza-group-tabs"
             className="grid grid-cols-4 gap-1.5 rounded-2xl bg-[#121215] border border-zinc-800 p-1"
@@ -543,8 +1139,8 @@ export default function PrestadorPizzaCardapioPage({
               [
                 { key: "all", label: "Todos" },
                 { key: "sabores", label: "Sabores" },
-                { key: "bordas", label: "Bordas" },
-                { key: "bebidas", label: "Bebidas" },
+                { key: "bordas", label: `Bordas (${storeBordas.length})` },
+                { key: "bebidas", label: `Bebidas (${storeBebidas.length})` },
               ] as const
             ).map((grp) => {
               const active = activeGroup === grp.key;
@@ -559,7 +1155,7 @@ export default function PrestadorPizzaCardapioPage({
                     else if (grp.key === "bebidas") setActiveSecao("bebidas");
                     else setActiveSecao("all");
                   }}
-                  className={`py-2 px-2 rounded-xl text-xs font-bold cursor-pointer border transition-colors ${
+                  className={`py-2 px-1.5 rounded-xl text-[11px] font-bold cursor-pointer border transition-colors truncate ${
                     active
                       ? "bg-[#00E676] text-[#09090B] border-[#00E676]"
                       : "bg-transparent text-zinc-400 border-transparent hover:text-zinc-200"
@@ -571,67 +1167,374 @@ export default function PrestadorPizzaCardapioPage({
             })}
           </div>
 
-          <div className="flex items-center gap-2 overflow-x-auto pb-1">
-            <button
-              type="button"
-              onClick={() => {
-                setActiveGroup("all");
-                setActiveSecao("all");
-              }}
-              className={`px-3 py-1.5 rounded-full text-xs font-bold whitespace-nowrap cursor-pointer border ${
-                activeSecao === "all" && activeGroup === "all"
-                  ? "bg-[#00E676] border-[#00E676] text-[#09090B]"
-                  : "bg-[#121215] border-zinc-800 text-zinc-400"
-              }`}
-            >
-              Todas
-            </button>
-            {PIZZA_SECOES.map((sec) => (
-              <button
-                key={sec.key}
-                type="button"
-                onClick={() => {
-                  setActiveSecao(sec.key);
-                  setActiveGroup(
-                    sec.key === "bordas"
-                      ? "bordas"
-                      : sec.key === "bebidas"
-                        ? "bebidas"
-                        : "sabores",
-                  );
-                }}
-                className={`px-3 py-1.5 rounded-full text-xs font-bold whitespace-nowrap cursor-pointer border ${
-                  activeSecao === sec.key
-                    ? "bg-[#00E676] border-[#00E676] text-[#09090B]"
-                    : "bg-[#121215] border-zinc-800 text-zinc-400"
-                }`}
-              >
-                {sec.shortLabel}
-              </button>
-            ))}
-          </div>
+          {(activeGroup === "all" || activeGroup === "sabores") && (
+            <>
+              <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-1">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setActiveGroup("all");
+                    setActiveSecao("all");
+                  }}
+                  className={`px-3 py-1.5 rounded-full text-xs font-bold whitespace-nowrap cursor-pointer border ${
+                    activeSecao === "all" && activeGroup === "all"
+                      ? "bg-[#00E676] border-[#00E676] text-[#09090B]"
+                      : "bg-[#121215] border-zinc-800 text-zinc-400"
+                  }`}
+                >
+                  Todas
+                </button>
+                {PIZZA_SECOES.filter((s) => isPizzaFlavorSecao(s.key)).map((sec) => (
+                  <button
+                    key={sec.key}
+                    type="button"
+                    onClick={() => {
+                      setActiveSecao(sec.key);
+                      setActiveGroup("sabores");
+                    }}
+                    className={`px-3 py-1.5 rounded-full text-xs font-bold whitespace-nowrap cursor-pointer border ${
+                      activeSecao === sec.key
+                        ? "bg-[#00E676] border-[#00E676] text-[#09090B]"
+                        : "bg-[#121215] border-zinc-800 text-zinc-400"
+                    }`}
+                  >
+                    {sec.shortLabel}
+                  </button>
+                ))}
+              </div>
 
-          <select
-            value={activeIngrediente}
-            onChange={(e) => setActiveIngrediente(e.target.value as any)}
-            className="w-full px-3 py-2 rounded-xl bg-[#121215] border border-zinc-800 text-xs text-zinc-300 outline-none"
-          >
-            <option value="all">Ingrediente principal: Todos</option>
-            {PIZZA_INGREDIENTES_PRINCIPAIS.map((ing) => (
-              <option key={ing.key} value={ing.key}>
-                {ing.label}
-              </option>
-            ))}
-          </select>
+              <select
+                value={activeIngrediente}
+                onChange={(e) => setActiveIngrediente(e.target.value as any)}
+                className="w-full px-3 py-2 rounded-xl bg-[#121215] border border-zinc-800 text-xs text-zinc-300 outline-none"
+              >
+                <option value="all">Ingrediente principal: Todos</option>
+                {PIZZA_INGREDIENTES_PRINCIPAIS.filter(
+                  (i) => i.key !== "bordas_adicionais" && i.key !== "bebidas",
+                ).map((ing) => (
+                  <option key={ing.key} value={ing.key}>
+                    {ing.label}
+                  </option>
+                ))}
+              </select>
+            </>
+          )}
         </div>
 
-        {/* Lista de Itens */}
+        {/* CONTEÚDO PRINCIPAL */}
         {loading ? (
           <div className="rounded-2xl bg-[#121215] border border-zinc-800 p-8 flex items-center justify-center gap-2 text-xs text-zinc-400">
             <Loader2 size={16} className="animate-spin text-[#00E676]" />
-            <span>Carregando sabores e itens...</span>
+            <span>Carregando cardápio...</span>
+          </div>
+        ) : activeGroup === "bordas" ? (
+          /* === ABA BORDAS: CRUD DIRETO EM prestador_pizza_bordas === */
+          <div className="space-y-3" data-testid="pizza-bordas-direct-panel">
+            {storeBordas.length === 0 ? (
+              <div className="rounded-2xl bg-[#121215] border border-zinc-800 p-6 text-center space-y-3">
+                <p className="font-display text-sm font-extrabold text-white m-0">
+                  Nenhuma borda recheada cadastrada
+                </p>
+                <p className="text-xs text-zinc-400 m-0 leading-relaxed">
+                  Enquanto esta lista estiver vazia, o Step 4 do cliente exibirá{" "}
+                  <strong className="text-amber-300">Sem borda recheada</strong> pré-selecionada e bloqueada automaticamente.
+                </p>
+                {canEditPricesAndItems && (
+                  <div className="flex flex-col sm:flex-row gap-2 justify-center pt-1">
+                    <button
+                      type="button"
+                      data-testid="pizza-import-default-bordas-btn"
+                      disabled={importingKind === "bordas"}
+                      onClick={() => void handleImportDefaultBordas()}
+                      className="px-4 py-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-[#09090B] border-0 text-xs font-extrabold inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
+                    >
+                      {importingKind === "bordas" ? (
+                        <Loader2 size={14} className="animate-spin" />
+                      ) : (
+                        <Download size={14} />
+                      )}
+                      <span>Importar padrão UBT</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => openCreateOwnModal("borda")}
+                      className="px-4 py-2.5 rounded-xl bg-[#00E676] text-[#09090B] border-0 text-xs font-extrabold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                    >
+                      <Plus size={14} />
+                      <span>Cadastrar Borda</span>
+                    </button>
+                  </div>
+                )}
+              </div>
+            ) : (
+              filteredBordas.map((b) => (
+                <div
+                  key={b.id}
+                  data-testid={`pizza-borda-row-${b.id}`}
+                  className={`rounded-2xl bg-[#121215] border p-4 space-y-3 transition-opacity ${
+                    b.ativo ? "border-zinc-800 opacity-100" : "border-zinc-900 opacity-55"
+                  }`}
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <h3 className="text-sm font-bold text-white m-0">{b.nome}</h3>
+                      {b.descricao && (
+                        <p className="text-[11px] text-zinc-400 m-0 mt-0.5">{b.descricao}</p>
+                      )}
+                    </div>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      {canEditPricesAndItems && (
+                        <>
+                          <button
+                            type="button"
+                            aria-label={`Duplicar ${b.nome}`}
+                            onClick={() => openEditBordaModal(b, true)}
+                            className="w-8 h-8 rounded-full bg-amber-400/10 border border-amber-400/35 text-amber-300 flex items-center justify-center cursor-pointer"
+                          >
+                            <Copy size={12} />
+                          </button>
+                          <button
+                            type="button"
+                            aria-label={`Editar ${b.nome}`}
+                            onClick={() => openEditBordaModal(b, false)}
+                            className="w-8 h-8 rounded-full bg-zinc-900 border border-zinc-800 text-zinc-300 flex items-center justify-center cursor-pointer"
+                          >
+                            <Edit3 size={13} />
+                          </button>
+                          <button
+                            type="button"
+                            aria-label={`Excluir ${b.nome}`}
+                            onClick={() =>
+                              setDeleteCustomTarget({ kind: "borda", id: b.id, nome: b.nome })
+                            }
+                            className="w-8 h-8 rounded-full bg-rose-500/10 border border-rose-500/30 text-rose-400 flex items-center justify-center cursor-pointer"
+                          >
+                            <Trash2 size={13} />
+                          </button>
+                        </>
+                      )}
+                      {canToggleStock && (
+                        <button
+                          type="button"
+                          role="switch"
+                          aria-checked={b.ativo}
+                          data-testid={`pizza-borda-toggle-${b.id}`}
+                          disabled={busyItemId === b.id}
+                          onClick={() => void handleToggleBordaAtivo(b)}
+                          className={`w-11 h-6 rounded-full relative border-0 cursor-pointer transition-colors ${
+                            b.ativo ? "bg-[#00E676]" : "bg-zinc-700"
+                          }`}
+                        >
+                          <span
+                            className={`block w-5 h-5 rounded-full bg-white absolute top-0.5 transition-transform ${
+                              b.ativo ? "translate-x-5" : "translate-x-0.5"
+                            }`}
+                          />
+                        </button>
+                      )}
+                    </div>
+                  </div>
+
+                  {canEditPricesAndItems ? (
+                    <div className="flex items-center gap-2 pt-2 border-t border-zinc-800/70">
+                      <div className="flex-1 relative">
+                        <span className="absolute left-3 top-1/2 -translate-y-1/2 text-xs font-mono text-zinc-500">
+                          R$
+                        </span>
+                        <input
+                          data-testid={`pizza-borda-price-input-${b.id}`}
+                          type="text"
+                          inputMode="decimal"
+                          value={bordaPriceDrafts[b.id] ?? ""}
+                          onChange={(e) =>
+                            setBordaPriceDrafts((prev) => ({ ...prev, [b.id]: e.target.value }))
+                          }
+                          className="w-full pl-9 pr-3 py-2 rounded-lg bg-[#09090B] border border-zinc-800 focus:border-[#00E676] text-xs font-mono text-white outline-none"
+                        />
+                      </div>
+                      <button
+                        type="button"
+                        data-testid={`pizza-borda-price-save-${b.id}`}
+                        disabled={busyItemId === b.id}
+                        onClick={() => void handleSaveBordaInlinePrice(b)}
+                        className="px-3.5 py-2 rounded-lg bg-[#00E676] text-[#09090B] border-0 text-xs font-extrabold inline-flex items-center gap-1 cursor-pointer"
+                      >
+                        <Check size={13} />
+                        <span>Salvar</span>
+                      </button>
+                    </div>
+                  ) : (
+                    <div className="flex items-center justify-between pt-2 border-t border-zinc-800/70 text-xs">
+                      <span className="text-zinc-400">Adicional</span>
+                      <span className="font-mono font-bold text-[#00E676]">
+                        {b.preco > 0 ? `+${formatBrl(b.preco)}` : "Grátis"}
+                      </span>
+                    </div>
+                  )}
+                </div>
+              ))
+            )}
+          </div>
+        ) : activeGroup === "bebidas" ? (
+          /* === ABA BEBIDAS: CRUD DIRETO EM prestador_pizza_bebidas === */
+          <div className="space-y-3" data-testid="pizza-bebidas-direct-panel">
+            {storeBebidas.length === 0 ? (
+              <div className="rounded-2xl bg-[#121215] border border-zinc-800 p-6 text-center space-y-3">
+                <CupSoda size={26} className="mx-auto text-zinc-500" />
+                <p className="font-display text-sm font-extrabold text-white m-0">
+                  Nenhuma bebida cadastrada na loja
+                </p>
+                <p className="text-xs text-zinc-400 m-0 leading-relaxed">
+                  Importe o catálogo padrão de bebidas da UBT em 1 clique ou cadastre suas próprias bebidas para aparecerem no Step 5 do cliente.
+                </p>
+                {canEditPricesAndItems && (
+                  <div className="flex flex-col sm:flex-row gap-2 justify-center pt-1">
+                    <button
+                      type="button"
+                      data-testid="pizza-import-default-bebidas-btn"
+                      disabled={importingKind === "bebidas"}
+                      onClick={() => void handleImportDefaultBebidas()}
+                      className="px-4 py-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-[#09090B] border-0 text-xs font-extrabold inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
+                    >
+                      {importingKind === "bebidas" ? (
+                        <Loader2 size={14} className="animate-spin" />
+                      ) : (
+                        <Download size={14} />
+                      )}
+                      <span>Importar padrão UBT</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => openCreateOwnModal("bebida")}
+                      className="px-4 py-2.5 rounded-xl bg-[#00E676] text-[#09090B] border-0 text-xs font-extrabold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                    >
+                      <Plus size={14} />
+                      <span>Cadastrar Bebida</span>
+                    </button>
+                  </div>
+                )}
+              </div>
+            ) : (
+              filteredBebidas.map((d) => {
+                const isActive = d.ativo && d.em_estoque;
+                return (
+                  <div
+                    key={d.id}
+                    data-testid={`pizza-bebida-row-${d.id}`}
+                    className={`rounded-2xl bg-[#121215] border p-4 space-y-3 transition-opacity ${
+                      isActive ? "border-zinc-800 opacity-100" : "border-zinc-900 opacity-55"
+                    }`}
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <span className="text-[10px] font-mono uppercase text-zinc-500">
+                            {d.categoria || "Bebidas"}
+                          </span>
+                          {d.volume && (
+                            <span className="px-1.5 py-0.5 rounded bg-sky-500/15 border border-sky-500/35 text-[10px] font-bold text-sky-300">
+                              {d.volume}
+                            </span>
+                          )}
+                        </div>
+                        <h3 className="text-sm font-bold text-white m-0 mt-0.5">{d.nome}</h3>
+                      </div>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        {canEditPricesAndItems && (
+                          <>
+                            <button
+                              type="button"
+                              aria-label={`Duplicar ${d.nome}`}
+                              onClick={() => openEditBebidaModal(d, true)}
+                              className="w-8 h-8 rounded-full bg-amber-400/10 border border-amber-400/35 text-amber-300 flex items-center justify-center cursor-pointer"
+                            >
+                              <Copy size={12} />
+                            </button>
+                            <button
+                              type="button"
+                              aria-label={`Editar ${d.nome}`}
+                              onClick={() => openEditBebidaModal(d, false)}
+                              className="w-8 h-8 rounded-full bg-zinc-900 border border-zinc-800 text-zinc-300 flex items-center justify-center cursor-pointer"
+                            >
+                              <Edit3 size={13} />
+                            </button>
+                            <button
+                              type="button"
+                              aria-label={`Excluir ${d.nome}`}
+                              onClick={() =>
+                                setDeleteCustomTarget({ kind: "bebida", id: d.id, nome: d.nome })
+                              }
+                              className="w-8 h-8 rounded-full bg-rose-500/10 border border-rose-500/30 text-rose-400 flex items-center justify-center cursor-pointer"
+                            >
+                              <Trash2 size={13} />
+                            </button>
+                          </>
+                        )}
+                        {canToggleStock && (
+                          <button
+                            type="button"
+                            role="switch"
+                            aria-checked={isActive}
+                            data-testid={`pizza-bebida-toggle-${d.id}`}
+                            disabled={busyItemId === d.id}
+                            onClick={() => void handleToggleBebidaAtivo(d)}
+                            className={`w-11 h-6 rounded-full relative border-0 cursor-pointer transition-colors ${
+                              isActive ? "bg-[#00E676]" : "bg-zinc-700"
+                            }`}
+                          >
+                            <span
+                              className={`block w-5 h-5 rounded-full bg-white absolute top-0.5 transition-transform ${
+                                isActive ? "translate-x-5" : "translate-x-0.5"
+                              }`}
+                            />
+                          </button>
+                        )}
+                      </div>
+                    </div>
+
+                    {canEditPricesAndItems ? (
+                      <div className="flex items-center gap-2 pt-2 border-t border-zinc-800/70">
+                        <div className="flex-1 relative">
+                          <span className="absolute left-3 top-1/2 -translate-y-1/2 text-xs font-mono text-zinc-500">
+                            R$
+                          </span>
+                          <input
+                            data-testid={`pizza-bebida-price-input-${d.id}`}
+                            type="text"
+                            inputMode="decimal"
+                            value={bebidaPriceDrafts[d.id] ?? ""}
+                            onChange={(e) =>
+                              setBebidaPriceDrafts((prev) => ({ ...prev, [d.id]: e.target.value }))
+                            }
+                            className="w-full pl-9 pr-3 py-2 rounded-lg bg-[#09090B] border border-zinc-800 focus:border-[#00E676] text-xs font-mono text-white outline-none"
+                          />
+                        </div>
+                        <button
+                          type="button"
+                          data-testid={`pizza-bebida-price-save-${d.id}`}
+                          disabled={busyItemId === d.id}
+                          onClick={() => void handleSaveBebidaInlinePrice(d)}
+                          className="px-3.5 py-2 rounded-lg bg-[#00E676] text-[#09090B] border-0 text-xs font-extrabold inline-flex items-center gap-1 cursor-pointer"
+                        >
+                          <Check size={13} />
+                          <span>Salvar</span>
+                        </button>
+                      </div>
+                    ) : (
+                      <div className="flex items-center justify-between pt-2 border-t border-zinc-800/70 text-xs">
+                        <span className="text-zinc-400">Preço</span>
+                        <span className="font-mono font-bold text-[#00E676]">
+                          {formatBrl(d.preco)}
+                        </span>
+                      </div>
+                    )}
+                  </div>
+                );
+              })
+            )}
           </div>
         ) : (
+          /* === ABA SABORES / TODOS === */
           <div className="space-y-3">
             {filteredItems.map((row) => {
               const busy = busyItemId === row.item.id;
@@ -651,6 +1554,22 @@ export default function PrestadorPizzaCardapioPage({
                         <span className="text-[10px] font-mono uppercase text-zinc-500">
                           {PIZZA_INGREDIENTE_LABELS[row.item.ingrediente_principal]}
                         </span>
+                        {isPizzaFlavorSecao(row.item.secao) && row.effectiveGrupoCardapio && (
+                          <span
+                            className={`px-1.5 py-0.5 rounded text-[10px] font-bold inline-flex items-center gap-0.5 ${
+                              row.effectiveEmPromocao ||
+                              isPromoGrupoCardapio(row.effectiveGrupoCardapio)
+                                ? "bg-amber-400/20 border border-amber-400/40 text-amber-300"
+                                : "bg-zinc-900 border border-zinc-700 text-zinc-300"
+                            }`}
+                          >
+                            {(row.effectiveEmPromocao ||
+                              isPromoGrupoCardapio(row.effectiveGrupoCardapio)) && (
+                              <Flame size={9} />
+                            )}
+                            {row.effectiveGrupoCardapio}
+                          </span>
+                        )}
                         {row.isCustomOwn && (
                           <span className="px-1.5 py-0.5 rounded bg-sky-500/15 border border-sky-500/35 text-[10px] font-bold text-sky-300">
                             Próprio
@@ -661,7 +1580,6 @@ export default function PrestadorPizzaCardapioPage({
                       {row.effectiveDescricao && (
                         <p className="text-[11px] text-zinc-400 m-0">{row.effectiveDescricao}</p>
                       )}
-                      {/* Preço sugerido discreto exclusivo do Prestador */}
                       <p
                         data-testid={`pizza-suggested-price-${row.item.id}`}
                         className="text-xs text-zinc-500 m-0 font-mono"
@@ -670,16 +1588,28 @@ export default function PrestadorPizzaCardapioPage({
                       </p>
                     </div>
 
-                    <div className="flex items-center gap-2 shrink-0">
+                    <div className="flex items-center gap-1.5 shrink-0">
                       {canEditPricesAndItems && (
-                        <button
-                          type="button"
-                          aria-label={`Editar ${row.effectiveNome}`}
-                          onClick={() => openEditRowModal(row)}
-                          className="w-8 h-8 rounded-full bg-zinc-900 border border-zinc-800 text-zinc-300 flex items-center justify-center cursor-pointer"
-                        >
-                          <Edit3 size={13} />
-                        </button>
+                        <>
+                          <button
+                            type="button"
+                            data-testid={`pizza-clone-${row.item.id}`}
+                            aria-label={`Duplicar ${row.effectiveNome}`}
+                            title="Duplicar sabor"
+                            onClick={() => openCloneRowModal(row)}
+                            className="w-8 h-8 rounded-full bg-amber-400/10 border border-amber-400/35 text-amber-300 flex items-center justify-center cursor-pointer"
+                          >
+                            <Copy size={12} />
+                          </button>
+                          <button
+                            type="button"
+                            aria-label={`Editar ${row.effectiveNome}`}
+                            onClick={() => openEditRowModal(row)}
+                            className="w-8 h-8 rounded-full bg-zinc-900 border border-zinc-800 text-zinc-300 flex items-center justify-center cursor-pointer"
+                          >
+                            <Edit3 size={13} />
+                          </button>
+                        </>
                       )}
 
                       {canToggleStock ? (
@@ -852,147 +1782,53 @@ export default function PrestadorPizzaCardapioPage({
         </div>
       </div>
 
-      {/* Modal Adicionar Sabor Próprio / Editar */}
-      {showItemModal && (
-        <div className="fixed inset-0 z-[10050] bg-black/80 flex items-center justify-center p-4">
-          <div className="w-full max-w-md rounded-2xl bg-[#121215] border border-zinc-800 p-5 space-y-4">
-            <div className="flex items-center justify-between">
-              <h2 className="text-base font-bold text-white m-0">
-                {editingResolved ? "Editar Sabor / Item" : "Adicionar Sabor / Item Próprio"}
-              </h2>
-              <button
-                type="button"
-                aria-label="Fechar"
-                onClick={() => setShowItemModal(false)}
-                className="w-8 h-8 rounded-full bg-zinc-900 border border-zinc-800 text-zinc-400 flex items-center justify-center cursor-pointer"
-              >
-                <X size={15} />
-              </button>
+      {/* Modal-Wizard Guiado em 3 Passos + 4 Tamanhos + Prévia ao Vivo */}
+      <PizzaMenuWizardModal
+        isOpen={showItemModal}
+        mode="store"
+        title={wizardTitle}
+        isEditing={Boolean(editingResolved || editingBorda || editingBebida)}
+        initialDraft={wizardDraft}
+        activeSizes={activeSizes}
+        sizeMultipliers={sizeMultipliers}
+        saving={savingItem}
+        errorMsg={errorMsg}
+        onClose={() => setShowItemModal(false)}
+        onSubmit={handleSaveWizard}
+      />
+
+      {/* Modal Confirmar Exclusão de Borda/Bebida (modal customizado) */}
+      {deleteCustomTarget && (
+        <div
+          data-testid="pizza-delete-custom-modal"
+          className="fixed inset-0 z-[10050] bg-black/80 flex items-center justify-center p-4"
+        >
+          <div className="w-full max-w-sm rounded-2xl bg-[#121215] border border-rose-500/40 p-5 space-y-4">
+            <div className="flex items-center gap-2 text-rose-300 font-bold text-sm">
+              <AlertTriangle size={18} />
+              <span>Excluir {deleteCustomTarget.kind === "borda" ? "borda" : "bebida"}?</span>
             </div>
-
-            {!editingResolved && (
-              <div className="grid grid-cols-2 gap-2.5">
-                <label className="space-y-1">
-                  <span className="text-xs font-bold text-zinc-300">Seção</span>
-                  <select
-                    value={itemSecao}
-                    onChange={(e) => setItemSecao(e.target.value as PizzaSecaoKey)}
-                    className="w-full px-3 py-2 rounded-xl bg-[#09090B] border border-zinc-800 text-xs text-white outline-none"
-                  >
-                    {PIZZA_SECOES.map((s) => (
-                      <option key={s.key} value={s.key}>
-                        {s.label}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-
-                <label className="space-y-1">
-                  <span className="text-xs font-bold text-zinc-300">Ingrediente Principal</span>
-                  <select
-                    value={itemIngrediente}
-                    onChange={(e) =>
-                      setItemIngrediente(e.target.value as PizzaIngredientePrincipalKey)
-                    }
-                    className="w-full px-3 py-2 rounded-xl bg-[#09090B] border border-zinc-800 text-xs text-white outline-none"
-                  >
-                    {PIZZA_INGREDIENTES_PRINCIPAIS.map((ing) => (
-                      <option key={ing.key} value={ing.key}>
-                        {ing.label}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-              </div>
-            )}
-
-            <label className="block space-y-1">
-              <span className="text-xs font-bold text-zinc-300">Nome</span>
-              <input
-                data-testid="pizza-own-nome-input"
-                type="text"
-                value={itemNome}
-                onChange={(e) => setItemNome(e.target.value)}
-                placeholder="Ex.: Moda da Casa Caiçara"
-                className="w-full px-3 py-2.5 rounded-xl bg-[#09090B] border border-zinc-800 text-xs text-white outline-none"
-              />
-            </label>
-
-            <label className="block space-y-1">
-              <span className="text-xs font-bold text-zinc-300">Ingredientes / Descrição</span>
-              <textarea
-                rows={2}
-                value={itemDesc}
-                onChange={(e) => setItemDesc(e.target.value)}
-                placeholder="Camarão, muçarela, catupiry..."
-                className="w-full px-3 py-2 rounded-xl bg-[#09090B] border border-zinc-800 text-xs text-white outline-none"
-              />
-            </label>
-
-            <label className="block space-y-1">
-              <span className="text-xs font-bold text-zinc-300">Seu Preço de Venda (R$)</span>
-              <input
-                data-testid="pizza-own-preco-input"
-                type="text"
-                inputMode="decimal"
-                value={itemPreco}
-                onChange={(e) => setItemPreco(e.target.value)}
-                className="w-full px-3 py-2.5 rounded-xl bg-[#09090B] border border-zinc-800 font-mono text-xs text-white outline-none"
-              />
-            </label>
-
-            {isPizzaFlavorSecao(itemSecao) && (
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
-                <label className="space-y-1">
-                  <span className="text-xs font-bold text-zinc-300">Grupo do Cardápio</span>
-                  <select
-                    data-testid="pizza-own-grupo-select"
-                    value={itemGrupoCardapio}
-                    onChange={(e) => {
-                      const val = e.target.value;
-                      setItemGrupoCardapio(val);
-                      if (isPromoGrupoCardapio(val)) setItemEmPromocao(true);
-                    }}
-                    className="w-full px-3 py-2 rounded-xl bg-[#09090B] border border-zinc-800 text-xs text-white outline-none"
-                  >
-                    {PIZZA_GRUPOS_CARDAPIO.map((g) => (
-                      <option key={g} value={g}>
-                        {g}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-
-                <label className="flex items-center gap-2 rounded-xl bg-[#09090B] border border-zinc-800 px-3 py-2 cursor-pointer self-end h-[36px]">
-                  <input
-                    type="checkbox"
-                    data-testid="pizza-own-promocao-checkbox"
-                    checked={itemEmPromocao}
-                    onChange={(e) => setItemEmPromocao(e.target.checked)}
-                    className="accent-[#00E676] w-4 h-4 cursor-pointer"
-                  />
-                  <span className="text-xs font-bold text-amber-300">Em Promoção 🔥</span>
-                </label>
-              </div>
-            )}
-
-            <div className="flex items-center justify-end gap-2 pt-1">
+            <p className="text-xs text-zinc-400 m-0 leading-relaxed">
+              Deseja remover <strong className="text-white">{deleteCustomTarget.nome}</strong> do
+              cardápio da sua pizzaria?
+            </p>
+            <div className="flex items-center justify-end gap-2">
               <button
                 type="button"
-                disabled={savingItem}
-                onClick={() => setShowItemModal(false)}
+                disabled={deletingCustom}
+                onClick={() => setDeleteCustomTarget(null)}
                 className="px-4 py-2 rounded-xl bg-zinc-800 text-white border-0 text-xs font-bold cursor-pointer"
               >
                 Cancelar
               </button>
               <button
                 type="button"
-                data-testid="pizza-own-save-btn"
-                disabled={savingItem}
-                onClick={() => void handleSaveItemModal()}
-                className="px-5 py-2 rounded-xl bg-[#00E676] text-[#09090B] border-0 text-xs font-extrabold cursor-pointer"
+                data-testid="pizza-confirm-delete-custom-btn"
+                disabled={deletingCustom}
+                onClick={() => void handleConfirmDeleteCustom()}
+                className="px-4 py-2 rounded-xl bg-rose-600 text-white border-0 text-xs font-extrabold cursor-pointer"
               >
-                {savingItem ? "Salvando..." : "Salvar"}
+                {deletingCustom ? "Excluindo..." : "Confirmar Exclusão"}
               </button>
             </div>
           </div>

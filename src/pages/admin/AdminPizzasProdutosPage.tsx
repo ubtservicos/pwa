@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   AlertTriangle,
+  Copy,
   Edit3,
   Loader2,
   Lock,
@@ -9,7 +10,6 @@ import {
   RefreshCw,
   Search,
   Trash2,
-  X,
 } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import { useTableSort } from "@/hooks/useTableSort";
@@ -26,29 +26,42 @@ import {
   type PizzaIngredientePrincipalKey,
   type PizzaSecaoKey,
 } from "@/lib/pizzasCatalog";
+import {
+  PizzaMenuWizardModal,
+  type PizzaWizardDraft,
+  type PizzaWizardKind,
+} from "@/components/menu/PizzaMenuWizardModal";
 
-interface PizzaDraft {
-  id?: string;
-  secao: PizzaSecaoKey;
-  ingrediente_principal: PizzaIngredientePrincipalKey;
-  nome: string;
-  descricao: string;
-  ingredientes_tags_text: string;
-  preco_sugerido: string;
-  permite_meio_a_meio: boolean;
-  ativo_padrao: boolean;
+function buildEmptyAdminPizzaDraft(secao: PizzaSecaoKey = "tradicionais"): PizzaWizardDraft {
+  const secMeta = PIZZA_SECOES.find((s) => s.key === secao);
+  const kind: PizzaWizardKind =
+    secao === "bordas" ? "borda" : secao === "bebidas" ? "bebida" : "sabor";
+  const defaultIng: PizzaIngredientePrincipalKey =
+    secao === "bordas"
+      ? "bordas_adicionais"
+      : secao === "bebidas"
+        ? "bebidas"
+        : secao === "doces"
+          ? "doces"
+          : secao === "vegetarianas"
+            ? "vegetais"
+            : "queijos";
+  return {
+    kind,
+    secao,
+    ingrediente_principal: defaultIng,
+    grupo_cardapio: secao === "doces" ? "Doces" : secao === "especiais" ? "Especiais" : "Tradicionais",
+    em_promocao: false,
+    nome: "",
+    descricao: "",
+    ingredientes_tags: [],
+    preco: "58,00",
+    precos_tamanhos: {},
+    permite_meio_a_meio: secMeta?.permiteMeioAMeioDefault ?? true,
+    ativo_padrao: true,
+    ordem: "99",
+  };
 }
-
-const EMPTY_DRAFT: PizzaDraft = {
-  secao: "tradicionais",
-  ingrediente_principal: "queijos",
-  nome: "",
-  descricao: "",
-  ingredientes_tags_text: "",
-  preco_sugerido: "58,00",
-  permite_meio_a_meio: true,
-  ativo_padrao: true,
-};
 
 export default function AdminPizzasProdutosPage() {
   const perms = useAssociationPermissions("pizzas");
@@ -62,7 +75,8 @@ export default function AdminPizzasProdutosPage() {
   const [search, setSearch] = useState("");
 
   const [showFormModal, setShowFormModal] = useState(false);
-  const [draft, setDraft] = useState<PizzaDraft>(EMPTY_DRAFT);
+  const [wizardTitle, setWizardTitle] = useState("Novo Item Global de Pizzas");
+  const [draft, setDraft] = useState<PizzaWizardDraft>(() => buildEmptyAdminPizzaDraft());
   const [saving, setSaving] = useState(false);
 
   const [deleteTarget, setDeleteTarget] = useState<PizzaCatalogItem | null>(null);
@@ -124,81 +138,84 @@ export default function AdminPizzasProdutosPage() {
   const openCreateModal = () => {
     if (isReadOnly) return;
     const secaoInit: PizzaSecaoKey = activeSecao === "all" ? "tradicionais" : activeSecao;
-    const secMeta = PIZZA_SECOES.find((s) => s.key === secaoInit);
-    const defaultIng: PizzaIngredientePrincipalKey =
-      secaoInit === "bordas"
-        ? "bordas_adicionais"
-        : secaoInit === "bebidas"
-        ? "bebidas"
-        : secaoInit === "doces"
-        ? "doces"
-        : secaoInit === "vegetarianas"
-        ? "vegetais"
-        : "queijos";
-
-    setDraft({
-      ...EMPTY_DRAFT,
-      secao: secaoInit,
-      ingrediente_principal: defaultIng,
-      permite_meio_a_meio: secMeta?.permiteMeioAMeioDefault ?? true,
-    });
+    setWizardTitle("Novo Item Global de Pizzas");
+    setDraft(buildEmptyAdminPizzaDraft(secaoInit));
     setShowFormModal(true);
   };
 
   const openEditModal = (item: PizzaCatalogItem) => {
     if (isReadOnly) return;
+    const kind: PizzaWizardKind =
+      item.secao === "bordas" ? "borda" : item.secao === "bebidas" ? "bebida" : "sabor";
+    setWizardTitle("Editar Item do Catálogo de Pizzas");
     setDraft({
       id: item.id,
+      kind,
       secao: item.secao,
       ingrediente_principal: item.ingrediente_principal,
+      grupo_cardapio:
+        item.secao === "doces" ? "Doces" : item.secao === "especiais" ? "Especiais" : "Tradicionais",
+      em_promocao: false,
       nome: item.nome,
       descricao: item.descricao || "",
-      ingredientes_tags_text: (item.ingredientes_tags || []).join(", "),
-      preco_sugerido: Number(item.preco_sugerido || 0).toFixed(2).replace(".", ","),
+      ingredientes_tags: Array.isArray(item.ingredientes_tags) ? [...item.ingredientes_tags] : [],
+      preco: Number(item.preco_sugerido || 0).toFixed(2).replace(".", ","),
+      precos_tamanhos: {},
       permite_meio_a_meio: Boolean(item.permite_meio_a_meio),
       ativo_padrao: Boolean(item.ativo_padrao),
+      ordem: String(item.ordem ?? 99),
     });
     setShowFormModal(true);
   };
 
-  const handleSave = async () => {
+  const openCloneModal = (item: PizzaCatalogItem) => {
     if (isReadOnly) return;
-    if (!draft.nome.trim()) {
-      setErrorMsg("Informe o nome do sabor ou item.");
-      return;
-    }
-    const parsedPrice = Number(draft.preco_sugerido.replace(",", ".").trim());
-    if (!Number.isFinite(parsedPrice) || parsedPrice < 0) {
-      setErrorMsg("Informe um preço sugerido válido.");
-      return;
-    }
+    const kind: PizzaWizardKind =
+      item.secao === "bordas" ? "borda" : item.secao === "bebidas" ? "bebida" : "sabor";
+    setWizardTitle(`Duplicar: ${item.nome}`);
+    setDraft({
+      kind,
+      secao: item.secao,
+      ingrediente_principal: item.ingrediente_principal,
+      grupo_cardapio:
+        item.secao === "doces" ? "Doces" : item.secao === "especiais" ? "Especiais" : "Tradicionais",
+      em_promocao: false,
+      nome: `${item.nome} (Cópia)`,
+      descricao: item.descricao || "",
+      ingredientes_tags: Array.isArray(item.ingredientes_tags) ? [...item.ingredientes_tags] : [],
+      preco: Number(item.preco_sugerido || 0).toFixed(2).replace(".", ","),
+      precos_tamanhos: {},
+      permite_meio_a_meio: Boolean(item.permite_meio_a_meio),
+      ativo_padrao: true,
+      ordem: String(item.ordem ?? 99),
+    });
+    setShowFormModal(true);
+  };
 
-    const tags = draft.ingredientes_tags_text
-      .split(",")
-      .map((t) => t.trim().toLowerCase())
-      .filter(Boolean);
-
+  const handleSaveWizard = async (resolved: PizzaWizardDraft) => {
+    if (isReadOnly) return;
+    const parsedPrice = Number(resolved.preco.replace(",", ".").trim());
     setSaving(true);
     setErrorMsg(null);
     try {
       const payload = {
         prestador_id: null,
-        secao: draft.secao,
-        ingrediente_principal: draft.ingrediente_principal,
-        nome: draft.nome.trim(),
-        descricao: draft.descricao.trim() || null,
-        ingredientes_tags: tags,
+        secao: resolved.secao,
+        ingrediente_principal: resolved.ingrediente_principal,
+        nome: resolved.nome.trim(),
+        descricao: resolved.descricao.trim() || null,
+        ingredientes_tags: resolved.ingredientes_tags,
         preco_sugerido: Number(parsedPrice.toFixed(2)),
-        permite_meio_a_meio: draft.permite_meio_a_meio,
-        ativo_padrao: draft.ativo_padrao,
+        permite_meio_a_meio: resolved.permite_meio_a_meio,
+        ativo_padrao: resolved.ativo_padrao,
         updated_at: new Date().toISOString(),
       };
 
-      if (draft.id) {
+      if (resolved.id) {
         const { error } = await supabase
           .from("pizza_catalogo_itens")
           .update(payload)
-          .eq("id", draft.id);
+          .eq("id", resolved.id);
         if (error) throw error;
       } else {
         const { error } = await supabase.from("pizza_catalogo_itens").insert(payload);
@@ -480,6 +497,16 @@ export default function AdminPizzasProdutosPage() {
                         <div className="inline-flex items-center gap-1.5">
                           <button
                             type="button"
+                            aria-label={`Duplicar ${item.nome}`}
+                            title="Duplicar item"
+                            data-testid={`admin-pizza-clone-${item.id}`}
+                            onClick={() => openCloneModal(item)}
+                            className="w-8 h-8 rounded-full bg-amber-400/10 hover:bg-amber-400/20 border border-amber-400/35 text-amber-300 inline-flex items-center justify-center cursor-pointer"
+                          >
+                            <Copy size={13} />
+                          </button>
+                          <button
+                            type="button"
                             aria-label={`Editar ${item.nome}`}
                             data-testid={`admin-pizza-edit-${item.id}`}
                             onClick={() => openEditModal(item)}
@@ -507,156 +534,18 @@ export default function AdminPizzasProdutosPage() {
         )}
       </div>
 
-      {/* Modal Criar / Editar Item Global */}
-      {showFormModal && (
-        <div className="fixed inset-0 z-[10050] bg-black/80 flex items-center justify-center p-4">
-          <div className="w-full max-w-lg rounded-2xl bg-[#121215] border border-zinc-800 p-5 space-y-4 max-h-[90vh] overflow-y-auto">
-            <div className="flex items-center justify-between">
-              <h2 className="text-base font-bold text-white m-0">
-                {draft.id ? "Editar Item do Catálogo de Pizzas" : "Novo Item Global de Pizzas"}
-              </h2>
-              <button
-                type="button"
-                aria-label="Fechar"
-                onClick={() => setShowFormModal(false)}
-                className="w-8 h-8 rounded-full bg-zinc-900 border border-zinc-800 text-zinc-400 flex items-center justify-center cursor-pointer"
-              >
-                <X size={15} />
-              </button>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <label className="space-y-1">
-                <span className="text-xs font-bold text-zinc-300">Seção</span>
-                <select
-                  value={draft.secao}
-                  onChange={(e) => setDraft((d) => ({ ...d, secao: e.target.value as PizzaSecaoKey }))}
-                  className="w-full px-3 py-2.5 rounded-xl bg-[#09090B] border border-zinc-800 text-xs text-white outline-none"
-                >
-                  {PIZZA_SECOES.map((s) => (
-                    <option key={s.key} value={s.key}>
-                      {s.label}
-                    </option>
-                  ))}
-                </select>
-              </label>
-
-              <label className="space-y-1">
-                <span className="text-xs font-bold text-zinc-300">Ingrediente Principal</span>
-                <select
-                  value={draft.ingrediente_principal}
-                  onChange={(e) =>
-                    setDraft((d) => ({
-                      ...d,
-                      ingrediente_principal: e.target.value as PizzaIngredientePrincipalKey,
-                    }))
-                  }
-                  className="w-full px-3 py-2.5 rounded-xl bg-[#09090B] border border-zinc-800 text-xs text-white outline-none"
-                >
-                  {PIZZA_INGREDIENTES_PRINCIPAIS.map((ing) => (
-                    <option key={ing.key} value={ing.key}>
-                      {ing.label}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            </div>
-
-            <label className="block space-y-1">
-              <span className="text-xs font-bold text-zinc-300">Nome do Sabor / Item</span>
-              <input
-                data-testid="admin-pizza-form-nome"
-                type="text"
-                value={draft.nome}
-                onChange={(e) => setDraft((d) => ({ ...d, nome: e.target.value }))}
-                placeholder="Ex.: Calabresa Especial"
-                className="w-full px-3 py-2.5 rounded-xl bg-[#09090B] border border-zinc-800 text-xs text-white outline-none"
-              />
-            </label>
-
-            <label className="block space-y-1">
-              <span className="text-xs font-bold text-zinc-300">Descrição / Ingredientes</span>
-              <textarea
-                rows={2}
-                value={draft.descricao}
-                onChange={(e) => setDraft((d) => ({ ...d, descricao: e.target.value }))}
-                placeholder="Molho de tomate, muçarela..."
-                className="w-full px-3 py-2 rounded-xl bg-[#09090B] border border-zinc-800 text-xs text-white outline-none"
-              />
-            </label>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <label className="space-y-1">
-                <span className="text-xs font-bold text-zinc-300">Preço Sugerido Grande (R$)</span>
-                <input
-                  data-testid="admin-pizza-form-preco"
-                  type="text"
-                  inputMode="decimal"
-                  value={draft.preco_sugerido}
-                  onChange={(e) => setDraft((d) => ({ ...d, preco_sugerido: e.target.value }))}
-                  className="w-full px-3 py-2.5 rounded-xl bg-[#09090B] border border-zinc-800 font-mono text-xs text-white outline-none"
-                />
-              </label>
-
-              <label className="space-y-1">
-                <span className="text-xs font-bold text-zinc-300">Tags de Busca (vírgula)</span>
-                <input
-                  type="text"
-                  value={draft.ingredientes_tags_text}
-                  onChange={(e) =>
-                    setDraft((d) => ({ ...d, ingredientes_tags_text: e.target.value }))
-                  }
-                  placeholder="calabresa, cebola, mussarela"
-                  className="w-full px-3 py-2.5 rounded-xl bg-[#09090B] border border-zinc-800 text-xs text-white outline-none"
-                />
-              </label>
-            </div>
-
-            <div className="flex flex-wrap gap-4 pt-1">
-              <label className="inline-flex items-center gap-2 text-xs text-zinc-300 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={draft.permite_meio_a_meio}
-                  onChange={(e) =>
-                    setDraft((d) => ({ ...d, permite_meio_a_meio: e.target.checked }))
-                  }
-                  className="accent-[#00E676] w-4 h-4"
-                />
-                <span>Permite Meio a Meio</span>
-              </label>
-              <label className="inline-flex items-center gap-2 text-xs text-zinc-300 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={draft.ativo_padrao}
-                  onChange={(e) => setDraft((d) => ({ ...d, ativo_padrao: e.target.checked }))}
-                  className="accent-[#00E676] w-4 h-4"
-                />
-                <span>Ativo por padrão</span>
-              </label>
-            </div>
-
-            <div className="flex items-center justify-end gap-2 pt-2">
-              <button
-                type="button"
-                disabled={saving}
-                onClick={() => setShowFormModal(false)}
-                className="px-4 py-2 rounded-xl bg-zinc-800 text-white border-0 text-xs font-bold cursor-pointer"
-              >
-                Cancelar
-              </button>
-              <button
-                type="button"
-                data-testid="admin-pizza-form-submit"
-                disabled={saving}
-                onClick={() => void handleSave()}
-                className="px-5 py-2 rounded-xl bg-[#00E676] text-[#09090B] border-0 text-xs font-extrabold cursor-pointer"
-              >
-                {saving ? "Salvando..." : "Salvar Item"}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      {/* Modal-Wizard Guiado em 3 Passos + Prévia ao Vivo */}
+      <PizzaMenuWizardModal
+        isOpen={showFormModal && !isReadOnly}
+        mode="admin"
+        title={wizardTitle}
+        isEditing={Boolean(draft.id)}
+        initialDraft={draft}
+        saving={saving}
+        errorMsg={errorMsg}
+        onClose={() => setShowFormModal(false)}
+        onSubmit={handleSaveWizard}
+      />
 
       {/* Modal Confirmação Exclusão (zero window.confirm) */}
       {deleteTarget && (
