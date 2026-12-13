@@ -256,7 +256,11 @@ export default function AdminRefundsPage() {
             reason: String(auditPayload?.reason || "Estorno administrativo UBT"),
             amount: Number(p?.refunded_amount || auditPayload?.refunded_amount || amount),
             status: "processed",
-            gatewayRefundId: auditPayload?.mp_refund_id ? String(auditPayload.mp_refund_id) : null,
+            gatewayRefundId: auditPayload?.mp_refund_id
+              ? String(auditPayload.mp_refund_id)
+              : auditPayload?.mp_refund_status === "sandbox_simulated_after_mp_5xx"
+                ? "HML-SANDBOX-5XX"
+                : null,
             gatewayPaymentId: p?.gateway_payment_id ? String(p.gateway_payment_id) : null,
             nfseStatusLabel,
             nfseStatusTone,

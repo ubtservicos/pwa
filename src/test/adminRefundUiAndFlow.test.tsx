@@ -88,6 +88,13 @@ vi.mock("@/services/LoggingService", () => ({
 
 import AdminRefundsPage from "@/pages/admin/AdminRefundsPage";
 import AdminFinanceiroPage from "@/pages/admin/AdminFinanceiroPage";
+import { isStrictHmlRefundRuntime } from "@/components/admin/AdminRefundConfirmModal";
+import {
+  evaluateHmlSandboxBypassGuard,
+  executeMpRefundWithRetry,
+  selectRefundCredentialPlan,
+  translateMpRefundErrorMessage,
+} from "../../supabase/functions/_shared/refundPolicy";
 
 const NOW_ISO = new Date().toISOString();
 
@@ -394,5 +401,242 @@ describe("v1.39.9 — Fluxo Completo de Estorno no Admin (/admin/refunds + /admi
     );
     expect(modalSrc).not.toMatch(/window\.(confirm|alert)\s*\(/);
     expect(refundsPageSrc).not.toMatch(/window\.(confirm|alert)\s*\(/);
+  });
+
+  it("5. Política de credencial OAuth (seller_oauth_split vs platform_fallback), retry idempotente em 5xx (backoff 550ms) e tradução PT-BR", async () => {
+    // 5A. Seleção de credencial
+    expect(
+      selectRefundCredentialPlan({
+        id: "sp-1",
+        payment_route: "seller_oauth_split",
+        marketplace_account_id: "acct-123",
+        provider_id: "prov-1",
+      }),
+    ).toMatchObject({
+      route: "seller_oauth_split",
+      lookupBy: "marketplace_account_id",
+      marketplaceAccountId: "acct-123",
+    });
+
+    expect(
+      selectRefundCredentialPlan({
+        id: "sp-2",
+        payment_route: "seller_oauth_split",
+        marketplace_account_id: null,
+        provider_id: "prov-2",
+      }),
+    ).toMatchObject({
+      route: "seller_oauth_split",
+      lookupBy: "provider_id",
+      providerId: "prov-2",
+    });
+
+    expect(
+      selectRefundCredentialPlan({
+        id: "sp-3",
+        payment_route: "platform_fallback",
+        marketplace_account_id: null,
+        provider_id: "prov-3",
+      }),
+    ).toMatchObject({
+      route: "platform_fallback",
+      lookupBy: "platform",
+    });
+
+    // 5B. Retry idempotente em 500/internal_error -> sucesso na 2a tentativa com mesmo X-Idempotency-Key e sleep(550)
+    const sleepCalls: number[] = [];
+    const mpFetch = vi
+      .fn()
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ message: "internal_error", status: 500 }), {
+          status: 500,
+          headers: { "Content-Type": "application/json" },
+        }),
+      )
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ id: "MP-REF-RETRY-OK", status: "approved" }), {
+          status: 201,
+          headers: { "Content-Type": "application/json" },
+        }),
+      );
+
+    const retryOk = await executeMpRefundWithRetry(mpFetch as any, {
+      gatewayPaymentId: "1356955903",
+      accessToken: "TEST-seller-oauth-token",
+      idempotencyKey: "ubt-refund-bc518cd6-full",
+      body: {},
+      maxAttempts: 2,
+      backoffMs: 550,
+      sleepImpl: async (ms) => {
+        sleepCalls.push(ms);
+      },
+    });
+
+    expect(retryOk.ok).toBe(true);
+    expect(retryOk.attempts).toBe(2);
+    expect(retryOk.data.id).toBe("MP-REF-RETRY-OK");
+    expect(sleepCalls).toEqual([550]);
+    expect(mpFetch).toHaveBeenCalledTimes(2);
+    expect(mpFetch.mock.calls[0][1].headers["X-Idempotency-Key"]).toBe("ubt-refund-bc518cd6-full");
+    expect(mpFetch.mock.calls[1][1].headers["X-Idempotency-Key"]).toBe("ubt-refund-bc518cd6-full");
+
+    // 5C. Tradução PT-BR clara para internal_error
+    const msgHml = translateMpRefundErrorMessage(500, { message: "internal_error" }, "sandbox");
+    const msgProd = translateMpRefundErrorMessage(500, { message: "internal_error" }, "production");
+    expect(msgHml).toContain("Mercado Pago Sandbox");
+    expect(msgProd).toContain("Instabilidade temporária");
+  });
+
+  it("6. Trava fail-closed tripla: bloqueia allow_hml_sandbox_mp_bypass com forbidden_in_production fora de Homologação/Sandbox/SuperAdmin", () => {
+    // Produção -> SEMPRE proibido (403 forbidden_in_production)
+    const prodBlocked = evaluateHmlSandboxBypassGuard({
+      bypassRequested: true,
+      nfseAmbiente: "producao",
+      mpEnvironment: "production",
+      accessToken: "APP_USR-prod-token",
+      callerIsSuperAdminJwt: true,
+      mpFailedWith5xxOrInternalError: true,
+    });
+    expect(prodBlocked.forbidden).toBe(true);
+    expect(prodBlocked.allowed).toBe(false);
+    expect(prodBlocked.reasonCode).toBe("forbidden_in_production");
+
+    // Token APP_USR em HML -> proibido
+    const liveTokenBlocked = evaluateHmlSandboxBypassGuard({
+      bypassRequested: true,
+      nfseAmbiente: "homologacao",
+      mpEnvironment: "sandbox",
+      accessToken: "APP_USR-unexpected",
+      callerIsSuperAdminJwt: true,
+      mpFailedWith5xxOrInternalError: true,
+    });
+    expect(liveTokenBlocked.forbidden).toBe(true);
+
+    // Sem JWT Super Admin (ex: service_role) -> proibido
+    const noJwtBlocked = evaluateHmlSandboxBypassGuard({
+      bypassRequested: true,
+      nfseAmbiente: "homologacao",
+      mpEnvironment: "sandbox",
+      accessToken: "TEST-seller-token",
+      callerIsSuperAdminJwt: false,
+      mpFailedWith5xxOrInternalError: true,
+    });
+    expect(noJwtBlocked.forbidden).toBe(true);
+
+    // Sem falha 5xx prévia do MP -> não libera
+    const no5xxBlocked = evaluateHmlSandboxBypassGuard({
+      bypassRequested: true,
+      nfseAmbiente: "homologacao",
+      mpEnvironment: "sandbox",
+      accessToken: "TEST-seller-token",
+      callerIsSuperAdminJwt: true,
+      mpFailedWith5xxOrInternalError: false,
+    });
+    expect(no5xxBlocked.allowed).toBe(false);
+    expect(no5xxBlocked.reasonCode).toBe("bypass_requires_mp_5xx");
+
+    // Todas as 4 condições atendidas em Homologação -> liberado
+    const hmlAllowed = evaluateHmlSandboxBypassGuard({
+      bypassRequested: true,
+      nfseAmbiente: "homologacao",
+      mpEnvironment: "sandbox",
+      accessToken: "TEST-seller-token",
+      callerIsSuperAdminJwt: true,
+      mpFailedWith5xxOrInternalError: true,
+    });
+    expect(hmlAllowed.allowed).toBe(true);
+    expect(hmlAllowed.forbidden).toBe(false);
+
+    // Runtime detector fail-closed no frontend
+    expect(
+      isStrictHmlRefundRuntime({
+        supabaseUrl: "https://bfqidoduceusbqlnrsol.supabase.co",
+        hostname: "app.ubtservicos.com.br",
+      }),
+    ).toBe(false);
+    expect(
+      isStrictHmlRefundRuntime({
+        supabaseUrl: "https://xqujubbqcfqxkfczbidq.supabase.co",
+        hostname: "ubt-homologacao.vercel.app",
+      }),
+    ).toBe(true);
+  });
+
+  it("7. Layout mobile do AdminRefundConfirmModal (max-h-[90dvh] flex-col + corpo rolável + rodapé fixo) e contorno HML após 502 do MP Sandbox", async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            success: false,
+            error: "mp_refund_rejected",
+            message:
+              "O Mercado Pago Sandbox retornou erro interno (HTTP 500 / internal_error) ao tentar estornar este pagamento de split.",
+            mp_http_status: 500,
+            retryable: true,
+            can_hml_sandbox_bypass: true,
+          }),
+          { status: 502, headers: { "Content-Type": "application/json" } },
+        ),
+      )
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            success: true,
+            split_id: SAMPLE_PIZZA_APPROVED.id,
+            gateway_payment_id: SAMPLE_PIZZA_APPROVED.gateway_payment_id,
+            mp_refund_id: null,
+            mp_refund_status: "sandbox_simulated_after_mp_5xx",
+            refunded_amount: 267.13,
+            route: "seller_oauth_split",
+            nfse_cancel: {
+              attempted: true,
+              emissao_id: "4ab10df0-57ad-4819-90d6-8f7a771c8015",
+              ok: true,
+              status: 200,
+              error: null,
+            },
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        ),
+      );
+    globalThis.fetch = fetchMock as any;
+
+    render(<AdminRefundsPage />);
+    await waitFor(() => {
+      expect(screen.getByTestId(`refund-row-btn-${SAMPLE_PIZZA_APPROVED.id}`)).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByTestId(`refund-row-btn-${SAMPLE_PIZZA_APPROVED.id}`));
+
+    // Verifica estrutura mobile anti-corte (backdrop z-[2000], card max-h-[90dvh] flex flex-col overflow-hidden, header/footer shrink-0, body flex-1 min-h-0 overflow-y-auto)
+    expect(screen.getByTestId("admin-refund-confirm-modal").className).toContain("z-[2000]");
+    const cardClass = screen.getByTestId("admin-refund-modal-card").className;
+    expect(cardClass).toContain("max-h-[90dvh]");
+    expect(cardClass).toContain("flex-col");
+    expect(cardClass).toContain("overflow-hidden");
+    expect(screen.getByTestId("admin-refund-modal-header").className).toContain("shrink-0");
+    expect(screen.getByTestId("admin-refund-modal-body").className).toContain("overflow-y-auto");
+    expect(screen.getByTestId("admin-refund-modal-body").className).toContain("flex-1");
+    expect(screen.getByTestId("admin-refund-modal-footer").className).toContain("shrink-0");
+
+    // Dispara tentativa normal -> recebe 502 do MP Sandbox -> mostra erro traduzido + botão de contorno HML
+    fireEvent.click(screen.getByRole("button", { name: "Erro operacional / teste em homologação" }));
+    fireEvent.click(screen.getByTestId("confirm-refund-submit-btn"));
+
+    await waitFor(() => {
+      expect(screen.getByTestId("refund-error-banner")).toHaveTextContent("Mercado Pago Sandbox");
+      expect(screen.getByTestId("refund-hml-sandbox-bypass-btn")).toBeInTheDocument();
+    });
+
+    // Aciona contorno HML -> envia allow_hml_sandbox_mp_bypass: true -> sucesso + NFS-e e101101 cancelada
+    fireEvent.click(screen.getByTestId("refund-hml-sandbox-bypass-btn"));
+    await waitFor(() => {
+      expect(screen.getByTestId("refund-success-feedback")).toHaveTextContent("Contorno HML Sandbox");
+      expect(screen.getByTestId("refund-success-nfse-cancelled")).toHaveTextContent("e101101");
+    });
+
+    const bypassBody = JSON.parse(fetchMock.mock.calls[1][1].body);
+    expect(bypassBody.allow_hml_sandbox_mp_bypass).toBe(true);
   });
 });

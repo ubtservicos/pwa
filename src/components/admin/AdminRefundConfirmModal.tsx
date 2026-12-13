@@ -3,11 +3,13 @@ import {
   AlertTriangle,
   CheckCircle2,
   FileText,
+  FlaskConical,
   Loader2,
   RotateCcw,
   ShieldAlert,
   X,
 } from "lucide-react";
+import { useAccessContext } from "@/hooks/useAccessContext";
 import { supabase } from "@/lib/supabase";
 
 export type AdminFinancialCategory =
@@ -74,6 +76,29 @@ export function formatAdminPaymentMethod(method?: string | null): string {
   return "Outro";
 }
 
+/**
+ * Detecção estrita fail-closed de Homologação no frontend:
+ * - Produção (`bfqidoduceusbqlnrsol`) retorna sempre `false`;
+ * - Apenas Homologação (`xqujubbqcfqxkfczbidq`, hostname contendo `homologacao` ou `localhost`) retorna `true`.
+ */
+export function isStrictHmlRefundRuntime(overrides?: {
+  supabaseUrl?: string;
+  hostname?: string;
+}): boolean {
+  const supaUrl = String(
+    overrides?.supabaseUrl ?? import.meta.env.VITE_SUPABASE_URL ?? "",
+  ).toLowerCase();
+  if (supaUrl.includes("bfqidoduceusbqlnrsol")) return false;
+  if (supaUrl.includes("xqujubbqcfqxkfczbidq")) return true;
+  const host = String(
+    overrides?.hostname ?? (typeof window !== "undefined" ? window.location.hostname : ""),
+  ).toLowerCase();
+  if (host.includes("homologacao") || host === "localhost" || host === "127.0.0.1") {
+    return true;
+  }
+  return false;
+}
+
 export interface LinkedNfseSummary {
   id: string;
   numero_dps: number | null;
@@ -100,6 +125,11 @@ export interface RefundExecutionResponse {
   split_id?: string;
   gateway_payment_id?: string | null;
   mp_refund_id?: string | number | null;
+  mp_refund_status?: "approved" | "sandbox_simulated_after_mp_5xx" | string;
+  mp_http_status?: number;
+  retryable?: boolean;
+  token_route?: string;
+  can_hml_sandbox_bypass?: boolean;
   refunded_amount?: number;
   route?: string;
   nfse_cancel?: {
@@ -151,20 +181,34 @@ const formatDateTimeBR = (iso?: string | null) => {
   }
 };
 
+interface RefundApiErrorState {
+  code: string;
+  message: string;
+  mpHttpStatus?: number;
+  retryable?: boolean;
+  canHmlSandboxBypass?: boolean;
+}
+
 export function AdminRefundConfirmModal({
   open,
   target,
   onClose,
   onSuccess,
 }: AdminRefundConfirmModalProps) {
+  const { context: accessCtx } = useAccessContext();
   const [reason, setReason] = useState("");
   const [validationError, setValidationError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
-  const [apiError, setApiError] = useState<{ code: string; message: string } | null>(null);
+  const [submittingBypass, setSubmittingBypass] = useState(false);
+  const [apiError, setApiError] = useState<RefundApiErrorState | null>(null);
   const [result, setResult] = useState<RefundExecutionResponse | null>(null);
   const [resolvedNfse, setResolvedNfse] = useState<LinkedNfseSummary | null>(null);
   const [loadingNfse, setLoadingNfse] = useState(false);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
+
+  const isSuperAdmin =
+    accessCtx?.global_role === "super_admin" ||
+    String(accessCtx?.email || "").trim().toLowerCase() === "fepasantander@gmail.com";
 
   useEffect(() => {
     if (!open || !target) return;
@@ -172,6 +216,7 @@ export function AdminRefundConfirmModal({
     setValidationError(null);
     setApiError(null);
     setResult(null);
+    setSubmittingBypass(false);
 
     if (target.linkedNfse !== undefined) {
       setResolvedNfse(target.linkedNfse);
@@ -234,7 +279,7 @@ export function AdminRefundConfirmModal({
     setReason(suggestion);
   };
 
-  const handleConfirmRefund = async () => {
+  const executeRefund = async (opts?: { allowHmlSandboxMpBypass?: boolean }) => {
     const trimmedReason = reason.trim();
     if (trimmedReason.length < 3) {
       setValidationError("Informe o motivo do estorno (mínimo 3 caracteres).");
@@ -242,9 +287,12 @@ export function AdminRefundConfirmModal({
       return;
     }
 
+    const useBypass = Boolean(opts?.allowHmlSandboxMpBypass && isStrictHmlRefundRuntime() && isSuperAdmin);
+
     setValidationError(null);
     setApiError(null);
     setSubmitting(true);
+    setSubmittingBypass(useBypass);
 
     try {
       const { data: sessionData, error: sessionErr } = await supabase.auth.getSession();
@@ -262,6 +310,18 @@ export function AdminRefundConfirmModal({
       ).replace(/\/+$/, "");
       const supabaseAnonKey = import.meta.env.VITE_SUPABASE_ANON_KEY || "placeholder-anon-key";
 
+      const requestPayload: Record<string, unknown> = {
+        payment_id: target.paymentId,
+        split_id: target.paymentId,
+        gateway_payment_id: target.gatewayPaymentId || undefined,
+        service_type: target.serviceType || undefined,
+        service_id: target.serviceId || undefined,
+        reason: trimmedReason,
+      };
+      if (useBypass) {
+        requestPayload.allow_hml_sandbox_mp_bypass = true;
+      }
+
       const response = await fetch(`${supabaseUrl}/functions/v1/refund`, {
         method: "POST",
         headers: {
@@ -269,14 +329,7 @@ export function AdminRefundConfirmModal({
           apikey: supabaseAnonKey,
           "Content-Type": "application/json",
         },
-        body: JSON.stringify({
-          payment_id: target.paymentId,
-          split_id: target.paymentId,
-          gateway_payment_id: target.gatewayPaymentId || undefined,
-          service_type: target.serviceType || undefined,
-          service_id: target.serviceId || undefined,
-          reason: trimmedReason,
-        }),
+        body: JSON.stringify(requestPayload),
       });
 
       const payload: RefundExecutionResponse = await response.json().catch(() => ({
@@ -286,13 +339,30 @@ export function AdminRefundConfirmModal({
       }));
 
       if (!response.ok || !payload?.success) {
+        const rawMsg = String(
+          payload?.message ||
+            payload?.error ||
+            `Erro ao processar estorno (HTTP ${response.status}).`,
+        );
+        const mpStatus =
+          typeof payload?.mp_http_status === "number" ? payload.mp_http_status : response.status;
+        const isRetryable5xx =
+          Boolean(payload?.retryable) ||
+          mpStatus >= 500 ||
+          rawMsg.toLowerCase().includes("internal_error");
+
         setApiError({
           code: String(payload?.error || `HTTP_${response.status}`),
-          message: String(
-            payload?.message ||
-              payload?.error ||
-              `Erro ao processar estorno (HTTP ${response.status}).`,
-          ),
+          message:
+            rawMsg.toLowerCase() === "internal_error"
+              ? "Instabilidade interna (HTTP 500) no Mercado Pago ao processar o estorno. Tente novamente em instantes."
+              : rawMsg,
+          mpHttpStatus: mpStatus,
+          retryable: isRetryable5xx,
+          canHmlSandboxBypass:
+            typeof payload?.can_hml_sandbox_bypass === "boolean"
+              ? payload.can_hml_sandbox_bypass
+              : isRetryable5xx,
         });
         return;
       }
@@ -306,11 +376,21 @@ export function AdminRefundConfirmModal({
           err instanceof Error
             ? err.message
             : "Erro de comunicação ao chamar a Edge Function refund.",
+        retryable: true,
       });
     } finally {
       setSubmitting(false);
+      setSubmittingBypass(false);
     }
   };
+
+  const canShowHmlBypassButton =
+    !result &&
+    Boolean(apiError) &&
+    Boolean(apiError?.retryable) &&
+    Boolean(apiError?.canHmlSandboxBypass) &&
+    isStrictHmlRefundRuntime() &&
+    isSuperAdmin;
 
   return (
     <div
@@ -318,24 +398,30 @@ export function AdminRefundConfirmModal({
       role="dialog"
       aria-modal="true"
       aria-labelledby="admin-refund-modal-title"
-      className="fixed inset-0 z-[1600] flex items-center justify-center bg-black/80 backdrop-blur-sm p-4"
+      className="fixed inset-0 z-[2000] flex items-center justify-center p-3 sm:p-4 overflow-y-auto bg-black/80 backdrop-blur-sm"
     >
-      <div className="w-full max-w-xl rounded-2xl bg-[#121215] border border-zinc-800 shadow-[0_24px_80px_rgba(0,0,0,0.75)] overflow-hidden text-zinc-100">
-        {/* Header */}
-        <div className="flex items-start justify-between gap-4 px-6 py-5 border-b border-zinc-800 bg-[#09090B]">
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-red-500/15 border border-red-500/40 flex items-center justify-center text-red-400 shrink-0">
-              <RotateCcw className="w-5 h-5" />
+      <div
+        data-testid="admin-refund-modal-card"
+        className="w-full max-w-lg max-h-[90dvh] flex flex-col overflow-hidden rounded-2xl bg-[#121215] border border-zinc-800 shadow-[0_24px_80px_rgba(0,0,0,0.75)] text-zinc-100"
+      >
+        {/* Fixed Header (shrink-0) */}
+        <div
+          data-testid="admin-refund-modal-header"
+          className="shrink-0 flex items-start justify-between gap-3 px-4 sm:px-6 py-4 border-b border-zinc-800 bg-[#09090B]"
+        >
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-red-500/15 border border-red-500/40 flex items-center justify-center text-red-400 shrink-0">
+              <RotateCcw className="w-4 h-4 sm:w-5 sm:h-5" />
             </div>
-            <div>
+            <div className="min-w-0">
               <h2
                 id="admin-refund-modal-title"
-                className="font-['Syne'] text-lg font-extrabold text-zinc-50 leading-tight"
+                className="font-['Syne'] text-base sm:text-lg font-extrabold text-zinc-50 leading-tight truncate"
               >
-                {result ? "Resultado do Estorno" : "Confirmar Estorno Integral"}
+                {result ? "Resultado do Estorno" : "Estorno Integral"}
               </h2>
-              <p className="text-xs text-zinc-400 mt-0.5">
-                Operação auditada via Mercado Pago + reversão de split + cancelamento fiscal NFS-e
+              <p className="text-[11px] sm:text-xs text-zinc-400 mt-0.5 leading-snug">
+                Reembolso Mercado Pago + reversão de split + cancelamento fiscal NFS-e
               </p>
             </div>
           </div>
@@ -344,16 +430,19 @@ export function AdminRefundConfirmModal({
             onClick={onClose}
             disabled={submitting}
             aria-label="Fechar modal de estorno"
-            className="p-2 rounded-lg text-zinc-400 hover:text-zinc-100 hover:bg-zinc-800/80 transition disabled:opacity-40"
+            className="shrink-0 p-2 rounded-lg text-zinc-400 hover:text-zinc-100 hover:bg-zinc-800/80 transition disabled:opacity-40"
           >
             <X className="w-5 h-5" />
           </button>
         </div>
 
-        {/* Body */}
-        <div className="p-6 space-y-5 max-h-[80vh] overflow-y-auto">
+        {/* Scrollable Body (flex-1 min-h-0 overflow-y-auto) */}
+        <div
+          data-testid="admin-refund-modal-body"
+          className="flex-1 min-h-0 overflow-y-auto px-4 sm:px-6 py-4 space-y-4"
+        >
           {/* Payment summary grid */}
-          <div className="rounded-xl bg-[#09090B] border border-zinc-800 p-4 space-y-3">
+          <div className="rounded-xl bg-[#09090B] border border-zinc-800 p-3.5 sm:p-4 space-y-3">
             <div className="flex items-center justify-between flex-wrap gap-2">
               <div className="flex items-center gap-2">
                 <span className="text-xs uppercase tracking-wider text-zinc-400 font-semibold">
@@ -394,7 +483,7 @@ export function AdminRefundConfirmModal({
                   {target.paymentMethodLabel}
                 </div>
               </div>
-              <div>
+              <div className="col-span-2 sm:col-span-1">
                 <div className="text-zinc-500 uppercase tracking-wider text-[10px] font-semibold">
                   Data / Hora
                 </div>
@@ -432,7 +521,7 @@ export function AdminRefundConfirmModal({
             </div>
 
             {target.gatewayPaymentId && (
-              <div className="text-[11px] text-zinc-500 font-mono">
+              <div className="text-[11px] text-zinc-500 font-mono break-all">
                 Gateway MP ID: {target.gatewayPaymentId}
               </div>
             )}
@@ -450,12 +539,18 @@ export function AdminRefundConfirmModal({
                   <div className="text-sm font-bold text-emerald-200">
                     {result.already_refunded
                       ? "Pagamento já constava como estornado"
-                      : "Estorno integral processado com sucesso"}
+                      : result.mp_refund_status === "sandbox_simulated_after_mp_5xx"
+                        ? "Estorno concluído via contorno HML Sandbox (ledger + NFS-e reais)"
+                        : "Estorno integral processado com sucesso"}
                   </div>
                   <p className="text-xs text-zinc-300">
                     Mercado Pago:{" "}
                     <strong>
-                      {result.mp_refund_id ? `Reembolso #${result.mp_refund_id}` : "Confirmado"}
+                      {result.mp_refund_status === "sandbox_simulated_after_mp_5xx"
+                        ? "Contorno HML Sandbox após 5xx do MP"
+                        : result.mp_refund_id
+                          ? `Reembolso #${result.mp_refund_id}`
+                          : "Confirmado"}
                     </strong>{" "}
                     · Valor estornado:{" "}
                     <strong>{formatBRL(Number(result.refunded_amount ?? target.amount))}</strong>
@@ -495,7 +590,7 @@ export function AdminRefundConfirmModal({
           ) : (
             <>
               {/* 3 Automatic Effects Warning Box */}
-              <div className="rounded-xl bg-amber-500/10 border border-amber-500/35 p-4 space-y-2">
+              <div className="rounded-xl bg-amber-500/10 border border-amber-500/35 p-3.5 sm:p-4 space-y-2">
                 <div className="flex items-center gap-2 text-xs font-extrabold uppercase tracking-wider text-amber-300">
                   <AlertTriangle className="w-4 h-4 shrink-0" />
                   Ação irreversível — 3 efeitos automáticos
@@ -572,28 +667,58 @@ export function AdminRefundConfirmModal({
                 )}
               </div>
 
-              {/* API Error Banner */}
+              {/* API Error Banner + Optional HML-Only Sandbox Bypass */}
               {apiError && (
                 <div
                   role="alert"
                   data-testid="refund-error-banner"
-                  className="rounded-xl bg-red-500/15 border border-red-500/50 p-3.5 flex items-start gap-2.5 text-xs text-red-200"
+                  className="rounded-xl bg-red-500/15 border border-red-500/50 p-3.5 space-y-3 text-xs text-red-200"
                 >
-                  <ShieldAlert className="w-4 h-4 text-red-400 shrink-0 mt-0.5" />
-                  <div>
-                    <div className="font-bold text-red-300">
-                      Falha ao processar estorno ({apiError.code})
+                  <div className="flex items-start gap-2.5">
+                    <ShieldAlert className="w-4 h-4 text-red-400 shrink-0 mt-0.5" />
+                    <div className="min-w-0">
+                      <div className="font-bold text-red-300">
+                        Falha ao processar estorno ({apiError.code}
+                        {apiError.mpHttpStatus ? ` · MP HTTP ${apiError.mpHttpStatus}` : ""})
+                      </div>
+                      <div className="mt-1 text-red-100 leading-relaxed break-words">
+                        {apiError.message}
+                      </div>
                     </div>
-                    <div className="mt-0.5 text-red-100">{apiError.message}</div>
                   </div>
+
+                  {canShowHmlBypassButton && (
+                    <button
+                      type="button"
+                      data-testid="refund-hml-sandbox-bypass-btn"
+                      disabled={submitting}
+                      onClick={() => void executeRefund({ allowHmlSandboxMpBypass: true })}
+                      className="w-full inline-flex items-center justify-center gap-2 px-3 py-2.5 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-400/50 text-amber-200 text-xs font-extrabold transition disabled:opacity-50"
+                    >
+                      {submittingBypass ? (
+                        <>
+                          <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+                          Executando contorno HML (ledger + NFS-e e101101)...
+                        </>
+                      ) : (
+                        <>
+                          <FlaskConical className="w-3.5 h-3.5 shrink-0" />
+                          Forçar estorno HML (contornar 5xx do MP Sandbox e testar ledger + NFS-e e101101)
+                        </>
+                      )}
+                    </button>
+                  )}
                 </div>
               )}
             </>
           )}
         </div>
 
-        {/* Footer */}
-        <div className="flex items-center justify-end gap-3 px-6 py-4 border-t border-zinc-800 bg-[#09090B]">
+        {/* Fixed Footer (shrink-0 border-t) */}
+        <div
+          data-testid="admin-refund-modal-footer"
+          className="shrink-0 flex items-center justify-end gap-2.5 flex-wrap px-4 sm:px-6 py-3.5 border-t border-zinc-800 bg-[#09090B]"
+        >
           {result ? (
             <button
               type="button"
@@ -616,13 +741,13 @@ export function AdminRefundConfirmModal({
               <button
                 type="button"
                 data-testid="confirm-refund-submit-btn"
-                onClick={handleConfirmRefund}
+                onClick={() => void executeRefund()}
                 disabled={submitting}
                 className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-red-600 hover:bg-red-500 text-white font-['Syne'] text-sm font-extrabold shadow-[0_0_20px_rgba(220,38,38,0.35)] transition disabled:opacity-50"
               >
-                {submitting ? (
+                {submitting && !submittingBypass ? (
                   <>
-                    <Loader2 className="w-4 h-4 animate-spin" /> Processando Estorno...
+                    <Loader2 className="w-4 h-4 animate-spin" /> Processando...
                   </>
                 ) : (
                   <>

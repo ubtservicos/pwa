@@ -6,10 +6,16 @@ import {
   jsonResponse,
   requireSuperAdminOrServiceRole,
 } from "../_shared/nfseNacional.ts";
+import {
+  evaluateHmlSandboxBypassGuard,
+  executeMpRefundWithRetry,
+  selectRefundCredentialPlan,
+  translateMpRefundErrorMessage,
+  type RefundMpEnvironment,
+  type RefundTokenRoute,
+} from "../_shared/refundPolicy.ts";
 
-type MpEnvironment = "sandbox" | "production";
-
-function paymentEnvironment(): MpEnvironment {
+function paymentEnvironment(): RefundMpEnvironment {
   const value = (Deno.env.get("MP_ENVIRONMENT") || Deno.env.get("APP_ENV") || "")
     .trim()
     .toLowerCase();
@@ -23,7 +29,11 @@ function paymentEnvironment(): MpEnvironment {
   return value;
 }
 
-function platformAccessToken(environment: MpEnvironment): string {
+function nfseEnvironment(): string {
+  return (Deno.env.get("NFSE_AMBIENTE") || "").trim().toLowerCase();
+}
+
+function platformAccessToken(environment: RefundMpEnvironment): string {
   const token =
     environment === "production"
       ? Deno.env.get("MP_ACCESS_TOKEN_PRODUCTION")?.trim()
@@ -47,7 +57,7 @@ function base64ToBytes(value: string): Uint8Array {
   return Uint8Array.from(binary, (char) => char.charCodeAt(0));
 }
 
-async function decryptSellerToken(value: string, environment: MpEnvironment): Promise<string> {
+async function decryptSellerToken(value: string, environment: RefundMpEnvironment): Promise<string> {
   if (value.startsWith("v1:")) {
     const [, ivValue, cipherValue] = value.split(":");
     const encodedKey = Deno.env.get("MP_TOKEN_ENCRYPTION_KEY")?.trim();
@@ -79,32 +89,65 @@ async function decryptSellerToken(value: string, environment: MpEnvironment): Pr
 async function resolveRefundCredential(
   supabaseAdmin: any,
   split: any,
-  environment: MpEnvironment,
-): Promise<{ accessToken: string; route: "seller_oauth_split" | "platform_fallback" }> {
-  if (split.payment_route !== "seller_oauth_split") {
-    return { accessToken: platformAccessToken(environment), route: "platform_fallback" };
+  environment: RefundMpEnvironment,
+): Promise<{
+  accessToken: string;
+  route: RefundTokenRoute;
+  marketplaceAccountId: string | null;
+}> {
+  const plan = selectRefundCredentialPlan(split);
+
+  if (plan.route === "platform_fallback") {
+    return {
+      accessToken: platformAccessToken(environment),
+      route: "platform_fallback",
+      marketplaceAccountId: null,
+    };
   }
-  if (!split.marketplace_account_id) {
-    throw new NfseHttpError(
-      409,
-      "missing_marketplace_account",
-      "Pagamento seller_oauth_split sem marketplace_account_id vinculado.",
-    );
+
+  let account: any = null;
+  let accountId: string | null = plan.marketplaceAccountId;
+
+  if (plan.lookupBy === "marketplace_account_id" && plan.marketplaceAccountId) {
+    const { data } = await supabaseAdmin
+      .from("marketplace_accounts")
+      .select("id, access_token_encrypted, ambiente, status")
+      .eq("id", plan.marketplaceAccountId)
+      .maybeSingle();
+    account = data;
   }
-  const { data: account, error } = await supabaseAdmin
-    .from("marketplace_accounts")
-    .select("access_token_encrypted, ambiente, status")
-    .eq("id", split.marketplace_account_id)
-    .maybeSingle();
-  if (error || !account || account.status !== "CONNECTED" || !account.access_token_encrypted) {
+
+  // Fallback controlado por provider_id caso marketplace_account_id não tenha sido gravado na linha de split
+  if ((!account || !account.access_token_encrypted) && plan.providerId) {
+    const { data } = await supabaseAdmin
+      .from("marketplace_accounts")
+      .select("id, access_token_encrypted, ambiente, status")
+      .eq("user_id", plan.providerId)
+      .eq("ambiente", environment)
+      .eq("status", "CONNECTED")
+      .order("updated_at", { ascending: false })
+      .limit(1)
+      .maybeSingle();
+    if (data) {
+      account = data;
+      accountId = String(data.id);
+    }
+  }
+
+  if (!account || account.status !== "CONNECTED" || !account.access_token_encrypted) {
     throw new NfseHttpError(
       409,
       "seller_oauth_unavailable",
-      "Conta OAuth do vendedor indisponível para executar o estorno no Mercado Pago.",
+      "Conta OAuth do vendedor indisponível ou desconectada para executar o estorno no Mercado Pago.",
     );
   }
+
   const token = (await decryptSellerToken(account.access_token_encrypted, environment)).trim();
-  return { accessToken: token, route: "seller_oauth_split" };
+  return {
+    accessToken: token,
+    route: "seller_oauth_split",
+    marketplaceAccountId: accountId,
+  };
 }
 
 serve(async (req: Request): Promise<Response> => {
@@ -123,10 +166,33 @@ serve(async (req: Request): Promise<Response> => {
     const supabaseAdmin = getAdminSupabaseClient();
     const caller = await requireSuperAdminOrServiceRole(req, supabaseAdmin);
     const environment = paymentEnvironment();
+    const currentNfseEnv = nfseEnvironment();
 
     const body = await req.json().catch(() => null);
     if (!body || typeof body !== "object") {
       throw new NfseHttpError(400, "invalid_body", "Corpo JSON inválido.");
+    }
+
+    const allowHmlSandboxMpBypass = body.allow_hml_sandbox_mp_bypass === true;
+    const callerIsSuperAdminJwt = !caller.isServiceRole && Boolean(caller.userId);
+
+    // Trava fail-closed imediata: em Produção (ou sem NFSE_AMBIENTE=homologacao / MP_ENVIRONMENT=sandbox / JWT Super Admin),
+    // qualquer envio de allow_hml_sandbox_mp_bypass=true é bloqueado imediatamente com HTTP 403.
+    if (allowHmlSandboxMpBypass) {
+      const earlyBypassCheck = evaluateHmlSandboxBypassGuard({
+        bypassRequested: true,
+        nfseAmbiente: currentNfseEnv,
+        mpEnvironment: environment,
+        accessToken: "TEST-precheck",
+        callerIsSuperAdminJwt,
+      });
+      if (earlyBypassCheck.forbidden) {
+        return jsonResponse(req, 403, {
+          success: false,
+          error: "forbidden_in_production",
+          message: earlyBypassCheck.message,
+        });
+      }
     }
 
     const rawPaymentId = String(body.payment_id ?? body.split_id ?? "").trim();
@@ -203,46 +269,128 @@ serve(async (req: Request): Promise<Response> => {
       );
     }
 
-    const { accessToken, route } = await resolveRefundCredential(supabaseAdmin, split, environment);
+    const { accessToken, route, marketplaceAccountId } = await resolveRefundCredential(
+      supabaseAdmin,
+      split,
+      environment,
+    );
+
+    // Segunda validação fail-closed agora confirmando também o prefixo real TEST- da credencial resolvida
+    if (allowHmlSandboxMpBypass) {
+      const tokenBypassCheck = evaluateHmlSandboxBypassGuard({
+        bypassRequested: true,
+        nfseAmbiente: currentNfseEnv,
+        mpEnvironment: environment,
+        accessToken,
+        callerIsSuperAdminJwt,
+      });
+      if (tokenBypassCheck.forbidden) {
+        return jsonResponse(req, 403, {
+          success: false,
+          error: "forbidden_in_production",
+          message: tokenBypassCheck.message,
+        });
+      }
+    }
+
     const totalCharged = Number(split.charged_amount ?? split.total_amount ?? 0);
     const isPartial = requestedAmount !== null && requestedAmount > 0 && requestedAmount < totalCharged;
     const mpRefundBody = isPartial ? { amount: requestedAmount } : {};
     const idempotencyKey = `ubt-refund-${split.id}-${isPartial ? requestedAmount : "full"}`;
 
-    // 2) Executar estorno real no Mercado Pago
-    const mpResp = await fetch(
-      `https://api.mercadopago.com/v1/payments/${encodeURIComponent(String(split.gateway_payment_id))}/refunds`,
-      {
-        method: "POST",
-        headers: {
-          Authorization: `Bearer ${accessToken}`,
-          "Content-Type": "application/json",
-          Accept: "application/json",
-          "X-Idempotency-Key": idempotencyKey,
-        },
-        body: JSON.stringify(mpRefundBody),
-      },
-    );
-    const mpData = await mpResp.json().catch(() => ({}));
-    if (!mpResp.ok) {
-      await supabaseAdmin.from("financial_audit_logs").insert({
-        transaction_type: "refund_failed",
-        status: "failed",
-        payload: {
-          split_id: split.id,
-          gateway_payment_id: split.gateway_payment_id,
-          route,
-          http_status: mpResp.status,
-          mp_response: mpData,
-          actor: caller.email,
-        },
-        error_details: String(mpData?.message || mpData?.error || `HTTP_${mpResp.status}`),
-      });
-      throw new NfseHttpError(
-        mpResp.status >= 500 ? 502 : 422,
-        "mp_refund_rejected",
-        String(mpData?.message || mpData?.error || "Mercado Pago recusou o estorno."),
+    // 2) Executar estorno real no Mercado Pago (POST /v1/payments/{id}/refunds) com retry idempotente (maxAttempts=2, backoff=550ms)
+    const mpResult = await executeMpRefundWithRetry(fetch, {
+      gatewayPaymentId: String(split.gateway_payment_id),
+      accessToken,
+      idempotencyKey,
+      body: mpRefundBody,
+      maxAttempts: 2,
+      backoffMs: 550,
+    });
+
+    let mpRefundStatus: "approved" | "sandbox_simulated_after_mp_5xx" = "approved";
+    let mpRefundId: string | number | null = (mpResult.data?.id as string | number | undefined) ?? null;
+
+    if (!mpResult.ok) {
+      const translatedMessage = translateMpRefundErrorMessage(
+        mpResult.status,
+        mpResult.data,
+        environment,
       );
+
+      console.error("[refund] Mercado Pago refund failure", {
+        mp_http_status: mpResult.status,
+        mp_error_body: mpResult.data,
+        token_route: route,
+        gateway_payment_id: split.gateway_payment_id,
+        attempts: mpResult.attempts,
+        retryable: mpResult.retryable,
+      });
+
+      const bypassDecision = evaluateHmlSandboxBypassGuard({
+        bypassRequested: allowHmlSandboxMpBypass,
+        nfseAmbiente: currentNfseEnv,
+        mpEnvironment: environment,
+        accessToken,
+        callerIsSuperAdminJwt,
+        mpFailedWith5xxOrInternalError: mpResult.retryable,
+      });
+
+      if (bypassDecision.forbidden) {
+        return jsonResponse(req, 403, {
+          success: false,
+          error: "forbidden_in_production",
+          message: bypassDecision.message,
+        });
+      }
+
+      if (bypassDecision.allowed) {
+        mpRefundStatus = "sandbox_simulated_after_mp_5xx";
+        mpRefundId = null;
+      } else {
+        await supabaseAdmin.from("financial_audit_logs").insert({
+          transaction_type: "refund_failed",
+          status: "failed",
+          payload: {
+            split_id: split.id,
+            gateway_payment_id: split.gateway_payment_id,
+            token_route: route,
+            route,
+            marketplace_account_id: marketplaceAccountId,
+            mp_http_status: mpResult.status,
+            http_status: mpResult.status,
+            attempts: mpResult.attempts,
+            retryable: mpResult.retryable,
+            mp_error_body: mpResult.data,
+            mp_response: mpResult.data,
+            actor: caller.email,
+          },
+          error_details: String(
+            mpResult.data?.message ||
+              mpResult.data?.error ||
+              mpResult.networkError ||
+              `HTTP_${mpResult.status}`,
+          ),
+        });
+
+        const canHmlSandboxBypass =
+          currentNfseEnv === "homologacao" &&
+          environment === "sandbox" &&
+          accessToken.startsWith("TEST-") &&
+          callerIsSuperAdminJwt &&
+          mpResult.retryable;
+
+        return jsonResponse(req, mpResult.status >= 500 || mpResult.status === 0 ? 502 : 422, {
+          success: false,
+          error: "mp_refund_rejected",
+          message: translatedMessage,
+          mp_http_status: mpResult.status,
+          retryable: mpResult.retryable,
+          token_route: route,
+          attempts: mpResult.attempts,
+          can_hml_sandbox_bypass: canHmlSandboxBypass,
+        });
+      }
     }
 
     const nowIso = new Date().toISOString();
@@ -254,7 +402,10 @@ serve(async (req: Request): Promise<Response> => {
       .update({
         status: "refunded",
         gateway_status: "refunded",
-        gateway_status_detail: "refunded",
+        gateway_status_detail:
+          mpRefundStatus === "sandbox_simulated_after_mp_5xx"
+            ? "sandbox_simulated_after_mp_5xx"
+            : "refunded",
         refunded_amount: refundedAmount,
         updated_at: nowIso,
       })
@@ -367,9 +518,14 @@ serve(async (req: Request): Promise<Response> => {
         service_type: split.service_type,
         service_id: split.service_id,
         gateway_payment_id: split.gateway_payment_id,
-        mp_refund_id: mpData?.id ?? null,
+        mp_refund_id: mpRefundId,
+        mp_refund_status: mpRefundStatus,
+        mp_http_status: mpResult.status,
+        mp_attempts: mpResult.attempts,
         refunded_amount: refundedAmount,
+        token_route: route,
         route,
+        marketplace_account_id: marketplaceAccountId,
         reason,
         metadata: body.metadata ?? null,
         nfse_cancel: nfseCancelResult,
@@ -381,8 +537,12 @@ serve(async (req: Request): Promise<Response> => {
       success: true,
       split_id: split.id,
       gateway_payment_id: split.gateway_payment_id,
-      mp_refund_id: mpData?.id ?? null,
+      mp_refund_id: mpRefundId,
+      mp_refund_status: mpRefundStatus,
+      mp_http_status: mpResult.status,
+      attempts: mpResult.attempts,
       refunded_amount: refundedAmount,
+      token_route: route,
       route,
       nfse_cancel: nfseCancelResult,
     });
