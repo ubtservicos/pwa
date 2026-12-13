@@ -16,6 +16,7 @@ import { PENDING_REF_STORAGE_KEY } from "@/lib/referralLink";
 import IosInstallModal from "@/components/IosInstallModal";
 import { CadastroForm } from "@/components/CadastroForm";
 import UbtVectorLogo from "@/components/landing/UbtVectorLogo";
+import { UbtSplashScreen } from "@/components/app/UbtSplashLogo";
 import PublicFooter from "@/components/landing/PublicFooter";
 import { PRE_LAUNCH_MODE, SHOW_PUBLIC_LOGIN_BUTTON } from "@/config/verticalFlags";
 import { isStandalonePwa } from "@/lib/pwaStandalone";
@@ -125,15 +126,10 @@ export default function Index() {
 
   if (checkingPwaSession) {
     return (
-      <div
-        data-testid="pwa-standalone-redirect-loader"
-        className="min-h-[100svh] bg-[#09090B] text-white flex flex-col items-center justify-center gap-4 px-6"
-      >
-        <UbtVectorLogo className="h-10 w-auto antialiased" />
-        <p className="text-xs font-mono text-zinc-400 tracking-wider">
-          Abrindo sua conta UBT...
-        </p>
-      </div>
+      <UbtSplashScreen
+        testId="pwa-standalone-redirect-loader"
+        subtitle="Abrindo sua conta UBT..."
+      />
     );
   }
 
@@ -204,8 +200,8 @@ export default function Index() {
       {showInstallBtn && !isBannerDismissed && (
         <div className="fixed top-20 left-0 right-0 z-40 bg-[#121215]/95 backdrop-blur-xl border-b border-zinc-800 px-6 py-4 flex items-center justify-between gap-4 shadow-lg">
           <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-white/10 flex items-center justify-center border border-white/10 shrink-0">
-              <img src="/favicon.png" className="w-6 h-6 object-contain" alt="UBT" />
+            <div className="w-10 h-10 rounded-full bg-white flex items-center justify-center border border-white/20 shrink-0 overflow-hidden p-1.5 shadow-sm">
+              <img src="/ubt-logo-mark.png" className="w-full h-full object-contain" alt="UBT" />
             </div>
             <div>
               <h4 className="font-display font-bold text-xs sm:text-sm text-white m-0">

@@ -11,6 +11,7 @@ import {
   resolveEstablishmentAppHomeRoute,
 } from "@/lib/accessControl";
 import { canBypassPreLaunchAppLock } from "@/lib/preLaunchAccess";
+import { UbtSplashScreen } from "@/components/app/UbtSplashLogo";
 
 interface LgpdGuardProps {
   children?: React.ReactNode;
@@ -356,19 +357,10 @@ export default function LgpdGuard({ children }: LgpdGuardProps) {
 
   if (checking) {
     return (
-      <div
-        style={{
-          minHeight: "100svh",
-          background: "#0A1128",
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "center",
-          fontFamily: "DM Sans",
-          color: "rgba(255,255,255,0.70)",
-        }}
-      >
-        <span>Verificando termos de conformidade...</span>
-      </div>
+      <UbtSplashScreen
+        testId="lgpd-guard-splash-loader"
+        subtitle="Verificando termos de conformidade..."
+      />
     );
   }
 

@@ -10,19 +10,19 @@ function dynamicManifestPlugin() {
     name: "UBT — O Superapp do Trabalhador",
     icons: [
       {
-        src: "/favicon.png",
+        src: "/favicon.png?v=69",
         sizes: "512x512",
         type: "image/png",
         purpose: "any maskable"
       },
       {
-        src: "/pwa-192x192.png",
+        src: "/pwa-192x192.png?v=69",
         sizes: "192x192",
         type: "image/png",
         purpose: "any maskable"
       },
       {
-        src: "/pwa-512x512.png",
+        src: "/pwa-512x512.png?v=69",
         sizes: "512x512",
         type: "image/png",
         purpose: "any maskable"

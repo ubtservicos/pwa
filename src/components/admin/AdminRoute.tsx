@@ -10,6 +10,7 @@ import {
   resolveEstablishmentMobileAdminRoute,
 } from "@/lib/accessControl";
 import { isPreLaunchAllowedEmail } from "@/lib/preLaunchAllowlist";
+import { UbtSplashScreen } from "@/components/app/UbtSplashLogo";
 
 export const ADMIN_ROLES = [
   "super_admin",
@@ -139,19 +140,10 @@ export const AdminRoute = ({
 
   if (loading) {
     return (
-      <div
-        style={{
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "center",
-          minHeight: "100vh",
-          background: "#09090B",
-          color: "#fff",
-          fontFamily: "DM Sans",
-        }}
-      >
-        Validando credenciais administrativas (RBAC)...
-      </div>
+      <UbtSplashScreen
+        testId="admin-route-splash-loader"
+        subtitle="Validando credenciais administrativas (RBAC)..."
+      />
     );
   }
 

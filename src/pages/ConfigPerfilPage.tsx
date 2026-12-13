@@ -801,8 +801,9 @@ const ConfigPerfilPage = () => {
           </div>
         </div>
 
-        {/* Card Seu ID / Slug na Plataforma UBT (Genérico e Editável) */}
+        {/* Card SEU ID NA UBT (Genérico e Editável) */}
         <div
+          data-testid="profile-ubt-id-card"
           style={{
             background: "linear-gradient(135deg, rgba(16,185,129,0.10) 0%, rgba(11,15,20,0.65) 100%)",
             border: "1px solid rgba(16,185,129,0.35)",
@@ -815,85 +816,89 @@ const ConfigPerfilPage = () => {
             boxShadow: "0 0 20px rgba(16,185,129,0.08)",
           }}
         >
-          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, flexWrap: "wrap" }}>
-            <div style={{ minWidth: 0, flex: 1 }}>
-              <span
-                style={{
-                  fontFamily: "DM Sans",
-                  fontSize: 10,
-                  fontWeight: 700,
-                  letterSpacing: "0.1em",
-                  textTransform: "uppercase",
-                  color: "#10B981",
-                  display: "block",
-                }}
-              >
-                Seu ID / Slug na Plataforma UBT
-              </span>
-              {!editingSlug && (
+          <div style={{ display: "flex", flexDirection: "column", minWidth: 0, width: "100%" }}>
+            <span
+              data-testid="profile-ubt-id-label"
+              className="whitespace-nowrap"
+              style={{
+                fontFamily: "DM Sans",
+                fontSize: 11,
+                fontWeight: 700,
+                letterSpacing: "0.1em",
+                textTransform: "uppercase",
+                color: "#10B981",
+                display: "block",
+              }}
+            >
+              SEU ID NA UBT
+            </span>
+
+            {!editingSlug && (
+              <>
                 <p
+                  data-testid="profile-ubt-id-value"
+                  className="w-full whitespace-nowrap overflow-x-auto no-scrollbar text-xl sm:text-2xl font-mono font-bold tracking-wide"
                   style={{
-                    fontFamily: "monospace",
-                    fontSize: 18,
-                    fontWeight: 700,
                     color: t.text,
-                    margin: "4px 0 0",
-                    letterSpacing: "0.04em",
-                    wordBreak: "break-all",
+                    margin: "6px 0 0",
+                    lineHeight: 1.25,
                   }}
                 >
                   {colaboradorSlug || "Carregando..."}
                 </p>
-              )}
-            </div>
 
-            {!editingSlug && (
-              <div style={{ display: "flex", gap: 8, flexShrink: 0 }}>
-                <button
-                  type="button"
-                  onClick={handleStartEditSlug}
-                  disabled={!colaboradorSlug}
-                  style={{
-                    display: "inline-flex",
-                    alignItems: "center",
-                    gap: 5,
-                    padding: "9px 12px",
-                    borderRadius: 12,
-                    background: "rgba(255,255,255,0.06)",
-                    border: "1px solid rgba(16,185,129,0.35)",
-                    color: t.text,
-                    fontFamily: "Syne",
-                    fontSize: 12,
-                    fontWeight: 700,
-                    cursor: "pointer",
-                  }}
+                <div
+                  data-testid="profile-ubt-id-actions"
+                  className="flex items-center gap-2.5 mt-3"
                 >
-                  <Edit3 size={14} color="#10B981" />
-                  Editar
-                </button>
-                <button
-                  type="button"
-                  onClick={handleCopySlug}
-                  disabled={!colaboradorSlug}
-                  style={{
-                    display: "inline-flex",
-                    alignItems: "center",
-                    gap: 6,
-                    padding: "9px 14px",
-                    borderRadius: 12,
-                    background: copiedSlug ? "#059669" : "#10B981",
-                    border: "none",
-                    color: "#0B0F14",
-                    fontFamily: "Syne",
-                    fontSize: 12,
-                    fontWeight: 700,
-                    cursor: "pointer",
-                  }}
-                >
-                  {copiedSlug ? <Check size={15} /> : <Copy size={15} />}
-                  {copiedSlug ? "Copiado!" : "Copiar"}
-                </button>
-              </div>
+                  <button
+                    type="button"
+                    onClick={handleStartEditSlug}
+                    disabled={!colaboradorSlug}
+                    className="flex-1 sm:flex-none justify-center"
+                    style={{
+                      display: "inline-flex",
+                      alignItems: "center",
+                      gap: 6,
+                      padding: "9px 14px",
+                      borderRadius: 12,
+                      background: "rgba(255,255,255,0.06)",
+                      border: "1px solid rgba(16,185,129,0.35)",
+                      color: t.text,
+                      fontFamily: "Syne",
+                      fontSize: 12,
+                      fontWeight: 700,
+                      cursor: "pointer",
+                    }}
+                  >
+                    <Edit3 size={14} color="#10B981" />
+                    Editar
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleCopySlug}
+                    disabled={!colaboradorSlug}
+                    className="flex-1 sm:flex-none justify-center"
+                    style={{
+                      display: "inline-flex",
+                      alignItems: "center",
+                      gap: 6,
+                      padding: "9px 16px",
+                      borderRadius: 12,
+                      background: copiedSlug ? "#059669" : "#10B981",
+                      border: "none",
+                      color: "#0B0F14",
+                      fontFamily: "Syne",
+                      fontSize: 12,
+                      fontWeight: 700,
+                      cursor: "pointer",
+                    }}
+                  >
+                    {copiedSlug ? <Check size={15} /> : <Copy size={15} />}
+                    {copiedSlug ? "Copiado!" : "Copiar"}
+                  </button>
+                </div>
+              </>
             )}
           </div>
 
@@ -946,7 +951,7 @@ const ConfigPerfilPage = () => {
                     cursor: savingSlug ? "wait" : "pointer",
                   }}
                 >
-                  {savingSlug ? "Salvando..." : "Salvar ID / Slug"}
+                  {savingSlug ? "Salvando..." : "Salvar ID"}
                 </button>
                 <button
                   type="button"
@@ -982,7 +987,7 @@ const ConfigPerfilPage = () => {
               lineHeight: 1.45,
             }}
           >
-            Este identificador único pertence à sua conta na plataforma UBT. Use-o para <strong>apadrinhar pessoas</strong>, <strong>compartilhar convites</strong> e <strong>vincular sua conta</strong> na plataforma.
+            Este identificador único pertence à sua conta na plataforma UBT. Use-o no <strong>Seu link UBT</strong> para <strong>compartilhar convites</strong>, ganhar sempre que seus convidados comprarem ou venderem e <strong>vincular sua conta</strong> na plataforma.
           </p>
         </div>
 

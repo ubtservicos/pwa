@@ -242,6 +242,48 @@ body {
   animation: pizza-hud-pop 280ms ease-out;
 }
 
+/* Brilho diagonal contínuo nas letras do logotipo UBT (GPU-accelerated, mascarado na marca) */
+@keyframes ubt-logo-shine {
+  0% {
+    transform: translateX(-180%) skewX(-24deg);
+    opacity: 0;
+  }
+  15% {
+    opacity: 0.95;
+  }
+  55% {
+    opacity: 0.95;
+  }
+  72% {
+    transform: translateX(310%) skewX(-24deg);
+    opacity: 0;
+  }
+  100% {
+    transform: translateX(310%) skewX(-24deg);
+    opacity: 0;
+  }
+}
+
+.ubt-logo-shine-beam {
+  background: linear-gradient(
+    90deg,
+    rgba(255, 255, 255, 0) 0%,
+    rgba(255, 255, 255, 0.22) 22%,
+    rgba(255, 255, 255, 0.92) 50%,
+    rgba(0, 230, 118, 0.35) 68%,
+    rgba(255, 255, 255, 0) 100%
+  );
+  animation: ubt-logo-shine 2.8s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+  will-change: transform, opacity;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ubt-logo-shine-beam {
+    animation: none !important;
+    opacity: 0 !important;
+  }
+}
+
 /* Força Dark Mode em formulários nativos no Admin */
 select, 
 option {
