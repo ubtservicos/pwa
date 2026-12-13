@@ -283,7 +283,7 @@ export function DeleteClientAlertModal({
       onClick={() => !loading && onClose()}
     >
       <div
-        className="w-full max-w-md rounded-2xl border border-red-500/50 bg-[#121215] shadow-2xl overflow-hidden"
+        className="w-full max-w-md max-h-[90dvh] flex flex-col rounded-2xl border border-red-500/50 bg-[#121215] shadow-2xl overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="px-6 py-4 flex items-center justify-between border-b border-red-500/25 bg-red-950/30">
@@ -482,7 +482,7 @@ export function BlockClientModal({
       onClick={() => !loading && onClose()}
     >
       <div
-        className="w-full max-w-md rounded-2xl border border-zinc-800 bg-[#121215] shadow-2xl overflow-hidden"
+        className="w-full max-w-md max-h-[90dvh] flex flex-col rounded-2xl border border-zinc-800 bg-[#121215] shadow-2xl overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="px-6 py-4 flex items-center justify-between border-b border-zinc-800 bg-[#09090B]">
@@ -658,7 +658,7 @@ export function WhatsAppClientModal({
       onClick={onClose}
     >
       <div
-        className="w-full max-w-lg rounded-2xl border border-zinc-800 bg-[#121215] shadow-2xl overflow-hidden"
+        className="w-full max-w-lg max-h-[90dvh] flex flex-col rounded-2xl border border-zinc-800 bg-[#121215] shadow-2xl overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="px-6 py-4 flex items-center justify-between border-b border-zinc-800 bg-[#09090B]">
@@ -961,7 +961,7 @@ export function ClientHistoryModal({
       onClick={onClose}
     >
       <div
-        className="w-full max-w-xl max-h-[85vh] flex flex-col rounded-2xl border border-zinc-800 bg-[#121215] shadow-2xl overflow-hidden"
+        className="w-full max-w-xl max-h-[90dvh] flex flex-col rounded-2xl border border-zinc-800 bg-[#121215] shadow-2xl overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="px-6 py-4 flex items-center justify-between border-b border-zinc-800 bg-[#09090B]">

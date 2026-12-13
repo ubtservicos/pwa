@@ -309,7 +309,7 @@ export default function AdminPaymentDetailPage() {
   const getReceiptText = () => {
     if (!payment) return "";
     const appFee = payment.total_amount - payment.provider_amount;
-    const tomName = tomador?.name || "Tomador não identificado";
+    const tomName = tomador?.name || "Cliente não identificado";
     const prestName = prestador?.name || "Prestador não identificado";
 
     return `🧾 *RECIBO OFICIAL UBT — DETALHAMENTO DE PAGAMENTO*
@@ -650,8 +650,8 @@ _UBT - O Superapp do Trabalhador_`;
                 Partes Envolvidas
               </span>
               <div className="flex justify-between items-center py-1.5 border-b border-zinc-800/60 print:border-zinc-200">
-                <span className="text-zinc-400 print:text-zinc-600">Tomador (Cliente):</span>
-                <span className="font-semibold text-zinc-200 print:text-black">{tomador?.name || "Tomador não identificado"}</span>
+                <span className="text-zinc-400 print:text-zinc-600">Cliente (Comprar):</span>
+                <span className="font-semibold text-zinc-200 print:text-black">{tomador?.name || "Cliente não identificado"}</span>
               </div>
               <div className="flex justify-between items-center py-1.5 border-b border-zinc-800/60 print:border-zinc-200">
                 <span className="text-zinc-400 print:text-zinc-600">Prestador (Motorista):</span>
@@ -705,7 +705,7 @@ _UBT - O Superapp do Trabalhador_`;
             </div>
           </div>
 
-          <div className="overflow-x-auto">
+          <div className="overflow-x-auto no-scrollbar">
             <table className="w-full text-left border-collapse">
               <thead>
                 <tr className="border-b border-zinc-800 text-zinc-400 text-xs uppercase tracking-wider">

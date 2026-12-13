@@ -37,6 +37,7 @@ export default function AdminCocoManuais() {
   const [saving, setSaving] = useState(false);
   const [modalError, setModalError] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<{ id: string; label: string } | null>(null);
   const [togglingId, setTogglingId] = useState<string | null>(null);
 
   const fetchDicas = async () => {
@@ -212,16 +213,14 @@ export default function AdminCocoManuais() {
     }
   };
 
-  const handleDeleteDica = async (id: string, tituloOuMaterial: string) => {
+  const handleDeleteDica = (id: string, tituloOuMaterial: string) => {
     if (deletingId) return;
-    if (
-      !window.confirm(
-        `Tem certeza que deseja remover o manual "${tituloOuMaterial}"?`
-      )
-    ) {
-      return;
-    }
+    setDeleteTarget({ id, label: tituloOuMaterial });
+  };
 
+  const handleConfirmDeleteDica = async () => {
+    if (!deleteTarget || deletingId) return;
+    const { id } = deleteTarget;
     setDeletingId(id);
     try {
       const { data, error } = await supabase
@@ -238,6 +237,7 @@ export default function AdminCocoManuais() {
       }
 
       setDicas((prev) => prev.filter((d) => d.id !== id));
+      setDeleteTarget(null);
       toast.show("Manual removido com sucesso!");
     } catch (err: any) {
       const msg = err?.message || "Erro ao remover manual educativo.";
@@ -846,6 +846,54 @@ export default function AdminCocoManuais() {
                 </PrimaryButton>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+      {/* Modal Dark de Confirmação de Exclusão */}
+      {deleteTarget && (
+        <div
+          data-testid="coco-manuais-confirm-delete-modal"
+          className="fixed inset-0 z-[10050] bg-black/80 backdrop-blur-sm flex items-center justify-center p-4"
+        >
+          <div className="w-full max-w-md max-h-[90dvh] flex flex-col overflow-hidden rounded-2xl bg-[#121215] border border-rose-500/40 shadow-2xl">
+            <div className="shrink-0 px-5 py-4 border-b border-zinc-800 flex items-center justify-between gap-2">
+              <h3 className="font-display text-base font-extrabold text-white m-0">
+                Remover manual educativo?
+              </h3>
+              <button
+                type="button"
+                disabled={Boolean(deletingId)}
+                onClick={() => setDeleteTarget(null)}
+                className="w-8 h-8 rounded-lg bg-zinc-900 border border-zinc-800 text-zinc-400 hover:text-white flex items-center justify-center cursor-pointer"
+              >
+                <X size={15} />
+              </button>
+            </div>
+            <div className="flex-1 min-h-0 overflow-y-auto px-5 py-4">
+              <p className="text-xs sm:text-sm text-zinc-300 m-0 leading-relaxed">
+                Tem certeza que deseja remover o manual{" "}
+                <strong className="text-white">&quot;{deleteTarget.label}&quot;</strong>?
+              </p>
+            </div>
+            <div className="shrink-0 px-5 py-3.5 border-t border-zinc-800 bg-[#09090B]/70 flex items-center justify-end gap-2">
+              <button
+                type="button"
+                disabled={Boolean(deletingId)}
+                onClick={() => setDeleteTarget(null)}
+                className="px-4 py-2 rounded-xl bg-zinc-800 text-zinc-200 border-0 text-xs font-bold cursor-pointer"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                data-testid="coco-manuais-confirm-delete-btn"
+                disabled={Boolean(deletingId)}
+                onClick={() => void handleConfirmDeleteDica()}
+                className="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-white border-0 text-xs font-extrabold cursor-pointer"
+              >
+                {deletingId ? "Removendo..." : "Confirmar Exclusão"}
+              </button>
+            </div>
           </div>
         </div>
       )}

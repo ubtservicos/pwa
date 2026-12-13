@@ -101,6 +101,12 @@ export default function AdminCocoFrota() {
   const [horaSaida, setHoraSaida] = useState("07:30");
   const [expectativaRetorno, setExpectativaRetorno] = useState("17:00");
   const [submitting, setSubmitting] = useState(false);
+  const [confirmAction, setConfirmAction] = useState<{
+    kind: "delete" | "reject";
+    id: string;
+    truckName: string;
+  } | null>(null);
+  const [confirmBusy, setConfirmBusy] = useState(false);
 
   const colaboradoresMap = useMemo(() => {
     const map: Record<string, ColaboradorOption> = {};
@@ -303,15 +309,40 @@ export default function AdminCocoFrota() {
     }
   };
 
-  const handleDeleteCaminhao = async (id: string, truckName: string) => {
-    if (!window.confirm(`Tem certeza que deseja remover o caminhão "${truckName}" da frota?`)) return;
+  const handleDeleteCaminhao = (id: string, truckName: string) => {
+    setConfirmAction({ kind: "delete", id, truckName });
+  };
+
+  const handleRejeitar = (id: string, truckName: string) => {
+    setConfirmAction({ kind: "reject", id, truckName });
+  };
+
+  const executeConfirmAction = async () => {
+    if (!confirmAction || confirmBusy) return;
+    setConfirmBusy(true);
     try {
-      const { error } = await supabase.from("coco_caminhoes").delete().eq("id", id);
-      if (error) throw error;
-      setCaminhoes((prev) => prev.filter((c) => c.id !== id));
-      toast.show(`Caminhão "${truckName}" removido da frota.`);
+      if (confirmAction.kind === "delete") {
+        const { error } = await supabase.from("coco_caminhoes").delete().eq("id", confirmAction.id);
+        if (error) throw error;
+        setCaminhoes((prev) => prev.filter((c) => c.id !== confirmAction.id));
+        toast.show(`Caminhão "${confirmAction.truckName}" removido da frota.`);
+      } else {
+        const { error } = await supabase
+          .from("coco_caminhoes")
+          .update({
+            status_aprovacao: "rejected",
+            updated_at: new Date().toISOString(),
+          })
+          .eq("id", confirmAction.id);
+        if (error) throw error;
+        toast.show(`Solicitação do caminhão "${confirmAction.truckName}" rejeitada.`);
+        fetchCaminhoes();
+      }
+      setConfirmAction(null);
     } catch (err: any) {
-      toast.show(`Erro ao excluir: ${err.message}`);
+      toast.show(`Erro: ${err?.message || "Falha ao executar ação."}`);
+    } finally {
+      setConfirmBusy(false);
     }
   };
 
@@ -335,25 +366,6 @@ export default function AdminCocoFrota() {
       fetchCaminhoes();
     } catch (err: any) {
       toast.show(`Erro ao aprovar: ${err.message}`);
-    }
-  };
-
-  const handleRejeitar = async (id: string, truckName: string) => {
-    if (!window.confirm(`Tem certeza que deseja rejeitar a vinculação do veículo "${truckName}"?`)) return;
-    try {
-      const { error } = await supabase
-        .from("coco_caminhoes")
-        .update({
-          status_aprovacao: "rejected",
-          updated_at: new Date().toISOString(),
-        })
-        .eq("id", id);
-      if (error) throw error;
-
-      toast.show(`Solicitação do caminhão "${truckName}" rejeitada.`);
-      fetchCaminhoes();
-    } catch (err: any) {
-      toast.show(`Erro ao rejeitar: ${err.message}`);
     }
   };
 
@@ -1160,6 +1172,59 @@ export default function AdminCocoFrota() {
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+      {/* Modal Dark de Confirmação (Remover / Rejeitar Veículo) */}
+      {confirmAction && (
+        <div
+          data-testid="coco-frota-confirm-modal"
+          className="fixed inset-0 z-[10050] bg-black/80 backdrop-blur-sm flex items-center justify-center p-4"
+        >
+          <div className="w-full max-w-md max-h-[90dvh] flex flex-col overflow-hidden rounded-2xl bg-[#121215] border border-rose-500/40 shadow-2xl">
+            <div className="shrink-0 px-5 py-4 border-b border-zinc-800 flex items-center justify-between gap-2">
+              <h3 className="font-display text-base font-extrabold text-white m-0">
+                {confirmAction.kind === "delete" ? "Remover caminhão da frota?" : "Rejeitar vinculação?"}
+              </h3>
+              <button
+                type="button"
+                disabled={confirmBusy}
+                onClick={() => setConfirmAction(null)}
+                className="w-8 h-8 rounded-lg bg-zinc-900 border border-zinc-800 text-zinc-400 hover:text-white flex items-center justify-center cursor-pointer"
+              >
+                <X size={15} />
+              </button>
+            </div>
+            <div className="flex-1 min-h-0 overflow-y-auto px-5 py-4">
+              <p className="text-xs sm:text-sm text-zinc-300 m-0 leading-relaxed">
+                {confirmAction.kind === "delete"
+                  ? `Tem certeza que deseja remover o caminhão "${confirmAction.truckName}" da frota?`
+                  : `Tem certeza que deseja rejeitar a vinculação do veículo "${confirmAction.truckName}"?`}
+              </p>
+            </div>
+            <div className="shrink-0 px-5 py-3.5 border-t border-zinc-800 bg-[#09090B]/70 flex items-center justify-end gap-2">
+              <button
+                type="button"
+                disabled={confirmBusy}
+                onClick={() => setConfirmAction(null)}
+                className="px-4 py-2 rounded-xl bg-zinc-800 text-zinc-200 border-0 text-xs font-bold cursor-pointer"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                data-testid="coco-frota-confirm-btn"
+                disabled={confirmBusy}
+                onClick={() => void executeConfirmAction()}
+                className="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-white border-0 text-xs font-extrabold cursor-pointer"
+              >
+                {confirmBusy
+                  ? "Processando..."
+                  : confirmAction.kind === "delete"
+                    ? "Confirmar Remoção"
+                    : "Confirmar Rejeição"}
+              </button>
+            </div>
           </div>
         </div>
       )}

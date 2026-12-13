@@ -1,4 +1,6 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useMemo } from "react";
+import { useTableSort } from "@/hooks/useTableSort";
+import { SortableTableHeader } from "@/components/admin/SortableTableHeader";
 import {
   Send,
   MessageSquare,
@@ -49,7 +51,7 @@ const NICHES = [
   { id: "motoboy", label: "Mototaxistas & Entregadores", icon: "🛵", count: 142 },
   { id: "carros", label: "Motoristas de Carros", icon: "🚗", count: 24 },
   { id: "diarista", label: "Diaristas & Limpeza", icon: "✨", count: 98 },
-  { id: "tomadores", label: "Tomadores (Consumidores Gerais)", icon: "👥", count: 1240 },
+  { id: "tomadores", label: "Clientes (Comprar · Consumidores Gerais)", icon: "👥", count: 1240 },
   { id: "moradores", label: "Moradores Locais (Ubatuba)", icon: "🏠", count: 830 },
   { id: "turistas", label: "Turistas & Veranistas", icon: "🏖️", count: 510 },
   { id: "ambulantes", label: "Ambulantes & Comércio Praiano", icon: "🥥", count: 76 }
@@ -386,6 +388,25 @@ export default function AdminMensageriaPage() {
     return matchesSearch && matchesStatus && matchesChannel;
   });
 
+  const campSortExtractors = useMemo(
+    () => ({
+      title: (c: any) => c.title || "",
+      channel: (c: any) => c.channel || "",
+      audience: (c: any) => c.target_audience || "",
+      sent: (c: any) => Number(c.sent_count || 0),
+      date: (c: any) => new Date(c.scheduled_for || c.created_at || 0).getTime(),
+      recurrence: (c: any) => c.recurrence || "",
+      status: (c: any) => c.status || "",
+    }),
+    [],
+  );
+
+  const {
+    sortedRows: sortedCampaigns,
+    sortConfig: campSort,
+    toggleSort: toggleCampSort,
+  } = useTableSort(filteredCampaigns, campSortExtractors, { key: "date", direction: "desc" });
+
   // Calculate stats
   const totalSent = campaigns.reduce((acc, c) => acc + (c.sent_count || 0), 0);
   const totalScheduled = campaigns.filter((c) => c.status === "agendado").length;
@@ -477,7 +498,7 @@ export default function AdminMensageriaPage() {
       {/* Process Wizard Container */}
       <div className="bg-zinc-900/90 border border-zinc-800/80 rounded-2xl shadow-sm overflow-hidden">
         {/* Wizard Tab Bar */}
-        <div className="flex border-b border-zinc-800 bg-zinc-950/60 p-2 gap-2 overflow-x-auto">
+        <div className="flex border-b border-zinc-800 bg-zinc-950/60 p-2 gap-2 overflow-x-auto no-scrollbar">
           <button
             type="button"
             onClick={() => setActiveTab("segmentation")}
@@ -1083,28 +1104,28 @@ export default function AdminMensageriaPage() {
         </div>
 
         {/* Table Content */}
-        <div className="overflow-x-auto">
+        <div className="overflow-x-auto no-scrollbar">
           <table className="w-full text-left border-collapse">
             <thead>
               <tr className="border-b border-zinc-800 text-[11px] font-semibold text-zinc-400 uppercase tracking-wider">
-                <th className="py-3 px-3">Identificador / Título</th>
-                <th className="py-3 px-3">Canal</th>
-                <th className="py-3 px-3">Público / Nicho</th>
-                <th className="py-3 px-3 text-center">Entregues</th>
-                <th className="py-3 px-3">Data / Programação</th>
-                <th className="py-3 px-3">Recorrência</th>
-                <th className="py-3 px-3 text-center">Status</th>
+                <SortableTableHeader label="Identificador / Título" sortKey="title" sortConfig={campSort} onSort={toggleCampSort} className="py-3 px-3" />
+                <SortableTableHeader label="Canal" sortKey="channel" sortConfig={campSort} onSort={toggleCampSort} className="py-3 px-3" />
+                <SortableTableHeader label="Público / Nicho" sortKey="audience" sortConfig={campSort} onSort={toggleCampSort} className="py-3 px-3" />
+                <SortableTableHeader label="Entregues" sortKey="sent" sortConfig={campSort} onSort={toggleCampSort} align="center" className="py-3 px-3 text-center" />
+                <SortableTableHeader label="Data / Programação" sortKey="date" sortConfig={campSort} onSort={toggleCampSort} className="py-3 px-3" />
+                <SortableTableHeader label="Recorrência" sortKey="recurrence" sortConfig={campSort} onSort={toggleCampSort} className="py-3 px-3" />
+                <SortableTableHeader label="Status" sortKey="status" sortConfig={campSort} onSort={toggleCampSort} align="center" className="py-3 px-3 text-center" />
               </tr>
             </thead>
             <tbody className="divide-y divide-zinc-800/60 text-xs text-zinc-300">
-              {filteredCampaigns.length === 0 ? (
+              {sortedCampaigns.length === 0 ? (
                 <tr>
                   <td colSpan={7} className="py-8 text-center text-zinc-500 italic">
                     {fetching ? "Carregando histórico de mensagens..." : "Nenhuma campanha encontrada com os filtros selecionados."}
                   </td>
                 </tr>
               ) : (
-                filteredCampaigns.map((camp) => {
+                sortedCampaigns.map((camp) => {
                   const channelObj = CHANNELS.find((c) => c.id === camp.channel);
                   const ChannelIcon = channelObj?.icon || MessageSquare;
 

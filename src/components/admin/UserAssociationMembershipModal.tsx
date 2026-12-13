@@ -155,7 +155,7 @@ export function UserAssociationMembershipModal({
       onClick={onClose}
     >
       <div
-        className="w-full max-w-lg rounded-3xl bg-[#121215] border border-zinc-800 p-6 shadow-2xl space-y-5 max-h-[90vh] overflow-y-auto"
+        className="w-full max-w-lg max-h-[90dvh] flex flex-col overflow-hidden rounded-3xl bg-[#121215] border border-zinc-800 p-6 shadow-2xl space-y-5 overflow-y-auto no-scrollbar"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-start justify-between gap-3">

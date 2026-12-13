@@ -148,7 +148,7 @@ export function AdminVerticalActivationToggle({
           onClick={handleCloseModal}
         >
           <div
-            className="w-full max-w-md rounded-2xl bg-[#121215] border border-zinc-800 p-6 shadow-2xl space-y-4"
+            className="w-full max-w-md max-h-[90dvh] flex flex-col overflow-hidden rounded-2xl bg-[#121215] border border-zinc-800 p-6 shadow-2xl space-y-4 overflow-y-auto no-scrollbar"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-start justify-between gap-3">

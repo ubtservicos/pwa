@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useTableSort } from "@/hooks/useTableSort";
+import { SortableTableHeader } from "@/components/admin/SortableTableHeader";
 import {
   Building2,
   Car,
@@ -194,6 +196,22 @@ export default function AdminCarrosAssociacaoPage() {
         m.associacao_nome.toLowerCase().includes(q),
     );
   }, [motoristas, search]);
+
+  const motoristasSortExtractors = useMemo(
+    () => ({
+      nome: (m: any) => m.nome || "",
+      associacao: (m: any) => m.associacao_nome || "",
+      filiacao: (m: any) => new Date(m.data_filiacao || m.created_at || 0).getTime(),
+      status: (m: any) => m.status || m.kyc_status || "",
+    }),
+    [],
+  );
+
+  const {
+    sortedRows: sortedMotoristas,
+    sortConfig: motoristasSort,
+    toggleSort: toggleMotoristasSort,
+  } = useTableSort(filteredMotoristas, motoristasSortExtractors, { key: "nome", direction: "asc" });
 
   const allVisibleSelected =
     filteredMotoristas.length > 0 &&
@@ -623,7 +641,7 @@ export default function AdminCarrosAssociacaoPage() {
             Nenhum motorista de carro vinculado encontrado.
           </div>
         ) : (
-          <div className="overflow-x-auto">
+          <div className="overflow-x-auto no-scrollbar">
             <table className="w-full text-left border-collapse">
               <thead className="bg-zinc-950/70 border-b border-zinc-800 text-[11px] font-mono uppercase text-zinc-400">
                 <tr>
@@ -636,16 +654,16 @@ export default function AdminCarrosAssociacaoPage() {
                       className="w-4 h-4 accent-[#00E676] cursor-pointer"
                     />
                   </th>
-                  <th className="py-3 px-4">Motorista</th>
-                  {isConsolidatedView && <th className="py-3 px-4">Associação</th>}
-                  <th className="py-3 px-4">Filiação</th>
+                  <SortableTableHeader label="Motorista" sortKey="nome" sortConfig={motoristasSort} onSort={toggleMotoristasSort} className="py-3 px-4" />
+                  {isConsolidatedView && <SortableTableHeader label="Associação" sortKey="associacao" sortConfig={motoristasSort} onSort={toggleMotoristasSort} className="py-3 px-4" />}
+                  <SortableTableHeader label="Filiação" sortKey="filiacao" sortConfig={motoristasSort} onSort={toggleMotoristasSort} className="py-3 px-4" />
                   <th className="py-3 px-4">Telefone</th>
-                  <th className="py-3 px-4">Status</th>
+                  <SortableTableHeader label="Status" sortKey="status" sortConfig={motoristasSort} onSort={toggleMotoristasSort} className="py-3 px-4" />
                   <th className="py-3 px-4 text-right">Contato</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-zinc-800/60 text-sm">
-                {filteredMotoristas.map((m) => {
+                {sortedMotoristas.map((m) => {
                   const waHref = buildWhatsAppLink(
                     m.telefone,
                     `Olá ${m.nome}, contato da administração UBT Carros.`,

@@ -671,7 +671,7 @@ export default function AdminEstabelecimentoDetailPage({
         <div
           role="tablist"
           data-testid="estab-detail-tabs"
-          className="flex items-center gap-2 overflow-x-auto pb-1 border-b border-zinc-800/90"
+          className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-1 border-b border-zinc-800/90"
         >
           {(
             [
@@ -1648,7 +1648,7 @@ export default function AdminEstabelecimentoDetailPage({
           data-testid="estab-detail-delete-modal"
           className="fixed inset-0 z-[2000] bg-black/80 backdrop-blur-sm flex items-center justify-center p-4"
         >
-          <div className="w-full max-w-md rounded-2xl bg-[#121215] border border-rose-500/40 p-6 space-y-4 shadow-2xl">
+          <div className="w-full max-w-md max-h-[90dvh] flex flex-col overflow-hidden rounded-2xl bg-[#121215] border border-rose-500/40 p-6 space-y-4 shadow-2xl overflow-y-auto no-scrollbar">
             <div className="flex items-center gap-3">
               <div className="w-10 h-10 rounded-xl bg-rose-500/15 border border-rose-500/35 flex items-center justify-center text-rose-400">
                 <AlertTriangle className="w-5 h-5" />

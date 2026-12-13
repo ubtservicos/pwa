@@ -968,7 +968,7 @@ export default function AdminFinanceiroPage() {
                 { key: "premioTrab", label: "Prêmio Trabalhador (1/5)", color: "#9B59B6" },
                 { key: "premioCons", label: "Prêmio Consumidor (1/11)", color: "#2B6EE8" },
                 { key: "entidades", label: "Entidades Coletivo / Social", color: "#F5A623" },
-                { key: "padrinhoTomador", label: "Padrinho Tomador", color: "#0DB87E" },
+                { key: "padrinhoTomador", label: "Padrinho do Cliente", color: "#0DB87E" },
                 { key: "padrinhoPrestador", label: "Padrinho Prestador", color: "#10B981" }
               ].map((slider) => {
                 const val = simSplit[slider.key as keyof typeof simSplit];
@@ -1044,7 +1044,7 @@ export default function AdminFinanceiroPage() {
                   { label: "Prêmio Trabalhador", simVal: simulatedTotals.premioTrabVal, defaultVal: financialTotals.awardsAccumulated * 0.5, color: "#9B59B6", pct: simSplit.premioTrab },
                   { label: "Prêmio Consumidor", simVal: simulatedTotals.premioConsVal, defaultVal: financialTotals.awardsAccumulated * 0.5, color: "#2B6EE8", pct: simSplit.premioCons },
                   { label: "Coletivo (ONGs)", simVal: simulatedTotals.entidadesVal, defaultVal: financialTotals.collectiveDonations, color: "#F5A623", pct: simSplit.entidades },
-                  { label: "Padrinho Tomador", simVal: simulatedTotals.padrinhoTomadorVal, defaultVal: financialTotals.godparentTomador, color: "#0DB87E", pct: simSplit.padrinhoTomador },
+                  { label: "Padrinho do Cliente", simVal: simulatedTotals.padrinhoTomadorVal, defaultVal: financialTotals.godparentTomador, color: "#0DB87E", pct: simSplit.padrinhoTomador },
                   { label: "Padrinho Prestador", simVal: simulatedTotals.padrinhoPrestadorVal, defaultVal: financialTotals.godparentPrestador, color: "#10B981", pct: simSplit.padrinhoPrestador }
                 ].map((p, idx) => (
                   <div key={idx} style={{ background: "var(--admin-bg)", border: "1px solid var(--admin-bg)", borderRadius: 12, padding: 14 }}>

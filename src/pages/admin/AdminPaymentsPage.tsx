@@ -398,7 +398,7 @@ export default function AdminPaymentsPage() {
             Nenhum pagamento correspondente encontrado.
           </div>
         ) : (
-          <div className="overflow-x-auto">
+          <div className="overflow-x-auto no-scrollbar">
             <table className="w-full text-left border-collapse">
               <thead className="bg-zinc-950/70 border-b border-zinc-800 text-zinc-400 text-xs font-semibold uppercase tracking-wider">
                 <tr>

@@ -1,4 +1,6 @@
 import { useState, useEffect, useRef, useMemo } from "react";
+import { useTableSort } from "@/hooks/useTableSort";
+import { SortableTableHeader } from "@/components/admin/SortableTableHeader";
 import { useNavigate, useParams } from "react-router-dom";
 import * as XLSX from "xlsx";
 import {
@@ -961,6 +963,23 @@ export default function AdminAmbulantesProdutosPage() {
     });
   }, [categoryProducts, prodSearch, selectedSubcategoria, selectedMarcaId, selectedStatus]);
 
+  const prodSortExtractors = useMemo(
+    () => ({
+      nome: (p: any) => p.nome || "",
+      subcategoria: (p: any) => p.subcategoria || "",
+      marca: (p: any) => p.marca_nome || p.marca || "",
+      preco: (p: any) => Number(p.preco_sugerido || 0),
+      status: (p: any) => (p.ativo ? 1 : 0),
+    }),
+    [],
+  );
+
+  const {
+    sortedRows: sortedCategoryProducts,
+    sortConfig: prodSort,
+    toggleSort: toggleProdSort,
+  } = useTableSort(filteredCategoryProducts, prodSortExtractors, { key: "nome", direction: "asc" });
+
   const handleSelectAll = (e: React.ChangeEvent<HTMLInputElement>) => {
     if (e.target.checked) {
       setSelectedProductIds(filteredCategoryProducts.map((p) => p.id));
@@ -1873,7 +1892,7 @@ export default function AdminAmbulantesProdutosPage() {
 
           {/* Tabela de Produtos da Categoria Macro */}
           <div className="rounded-2xl bg-[#18181B] border border-[#27272A] overflow-hidden shadow-xl">
-            <div className="overflow-x-auto">
+            <div className="overflow-x-auto no-scrollbar">
               <table className="w-full text-left text-xs">
                 <thead>
                   <tr className="border-b border-[#27272A] bg-[#09090B]/60 text-zinc-400 font-semibold uppercase tracking-wider">
@@ -1888,16 +1907,16 @@ export default function AdminAmbulantesProdutosPage() {
                         className="rounded border-[#27272A] text-[#0DB87E] focus:ring-0 cursor-pointer"
                       />
                     </th>
-                    <th className="p-3.5">Produto</th>
-                    <th className="p-3.5">Sub-categoria</th>
-                    <th className="p-3.5">Marca</th>
-                    <th className="p-3.5">Preço Sugerido</th>
-                    <th className="p-3.5 text-center">Status</th>
+                    <SortableTableHeader label="Produto" sortKey="nome" sortConfig={prodSort} onSort={toggleProdSort} className="p-3.5" />
+                    <SortableTableHeader label="Sub-categoria" sortKey="subcategoria" sortConfig={prodSort} onSort={toggleProdSort} className="p-3.5" />
+                    <SortableTableHeader label="Marca" sortKey="marca" sortConfig={prodSort} onSort={toggleProdSort} className="p-3.5" />
+                    <SortableTableHeader label="Preço Sugerido" sortKey="preco" sortConfig={prodSort} onSort={toggleProdSort} className="p-3.5" />
+                    <SortableTableHeader label="Status" sortKey="status" sortConfig={prodSort} onSort={toggleProdSort} align="center" className="p-3.5 text-center" />
                     <th className="p-3.5 text-right">Ações</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[#27272A]">
-                  {filteredCategoryProducts.map((p) => {
+                  {sortedCategoryProducts.map((p) => {
                     const isSelected = selectedProductIds.includes(p.id);
                     const prodImg = resolveImageUrl(p.imagem_url);
 

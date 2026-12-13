@@ -1,4 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
+import { useTableSort } from "@/hooks/useTableSort";
+import { SortableTableHeader } from "@/components/admin/SortableTableHeader";
 import {
   Building2,
   Check,
@@ -218,6 +220,21 @@ export default function AdminMototaxiAssociacaoPage() {
       );
     });
   }, [overview.motoristas, selectedAssociacaoId, searchQuery]);
+
+  const motoSortExtractors = useMemo(
+    () => ({
+      nome: (m: any) => m.nome || "",
+      associacao: (m: any) => m.associacao_nome || "",
+      filiacao: (m: any) => new Date(m.data_filiacao || m.created_at || 0).getTime(),
+    }),
+    [],
+  );
+
+  const {
+    sortedRows: sortedMotoristas,
+    sortConfig: motoSort,
+    toggleSort: toggleMotoSort,
+  } = useTableSort(filteredMotoristas, motoSortExtractors, { key: "nome", direction: "asc" });
 
   const allVisibleSelected =
     filteredMotoristas.length > 0 &&
@@ -642,7 +659,7 @@ export default function AdminMototaxiAssociacaoPage() {
             </div>
           </div>
 
-          <div className="overflow-x-auto">
+          <div className="overflow-x-auto no-scrollbar">
             <table className="w-full border-collapse text-left">
               <thead>
                 <tr className="bg-zinc-950/70 border-b border-zinc-800 text-[11px] font-mono uppercase tracking-wider text-zinc-400">
@@ -655,9 +672,9 @@ export default function AdminMototaxiAssociacaoPage() {
                       className="accent-[#00E676] w-4 h-4 cursor-pointer"
                     />
                   </th>
-                  <th className="py-3 px-4">Nome do Motorista</th>
-                  {showAssociacaoColumn && <th className="py-3 px-4">Associação</th>}
-                  <th className="py-3 px-4">Data de Filiação</th>
+                  <SortableTableHeader label="Nome do Motorista" sortKey="nome" sortConfig={motoSort} onSort={toggleMotoSort} className="py-3 px-4" />
+                  {showAssociacaoColumn && <SortableTableHeader label="Associação" sortKey="associacao" sortConfig={motoSort} onSort={toggleMotoSort} className="py-3 px-4" />}
+                  <SortableTableHeader label="Data de Filiação" sortKey="filiacao" sortConfig={motoSort} onSort={toggleMotoSort} className="py-3 px-4" />
                   <th className="py-3 px-4">Telefone / WhatsApp</th>
                   <th className="py-3 px-4 text-right">Ação</th>
                 </tr>
@@ -683,7 +700,7 @@ export default function AdminMototaxiAssociacaoPage() {
                     </td>
                   </tr>
                 ) : (
-                  filteredMotoristas.map((m) => {
+                  sortedMotoristas.map((m) => {
                     const waLink = buildWhatsAppLink(
                       m.telefone,
                       `Olá ${m.nome}, contato da associação ${m.associacao_nome} via UBT Serviços.`,

@@ -1851,7 +1851,7 @@ export default function AdminNfseNacionalPage() {
             Nenhuma emissão encontrada para os filtros selecionados.
           </div>
         ) : (
-          <div className="overflow-x-auto">
+          <div className="overflow-x-auto no-scrollbar">
             <table className="w-full text-left border-collapse text-xs">
               <thead>
                 <tr className="border-b border-zinc-800 text-[11px] uppercase text-zinc-500">
@@ -2027,7 +2027,7 @@ export default function AdminNfseNacionalPage() {
           data-testid="nfse-prod-confirm-modal"
           className="fixed inset-0 z-[1600] bg-black/80 backdrop-blur-sm flex items-center justify-center p-4"
         >
-          <div className="w-full max-w-md rounded-2xl bg-[#121215] border-2 border-[#00E676]/50 p-5 space-y-4 shadow-2xl">
+          <div className="w-full max-w-md max-h-[90dvh] flex flex-col overflow-hidden rounded-2xl bg-[#121215] border-2 border-[#00E676]/50 p-5 space-y-4 shadow-2xl overflow-y-auto no-scrollbar">
             <div className="flex items-start justify-between gap-3">
               <div>
                 <h3 className="text-base font-extrabold text-zinc-100 flex items-center gap-2">
@@ -2104,7 +2104,7 @@ export default function AdminNfseNacionalPage() {
           data-testid="nfse-cancel-modal"
           className="fixed inset-0 z-[1600] bg-black/80 backdrop-blur-sm flex items-center justify-center p-4"
         >
-          <div className="w-full max-w-md rounded-2xl bg-[#121215] border border-red-500/40 p-5 space-y-4 shadow-2xl">
+          <div className="w-full max-w-md max-h-[90dvh] flex flex-col overflow-hidden rounded-2xl bg-[#121215] border border-red-500/40 p-5 space-y-4 shadow-2xl overflow-y-auto no-scrollbar">
             <div className="flex items-start justify-between gap-3">
               <div>
                 <h3 className="text-base font-extrabold text-zinc-100 flex items-center gap-2">

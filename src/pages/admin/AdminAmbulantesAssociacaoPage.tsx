@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useTableSort } from "@/hooks/useTableSort";
+import { SortableTableHeader } from "@/components/admin/SortableTableHeader";
 import {
   Building2,
   Check,
@@ -289,6 +291,23 @@ export default function AdminAmbulantesAssociacaoPage() {
         a.associacao_nome.toLowerCase().includes(q),
     );
   }, [ambulantes, search]);
+
+  const ambSortExtractors = useMemo(
+    () => ({
+      nome: (v: any) => v.nome || "",
+      associacao: (v: any) => v.associacao_nome || "",
+      praia: (v: any) => v.praia_referencia || "",
+      alvara: (v: any) => v.alvara_validade || v.alvara_status || "",
+      status: (v: any) => (v.is_online ? 1 : 0),
+    }),
+    [],
+  );
+
+  const {
+    sortedRows: sortedAmbulantes,
+    sortConfig: ambSort,
+    toggleSort: toggleAmbSort,
+  } = useTableSort(filteredAmbulantes, ambSortExtractors, { key: "nome", direction: "asc" });
 
   const allVisibleSelected =
     filteredAmbulantes.length > 0 && filteredAmbulantes.every((a) => selectedIds.has(a.id));
@@ -737,7 +756,7 @@ export default function AdminAmbulantesAssociacaoPage() {
           </div>
         </div>
 
-        <div className="overflow-x-auto">
+        <div className="overflow-x-auto no-scrollbar">
           <table className="w-full text-left border-collapse">
             <thead>
               <tr className="border-b border-zinc-800 text-[11px] font-mono uppercase text-zinc-500">
@@ -750,17 +769,17 @@ export default function AdminAmbulantesAssociacaoPage() {
                     className="accent-[#00E676]"
                   />
                 </th>
-                <th className="py-2.5 px-3">Ambulante</th>
-                {isConsolidatedView && <th className="py-2.5 px-3">Associação</th>}
-                <th className="py-2.5 px-3">Praia de Referência</th>
-                <th className="py-2.5 px-3">Status do Alvará</th>
-                <th className="py-2.5 px-3">Operação / Estoque</th>
+                <SortableTableHeader label="Ambulante" sortKey="nome" sortConfig={ambSort} onSort={toggleAmbSort} className="py-2.5 px-3" />
+                {isConsolidatedView && <SortableTableHeader label="Associação" sortKey="associacao" sortConfig={ambSort} onSort={toggleAmbSort} className="py-2.5 px-3" />}
+                <SortableTableHeader label="Praia de Referência" sortKey="praia" sortConfig={ambSort} onSort={toggleAmbSort} className="py-2.5 px-3" />
+                <SortableTableHeader label="Status do Alvará" sortKey="alvara" sortConfig={ambSort} onSort={toggleAmbSort} className="py-2.5 px-3" />
+                <SortableTableHeader label="Operação / Estoque" sortKey="status" sortConfig={ambSort} onSort={toggleAmbSort} className="py-2.5 px-3" />
                 <th className="py-2.5 px-3">Contato</th>
                 <th className="py-2.5 px-3 text-right">Ações</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-zinc-800/70 text-xs">
-              {filteredAmbulantes.length === 0 ? (
+              {sortedAmbulantes.length === 0 ? (
                 <tr>
                   <td
                     colSpan={isConsolidatedView ? 8 : 7}
@@ -770,7 +789,7 @@ export default function AdminAmbulantesAssociacaoPage() {
                   </td>
                 </tr>
               ) : (
-                filteredAmbulantes.map((v) => {
+                sortedAmbulantes.map((v) => {
                   const alvara = getAlvaraBadge(v);
                   const waHref = buildWhatsAppLink(
                     v.telefone,

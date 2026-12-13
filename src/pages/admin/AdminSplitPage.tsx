@@ -1,394 +1,577 @@
-import { useState, useEffect } from "react";
-import { useSearchParams } from "react-router-dom";
-import { User, Building2, Users, Gift, Star, Heart, AlertCircle, AlertTriangle } from "lucide-react";
-import { Card, PrimaryButton } from "@/components/admin/ui";
+import { useCallback, useEffect, useState } from "react";
+import { useNavigate } from "react-router-dom";
+import {
+  AlertCircle,
+  AlertTriangle,
+  Building2,
+  Calendar,
+  CreditCard,
+  Gift,
+  Heart,
+  Landmark,
+  Loader2,
+  RefreshCw,
+  Save,
+  ShieldCheck,
+  Star,
+  User,
+  Users,
+} from "lucide-react";
+import { Card, GhostButton, Pill, PrimaryButton } from "@/components/admin/ui";
 import { useAdminToast } from "@/components/admin/AdminToast";
 import { supabase } from "@/lib/supabase";
 
-type SplitKey = "prestador" | "ubt" | "comunidade" | "premioTrabalhador" | "premioConsumidor" | "padrinhoTomador" | "padrinhoPrestador";
+interface PlatformFinancialSettingsRow {
+  id: number;
+  ubt_total_fee_percent: number;
+  ubt_profit_percent: number;
+  premio_trabalhador_percent: number;
+  premio_consumidor_percent: number;
+  godparent_tomador_percent: number;
+  godparent_prestador_percent: number;
+  associacao_percent: number;
+  credit_card_fee_percent: number;
+  min_payout_amount: number;
+  caixinhas_payout_day: number;
+  third_party_payout_day: number;
+  updated_at?: string | null;
+}
 
-const SPLIT_CONFIG: { key: SplitKey; label: string; Icon: any; color: string }[] = [
-  { key: "prestador", label: "Prestador", Icon: User, color: "#0DB87E" },
-  { key: "ubt", label: "UBT (Take Rate)", Icon: Building2, color: "#F5A623" },
-  { key: "comunidade", label: "Comunidade / Social", Icon: Users, color: "#2B6EE8" },
-  { key: "premioTrabalhador", label: "Prêmio Trabalhador", Icon: Gift, color: "#9B59B6" },
-  { key: "premioConsumidor", label: "Prêmio Consumidor", Icon: Star, color: "#E84040" },
-  { key: "padrinhoTomador", label: "Padrinho Tomador", Icon: Heart, color: "#0DB87E" },
-  { key: "padrinhoPrestador", label: "Padrinho Prestador", Icon: Heart, color: "#10B981" },
+const DEFAULT_SETTINGS: PlatformFinancialSettingsRow = {
+  id: 1,
+  ubt_total_fee_percent: 10.0,
+  ubt_profit_percent: 7.5,
+  premio_trabalhador_percent: 0.5,
+  premio_consumidor_percent: 0.5,
+  godparent_tomador_percent: 0.5,
+  godparent_prestador_percent: 0.5,
+  associacao_percent: 0.5,
+  credit_card_fee_percent: 4.99,
+  min_payout_amount: 0.0,
+  caixinhas_payout_day: 10,
+  third_party_payout_day: 15,
+};
+
+type SliceKey =
+  | "ubt_profit_percent"
+  | "associacao_percent"
+  | "premio_trabalhador_percent"
+  | "premio_consumidor_percent"
+  | "godparent_tomador_percent"
+  | "godparent_prestador_percent";
+
+const UBT_SLICES: Array<{
+  key: SliceKey;
+  label: string;
+  hint: string;
+  Icon: any;
+  color: string;
+}> = [
+  {
+    key: "ubt_profit_percent",
+    label: "UBT (Lucro Líquido)",
+    hint: "Receita operacional líquida da plataforma",
+    Icon: Building2,
+    color: "#F5A623",
+  },
+  {
+    key: "associacao_percent",
+    label: "Associação da Categoria",
+    hint: "Fundo da associação (ou Caixinha Sem Associação)",
+    Icon: Users,
+    color: "#2B6EE8",
+  },
+  {
+    key: "premio_trabalhador_percent",
+    label: "Prêmio Trabalhador (Dia 10)",
+    hint: "Caixinha de premiação para quem vende na UBT",
+    Icon: Gift,
+    color: "#9B59B6",
+  },
+  {
+    key: "premio_consumidor_percent",
+    label: "Prêmio Consumidor (Dia 10)",
+    hint: "Caixinha de premiação para quem compra na UBT",
+    Icon: Star,
+    color: "#E84040",
+  },
+  {
+    key: "godparent_tomador_percent",
+    label: "Padrinho do Cliente (Dia 15)",
+    hint: "Comissão vitalícia para quem indicou o cliente",
+    Icon: Heart,
+    color: "#00E676",
+  },
+  {
+    key: "godparent_prestador_percent",
+    label: "Padrinho do Vendedor (Dia 15)",
+    hint: "Comissão vitalícia para quem indicou o parceiro",
+    Icon: Heart,
+    color: "#10B981",
+  },
 ];
 
-const formatBR = (n: number) =>
-  "R$ " + n.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const formatBRL = (value: number) =>
+  "R$ " +
+  (Number(value) || 0).toLocaleString("pt-BR", {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  });
 
 export default function AdminSplitPage() {
   const toast = useAdminToast();
-  const [searchParams] = useSearchParams();
-  const highlight = searchParams.get("highlight");
+  const navigate = useNavigate();
 
-  const [split, setSplit] = useState<Record<SplitKey, number>>({
-    prestador: 90.0,
-    ubt: 7.5,
-    comunidade: 0.5,
-    premioTrabalhador: 0.5,
-    premioConsumidor: 0.5,
-    padrinhoTomador: 0.5,
-    padrinhoPrestador: 0.5,
-  });
-  const [pixKeys, setPixKeys] = useState<Record<string, string>>({
-    ubt: "12.345.678/0001-90",
-    comunidade: "",
-    premioTrabalhador: "",
-    premioConsumidor: "",
-    padrinhoTomador: "",
-    padrinhoPrestador: "",
-  });
-  const [pixTypes, setPixTypes] = useState<Record<string, string>>({
-    ubt: "cnpj",
-    comunidade: "cnpj",
-    premioTrabalhador: "aleatoria",
-    premioConsumidor: "aleatoria",
-    padrinhoTomador: "cpf",
-    padrinhoPrestador: "cpf",
-  });
+  const [settings, setSettings] = useState<PlatformFinancialSettingsRow>(DEFAULT_SETTINGS);
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
-  const [totalTrabalhadorTickets, setTotalTrabalhadorTickets] = useState(0);
-  const [totalConsumidorTickets, setTotalConsumidorTickets] = useState(0);
-  const [totalDbVolume, setTotalDbVolume] = useState(0);
-  const [loadingData, setLoadingData] = useState(true);
+  const loadSettings = useCallback(async () => {
+    setLoading(true);
+    setErrorMsg(null);
+    try {
+      const { data, error } = await supabase
+        .from("platform_financial_settings")
+        .select(
+          "id, ubt_total_fee_percent, ubt_profit_percent, premio_trabalhador_percent, premio_consumidor_percent, godparent_tomador_percent, godparent_prestador_percent, associacao_percent, credit_card_fee_percent, min_payout_amount, caixinhas_payout_day, third_party_payout_day, updated_at",
+        )
+        .eq("id", 1)
+        .maybeSingle();
 
-  useEffect(() => {
-    // Read from localStorage on mount as basic fallback
-    const savedSplit = localStorage.getItem("ubt_split_config");
-    if (savedSplit) {
-      try {
-        setSplit(JSON.parse(savedSplit));
-      } catch (e) {
-        console.error(e);
+      if (error) throw error;
+
+      if (data) {
+        const row = data as any;
+        setSettings({
+          id: 1,
+          ubt_total_fee_percent: Number(row.ubt_total_fee_percent ?? 10),
+          ubt_profit_percent: Number(row.ubt_profit_percent ?? 7.5),
+          premio_trabalhador_percent: Number(row.premio_trabalhador_percent ?? 0.5),
+          premio_consumidor_percent: Number(row.premio_consumidor_percent ?? 0.5),
+          godparent_tomador_percent: Number(row.godparent_tomador_percent ?? 0.5),
+          godparent_prestador_percent: Number(row.godparent_prestador_percent ?? 0.5),
+          associacao_percent: Number(row.associacao_percent ?? 0.5),
+          credit_card_fee_percent: Number(row.credit_card_fee_percent ?? 4.99),
+          min_payout_amount: Number(row.min_payout_amount ?? 0),
+          caixinhas_payout_day: Number(row.caixinhas_payout_day ?? 10),
+          third_party_payout_day: Number(row.third_party_payout_day ?? 15),
+          updated_at: row.updated_at || null,
+        });
       }
+    } catch (err: any) {
+      setErrorMsg(err?.message || "Erro ao carregar platform_financial_settings.");
+    } finally {
+      setLoading(false);
     }
-    const savedPixKeys = localStorage.getItem("ubt_pix_keys");
-    if (savedPixKeys) {
-      try {
-        setPixKeys(JSON.parse(savedPixKeys));
-      } catch (e) {
-        console.error(e);
-      }
-    }
-    const savedPixTypes = localStorage.getItem("ubt_pix_types");
-    if (savedPixTypes) {
-      try {
-        setPixTypes(JSON.parse(savedPixTypes));
-      } catch (e) {
-        console.error(e);
-      }
-    }
-
-    const fetchData = async () => {
-      try {
-        let trabSplit = 0.5;
-        let consSplit = 0.5;
-
-        // Fetch primary split_config from Supabase
-        const { data: dbSplitConfig, error: dbSplitError } = await supabase
-          .from("split_config")
-          .select("*")
-          .eq("id", 1)
-          .single();
-
-        if (!dbSplitError && dbSplitConfig) {
-          const loadedSplit = {
-            prestador: Number(dbSplitConfig.prestador_pct ?? 90.0),
-            ubt: Number(dbSplitConfig.ubt_pct ?? 7.5),
-            comunidade: Number(dbSplitConfig.comunidade_pct ?? 0.5),
-            premioTrabalhador: Number(dbSplitConfig.premio_trabalhador_pct ?? 0.5),
-            premioConsumidor: Number(dbSplitConfig.premio_consumidor_pct ?? 0.5),
-            padrinhoTomador: Number(dbSplitConfig.padrinho_tomador_pct ?? (dbSplitConfig.padrinho_pct ? Number(dbSplitConfig.padrinho_pct) / 2 : 0.5)),
-            padrinhoPrestador: Number(dbSplitConfig.padrinho_prestador_pct ?? (dbSplitConfig.padrinho_pct ? Number(dbSplitConfig.padrinho_pct) / 2 : 0.5)),
-          };
-          setSplit(loadedSplit);
-          trabSplit = loadedSplit.premioTrabalhador;
-          consSplit = loadedSplit.premioConsumidor;
-        } else if (savedSplit) {
-          try {
-            const parsed = JSON.parse(savedSplit);
-            if (parsed.premioTrabalhador !== undefined) trabSplit = Number(parsed.premioTrabalhador);
-            if (parsed.premioConsumidor !== undefined) consSplit = Number(parsed.premioConsumidor);
-          } catch (e) {
-            console.error(e);
-          }
-        }
-
-        const ticketsPerRideTrab = Math.floor(trabSplit / 0.5);
-        const ticketsPerRideCons = Math.floor(consSplit / 0.5);
-
-        const { data: dbUsers } = await supabase.from("usuarios").select("id, role");
-        const { data: dbPedidos } = await supabase.from("pedidos").select("total, status, tomador_id, prestador_id");
-        
-        // diarista_perfis
-        const { data: diaristas } = await supabase.from("diarista_perfis").select("user_id");
-        const diaristasSet = new Set(diaristas?.map(d => d.user_id) || []);
-
-        // coco_caminhoes
-        const { data: caminhoes } = await supabase.from("coco_caminhoes").select("prestador_id");
-        const caminhoesSet = new Set(caminhoes?.map(c => c.prestador_id) || []);
-
-        const validStatuses = ["confirmed", "completed", "rating"];
-        const confirmedPedidos = dbPedidos || [];
-
-        // Calculate total tickets
-        let workerTickets = 0;
-        let consumerTickets = 0;
-
-        if (dbUsers) {
-          dbUsers.forEach((u: any) => {
-            const isColab = u.role === "cocoecia-colaborador" || u.role === "cocoecia-dirigentes" || u.role === "cocoecia";
-            const isDiarista = diaristasSet.has(u.id);
-            const isWorker = u.role === "prestador" || isColab || isDiarista;
-
-            // Worker tickets
-            if (isWorker) {
-              const ordersCount = confirmedPedidos.filter(p => p.prestador_id === u.id && validStatuses.includes(p.status)).length;
-              workerTickets += (ordersCount * ticketsPerRideTrab) + 8;
-            }
-
-            // Consumer tickets
-            const ordersCountTomador = confirmedPedidos.filter(p => p.tomador_id === u.id && validStatuses.includes(p.status)).length;
-            consumerTickets += (ordersCountTomador * ticketsPerRideCons) + 5;
-          });
-        }
-
-        // Calculate volume
-        const dbVol = confirmedPedidos
-          .filter(p => validStatuses.includes(p.status))
-          .reduce((acc, p) => acc + Number(p.total || 0), 0);
-
-        setTotalTrabalhadorTickets(workerTickets);
-        setTotalConsumidorTickets(consumerTickets);
-        setTotalDbVolume(dbVol);
-      } catch (err) {
-        console.error("Erro ao carregar dados do split/sorteio:", err);
-      } finally {
-        setLoadingData(false);
-      }
-    };
-    fetchData();
   }, []);
 
-  const getNextDrawDateAndDays = (targetMonth: number) => {
-    const now = new Date();
-    let targetYear = now.getFullYear();
-    if (now.getMonth() > targetMonth || (now.getMonth() === targetMonth && now.getDate() > 1)) {
-      targetYear += 1;
-    }
-    const targetDate = new Date(targetYear, targetMonth, 1, 0, 0, 0, 0);
-    const diffTime = targetDate.getTime() - now.getTime();
-    const diffDays = Math.ceil(diffTime / (1000 * 60 * 60 * 24));
-    return {
-      formattedDate: `01/` + String(targetMonth + 1).padStart(2, '0') + `/` + targetYear,
-      daysRemaining: diffDays,
-    };
+  useEffect(() => {
+    void loadSettings();
+  }, [loadSettings]);
+
+  const ubtTotalPercent = Number(
+    (
+      settings.ubt_profit_percent +
+      settings.associacao_percent +
+      settings.premio_trabalhador_percent +
+      settings.premio_consumidor_percent +
+      settings.godparent_tomador_percent +
+      settings.godparent_prestador_percent
+    ).toFixed(2),
+  );
+
+  const sellerNetPercent = Number((100 - ubtTotalPercent).toFixed(2));
+  const isSlicesValid = ubtTotalPercent >= 0 && ubtTotalPercent <= 50 && sellerNetPercent >= 50;
+  const isCardFeeValid =
+    settings.credit_card_fee_percent >= 0 && settings.credit_card_fee_percent <= 20;
+  const isMinPayoutValid = settings.min_payout_amount >= 0;
+  const isDaysValid =
+    settings.caixinhas_payout_day >= 1 &&
+    settings.caixinhas_payout_day <= 28 &&
+    settings.third_party_payout_day >= 1 &&
+    settings.third_party_payout_day <= 28;
+
+  const canSave = isSlicesValid && isCardFeeValid && isMinPayoutValid && isDaysValid && !saving;
+
+  const handleSliceChange = (key: SliceKey, raw: string) => {
+    const parsed = Number(raw);
+    if (!Number.isFinite(parsed) || parsed < 0) return;
+    setSettings((prev) => ({
+      ...prev,
+      [key]: Number(parsed.toFixed(2)),
+    }));
   };
 
-  const total = Object.values(split).reduce((a, v) => a + v, 0);
-  const ok = Math.abs(total - 100) < 0.001;
-
-  const baseVolume = 54200.00;
-  const totalVolumeCalculated = baseVolume + totalDbVolume;
-  const destinado1_5 = totalVolumeCalculated * (split.premioTrabalhador / 100);
-  const destinado1_11 = totalVolumeCalculated * (split.premioConsumidor / 100);
-
   const handleSave = async () => {
+    if (!canSave) return;
+    setSaving(true);
+    setErrorMsg(null);
     try {
-      // 1. Update primary split_config table
-      const { error: splitError } = await supabase
-        .from("split_config")
+      // 1) Atualiza parâmetros oficiais via RPC auditada (Compliance + Admin Audit Logs)
+      const { error: rpcError } = await (supabase as any).rpc("admin_update_financial_settings", {
+        p_min_payout_amount: Number(settings.min_payout_amount.toFixed(2)),
+        p_credit_card_fee_percent: Number(settings.credit_card_fee_percent.toFixed(2)),
+        p_caixinhas_payout_day: Math.round(settings.caixinhas_payout_day),
+        p_third_party_payout_day: Math.round(settings.third_party_payout_day),
+      });
+      if (rpcError) throw rpcError;
+
+      // 2) Atualiza fatias da taxa de serviço na fonte única platform_financial_settings (id = 1)
+      const { error: sliceError } = await supabase
+        .from("platform_financial_settings")
         .update({
-          prestador_pct: split.prestador,
-          ubt_pct: split.ubt,
-          comunidade_pct: split.comunidade,
-          premio_trabalhador_pct: split.premioTrabalhador,
-          premio_consumidor_pct: split.premioConsumidor,
-          padrinho_tomador_pct: split.padrinhoTomador,
-          padrinho_prestador_pct: split.padrinhoPrestador,
-          padrinho_pct: Number(split.padrinhoTomador || 0) + Number(split.padrinhoPrestador || 0),
-          updated_at: new Date().toISOString()
-        })
+          ubt_total_fee_percent: ubtTotalPercent,
+          ubt_profit_percent: Number(settings.ubt_profit_percent.toFixed(2)),
+          associacao_percent: Number(settings.associacao_percent.toFixed(2)),
+          premio_trabalhador_percent: Number(settings.premio_trabalhador_percent.toFixed(2)),
+          premio_consumidor_percent: Number(settings.premio_consumidor_percent.toFixed(2)),
+          godparent_tomador_percent: Number(settings.godparent_tomador_percent.toFixed(2)),
+          godparent_prestador_percent: Number(settings.godparent_prestador_percent.toFixed(2)),
+          updated_at: new Date().toISOString(),
+        } as any)
         .eq("id", 1);
+      if (sliceError) throw sliceError;
 
-      if (splitError) throw splitError;
-
-      // 2. Sync with system_settings table (authenticated admins only via RLS)
-      await Promise.all([
-        supabase
-          .from("system_settings")
-          .update({ valor: split.ubt / 100 })
-          .eq("chave", "taxa_ubt"),
-        supabase
-          .from("system_settings")
-          .update({ valor: split.premioConsumidor / 100 })
-          .eq("chave", "premio_consumidor"),
-        supabase
-          .from("system_settings")
-          .update({ valor: split.premioTrabalhador / 100 })
-          .eq("chave", "premio_prestador"),
-        supabase
-          .from("system_settings")
-          .update({ valor: split.comunidade / 100 })
-          .eq("chave", "percentual_associacao")
-      ]);
-
-      localStorage.setItem("ubt_split_config", JSON.stringify(split));
-      localStorage.setItem("ubt_pix_keys", JSON.stringify(pixKeys));
-      localStorage.setItem("ubt_pix_types", JSON.stringify(pixTypes));
-      toast.show("Configurações financeiras sincronizadas com o banco de dados!");
+      toast.show("Parâmetros financeiros salvos em platform_financial_settings!");
+      await loadSettings();
     } catch (err: any) {
-      console.error("Erro ao salvar configuração no banco:", err);
-      toast.show("Erro ao salvar no banco: " + (err.message || err));
+      const msg = err?.message || "Erro ao atualizar parâmetros financeiros.";
+      setErrorMsg(msg);
+      toast.show(`Erro ao salvar: ${msg}`);
+    } finally {
+      setSaving(false);
     }
   };
 
   return (
-    <div style={{ padding: 32, maxWidth: 1000, margin: "0 auto" }}>
-      <h1 style={{ fontFamily: "Syne", fontSize: 22, fontWeight: 700, color: "var(--admin-text)", margin: 0 }}>Configuração da Taxa de Serviço</h1>
-      <p style={{ fontFamily: "DM Sans", fontSize: 14, color: "var(--admin-subtle)", marginTop: 8 }}>
-        Define como a taxa de serviço de cada transação é dividida entre as contas beneficiárias.
-      </p>
-
-      <Card style={{ padding: 28, marginTop: 16 }}>
-        <div style={{ display: "flex", flexDirection: "column" }}>
-          {SPLIT_CONFIG.map((s, idx) => (
-            <div
-              key={s.key}
-              style={{
-                display: "flex",
-                alignItems: "center",
-                gap: 12,
-                padding: "12px 0",
-                borderBottom: idx < SPLIT_CONFIG.length - 1 ? "1px solid #E2E8F0" : "none",
-              }}
-            >
-              <s.Icon size={16} color={s.color} />
-              <div style={{ flex: 1, fontFamily: "DM Sans", fontSize: 15, fontWeight: 500, color: "var(--admin-text)" }}>{s.label}</div>
-              <input
-                type="number"
-                min={0}
-                max={100}
-                step={0.5}
-                value={split[s.key]}
-                onChange={(e) => setSplit((sp) => ({ ...sp, [s.key]: Number(e.target.value) }))}
-                style={{
-                  width: 78,
-                  textAlign: "right",
-                  fontFamily: "DM Sans",
-                  fontSize: 15,
-                  fontWeight: 600,
-                  color: "var(--admin-text)",
-                  background: "var(--admin-bg)",
-                  border: "1px solid var(--admin-border)",
-                  borderRadius: 8,
-                  padding: "7px 10px",
-                  outline: "none",
-                }}
-              />
-              <span style={{ fontFamily: "DM Sans", fontSize: 14, color: "var(--admin-muted)" }}>%</span>
-              <span style={{ fontFamily: "DM Sans", fontSize: 12, color: "var(--admin-muted)", minWidth: 86, textAlign: "right", marginRight: 16 }}>
-                ≈ R$ {((40 * split[s.key]) / 100).toFixed(2)}
+    <div
+      data-testid="admin-split-page"
+      className="p-4 sm:p-6 md:p-8 max-w-5xl mx-auto space-y-6"
+    >
+      {/* Header */}
+      <div className="flex flex-wrap items-start justify-between gap-4">
+        <div>
+          <div className="flex flex-wrap items-center gap-2">
+            <h1 className="font-display text-2xl font-extrabold text-white m-0">
+              Taxa de Serviço & Split Oficial
+            </h1>
+            <Pill bg="rgba(0,230,118,0.14)" color="#00E676" size="sm">
+              <span className="inline-flex items-center gap-1">
+                <ShieldCheck size={12} /> Fonte Única: platform_financial_settings
               </span>
-              
-              {/* PIX Key Input for required items */}
-              {s.key !== "prestador" && (
-                <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
-                  <select
-                    value={pixTypes[s.key] || "cnpj"}
-                    onChange={(e) => setPixTypes((prev) => ({ ...prev, [s.key]: e.target.value }))}
-                    style={{
-                      fontFamily: "DM Sans",
-                      fontSize: 13,
-                      color: "var(--admin-text)",
-                      background: "var(--admin-bg)",
-                      border: "1px solid var(--admin-border)",
-                      borderRadius: 6,
-                      padding: "6px 8px",
-                      outline: "none",
-                      cursor: "pointer",
-                    }}
-                  >
-                    <option value="cnpj">CNPJ</option>
-                    <option value="cpf">CPF</option>
-                    <option value="email">E-mail</option>
-                    <option value="celular">Celular</option>
-                    <option value="aleatoria">Aleatória</option>
-                  </select>
-                  <input
-                    type="text"
-                    placeholder="Chave PIX..."
-                    value={pixKeys[s.key] || ""}
-                    onChange={(e) => setPixKeys((prev) => ({ ...prev, [s.key]: e.target.value }))}
-                    style={{
-                      width: 180,
-                      fontFamily: "DM Sans",
-                      fontSize: 13,
-                      color: "var(--admin-text)",
-                      background: "var(--admin-bg)",
-                      border: "1px solid var(--admin-border)",
-                      borderRadius: 6,
-                      padding: "6px 10px",
-                      outline: "none",
-                    }}
-                  />
-                </div>
-              )}
-            </div>
-          ))}
+            </Pill>
+          </div>
+          <p className="text-xs sm:text-sm text-zinc-400 mt-1.5 m-0">
+            Sincronizado em tempo real com o motor Mercado Pago (payment-gateway), Livro-Razão do
+            Split e Fechamento Dia 10/Dia 15. Frete de delivery permanece 100% isento para o
+            estabelecimento.
+          </p>
         </div>
 
-        {/* Progress bar */}
-        <div style={{ marginTop: 20, height: 12, borderRadius: 999, overflow: "hidden", display: "flex", background: "var(--admin-bg)" }}>
-          {SPLIT_CONFIG.map((s) => (
-            <div
-              key={s.key}
-              style={{ width: `${(split[s.key] / Math.max(total, 100)) * 100}%`, background: s.color, transition: "width 300ms" }}
-            />
-          ))}
+        <div className="flex flex-wrap items-center gap-2">
+          <GhostButton onClick={() => navigate("/admin/financeiro/fechamento")}>
+            Fechamento & Repasses →
+          </GhostButton>
+          <GhostButton onClick={() => navigate("/admin/financeiro/contas-ubt")}>
+            <span className="inline-flex items-center gap-1.5">
+              <Landmark size={14} /> Contas UBT & PIX
+            </span>
+          </GhostButton>
+          <GhostButton onClick={() => void loadSettings()} disabled={loading}>
+            <RefreshCw size={14} className={loading ? "animate-spin" : ""} />
+          </GhostButton>
         </div>
+      </div>
 
-        <div style={{ marginTop: 12, display: "flex", alignItems: "center", gap: 8 }}>
-          <span style={{ fontFamily: "Syne", fontSize: 16, fontWeight: 600, color: ok ? "var(--admin-text)" : "#E84040" }}>
-            Total: {total.toFixed(1)}%
-          </span>
-          {!ok && (
-            <>
-              <AlertCircle size={16} color="#E84040" />
-              <span style={{ fontFamily: "DM Sans", fontSize: 13, color: "#E84040" }}>Deve somar exatamente 100%.</span>
-            </>
-          )}
-        </div>
-
+      {errorMsg && (
         <div
-          style={{
-            background: "rgba(245,166,35,0.08)",
-            border: "1px solid rgba(245,166,35,0.30)",
-            borderRadius: 10,
-            padding: 14,
-            display: "flex",
-            gap: 10,
-            marginTop: 16,
-          }}
+          data-testid="admin-split-error"
+          className="rounded-xl border border-rose-500/40 bg-rose-500/10 px-4 py-3 text-xs text-rose-200 flex items-center gap-2"
         >
-          <AlertTriangle size={16} color="#F5A623" style={{ flexShrink: 0, marginTop: 2 }} />
-          <span style={{ fontFamily: "DM Sans", fontSize: 13, color: "var(--admin-subtle)" }}>
-            Atenção: estas configurações afetam todas as novas transações imediatamente. Transações já realizadas não são alteradas.
-          </span>
+          <AlertCircle size={15} className="shrink-0" />
+          <span>{errorMsg}</span>
         </div>
+      )}
 
-        <PrimaryButton
-          disabled={!ok}
-          onClick={handleSave}
-          style={{ width: "100%", marginTop: 20, padding: "12px 18px", fontSize: 14 }}
-        >
-          Salvar configuração
-        </PrimaryButton>
-      </Card>
+      {loading ? (
+        <Card className="p-10 flex items-center justify-center gap-2 text-zinc-400 text-sm">
+          <Loader2 size={18} className="animate-spin text-[#00E676]" />
+          <span>Carregando parâmetros oficiais do banco...</span>
+        </Card>
+      ) : (
+        <>
+          {/* KPIs Resumo */}
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+            <Card className="p-4 border border-zinc-800 bg-[#121215]">
+              <div className="text-[11px] font-bold uppercase tracking-wider text-zinc-400">
+                Repasse Líquido ao Vendedor / Loja
+              </div>
+              <div
+                data-testid="admin-split-seller-pct"
+                className="font-display text-2xl font-extrabold text-[#00E676] mt-1"
+              >
+                {sellerNetPercent.toFixed(2)}%
+              </div>
+              <div className="text-[11px] text-zinc-500 mt-1">
+                Em R$ 100,00 de serviço/produtos → {formatBRL(sellerNetPercent)}
+              </div>
+            </Card>
+
+            <Card className="p-4 border border-zinc-800 bg-[#121215]">
+              <div className="text-[11px] font-bold uppercase tracking-wider text-zinc-400">
+                Taxa Total UBT (application_fee)
+              </div>
+              <div
+                data-testid="admin-split-ubt-total-pct"
+                className="font-display text-2xl font-extrabold text-amber-400 mt-1"
+              >
+                {ubtTotalPercent.toFixed(2)}%
+              </div>
+              <div className="text-[11px] text-zinc-500 mt-1">
+                Em R$ 100,00 → {formatBRL(ubtTotalPercent)} (base oficial da NFS-e)
+              </div>
+            </Card>
+
+            <Card className="p-4 border border-zinc-800 bg-[#121215]">
+              <div className="text-[11px] font-bold uppercase tracking-wider text-zinc-400">
+                Gross-Up Cartão · PIX 0%
+              </div>
+              <div
+                data-testid="admin-split-card-fee-pct"
+                className="font-display text-2xl font-extrabold text-sky-400 mt-1"
+              >
+                {settings.credit_card_fee_percent.toFixed(2)}%
+              </div>
+              <div className="text-[11px] text-zinc-500 mt-1">
+                PIX sem acréscimo · Fechamento dias {settings.caixinhas_payout_day} e{" "}
+                {settings.third_party_payout_day}
+              </div>
+            </Card>
+          </div>
+
+          {/* Composição das Fatias da Taxa UBT */}
+          <Card className="p-5 sm:p-6 border border-zinc-800 bg-[#121215] space-y-5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h2 className="font-display text-base font-bold text-white m-0">
+                  Composição da Taxa de Serviço ({ubtTotalPercent.toFixed(2)}%)
+                </h2>
+                <p className="text-xs text-zinc-400 m-0 mt-0.5">
+                  A soma das 6 fatias abaixo define automaticamente a taxa total UBT e o repasse
+                  líquido ao parceiro.
+                </p>
+              </div>
+              <div className="inline-flex items-center gap-2 rounded-xl bg-emerald-500/10 border border-emerald-500/30 px-3 py-1.5 text-xs font-bold text-emerald-300">
+                <User size={14} />
+                <span>Vendedor recebe {sellerNetPercent.toFixed(2)}%</span>
+              </div>
+            </div>
+
+            <div className="divide-y divide-zinc-800/80">
+              {UBT_SLICES.map((slice) => {
+                const value = settings[slice.key];
+                return (
+                  <div
+                    key={slice.key}
+                    className="py-3 flex flex-wrap sm:flex-nowrap items-center justify-between gap-3"
+                  >
+                    <div className="flex items-center gap-3 min-w-0">
+                      <div
+                        className="w-8 h-8 rounded-lg flex items-center justify-center shrink-0"
+                        style={{ backgroundColor: `${slice.color}18`, color: slice.color }}
+                      >
+                        <slice.Icon size={16} />
+                      </div>
+                      <div className="min-w-0">
+                        <div className="text-sm font-semibold text-white">{slice.label}</div>
+                        <div className="text-[11px] text-zinc-400">{slice.hint}</div>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-2.5 ml-auto">
+                      <input
+                        data-testid={`split-input-${slice.key}`}
+                        type="number"
+                        min={0}
+                        max={50}
+                        step={0.1}
+                        value={value}
+                        onChange={(e) => handleSliceChange(slice.key, e.target.value)}
+                        className="w-24 h-9 px-3 rounded-lg bg-[#09090B] border border-zinc-700 focus:border-[#00E676] text-right text-sm font-bold text-white outline-none"
+                      />
+                      <span className="text-xs font-bold text-zinc-400 w-4">%</span>
+                      <span className="text-xs text-zinc-400 w-24 text-right font-mono">
+                        ≈ {formatBRL(value)}
+                      </span>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+
+            {/* Barra visual 100% */}
+            <div className="space-y-2">
+              <div className="h-3 rounded-full overflow-hidden flex bg-[#09090B] border border-zinc-800">
+                <div
+                  style={{ width: `${Math.max(0, sellerNetPercent)}%`, backgroundColor: "#00E676" }}
+                  title={`Vendedor: ${sellerNetPercent}%`}
+                />
+                {UBT_SLICES.map((s) => (
+                  <div
+                    key={s.key}
+                    style={{
+                      width: `${Math.max(0, settings[s.key])}%`,
+                      backgroundColor: s.color,
+                    }}
+                    title={`${s.label}: ${settings[s.key]}%`}
+                  />
+                ))}
+              </div>
+              <div className="flex items-center justify-between text-xs">
+                <span className="font-bold text-zinc-300">
+                  Total Geral:{" "}
+                  <span className={isSlicesValid ? "text-[#00E676]" : "text-rose-400"}>
+                    {(sellerNetPercent + ubtTotalPercent).toFixed(2)}%
+                  </span>{" "}
+                  ({sellerNetPercent.toFixed(2)}% Parceiro + {ubtTotalPercent.toFixed(2)}% UBT)
+                </span>
+                {!isSlicesValid && (
+                  <span className="text-rose-400 font-semibold">
+                    A taxa total UBT deve ficar entre 0% e 50%.
+                  </span>
+                )}
+              </div>
+            </div>
+          </Card>
+
+          {/* Parâmetros de Cartão, Piso e Calendário (via RPC admin_update_financial_settings) */}
+          <Card className="p-5 sm:p-6 border border-zinc-800 bg-[#121215] space-y-4">
+            <div className="flex items-center gap-2">
+              <CreditCard size={16} className="text-sky-400" />
+              <h2 className="font-display text-base font-bold text-white m-0">
+                Parâmetros de Checkout & Calendário de Repasses
+              </h2>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+              <div>
+                <label className="block text-[11px] font-bold uppercase tracking-wider text-zinc-400 mb-1.5">
+                  Taxa Cartão de Crédito (%)
+                </label>
+                <input
+                  data-testid="split-input-credit-card-fee"
+                  type="number"
+                  min={0}
+                  max={20}
+                  step={0.01}
+                  value={settings.credit_card_fee_percent}
+                  onChange={(e) =>
+                    setSettings((p) => ({
+                      ...p,
+                      credit_card_fee_percent: Number(e.target.value) || 0,
+                    }))
+                  }
+                  className="w-full h-10 px-3 rounded-xl bg-[#09090B] border border-zinc-700 focus:border-[#00E676] text-sm font-bold text-white outline-none"
+                />
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-bold uppercase tracking-wider text-zinc-400 mb-1.5">
+                  Piso Mínimo Repasse (R$)
+                </label>
+                <input
+                  data-testid="split-input-min-payout"
+                  type="number"
+                  min={0}
+                  step={0.5}
+                  value={settings.min_payout_amount}
+                  onChange={(e) =>
+                    setSettings((p) => ({
+                      ...p,
+                      min_payout_amount: Math.max(0, Number(e.target.value) || 0),
+                    }))
+                  }
+                  className="w-full h-10 px-3 rounded-xl bg-[#09090B] border border-zinc-700 focus:border-[#00E676] text-sm font-bold text-white outline-none"
+                />
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-bold uppercase tracking-wider text-zinc-400 mb-1.5">
+                  <span className="inline-flex items-center gap-1">
+                    <Calendar size={12} /> Dia Caixinhas (1–28)
+                  </span>
+                </label>
+                <input
+                  data-testid="split-input-caixinhas-day"
+                  type="number"
+                  min={1}
+                  max={28}
+                  step={1}
+                  value={settings.caixinhas_payout_day}
+                  onChange={(e) =>
+                    setSettings((p) => ({
+                      ...p,
+                      caixinhas_payout_day: Number(e.target.value) || 10,
+                    }))
+                  }
+                  className="w-full h-10 px-3 rounded-xl bg-[#09090B] border border-zinc-700 focus:border-[#00E676] text-sm font-bold text-white outline-none"
+                />
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-bold uppercase tracking-wider text-zinc-400 mb-1.5">
+                  <span className="inline-flex items-center gap-1">
+                    <Calendar size={12} /> Dia Pix Terceiros (1–28)
+                  </span>
+                </label>
+                <input
+                  data-testid="split-input-third-party-day"
+                  type="number"
+                  min={1}
+                  max={28}
+                  step={1}
+                  value={settings.third_party_payout_day}
+                  onChange={(e) =>
+                    setSettings((p) => ({
+                      ...p,
+                      third_party_payout_day: Number(e.target.value) || 15,
+                    }))
+                  }
+                  className="w-full h-10 px-3 rounded-xl bg-[#09090B] border border-zinc-700 focus:border-[#00E676] text-sm font-bold text-white outline-none"
+                />
+              </div>
+            </div>
+
+            <div className="rounded-xl bg-amber-500/10 border border-amber-500/30 p-3.5 flex items-start gap-2.5 text-xs text-amber-200">
+              <AlertTriangle size={16} className="shrink-0 mt-0.5 text-amber-400" />
+              <span>
+                Toda alteração grava auditoria automática em{" "}
+                <strong>Logs Financeiros (Compliance)</strong> e passa a valer imediatamente para
+                novos pedidos em todas as verticais. Transações anteriores permanecem inalteradas.
+              </span>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+              <span className="text-[11px] text-zinc-500">
+                {settings.updated_at
+                  ? `Última atualização: ${new Date(settings.updated_at).toLocaleString("pt-BR")}`
+                  : "Configuração padrão ativa"}
+              </span>
+              <PrimaryButton
+                data-testid="admin-split-save-btn"
+                disabled={!canSave}
+                onClick={() => void handleSave()}
+              >
+                <span className="inline-flex items-center gap-2">
+                  {saving ? <Loader2 size={15} className="animate-spin" /> : <Save size={15} />}
+                  {saving ? "Salvando..." : "Salvar Parâmetros Oficiais"}
+                </span>
+              </PrimaryButton>
+            </div>
+          </Card>
+        </>
+      )}
     </div>
   );
 }

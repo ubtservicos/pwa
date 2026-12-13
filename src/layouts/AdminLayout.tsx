@@ -147,23 +147,20 @@ export const NAV_ITEMS = [
   { icon: Building2, label: "Associações", path: "/admin/entidades" },
   { icon: Store, label: "Estabelecimentos", path: "/admin/estabelecimentos" },
   { icon: Users, label: "Clientes", path: "/admin/clientes" },
-  // Comunicação & Marketing (Novo Grupo)
-  { icon: Megaphone, label: "Conteúdo", path: "/admin/conteudo" },
+  // Comunicação & Marketing (Conteúdo oculto até CMS real no banco — v1.44.0)
   { icon: Send, label: "Mensageria", path: "/admin/mensageria" },
-  // Financeiro (inclui Logs Financeiros migrado de Compliance & Risco)
+  // Financeiro (inclui Logs Financeiros migrado de Compliance & Risco; Saques legado consolidado em Fechamento)
   { icon: BarChart2, label: "Financeiro", path: "/admin/financeiro" },
   { icon: ClipboardCheck, label: "Fechamento & Repasses", path: "/admin/financeiro/fechamento" },
   { icon: ShieldCheck, label: "Logs Financeiros", path: "/admin/compliance/logs-financeiros" },
   { icon: CreditCard, label: "Transações", path: "/admin/payments" },
-  { icon: Landmark, label: "Saques / Payouts", path: "/admin/payouts" },
   { icon: RefreshCw, label: "Estornos", path: "/admin/refunds" },
   { icon: Divide, label: "Taxa de Serviço", path: "/admin/split" },
   { icon: Landmark, label: "Contas UBT & PIX", path: "/admin/financeiro/contas-ubt" },
   { icon: FileText, label: "NFS-e Nacional", path: "/admin/financeiro/nfse" },
-  // Compliance & Risco (sem Logs Financeiros)
+  // Compliance & Risco (Arbitragem legada consolidada em Mediações — v1.44.0)
   { icon: FileCheck, label: "Auditoria de Docs", path: "/app/admin/documentos" },
   { icon: ShieldAlert, label: "Mediações", path: "/admin/disputes" },
-  { icon: Scale, label: "Arbitragem", path: "/admin/arbitragem" },
   { icon: Ban, label: "Cancelamentos", path: "/admin/cancellations" },
   { icon: ShieldAlert, label: "Antifraude", path: "/admin/antifraude" },
   { icon: BarChart3, label: "Analytics Operacional", path: "/admin/analytics" },
@@ -189,24 +186,20 @@ const GROUP_PATH_MAP: Record<
     "/admin/estabelecimentos",
     "/admin/clientes",
   ],
-  marketing: ["/admin/conteudo", "/admin/mensageria"],
+  marketing: ["/admin/mensageria"],
   financeiro: [
     "/admin/financeiro",
     "/admin/financeiro/fechamento",
     "/admin/compliance/logs-financeiros",
     "/admin/payments",
-    "/admin/payouts",
     "/admin/refunds",
     "/admin/split",
     "/admin/financeiro/contas-ubt",
     "/admin/financeiro/nfse",
-    "/admin/sorteio/1-5",
-    "/admin/sorteio/1-11",
   ],
   compliance: [
     "/app/admin/documentos",
     "/admin/disputes",
-    "/admin/arbitragem",
     "/admin/cancellations",
     "/admin/antifraude",
     "/admin/analytics",

@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useTableSort } from "@/hooks/useTableSort";
+import { SortableTableHeader } from "@/components/admin/SortableTableHeader";
 import {
   Activity,
   Building2,
@@ -408,6 +410,24 @@ export default function AdminCarrosDashboardPage() {
     });
   }, [drivers, filteredRides, sessions, profiles]);
 
+  const driverSortExtractors = useMemo(
+    () => ({
+      name: (d: any) => d.name || "",
+      model: (d: any) => d.model || "",
+      modalidade: (d: any) => d.modalidade || d.categoria_veiculo || "",
+      kyc: (d: any) => d.kyc_status || "",
+      online: (d: any) => (d.onlineNow ? 1 : 0),
+      rides: (d: any) => Number(d.ridesInPeriod || 0),
+    }),
+    [],
+  );
+
+  const {
+    sortedRows: sortedDriverStats,
+    sortConfig: driverSort,
+    toggleSort: toggleDriverSort,
+  } = useTableSort(driverStats, driverSortExtractors, { key: "rides", direction: "desc" });
+
   if (loading) {
     return (
       <div className="p-8 min-h-screen bg-[#09090B] text-zinc-100 flex flex-col items-center justify-center gap-3">
@@ -673,20 +693,20 @@ export default function AdminCarrosDashboardPage() {
             Nenhum motorista de carro cadastrado neste escopo ainda.
           </div>
         ) : (
-          <div className="overflow-x-auto">
+          <div className="overflow-x-auto no-scrollbar">
             <table className="w-full text-left border-collapse">
               <thead className="bg-zinc-950/70 border-b border-zinc-800 text-[11px] font-mono uppercase text-zinc-400">
                 <tr>
-                  <th className="py-3 px-4">Motorista</th>
-                  <th className="py-3 px-4">Veículo & Atributos</th>
-                  <th className="py-3 px-4">Modalidade</th>
-                  <th className="py-3 px-4">KYC</th>
-                  <th className="py-3 px-4 text-center">Status Online</th>
-                  <th className="py-3 px-4 text-right">Corridas (Período)</th>
+                  <SortableTableHeader label="Motorista" sortKey="name" sortConfig={driverSort} onSort={toggleDriverSort} className="py-3 px-4" />
+                  <SortableTableHeader label="Veículo & Atributos" sortKey="model" sortConfig={driverSort} onSort={toggleDriverSort} className="py-3 px-4" />
+                  <SortableTableHeader label="Modalidade" sortKey="modalidade" sortConfig={driverSort} onSort={toggleDriverSort} className="py-3 px-4" />
+                  <SortableTableHeader label="KYC" sortKey="kyc" sortConfig={driverSort} onSort={toggleDriverSort} className="py-3 px-4" />
+                  <SortableTableHeader label="Status Online" sortKey="online" sortConfig={driverSort} onSort={toggleDriverSort} align="center" className="py-3 px-4 text-center" />
+                  <SortableTableHeader label="Corridas (Período)" sortKey="rides" sortConfig={driverSort} onSort={toggleDriverSort} align="right" className="py-3 px-4 text-right" />
                 </tr>
               </thead>
               <tbody className="divide-y divide-zinc-800/60 text-sm">
-                {driverStats.map((drv) => (
+                {sortedDriverStats.map((drv) => (
                   <tr key={drv.user_id} className="hover:bg-zinc-900/40">
                     <td className="py-3 px-4">
                       <div className="font-semibold text-zinc-100">

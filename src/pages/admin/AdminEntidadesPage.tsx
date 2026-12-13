@@ -580,7 +580,7 @@ export default function AdminEntidadesPage() {
           border: "1px solid #27272A",
         }}
       >
-        <div className="overflow-x-auto">
+        <div className="overflow-x-auto no-scrollbar">
           <table className="w-full min-w-[1260px] border-separate border-spacing-0">
             <thead className="bg-zinc-950">
               <tr>

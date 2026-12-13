@@ -77,7 +77,7 @@ import DiaristaOnboardingPage from "@/pages/DiaristaOnboardingPage";
 import { ProviderActivationGate } from "@/components/ProviderActivationGate";
 import ConfigPerfilPage from "@/pages/ConfigPerfilPage";
 import GerenciarPage from "@/pages/GerenciarPage";
-import { AssociationMpStatusBanner } from "@/components/admin/AssociationMpStatusBanner";
+import { AssociationPixStatusBanner } from "@/components/admin/AssociationPixStatusBanner";
 
 function makeChain(result: { data?: any; error?: any } = { data: null, error: null }) {
   const ch: any = {
@@ -410,7 +410,7 @@ describe("Trilha de Ativação Progressiva — Fase 2 (Cofre KYC, Gates, Opção
     });
   });
 
-  it("5. AssociationMpStatusBanner (compatível com AssociationPixStatusBanner) exibe alerta sem Chave Pix e badge verde quando configurada", async () => {
+  it("5. AssociationPixStatusBanner exibe alerta sem Chave Pix e badge verde quando configurada", async () => {
     // Sem Chave Pix cadastrada
     mockRpc.mockResolvedValueOnce({
       data: {
@@ -429,7 +429,7 @@ describe("Trilha de Ativação Progressiva — Fase 2 (Cofre KYC, Gates, Opção
 
     const { unmount } = render(
       <MemoryRouter>
-        <AssociationMpStatusBanner associationId="assoc-1" associationName="Associação Orla Norte" />
+        <AssociationPixStatusBanner associationId="assoc-1" associationName="Associação Orla Norte" />
       </MemoryRouter>,
     );
 
@@ -458,7 +458,7 @@ describe("Trilha de Ativação Progressiva — Fase 2 (Cofre KYC, Gates, Opção
 
     render(
       <MemoryRouter>
-        <AssociationMpStatusBanner associationId="assoc-1" associationName="Associação Orla Norte" />
+        <AssociationPixStatusBanner associationId="assoc-1" associationName="Associação Orla Norte" />
       </MemoryRouter>,
     );
 

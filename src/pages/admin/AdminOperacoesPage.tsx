@@ -12,7 +12,9 @@ import {
   MapPin,
   AlertTriangle,
   Clock,
-  Eye
+  Eye,
+  Pizza,
+  Wine
 } from "lucide-react";
 import { Card, PageTitle, Pill } from "@/components/admin/ui";
 import { useAdminToast } from "@/components/admin/AdminToast";
@@ -24,7 +26,7 @@ import { HelpTooltip } from "@/components/admin/HelpTooltip";
 interface LiveLogItem {
   id: string;
   timestamp: string;
-  source: "pedidos" | "diaristas" | "reciclagem" | "ambulantes" | "antifraude";
+  source: "pedidos" | "pizzas" | "adegas" | "diaristas" | "reciclagem" | "ambulantes" | "antifraude";
   event: string;
   payload: any;
 }
@@ -56,6 +58,8 @@ export default function AdminOperacoesPage() {
   const toast = useAdminToast();
   const [stats, setStats] = useState({
     activePedidos: 0,
+    activePizzaPedidos: 0,
+    activeAdegaPedidos: 0,
     activeAgendamentos: 0,
     activeCaminhoes: 0,
     pendingCocoPontos: 0,
@@ -233,6 +237,58 @@ export default function AdminOperacoesPage() {
       )
       .subscribe();
 
+    // Realtime Delivery Pizzas & Adegas (v1.44.0)
+    const activeDeliverySet = new Set(["paid", "accepted", "confirmed", "preparing", "ready", "out_for_delivery", "delivering"]);
+    const channelDelivery = supabase
+      .channel("realtime-delivery-pizzas-adegas-log")
+      .on("postgres_changes", { event: "*", schema: "public", table: "pizza_pedidos" }, (payload: any) => {
+        const nextStatus = String(payload.new?.status || "").toLowerCase();
+        const prevStatus = String(payload.old?.status || "").toLowerCase();
+        if (payload.eventType === "INSERT" && activeDeliverySet.has(nextStatus)) {
+          setStats((prev) => ({ ...prev, activePizzaPedidos: prev.activePizzaPedidos + 1 }));
+        } else if (payload.eventType === "UPDATE") {
+          if (!activeDeliverySet.has(prevStatus) && activeDeliverySet.has(nextStatus)) {
+            setStats((prev) => ({ ...prev, activePizzaPedidos: prev.activePizzaPedidos + 1 }));
+          } else if (activeDeliverySet.has(prevStatus) && !activeDeliverySet.has(nextStatus)) {
+            setStats((prev) => ({ ...prev, activePizzaPedidos: Math.max(0, prev.activePizzaPedidos - 1) }));
+          }
+        }
+        const shortId = String(payload.new?.id || payload.old?.id || "").slice(0, 8).toUpperCase();
+        const newLog: LiveLogItem = {
+          id: `pizza-${payload.new?.id || payload.old?.id || Math.random().toString()}`,
+          timestamp: new Date().toISOString(),
+          source: "pizzas",
+          event: `Pedido de Pizza #${shortId} ${payload.eventType === "INSERT" ? "criado" : payload.eventType === "UPDATE" ? `atualizado para ${payload.new?.status}` : "removido"}.`,
+          payload: payload.new || payload.old,
+        };
+        setLiveLogs((prev) => [newLog, ...prev.slice(0, 19)]);
+        toast.show(`Pedido de Pizza #${shortId} atualizado em tempo real!`);
+      })
+      .on("postgres_changes", { event: "*", schema: "public", table: "adega_pedidos" }, (payload: any) => {
+        const nextStatus = String(payload.new?.status || "").toLowerCase();
+        const prevStatus = String(payload.old?.status || "").toLowerCase();
+        if (payload.eventType === "INSERT" && activeDeliverySet.has(nextStatus)) {
+          setStats((prev) => ({ ...prev, activeAdegaPedidos: prev.activeAdegaPedidos + 1 }));
+        } else if (payload.eventType === "UPDATE") {
+          if (!activeDeliverySet.has(prevStatus) && activeDeliverySet.has(nextStatus)) {
+            setStats((prev) => ({ ...prev, activeAdegaPedidos: prev.activeAdegaPedidos + 1 }));
+          } else if (activeDeliverySet.has(prevStatus) && !activeDeliverySet.has(nextStatus)) {
+            setStats((prev) => ({ ...prev, activeAdegaPedidos: Math.max(0, prev.activeAdegaPedidos - 1) }));
+          }
+        }
+        const shortId = String(payload.new?.id || payload.old?.id || "").slice(0, 8).toUpperCase();
+        const newLog: LiveLogItem = {
+          id: `adega-${payload.new?.id || payload.old?.id || Math.random().toString()}`,
+          timestamp: new Date().toISOString(),
+          source: "adegas",
+          event: `Pedido de Adega #${shortId} ${payload.eventType === "INSERT" ? "criado" : payload.eventType === "UPDATE" ? `atualizado para ${payload.new?.status}` : "removido"}.`,
+          payload: payload.new || payload.old,
+        };
+        setLiveLogs((prev) => [newLog, ...prev.slice(0, 19)]);
+        toast.show(`Pedido de Adega #${shortId} atualizado em tempo real!`);
+      })
+      .subscribe();
+
     return () => {
       supabase.removeChannel(channelPedidos);
       supabase.removeChannel(channelDiaristas);
@@ -240,6 +296,7 @@ export default function AdminOperacoesPage() {
       supabase.removeChannel(channelCocoPontos);
       supabase.removeChannel(channelAmbulantes);
       supabase.removeChannel(channelCorridas);
+      supabase.removeChannel(channelDelivery);
     };
   }, []);
 
@@ -248,6 +305,8 @@ export default function AdminOperacoesPage() {
       setLoading(true);
       const [
         { count: pedCount },
+        { count: pizzaCount },
+        { count: adegaCount },
         { count: agCount },
         { count: camCount },
         { count: cocoPontosCount },
@@ -258,6 +317,8 @@ export default function AdminOperacoesPage() {
         { data: carroRidesData }
       ] = await Promise.all([
         supabase.from("pedidos").select("*", { count: "exact", head: true }).in("status", ["pending", "confirmed", "preparing", "ready"]),
+        supabase.from("pizza_pedidos").select("*", { count: "exact", head: true }).in("status", ["paid", "accepted", "confirmed", "preparing", "ready", "out_for_delivery", "delivering"]),
+        supabase.from("adega_pedidos").select("*", { count: "exact", head: true }).in("status", ["paid", "accepted", "confirmed", "preparing", "ready", "out_for_delivery", "delivering"]),
         supabase.from("diarista_agendamentos").select("*", { count: "exact", head: true }).in("status", ["pending_confirm", "confirmed", "in_progress"]),
         supabase.from("coco_caminhoes").select("*", { count: "exact", head: true }),
         supabase.from("coco_pontos").select("*", { count: "exact", head: true }).eq("status", "aguardando"),
@@ -277,6 +338,8 @@ export default function AdminOperacoesPage() {
 
       setStats({
         activePedidos: pedCount || 0,
+        activePizzaPedidos: pizzaCount || 0,
+        activeAdegaPedidos: adegaCount || 0,
         activeAgendamentos: agCount || 0,
         activeCaminhoes: camCount || 0,
         pendingCocoPontos: cocoPontosCount || 0,
@@ -307,6 +370,10 @@ export default function AdminOperacoesPage() {
     switch (source) {
       case "pedidos":
         return { color: "#2B6EE8", bg: "rgba(43,110,232,0.1)", label: "Pedidos / Mobilidade" };
+      case "pizzas":
+        return { color: "#F5A623", bg: "rgba(245,166,35,0.14)", label: "Pizzas Delivery" };
+      case "adegas":
+        return { color: "#A855F7", bg: "rgba(168,85,247,0.14)", label: "Adegas Delivery" };
       case "diaristas":
         return { color: "#9B59B6", bg: "rgba(155,89,182,0.1)", label: "Diaristas" };
       case "reciclagem":
@@ -444,6 +511,30 @@ export default function AdminOperacoesPage() {
           </div>
           <div style={{ fontFamily: "Syne", fontSize: 32, fontWeight: 700, color: "var(--admin-text)", marginTop: 12 }}>
             {loading ? "..." : stats.activeAmbulantes}
+          </div>
+        </Card>
+
+        <Card data-testid="operacoes-pizzas-card" style={{ padding: 20 }}>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+            <span style={{ fontSize: 11, fontWeight: 600, color: "var(--admin-muted)", textTransform: "uppercase", letterSpacing: 1 }}>
+              Pizzas em Andamento
+            </span>
+            <Pizza size={20} color="#F5A623" />
+          </div>
+          <div style={{ fontFamily: "Syne", fontSize: 32, fontWeight: 700, color: "var(--admin-text)", marginTop: 12 }}>
+            {loading ? "..." : stats.activePizzaPedidos}
+          </div>
+        </Card>
+
+        <Card data-testid="operacoes-adegas-card" style={{ padding: 20 }}>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+            <span style={{ fontSize: 11, fontWeight: 600, color: "var(--admin-muted)", textTransform: "uppercase", letterSpacing: 1 }}>
+              Adegas em Andamento
+            </span>
+            <Wine size={20} color="#A855F7" />
+          </div>
+          <div style={{ fontFamily: "Syne", fontSize: 32, fontWeight: 700, color: "var(--admin-text)", marginTop: 12 }}>
+            {loading ? "..." : stats.activeAdegaPedidos}
           </div>
         </Card>
 

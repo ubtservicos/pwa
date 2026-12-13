@@ -705,7 +705,7 @@ export default function AdminFechamentoRepassesPage() {
 
       {/* Tabela com as 8 colunas obrigatórias */}
       <section className="rounded-3xl bg-[#121215] border border-zinc-800 overflow-hidden shadow-xl">
-        <div className="overflow-x-auto">
+        <div className="overflow-x-auto no-scrollbar">
           <table className="w-full text-left border-collapse min-w-[1060px]">
             <thead>
               <tr className="border-b border-zinc-800 bg-[#09090B]/90 text-[11px] font-mono uppercase tracking-wider text-zinc-400">
@@ -1008,7 +1008,7 @@ export default function AdminFechamentoRepassesPage() {
           data-testid="assisted-payout-confirm-modal"
           className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4"
         >
-          <div className="w-full max-w-lg rounded-3xl bg-[#121215] border border-zinc-800 p-6 shadow-2xl space-y-5 max-h-[92vh] overflow-y-auto">
+          <div className="w-full max-w-lg max-h-[90dvh] flex flex-col overflow-hidden rounded-3xl bg-[#121215] border border-zinc-800 p-6 shadow-2xl space-y-5 overflow-y-auto no-scrollbar">
             <div className="flex items-start justify-between gap-3">
               <div>
                 <p className="text-[10px] font-mono uppercase tracking-widest text-[#00E676] font-bold m-0">
@@ -1203,7 +1203,7 @@ export default function AdminFechamentoRepassesPage() {
           data-testid="payout-dossier-modal"
           className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4"
         >
-          <div className="w-full max-w-3xl rounded-3xl bg-[#121215] border border-zinc-800 p-6 shadow-2xl space-y-4 max-h-[90vh] overflow-y-auto">
+          <div className="w-full max-w-3xl max-h-[90dvh] flex flex-col overflow-hidden rounded-3xl bg-[#121215] border border-zinc-800 p-6 shadow-2xl space-y-4 overflow-y-auto no-scrollbar">
             <div className="flex items-start justify-between gap-3">
               <div>
                 <p className="text-[10px] font-mono uppercase tracking-widest text-[#00E676] font-bold m-0">
@@ -1237,7 +1237,7 @@ export default function AdminFechamentoRepassesPage() {
                 Nenhum detalhe de serviço retornado.
               </div>
             ) : (
-              <div className="overflow-x-auto rounded-2xl border border-zinc-800">
+              <div className="overflow-x-auto no-scrollbar rounded-2xl border border-zinc-800">
                 <table className="w-full text-left border-collapse text-xs">
                   <thead>
                     <tr className="bg-[#09090B] border-b border-zinc-800 text-[10px] font-mono uppercase text-zinc-400">
@@ -1331,7 +1331,7 @@ export default function AdminFechamentoRepassesPage() {
           data-testid="financial-settings-modal"
           className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4"
         >
-          <div className="w-full max-w-md rounded-3xl bg-[#121215] border border-zinc-800 p-6 shadow-2xl space-y-5">
+          <div className="w-full max-w-md max-h-[90dvh] flex flex-col overflow-hidden rounded-3xl bg-[#121215] border border-zinc-800 p-6 shadow-2xl space-y-5 overflow-y-auto no-scrollbar">
             <div className="flex items-start justify-between gap-3">
               <div>
                 <p className="text-[10px] font-mono uppercase tracking-widest text-[#00E676] font-bold m-0">

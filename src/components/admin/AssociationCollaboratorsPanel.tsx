@@ -722,7 +722,7 @@ export function AssociationCollaboratorsPanel({
             Nenhum colaborador ativo encontrado para este filtro.
           </div>
         ) : (
-          <div className="overflow-x-auto">
+          <div className="overflow-x-auto no-scrollbar">
             <table className="w-full text-left border-collapse">
               <thead>
                 <tr className="bg-[#09090B] text-[11px] font-mono uppercase tracking-wider text-zinc-400 border-b border-zinc-800">
@@ -983,7 +983,7 @@ export function AssociationCollaboratorsPanel({
           onClick={() => setViewingDossierRow(null)}
         >
           <div
-            className="w-full max-w-4xl max-h-[92dvh] rounded-3xl bg-[#09090B] border border-zinc-800 shadow-2xl flex flex-col overflow-hidden"
+            className="w-full max-w-4xl max-h-[90dvh] rounded-3xl bg-[#09090B] border border-zinc-800 shadow-2xl flex flex-col overflow-hidden"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="px-5 py-4 bg-[#121215] border-b border-zinc-800 flex items-center justify-between gap-3 shrink-0">

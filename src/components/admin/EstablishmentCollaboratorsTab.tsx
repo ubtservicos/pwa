@@ -431,7 +431,7 @@ export function EstablishmentCollaboratorsTab({
             </p>
           </div>
         ) : (
-          <div className="overflow-x-auto">
+          <div className="overflow-x-auto no-scrollbar">
             <table className="w-full text-left border-collapse">
               <thead>
                 <tr className="border-b border-zinc-800 bg-[#09090B]/70 text-[11px] font-bold uppercase tracking-wider text-zinc-400">
@@ -614,7 +614,7 @@ export function EstablishmentCollaboratorsTab({
           data-testid="estab-modal-add-collaborator"
           className="fixed inset-0 z-[2000] bg-black/80 backdrop-blur-sm flex items-center justify-center p-4"
         >
-          <div className="w-full max-w-lg rounded-2xl bg-[#121215] border border-zinc-800 shadow-2xl overflow-hidden">
+          <div className="w-full max-w-lg max-h-[90dvh] flex flex-col rounded-2xl bg-[#121215] border border-zinc-800 shadow-2xl overflow-hidden">
             <div className="px-5 py-4 border-b border-zinc-800 flex items-center justify-between">
               <div className="flex items-center gap-2.5">
                 <div className="w-8 h-8 rounded-xl bg-[#00E676]/15 border border-[#00E676]/30 flex items-center justify-center text-[#00E676]">
@@ -765,7 +765,7 @@ export function EstablishmentCollaboratorsTab({
           data-testid="estab-modal-remove-collaborator"
           className="fixed inset-0 z-[2000] bg-black/80 backdrop-blur-sm flex items-center justify-center p-4"
         >
-          <div className="w-full max-w-md rounded-2xl bg-[#121215] border border-rose-500/40 p-6 space-y-4">
+          <div className="w-full max-w-md max-h-[90dvh] flex flex-col overflow-hidden rounded-2xl bg-[#121215] border border-rose-500/40 p-6 space-y-4 overflow-y-auto no-scrollbar">
             <div className="flex items-center gap-3">
               <div className="w-10 h-10 rounded-xl bg-rose-500/15 border border-rose-500/35 flex items-center justify-center text-rose-400">
                 <AlertTriangle className="w-5 h-5" />

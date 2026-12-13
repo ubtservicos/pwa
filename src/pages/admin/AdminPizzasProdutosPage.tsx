@@ -387,7 +387,7 @@ export default function AdminPizzasProdutosPage() {
             Nenhum item encontrado para os filtros aplicados.
           </div>
         ) : (
-          <div className="overflow-x-auto">
+          <div className="overflow-x-auto no-scrollbar">
             <table className="w-full text-left border-collapse">
               <thead>
                 <tr className="border-b border-zinc-800 bg-[#09090B]/80 text-[11px] font-bold uppercase tracking-wider text-zinc-400">

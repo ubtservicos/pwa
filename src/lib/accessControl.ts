@@ -290,7 +290,7 @@ export function resolveGlobalAdminHomeRoute(role: GlobalRole): string {
     case "moderador":
       return "/admin/disputes";
     case "marketing":
-      return "/admin/conteudo";
+      return "/admin/mensageria";
     default:
       return "/admin";
   }
@@ -534,23 +534,19 @@ const OPERACOES_PATHS = new Set([
   "/admin/estabelecimentos",
   "/admin/clientes",
 ]);
-const MARKETING_PATHS = new Set(["/admin/conteudo", "/admin/mensageria"]);
+const MARKETING_PATHS = new Set(["/admin/mensageria"]);
 const FINANCEIRO_PATHS = new Set([
   "/admin/financeiro",
   "/admin/financeiro/fechamento",
   "/admin/compliance/logs-financeiros",
   "/admin/payments",
-  "/admin/payouts",
   "/admin/refunds",
   "/admin/split",
   "/admin/financeiro/contas-ubt",
-  "/admin/sorteio/1-5",
-  "/admin/sorteio/1-11",
 ]);
 const COMPLIANCE_PATHS = new Set([
   "/app/admin/documentos",
   "/admin/disputes",
-  "/admin/arbitragem",
   "/admin/cancellations",
   "/admin/antifraude",
   "/admin/analytics",

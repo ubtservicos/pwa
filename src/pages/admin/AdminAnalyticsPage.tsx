@@ -1,4 +1,6 @@
 import { useState, useEffect, useMemo } from "react";
+import { useTableSort } from "@/hooks/useTableSort";
+import { SortableTableHeader } from "@/components/admin/SortableTableHeader";
 import { BarChart3, Users, ClipboardList, Activity, RefreshCw, Calendar, Eye, FileJson, X } from "lucide-react";
 import { Card, PageTitle, Pill } from "@/components/admin/ui";
 import { useAdminToast } from "@/components/admin/AdminToast";
@@ -125,6 +127,21 @@ export default function AdminAnalyticsPage() {
       orderToComplete
     };
   }, [filteredEvents]);
+
+  const eventSortExtractors = useMemo(
+    () => ({
+      created_at: (e: AnalyticsEventRecord) => new Date(e.created_at_utc || 0).getTime(),
+      event_name: (e: AnalyticsEventRecord) => e.event_name || "",
+      user_id: (e: AnalyticsEventRecord) => e.user_id || "",
+    }),
+    [],
+  );
+
+  const {
+    sortedRows: sortedEvents,
+    sortConfig: eventSort,
+    toggleSort: toggleEventSort,
+  } = useTableSort(filteredEvents, eventSortExtractors, { key: "created_at", direction: "desc" });
 
   return (
     <div style={{ padding: 32 }}>
@@ -334,31 +351,19 @@ export default function AdminAnalyticsPage() {
             Nenhum evento registrado no período.
           </div>
         ) : (
-          <div style={{ overflowX: "auto" }}>
+          <div className="overflow-x-auto no-scrollbar">
             <table style={{ width: "100%", borderCollapse: "collapse" }}>
               <thead style={{ background: "var(--admin-bg)" }}>
                 <tr>
-                  {["Data/Hora", "Tipo de Evento", "ID de Usuário", "Dados Extras", "Ações"].map((h) => (
-                    <th
-                      key={h}
-                      style={{
-                        textAlign: "left",
-                        padding: "12px 24px",
-                        fontFamily: "DM Sans",
-                        fontSize: 11,
-                        fontWeight: 600,
-                        color: "var(--admin-muted)",
-                        textTransform: "uppercase",
-                        letterSpacing: 0.5
-                      }}
-                    >
-                      {h}
-                    </th>
-                  ))}
+                  <SortableTableHeader label="Data/Hora" sortKey="created_at" sortConfig={eventSort} onSort={toggleEventSort} className="py-3 px-6 text-left text-[11px] uppercase tracking-wider" />
+                  <SortableTableHeader label="Tipo de Evento" sortKey="event_name" sortConfig={eventSort} onSort={toggleEventSort} className="py-3 px-6 text-left text-[11px] uppercase tracking-wider" />
+                  <SortableTableHeader label="ID de Usuário" sortKey="user_id" sortConfig={eventSort} onSort={toggleEventSort} className="py-3 px-6 text-left text-[11px] uppercase tracking-wider" />
+                  <th style={{ textAlign: "left", padding: "12px 24px", fontFamily: "DM Sans", fontSize: 11, fontWeight: 600, color: "var(--admin-muted)", textTransform: "uppercase", letterSpacing: 0.5 }}>Dados Extras</th>
+                  <th style={{ textAlign: "left", padding: "12px 24px", fontFamily: "DM Sans", fontSize: 11, fontWeight: 600, color: "var(--admin-muted)", textTransform: "uppercase", letterSpacing: 0.5 }}>Ações</th>
                 </tr>
               </thead>
               <tbody>
-                {filteredEvents.slice(0, 15).map((e) => {
+                {sortedEvents.slice(0, 15).map((e) => {
                   const badge = EVENT_COLORS[e.event_name] || { bg: "var(--admin-bg)", text: "var(--admin-subtle)" };
                   return (
                     <tr key={e.id} style={{ borderBottom: "1px solid var(--admin-border)" }}>

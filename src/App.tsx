@@ -92,8 +92,6 @@ import AdminEntidadeDetailPage from "./pages/admin/AdminEntidadeDetailPage.tsx";
 import AdminEstabelecimentosPage from "./pages/admin/AdminEstabelecimentosPage.tsx";
 import AdminEstabelecimentoDetailPage from "./pages/admin/AdminEstabelecimentoDetailPage.tsx";
 import AdminPrecoPage from "./pages/admin/AdminPrecoPage.tsx";
-import AdminArbitragemPage from "./pages/admin/AdminArbitragemPage.tsx";
-import AdminConteudoPage from "./pages/admin/AdminConteudoPage.tsx";
 import AdminCocoPage from "./pages/admin/AdminCocoPage.tsx";
 import AdminDiaristasDashboardPage from "./pages/admin/AdminDiaristasDashboardPage.tsx";
 import AdminDiaristasMateriaisPage from "./pages/admin/AdminDiaristasMateriaisPage.tsx";
@@ -127,11 +125,8 @@ import EstabelecimentoHomePage from "./pages/estabelecimento/EstabelecimentoHome
 import EstabelecimentoGerenciarPage from "./pages/estabelecimento/EstabelecimentoGerenciarPage.tsx";
 import EstabelecimentoCardapioPage from "./pages/estabelecimento/EstabelecimentoCardapioPage.tsx";
 import EstabelecimentoAdminMobilePage from "./pages/estabelecimento/EstabelecimentoAdminMobilePage.tsx";
-import AdminSorteioTrabPage from "./pages/admin/AdminSorteioTrabPage.tsx";
-import AdminSorteioConsPage from "./pages/admin/AdminSorteioConsPage.tsx";
 import AdminPaymentsPage from "./pages/admin/AdminPaymentsPage.tsx";
 import AdminPaymentDetailPage from "./pages/admin/AdminPaymentDetailPage.tsx";
-import AdminPayoutsPage from "./pages/admin/AdminPayoutsPage.tsx";
 import AdminDisputesPage from "./pages/admin/AdminDisputesPage.tsx";
 import AdminRefundsPage from "./pages/admin/AdminRefundsPage.tsx";
 import AdminCancellationsPage from "./pages/admin/AdminCancellationsPage.tsx";
@@ -145,9 +140,7 @@ import AdminPermissoesPage from "./pages/admin/AdminPermissoesPage.tsx";
 import AdminConfiguracoesPage from "./pages/admin/AdminConfiguracoesPage.tsx";
 import AdminQualityCenterPage from "./pages/admin/AdminQualityCenterPage.tsx";
 import AdminSecurityCenterPage from "./pages/admin/AdminSecurityCenterPage.tsx";
-import AdminWaitlistPage from "./pages/admin/AdminWaitlistPage.tsx";
 import AdminWikiPage from "./pages/admin/AdminWikiPage.tsx";
-import AdminAprovacoesPage from "./pages/admin/AdminAprovacoesPage.tsx";
 import AdminDocumentosPage from "./pages/admin/AdminDocumentosPage.tsx";
 import AdminMensageriaPage from "./pages/admin/AdminMensageriaPage.tsx";
 import AdminCocoSettings from "./pages/admin/AdminCocoSettings.tsx";
@@ -342,7 +335,7 @@ const App = () => (
               <Route path="/admin/compliance/logs-financeiros" element={adminGuard(<AdminComplianceLogsFinanceirosPage />, ["financeiro", "compliance", "auditor", "admin", "super_admin"])} />
               <Route path="/admin/payments" element={adminGuard(<AdminPaymentsPage />, ["financeiro", "admin", "super_admin"])} />
               <Route path="/admin/payments/:id" element={adminGuard(<AdminPaymentDetailPage />, ["financeiro", "admin", "super_admin"])} />
-              <Route path="/admin/payouts" element={adminGuard(<AdminPayoutsPage />, ["financeiro", "admin", "super_admin"])} />
+              <Route path="/admin/payouts" element={<Navigate to="/admin/financeiro/fechamento" replace />} />
               <Route path="/admin/disputes" element={adminGuard(<AdminDisputesPage />, ["moderador", "admin", "super_admin"])} />
               <Route path="/admin/refunds" element={adminGuard(<AdminRefundsPage />, ["financeiro", "admin", "super_admin"])} />
               <Route path="/admin/cancellations" element={adminGuard(<AdminCancellationsPage />, ["operator", "financeiro", "admin", "super_admin"])} />
@@ -360,16 +353,16 @@ const App = () => (
               <Route path="/admin/wishlist" element={<Navigate to="/admin/clientes" replace />} />
               <Route path="/admin/split" element={adminGuard(<AdminSplitPage />, ["financeiro", "admin", "super_admin"])} />
               <Route path="/admin/financeiro/contas-ubt" element={adminGuard(<AdminContasUbtPage />, ["financeiro", "admin", "super_admin"])} />
-              <Route path="/admin/sorteio/1-5" element={adminGuard(<AdminSorteioTrabPage />, ["financeiro", "admin", "super_admin"])} />
-              <Route path="/admin/sorteio/1-11" element={adminGuard(<AdminSorteioConsPage />, ["financeiro", "admin", "super_admin"])} />
+              <Route path="/admin/sorteio/1-5" element={<Navigate to="/admin/financeiro/fechamento" replace />} />
+              <Route path="/admin/sorteio/1-11" element={<Navigate to="/admin/financeiro/fechamento" replace />} />
               <Route path="/admin/entidades" element={adminGuard(<AdminEntidadesPage />, ["operator", "admin", "super_admin"])} />
             <Route path="/admin/entidades/:id" element={adminGuard(<AdminEntidadeDetailPage />, ["operator", "admin", "super_admin"])} />
               <Route path="/admin/associacoes" element={<Navigate to="/admin/entidades" replace />} />
               <Route path="/admin/estabelecimentos" element={adminGuard(<AdminEstabelecimentosPage />, ["operator", "admin", "super_admin"])} />
               <Route path="/admin/estabelecimentos/:id" element={adminGuard(<AdminEstabelecimentoDetailPage />, ["operator", "admin", "super_admin"])} />
               <Route path="/admin/preco" element={<Navigate to="/admin/mototaxistas/preco-dinamico" replace />} />
-              <Route path="/admin/arbitragem" element={adminGuard(<AdminArbitragemPage />, ["moderador", "admin", "super_admin"])} />
-              <Route path="/admin/conteudo" element={adminGuard(<AdminConteudoPage />, ["operator", "admin", "super_admin"])} />
+              <Route path="/admin/arbitragem" element={<Navigate to="/admin/disputes" replace />} />
+              <Route path="/admin/conteudo" element={<Navigate to="/admin/mensageria" replace />} />
               <Route path="/admin/coco" element={adminGuard(<AdminCocoPage />, ["cocoecia", "cocoecia-dirigentes", "admin", "super_admin", "superadmin"])} />
               <Route path="/admin/coco/mapa-operacional" element={adminGuard(<AdminCocoMapa />, ["cocoecia-colaborador", "cocoecia", "cocoecia-dirigentes", "operator", "admin", "super_admin", "superadmin"])} />
               <Route path="/admin/coco/agenda" element={adminGuard(<AdminCocoAgenda />, ["cocoecia-colaborador", "cocoecia", "cocoecia-dirigentes", "operator", "admin", "super_admin", "superadmin"])} />
@@ -422,8 +415,8 @@ const App = () => (
               <Route path="/admin/esportes-bem-estar/dashboard" element={adminGuard(<AdminVerticalScaffoldDashboardPage categoria="esportes_bem_estar" title="Esportes & Bem-estar" subtitle="Estrutura operacional e gestão de prestadores da vertical Esportes & Bem-estar em Ubatuba." providerTable="prestador_esportes_bem_estar" collaboratorsPath="/admin/esportes-bem-estar/colaboradores" />, ["operator", "admin", "super_admin", "superadmin", "associacao", "associacao_lider"], undefined, "esportes_bem_estar")} />
               <Route path="/admin/esportes-bem-estar/colaboradores" element={adminGuard(<AssociationCollaboratorsPanel categoria="esportes_bem_estar" title="Equipe — Esportes & Bem-estar" />, ["operator", "admin", "super_admin", "superadmin", "associacao", "associacao_lider"], undefined, "esportes_bem_estar")} />
               <Route path="/admin/associacao/dashboard" element={<LegacyAssociacaoRedirect />} />
-              <Route path="/admin/mensageria" element={adminGuard(<AdminMensageriaPage />, ["admin", "super_admin", "superadmin"])} />
-              <Route path="/app/admin/aprovacoes" element={adminGuard(<AdminAprovacoesPage />, ["admin", "super_admin"])} />
+              <Route path="/admin/mensageria" element={adminGuard(<AdminMensageriaPage />, ["marketing", "admin", "super_admin", "superadmin"])} />
+              <Route path="/app/admin/aprovacoes" element={<Navigate to="/admin/kyc-pendentes" replace />} />
               <Route path="/app/admin/wiki" element={adminGuard(<AdminWikiPage />, ["operator", "operations_manager", "financeiro", "moderador", "admin", "super_admin", "kyc", "auditoria", "analytics"])} />
               <Route path="/app/admin/documentos" element={adminGuard(<AdminDocumentosPage />, ["admin", "super_admin"])} />
               {/* ADD ALL CUSTOM ROUTES ABOVE THE CATCH-ALL "*" ROUTE */}

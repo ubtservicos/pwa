@@ -400,10 +400,11 @@ describe("Nova Arquitetura de Acessos, Login Único (/login) e Matriz N:N (v1.16
       {
         name: "marketing",
         ctx: makeCtx({ global_role: "marketing" }),
-        initialPath: "/admin/conteudo",
+        initialPath: "/admin/mensageria",
         expandGroups: ["Comunicação & Mkt"],
-        mustSee: ["Comunicação & Mkt", "Conteúdo", "Mensageria", "Wiki"],
+        mustSee: ["Comunicação & Mkt", "Mensageria", "Wiki"],
         mustNotSee: [
+          "Conteúdo",
           "Financeiro",
           "Compliance & Risco",
           "Sistema & Config",
