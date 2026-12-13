@@ -21,6 +21,8 @@ import {
 } from "lucide-react";
 import { Card, Pill } from "@/components/admin/ui";
 import { useAdminToast } from "@/components/admin/AdminToast";
+import { useTableSort } from "@/hooks/useTableSort";
+import { SortableTableHeader } from "@/components/admin/SortableTableHeader";
 import DualListboxColaboradores, {
   type DualListboxColaboradorOption,
 } from "@/components/admin/DualListboxColaboradores";
@@ -377,6 +379,23 @@ export default function AdminCocoFrota() {
     return true;
   });
 
+  const frotaSortExtractors = useMemo(
+    () => ({
+      veiculo: (c: CaminhaoFrota) => c.apelido || c.plate || "",
+      equipe: (c: CaminhaoFrota) => (c.colaboradores_ids || []).length,
+      rota: (c: CaminhaoFrota) => (c.areas_atendidas || []).join(", "),
+      horario: (c: CaminhaoFrota) => c.hora_saida || "",
+      status: (c: CaminhaoFrota) => `${c.status_aprovacao}-${c.is_online ? "1" : "0"}`,
+    }),
+    [],
+  );
+
+  const {
+    sortedRows: sortedCaminhoes,
+    sortConfig: frotaSort,
+    toggleSort: toggleFrotaSort,
+  } = useTableSort(filteredCaminhoes, frotaSortExtractors, { key: "veiculo", direction: "asc" });
+
   return (
     <div style={{ padding: 32 }}>
       {/* Header & Actions */}
@@ -630,11 +649,46 @@ export default function AdminCocoFrota() {
           <table style={{ width: "100%", borderCollapse: "collapse", textAlign: "left", fontFamily: "DM Sans", fontSize: 13 }}>
             <thead>
               <tr style={{ background: "var(--admin-bg)", borderBottom: "1px solid var(--admin-border)", color: "var(--admin-subtle)", fontSize: 12, textTransform: "uppercase" }}>
-                <th style={{ padding: "16px 20px" }}>Veículo / Placa</th>
-                <th style={{ padding: "16px 20px" }}>Equipe Vinculada</th>
-                <th style={{ padding: "16px 20px" }}>Rota Ordenada (Bairro a Bairro)</th>
-                <th style={{ padding: "16px 20px" }}>Saída / Retorno</th>
-                <th style={{ padding: "16px 20px" }}>Status Operacional</th>
+                <SortableTableHeader
+                  label="Veículo / Placa"
+                  sortKey="veiculo"
+                  activeKey={frotaSort.key}
+                  direction={frotaSort.direction}
+                  onSort={(k) => toggleFrotaSort(k, "asc")}
+                  style={{ padding: "16px 20px" }}
+                />
+                <SortableTableHeader
+                  label="Equipe Vinculada"
+                  sortKey="equipe"
+                  activeKey={frotaSort.key}
+                  direction={frotaSort.direction}
+                  onSort={(k) => toggleFrotaSort(k, "desc")}
+                  style={{ padding: "16px 20px" }}
+                />
+                <SortableTableHeader
+                  label="Rota Ordenada (Bairro a Bairro)"
+                  sortKey="rota"
+                  activeKey={frotaSort.key}
+                  direction={frotaSort.direction}
+                  onSort={(k) => toggleFrotaSort(k, "asc")}
+                  style={{ padding: "16px 20px" }}
+                />
+                <SortableTableHeader
+                  label="Saída / Retorno"
+                  sortKey="horario"
+                  activeKey={frotaSort.key}
+                  direction={frotaSort.direction}
+                  onSort={(k) => toggleFrotaSort(k, "asc")}
+                  style={{ padding: "16px 20px" }}
+                />
+                <SortableTableHeader
+                  label="Status Operacional"
+                  sortKey="status"
+                  activeKey={frotaSort.key}
+                  direction={frotaSort.direction}
+                  onSort={(k) => toggleFrotaSort(k, "asc")}
+                  style={{ padding: "16px 20px" }}
+                />
                 <th style={{ padding: "16px 20px", textAlign: "right" }}>Ações</th>
               </tr>
             </thead>
@@ -645,14 +699,14 @@ export default function AdminCocoFrota() {
                     Carregando veículos da frota...
                   </td>
                 </tr>
-              ) : filteredCaminhoes.length === 0 ? (
+              ) : sortedCaminhoes.length === 0 ? (
                 <tr>
                   <td colSpan={6} style={{ padding: "40px", textAlign: "center", color: "var(--admin-muted)" }}>
                     Nenhum caminhão encontrado para este filtro.
                   </td>
                 </tr>
               ) : (
-                filteredCaminhoes.map((c) => {
+                sortedCaminhoes.map((c) => {
                   const prestador = c.prestador_id ? prestadorsMap[c.prestador_id] : null;
                   const linkedColabs = (c.colaboradores_ids || [])
                     .map((cid) => colaboradoresMap[cid])

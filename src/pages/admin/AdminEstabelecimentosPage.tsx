@@ -19,6 +19,8 @@ import {
 import { toast } from "sonner";
 import { supabase } from "@/lib/supabase";
 import { useAccessContext } from "@/hooks/useAccessContext";
+import { useTableSort } from "@/hooks/useTableSort";
+import { SortableTableHeader } from "@/components/admin/SortableTableHeader";
 import { maskCNPJ, maskCPF, maskPhone, isValidCNPJ } from "@/utils/masks";
 
 export interface EstablishmentRow {
@@ -242,6 +244,25 @@ export default function AdminEstabelecimentosPage() {
       );
     });
   }, [rows, search, statusFilter, categoryFilter]);
+
+  const estabSortExtractors = useMemo(
+    () => ({
+      nome: (r: EstablishmentRow) => r.nome_fantasia || r.razao_social || "",
+      categoria: (r: EstablishmentRow) => formatCategoryLabel(r.categoria_principal),
+      responsavel: (r: EstablishmentRow) => r.responsavel_legal_nome || r.cidade || "",
+      codigo: (r: EstablishmentRow) => r.codigo_apadrinhamento || "",
+      equipe: (r: EstablishmentRow) => collabCounts.get(r.id) || 0,
+      status: (r: EstablishmentRow) => STATUS_META[r.status]?.label || r.status,
+      created_at: (r: EstablishmentRow) => new Date(r.created_at || 0).getTime(),
+    }),
+    [collabCounts],
+  );
+
+  const {
+    sortedRows: sortedFiltered,
+    sortConfig: estabSort,
+    toggleSort: toggleEstabSort,
+  } = useTableSort(filtered, estabSortExtractors, { key: "created_at", direction: "desc" });
 
   const handleCopyCode = async (row: EstablishmentRow) => {
     try {
@@ -544,18 +565,75 @@ export default function AdminEstabelecimentosPage() {
             <table className="w-full text-left border-collapse">
               <thead>
                 <tr className="border-b border-zinc-800/90 bg-[#09090B]/70 text-[11px] font-bold uppercase tracking-wider text-zinc-400">
-                  <th className="py-3.5 px-4">Estabelecimento / CNPJ</th>
-                  <th className="py-3.5 px-4">Categoria</th>
-                  <th className="py-3.5 px-4">Responsável / Cidade</th>
-                  <th className="py-3.5 px-4">Código Ref</th>
-                  <th className="py-3.5 px-4 text-center">Equipe</th>
-                  <th className="py-3.5 px-4">Status</th>
-                  <th className="py-3.5 px-4">Cadastro</th>
+                  <SortableTableHeader
+                    label="Estabelecimento / CNPJ"
+                    sortKey="nome"
+                    activeKey={estabSort.key}
+                    direction={estabSort.direction}
+                    onSort={(k) => toggleEstabSort(k, "asc")}
+                    testId="estab-sort-nome"
+                    className="py-3.5 px-4"
+                  />
+                  <SortableTableHeader
+                    label="Categoria"
+                    sortKey="categoria"
+                    activeKey={estabSort.key}
+                    direction={estabSort.direction}
+                    onSort={(k) => toggleEstabSort(k, "asc")}
+                    testId="estab-sort-categoria"
+                    className="py-3.5 px-4"
+                  />
+                  <SortableTableHeader
+                    label="Responsável / Cidade"
+                    sortKey="responsavel"
+                    activeKey={estabSort.key}
+                    direction={estabSort.direction}
+                    onSort={(k) => toggleEstabSort(k, "asc")}
+                    testId="estab-sort-responsavel"
+                    className="py-3.5 px-4"
+                  />
+                  <SortableTableHeader
+                    label="Código Ref"
+                    sortKey="codigo"
+                    activeKey={estabSort.key}
+                    direction={estabSort.direction}
+                    onSort={(k) => toggleEstabSort(k, "asc")}
+                    testId="estab-sort-codigo"
+                    className="py-3.5 px-4"
+                  />
+                  <SortableTableHeader
+                    label="Equipe"
+                    sortKey="equipe"
+                    activeKey={estabSort.key}
+                    direction={estabSort.direction}
+                    onSort={(k) => toggleEstabSort(k, "desc")}
+                    testId="estab-sort-equipe"
+                    align="center"
+                    className="py-3.5 px-4"
+                  />
+                  <SortableTableHeader
+                    label="Status"
+                    sortKey="status"
+                    activeKey={estabSort.key}
+                    direction={estabSort.direction}
+                    onSort={(k) => toggleEstabSort(k, "asc")}
+                    testId="estab-sort-status"
+                    className="py-3.5 px-4"
+                  />
+                  <SortableTableHeader
+                    label="Cadastro"
+                    sortKey="created_at"
+                    activeKey={estabSort.key}
+                    direction={estabSort.direction}
+                    onSort={(k) => toggleEstabSort(k, "desc")}
+                    testId="estab-sort-created_at"
+                    className="py-3.5 px-4"
+                  />
                   <th className="py-3.5 px-4 text-right">Ações</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-zinc-800/70 text-sm">
-                {filtered.map((row) => {
+                {sortedFiltered.map((row) => {
                   const st = STATUS_META[row.status] || STATUS_META.pending;
                   const teamCount = collabCounts.get(row.id) || 0;
                   const allowManage = canManageRow(row.id);

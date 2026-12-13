@@ -19,6 +19,8 @@ import {
 } from "lucide-react";
 import { Card, PageTitle, Pill } from "@/components/admin/ui";
 import { useAdminToast } from "@/components/admin/AdminToast";
+import { useTableSort } from "@/hooks/useTableSort";
+import { SortableTableHeader } from "@/components/admin/SortableTableHeader";
 import { supabase } from "@/lib/supabase";
 import { logSystem } from "@/services/LoggingService";
 
@@ -413,8 +415,27 @@ export default function AdminDisputesPage() {
     });
   }, [disputes, search, statusFilter, priorityFilter, verticalFilter]);
 
-  const paged = filtered.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE);
-  const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
+  const disputeSortExtractors = useMemo(
+    () => ({
+      created_at: (d: any) => new Date(d.created_at || 0).getTime(),
+      service_type: (d: any) => d.service_type || "",
+      reason: (d: any) => d.reason || "",
+      amount: (d: any) => Number(d.amount || 0),
+      operator: (d: any) => operators.find((o) => o.id === d.operator_id)?.nome || "",
+      priority: (d: any) => getPriority(d),
+      status: (d: any) => d.status || "",
+    }),
+    [operators],
+  );
+
+  const {
+    sortedRows: sortedFiltered,
+    sortConfig: disputeSort,
+    toggleSort: toggleDisputeSort,
+  } = useTableSort(filtered, disputeSortExtractors, { key: "created_at", direction: "desc" }, () => setPage(0));
+
+  const paged = sortedFiltered.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE);
+  const totalPages = Math.max(1, Math.ceil(sortedFiltered.length / PAGE_SIZE));
 
   const formatBRL = (n: number) =>
     "R$ " + n.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -580,22 +601,47 @@ export default function AdminDisputesPage() {
             <table style={{ width: "100%", borderCollapse: "collapse" }}>
               <thead style={{ background: "var(--admin-bg)", borderBottom: "1px solid var(--admin-border)" }}>
                 <tr>
-                  {["Disputa / SLA", "Vertical", "Motivo", "Valor", "Operador", "Prioridade", "Status", "Gestão"].map((h) => (
-                    <th
-                      key={h}
+                  {(
+                    [
+                      { key: "created_at", label: "Disputa / SLA", defaultDir: "desc" },
+                      { key: "service_type", label: "Vertical", defaultDir: "asc" },
+                      { key: "reason", label: "Motivo", defaultDir: "asc" },
+                      { key: "amount", label: "Valor", defaultDir: "desc" },
+                      { key: "operator", label: "Operador", defaultDir: "asc" },
+                      { key: "priority", label: "Prioridade", defaultDir: "asc" },
+                      { key: "status", label: "Status", defaultDir: "asc" },
+                    ] as const
+                  ).map((col) => (
+                    <SortableTableHeader
+                      key={col.key}
+                      label={col.label}
+                      sortKey={col.key}
+                      activeKey={disputeSort.key}
+                      direction={disputeSort.direction}
+                      onSort={(k) => toggleDisputeSort(k, col.defaultDir)}
                       style={{
-                        textAlign: "left",
                         padding: "16px 24px",
                         fontSize: 11,
                         fontWeight: 700,
                         color: "var(--admin-subtle)",
                         textTransform: "uppercase",
-                        letterSpacing: 1.2
+                        letterSpacing: 1.2,
                       }}
-                    >
-                      {h}
-                    </th>
+                    />
                   ))}
+                  <th
+                    style={{
+                      textAlign: "left",
+                      padding: "16px 24px",
+                      fontSize: 11,
+                      fontWeight: 700,
+                      color: "var(--admin-subtle)",
+                      textTransform: "uppercase",
+                      letterSpacing: 1.2,
+                    }}
+                  >
+                    Gestão
+                  </th>
                 </tr>
               </thead>
               <tbody>

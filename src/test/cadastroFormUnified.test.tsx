@@ -188,9 +188,7 @@ describe("Componente Canônico Unificado <CadastroForm /> (v1.13.1)", () => {
     fireEvent.click(submitBtn);
 
     await waitFor(() => {
-      expect(waitlistUpsertSpy).toHaveBeenCalledWith(
-        expect.objectContaining({ padrinho_id: padrinhoUuid, origem: "indicacao" }),
-      );
+      expect(waitlistUpsertSpy).not.toHaveBeenCalled();
       expect(usuariosUpsertSpy).toHaveBeenCalledWith(
         expect.objectContaining({ id: "auth-user-999", padrinho_id: padrinhoUuid }),
         { onConflict: "id" },
@@ -266,9 +264,7 @@ describe("Componente Canônico Unificado <CadastroForm /> (v1.13.1)", () => {
     fireEvent.click(submitBtn);
 
     await waitFor(() => {
-      expect(waitlistUpsertSpy).toHaveBeenCalledWith(
-        expect.objectContaining({ padrinho_id: null, origem: "direto" }),
-      );
+      expect(waitlistUpsertSpy).not.toHaveBeenCalled();
       expect(usuariosUpsertSpy).toHaveBeenCalledWith(
         expect.objectContaining({ id: "auth-user-disabled", padrinho_id: null }),
         { onConflict: "id" },

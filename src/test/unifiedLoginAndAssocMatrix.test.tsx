@@ -105,7 +105,8 @@ describe("Nova Arquitetura de Acessos, Login Único (/login) e Matriz N:N (v1.16
       is_cnpj: false,
       global_role: "super_admin",
     });
-    expect(resolvePostLoginDestination(superAdminPf)).toBe("/sou-fundador");
+    expect(resolvePostLoginDestination(superAdminPf)).toBe("/app/home");
+    expect(resolvePostLoginDestination(superAdminPf, { preLaunchMode: true })).toBe("/sou-fundador");
     expect(resolvePostLoginDestination(superAdminPf, { preLaunchMode: false })).toBe("/app/home");
 
     const gestorPf = makeCtx({
@@ -122,7 +123,8 @@ describe("Nova Arquitetura de Acessos, Login Único (/login) e Matriz N:N (v1.16
         },
       ],
     });
-    expect(resolvePostLoginDestination(gestorPf)).toBe("/sou-fundador");
+    expect(resolvePostLoginDestination(gestorPf)).toBe("/app/home");
+    expect(resolvePostLoginDestination(gestorPf, { preLaunchMode: true })).toBe("/sou-fundador");
     expect(resolvePostLoginDestination(gestorPf, { preLaunchMode: false })).toBe("/app/home");
     expect(resolveAdminDestination(gestorPf)).toBe("/admin/mototaxistas/dashboard");
 
@@ -364,7 +366,8 @@ describe("Nova Arquitetura de Acessos, Login Único (/login) e Matriz N:N (v1.16
         expandGroups: ["Operações & Cadastro"],
         mustSee: [
           "Operações & Cadastro",
-          "Fila de Espera",
+          "KYCs Pendentes",
+          "Clientes",
           "Diaristas",
           "Mototaxistas",
           "Carros",

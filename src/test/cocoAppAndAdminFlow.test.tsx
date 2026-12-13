@@ -491,9 +491,7 @@ describe("Reforma Completa Côco & Cia — App + Admin + Cadastro (Fase 2 — v1
 
     await waitFor(() => {
       expect(mocks.rpc).toHaveBeenCalledWith("resolve_referral_slug_details", { p_slug: "cocoecia" });
-      expect(waitlistUpsertSpy).toHaveBeenCalledWith(
-        expect.objectContaining({ padrinho_id: resolvedUuid }),
-      );
+      expect(waitlistUpsertSpy).not.toHaveBeenCalled();
       expect(usuariosUpsertSpy).toHaveBeenCalledWith(
         expect.objectContaining({ padrinho_id: resolvedUuid }),
         { onConflict: "id" },

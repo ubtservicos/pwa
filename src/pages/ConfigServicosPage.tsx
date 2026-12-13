@@ -39,7 +39,7 @@ const ConfigServicosPage = () => {
                 Nenhuma categoria cadastrada ainda
               </h2>
               <p className="text-xs text-zinc-400 m-0 leading-relaxed">
-                Acesse a área do Prestador em <strong className="text-zinc-200">Mais Oportunidades</strong> para iniciar seu primeiro cadastro profissional.
+                Acesse a aba <strong className="text-zinc-200">Vender</strong> em <strong className="text-zinc-200">Mais Oportunidades</strong> para iniciar seu primeiro cadastro profissional.
               </p>
             </div>
             <button

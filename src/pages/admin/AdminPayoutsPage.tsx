@@ -2,6 +2,8 @@ import { useState, useEffect, useMemo } from "react";
 import { Search, Filter, Check, X, Landmark, User, CreditCard } from "lucide-react";
 import { Card, PageTitle, Pill, PrimaryButton } from "@/components/admin/ui";
 import { useAdminToast } from "@/components/admin/AdminToast";
+import { useTableSort } from "@/hooks/useTableSort";
+import { SortableTableHeader } from "@/components/admin/SortableTableHeader";
 import { supabase } from "@/lib/supabase";
 
 interface PayoutRecord {
@@ -88,8 +90,26 @@ export default function AdminPayoutsPage() {
     });
   }, [payouts, search, statusFilter]);
 
-  const paged = filtered.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE);
-  const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
+  const payoutSortExtractors = useMemo(
+    () => ({
+      id: (p: PayoutRecord) => p.id,
+      created_at: (p: PayoutRecord) => new Date(p.created_at || 0).getTime(),
+      recipient_id: (p: PayoutRecord) => p.recipient_id,
+      amount: (p: PayoutRecord) => Number(p.amount || 0),
+      status: (p: PayoutRecord) => p.status,
+      gateway_payout_id: (p: PayoutRecord) => p.gateway_payout_id || "",
+    }),
+    [],
+  );
+
+  const {
+    sortedRows: sortedFiltered,
+    sortConfig: payoutSort,
+    toggleSort: togglePayoutSort,
+  } = useTableSort(filtered, payoutSortExtractors, { key: "created_at", direction: "desc" }, () => setPage(0));
+
+  const paged = sortedFiltered.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE);
+  const totalPages = Math.max(1, Math.ceil(sortedFiltered.length / PAGE_SIZE));
 
   const formatBR = (n: number) =>
     "R$ " + n.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -168,11 +188,24 @@ export default function AdminPayoutsPage() {
             <table style={{ width: "100%", borderCollapse: "collapse" }}>
               <thead style={{ background: "var(--admin-bg)" }}>
                 <tr>
-                  {["ID Saque", "Data Solicitação", "Favorecido (ID)", "Valor", "Status", "Gateway ID", "Ações"].map((h) => (
-                    <th
-                      key={h}
+                  {(
+                    [
+                      { key: "id", label: "ID Saque", defaultDir: "asc" },
+                      { key: "created_at", label: "Data Solicitação", defaultDir: "desc" },
+                      { key: "recipient_id", label: "Favorecido (ID)", defaultDir: "asc" },
+                      { key: "amount", label: "Valor", defaultDir: "desc" },
+                      { key: "status", label: "Status", defaultDir: "asc" },
+                      { key: "gateway_payout_id", label: "Gateway ID", defaultDir: "asc" },
+                    ] as const
+                  ).map((col) => (
+                    <SortableTableHeader
+                      key={col.key}
+                      label={col.label}
+                      sortKey={col.key}
+                      activeKey={payoutSort.key}
+                      direction={payoutSort.direction}
+                      onSort={(k) => togglePayoutSort(k, col.defaultDir)}
                       style={{
-                        textAlign: "left",
                         padding: "12px 20px",
                         fontFamily: "DM Sans",
                         fontSize: 11,
@@ -181,10 +214,22 @@ export default function AdminPayoutsPage() {
                         textTransform: "uppercase",
                         letterSpacing: 1,
                       }}
-                    >
-                      {h}
-                    </th>
+                    />
                   ))}
+                  <th
+                    style={{
+                      textAlign: "left",
+                      padding: "12px 20px",
+                      fontFamily: "DM Sans",
+                      fontSize: 11,
+                      fontWeight: 600,
+                      color: "var(--admin-muted)",
+                      textTransform: "uppercase",
+                      letterSpacing: 1,
+                    }}
+                  >
+                    Ações
+                  </th>
                 </tr>
               </thead>
               <tbody>

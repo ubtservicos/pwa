@@ -1,7 +1,9 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useMemo } from "react";
 import { ShieldAlert, AlertTriangle, CheckCircle, Search, Eye, X, Check, ArrowRight } from "lucide-react";
 import { Card, PageTitle, Pill, PrimaryButton } from "@/components/admin/ui";
 import { useAdminToast } from "@/components/admin/AdminToast";
+import { useTableSort } from "@/hooks/useTableSort";
+import { SortableTableHeader } from "@/components/admin/SortableTableHeader";
 import { supabase } from "@/lib/supabase";
 import { HelpTooltip } from "@/components/admin/HelpTooltip";
 
@@ -168,6 +170,24 @@ export default function AdminAntifraudePage() {
   const criticalAlerts = flags.filter(f => f.severity === "critical" && !f.resolved_at).length;
   const resolvedAlerts = flags.filter(f => f.resolved_at).length;
 
+  const flagSortExtractors = useMemo(
+    () => ({
+      created_at: (f: TelemetryFlag) => new Date(f.created_at || 0).getTime(),
+      severity: (f: TelemetryFlag) => f.severity || "",
+      flag_type: (f: TelemetryFlag) => TYPE_LABELS[f.flag_type]?.label || f.flag_type || "",
+      driver_name: (f: TelemetryFlag) => f.driver_name || "",
+      client_name: (f: TelemetryFlag) => f.client_name || "",
+      resolved: (f: TelemetryFlag) => Boolean(f.resolved_at),
+    }),
+    [],
+  );
+
+  const {
+    sortedRows: sortedFlags,
+    sortConfig: flagSort,
+    toggleSort: toggleFlagSort,
+  } = useTableSort(flags, flagSortExtractors, { key: "created_at", direction: "desc" });
+
   return (
     <div style={{ padding: 32 }}>
       <PageTitle sub="Auditoria em tempo real de velocidades, desvios e distâncias de segurança do Mototáxi">
@@ -263,27 +283,52 @@ export default function AdminAntifraudePage() {
             <table style={{ width: "100%", borderCollapse: "collapse" }}>
               <thead style={{ background: "var(--admin-bg)" }}>
                 <tr>
-                  {["Data/Hora", "Gravidade", "Tipo de Alerta", "Motorista", "Passageiro", "Resolução", "Ações"].map((h) => (
-                    <th
-                      key={h}
+                  {(
+                    [
+                      { key: "created_at", label: "Data/Hora", defaultDir: "desc" },
+                      { key: "severity", label: "Gravidade", defaultDir: "asc" },
+                      { key: "flag_type", label: "Tipo de Alerta", defaultDir: "asc" },
+                      { key: "driver_name", label: "Motorista", defaultDir: "asc" },
+                      { key: "client_name", label: "Passageiro", defaultDir: "asc" },
+                      { key: "resolved", label: "Resolução", defaultDir: "asc" },
+                    ] as const
+                  ).map((col) => (
+                    <SortableTableHeader
+                      key={col.key}
+                      label={col.label}
+                      sortKey={col.key}
+                      activeKey={flagSort.key}
+                      direction={flagSort.direction}
+                      onSort={(k) => toggleFlagSort(k, col.defaultDir)}
                       style={{
-                        textAlign: "left",
                         padding: "12px 18px",
                         fontFamily: "DM Sans",
                         fontSize: 11,
                         fontWeight: 600,
                         color: "var(--admin-muted)",
                         textTransform: "uppercase",
-                        letterSpacing: 0.5
+                        letterSpacing: 0.5,
                       }}
-                    >
-                      {h}
-                    </th>
+                    />
                   ))}
+                  <th
+                    style={{
+                      textAlign: "left",
+                      padding: "12px 18px",
+                      fontFamily: "DM Sans",
+                      fontSize: 11,
+                      fontWeight: 600,
+                      color: "var(--admin-muted)",
+                      textTransform: "uppercase",
+                      letterSpacing: 0.5,
+                    }}
+                  >
+                    Ações
+                  </th>
                 </tr>
               </thead>
               <tbody>
-                {flags.map((f) => {
+                {sortedFlags.map((f) => {
                   const typeMeta = TYPE_LABELS[f.flag_type] || { label: f.flag_type, description: "" };
                   return (
                     <tr key={f.id} style={{ borderBottom: "1px solid var(--admin-border)" }}>

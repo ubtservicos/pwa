@@ -238,10 +238,12 @@ const App = () => (
               <Route path="/cadastro" element={<Cadastro />} />
               <Route path="/onboarding" element={<OnboardingPage />} />
               <Route path="/recuperar-senha" element={<RecuperarSenha />} />
-              <Route path="/sou-fundador" element={<SouFundadorPage />} />
+              <Route path="/sou-fundador" element={<Navigate to="/app/home" replace />} />
+              <Route path="/wishlist" element={<Navigate to="/app/home" replace />} />
+              <Route path="/waitlist" element={<Navigate to="/app/home" replace />} />
               <Route path="/atualizacao-cadastral" element={<AtualizacaoCadastral />} />
-              <Route path="/app/indicacao" element={<Navigate to="/sou-fundador" replace />} />
-              <Route path="/indicacao" element={<Navigate to="/sou-fundador" replace />} />
+              <Route path="/app/indicacao" element={<Navigate to="/app/home" replace />} />
+              <Route path="/indicacao" element={<Navigate to="/app/home" replace />} />
               <Route path="/r/:slug" element={<ReferralRedirect />} />
               <Route path="/app/consentimento" element={<LgpdConsentPage />} />
 
@@ -354,7 +356,8 @@ const App = () => (
               <Route path="/admin/configuracoes" element={adminGuard(<AdminConfiguracoesPage />, ["admin", "super_admin"], "config.edit")} />
               <Route path="/admin/quality" element={adminGuard(<AdminQualityCenterPage />, ["admin", "super_admin"], "quality.view")} />
               <Route path="/admin/security" element={adminGuard(<AdminSecurityCenterPage />, ["admin", "super_admin"], "security.view")} />
-              <Route path="/admin/waitlist" element={adminGuard(<AdminWaitlistPage />, ["marketing", "admin", "super_admin"])} />
+              <Route path="/admin/waitlist" element={<Navigate to="/admin/clientes" replace />} />
+              <Route path="/admin/wishlist" element={<Navigate to="/admin/clientes" replace />} />
               <Route path="/admin/split" element={adminGuard(<AdminSplitPage />, ["financeiro", "admin", "super_admin"])} />
               <Route path="/admin/financeiro/contas-ubt" element={adminGuard(<AdminContasUbtPage />, ["financeiro", "admin", "super_admin"])} />
               <Route path="/admin/sorteio/1-5" element={adminGuard(<AdminSorteioTrabPage />, ["financeiro", "admin", "super_admin"])} />

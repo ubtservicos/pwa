@@ -205,6 +205,15 @@ export function AdminRefundConfirmModal({
   const [resolvedNfse, setResolvedNfse] = useState<LinkedNfseSummary | null>(null);
   const [loadingNfse, setLoadingNfse] = useState(false);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
+  const errorBannerRef = useRef<HTMLDivElement | null>(null);
+
+  // Auto-scroll suave até o banner de erro/botão de contorno HML quando falhar no mobile
+  useEffect(() => {
+    if (!apiError) return;
+    if (errorBannerRef.current && typeof errorBannerRef.current.scrollIntoView === "function") {
+      errorBannerRef.current.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    }
+  }, [apiError]);
 
   const isSuperAdmin =
     accessCtx?.global_role === "super_admin" ||
@@ -670,6 +679,7 @@ export function AdminRefundConfirmModal({
               {/* API Error Banner + Optional HML-Only Sandbox Bypass */}
               {apiError && (
                 <div
+                  ref={errorBannerRef}
                   role="alert"
                   data-testid="refund-error-banner"
                   className="rounded-xl bg-red-500/15 border border-red-500/50 p-3.5 space-y-3 text-xs text-red-200"

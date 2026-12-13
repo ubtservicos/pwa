@@ -111,12 +111,11 @@ export const SHOW_PUBLIC_LOGIN_BUTTON =
 
 /**
  * Modo Pré-Lançamento da Plataforma UBT Serviços.
- * - `true`: usuários PF autenticados caem diretamente no hub `/sou-fundador`
- *   (Lançamento UBT, Apadrinhamento e Atualização Cadastral). Contas PJ (CNPJ)
- *   continuam indo sempre direto para sua Área Administrativa.
- * - `false`: restaura automaticamente o destino padrão `/app/home` para PF.
+ * - `false` (v1.40.0 — Abertura Geral Ubatuba): qualquer usuário PF cadastrado com CPF
+ *   entra imediatamente ativo em `/app/home` (sem bloqueio em `/sou-fundador` ou Wishlist).
+ * - Contas PJ (CNPJ) continuam indo direto para sua Área Administrativa / Estabelecimento.
  */
-export const PRE_LAUNCH_MODE = true;
+export const PRE_LAUNCH_MODE = false;
 
 export const PROD_SUPABASE_PROJECT_REF = "bfqidoduceusbqlnrsol";
 export const HOMOLOG_SUPABASE_PROJECT_REF = "xqujubbqcfqxkfczbidq";

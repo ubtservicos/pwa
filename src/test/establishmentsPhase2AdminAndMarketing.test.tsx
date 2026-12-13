@@ -196,7 +196,7 @@ describe("v1.33.1 — Release 2 Estabelecimentos (PJ): Menu Operações & Cadast
     });
   });
 
-  it("1. AdminLayout exibe 'Operações & Cadastro' com os 5 itens na ordem exata 1→5, preservando os 2 divisores + 11 categorias A→Z + Wiki", () => {
+  it("1. AdminLayout exibe 'Operações & Cadastro' com os 4 itens na ordem exata (sem Fila de Espera em v1.40.0), preservando os 2 divisores + 11 categorias A→Z + Wiki", () => {
     mockAccessCtxRef.current = makeCtx({
       user_id: "sa-1",
       global_role: "super_admin",
@@ -219,7 +219,6 @@ describe("v1.33.1 — Release 2 Estabelecimentos (PJ): Menu Operações & Cadast
     const operacoesContainer = groupBtn.parentElement as HTMLElement;
     const links = within(operacoesContainer).getAllByRole("link");
     expect(links.map((l) => l.textContent?.trim())).toEqual([
-      "Fila de Espera",
       "KYCs Pendentes",
       "Associações",
       "Estabelecimentos",

@@ -97,7 +97,7 @@ describe("Fase 2 (v1.15.1) — Trilha Zero-Atrito Pix, Trava de Auditoria e Asso
     });
   });
 
-  it("1. ActivationNextStepCard mode='general' exibe Chave Pix (e NÃO Mercado Pago) no Passo 3 da AppHome", async () => {
+  it("1. ActivationNextStepCard mode='general' exibe Chave-Pix (Etapa 2 de 3, e NÃO Mercado Pago) na AppHome (v1.40.0)", async () => {
     mockRpc.mockResolvedValueOnce({
       data: {
         user_id: "user-f2-1",
@@ -109,9 +109,9 @@ describe("Fase 2 (v1.15.1) — Trilha Zero-Atrito Pix, Trava de Auditoria e Asso
         chave_pix: null,
         tipo_chave_pix: null,
         next_step: "pix",
-        completed_steps: 2,
-        provider_next_step: "mercadopago",
-        provider_completed_steps: 2,
+        completed_steps: 1,
+        provider_next_step: "pix",
+        provider_completed_steps: 1,
         total_steps: 3,
       },
       error: null,
@@ -124,7 +124,7 @@ describe("Fase 2 (v1.15.1) — Trilha Zero-Atrito Pix, Trava de Auditoria e Asso
     );
 
     await waitFor(() => {
-      expect(screen.getByText(/Passo 3 de 3 · Informe sua Chave Pix/i)).toBeInTheDocument();
+      expect(screen.getByText(/Etapa 2 de 3 · Cadastre sua Chave-Pix/i)).toBeInTheDocument();
     });
 
     const card = screen.getByTestId("activation-next-step-card");
@@ -132,13 +132,13 @@ describe("Fase 2 (v1.15.1) — Trilha Zero-Atrito Pix, Trava de Auditoria e Asso
     expect(card).toHaveAttribute("data-next-step", "pix");
     expect(card.textContent).not.toMatch(/Mercado Pago/i);
 
-    fireEvent.click(screen.getByRole("button", { name: /Cadastrar Chave Pix/i }));
+    fireEvent.click(screen.getByRole("button", { name: /Cadastrar Chave-Pix/i }));
     await waitFor(() => {
-      expect(screen.getByTestId("pix-key-quick-modal")).toBeInTheDocument();
+      expect(screen.getByTestId("user-pix-key-step-modal")).toBeInTheDocument();
     });
   });
 
-  it("2. ActivationNextStepCard mode='provider' e ProviderActivationGate mantêm exigência de Mercado Pago OAuth e aviso de independência para Prestadores", async () => {
+  it("2. ActivationNextStepCard mode='provider' e ProviderActivationGate mantêm exigência de Mercado Pago OAuth para Prestadores (v1.40.0)", async () => {
     const providerWithoutMp = {
       user_id: "user-f2-1",
       step1_initial_done: true,
@@ -149,7 +149,7 @@ describe("Fase 2 (v1.15.1) — Trilha Zero-Atrito Pix, Trava de Auditoria e Asso
       chave_pix: "joao@ubt.app",
       tipo_chave_pix: "email",
       next_step: "completed",
-      completed_steps: 3,
+      completed_steps: 2,
       provider_next_step: "mercadopago",
       provider_completed_steps: 2,
       total_steps: 3,
@@ -165,12 +165,12 @@ describe("Fase 2 (v1.15.1) — Trilha Zero-Atrito Pix, Trava de Auditoria e Asso
     );
 
     await waitFor(() => {
-      expect(screen.getByText(/Passo 3 de 3 · Vincule sua conta Mercado Pago/i)).toBeInTheDocument();
+      expect(screen.getByText(/Etapa 3 de 3 · Vincule sua conta Mercado Pago/i)).toBeInTheDocument();
     });
     expect(screen.getByTestId("activation-next-step-card")).toHaveAttribute("data-mode", "provider");
     unmount();
 
-    // 2b) ProviderActivationGate: bloqueia mesmo com Chave Pix preenchida e mantém aviso de independência
+    // 2b) ProviderActivationGate: bloqueia mesmo com Chave Pix preenchida e abre modal UserMpLinkStepModal
     clearActivationStatusCache();
     render(
       <MemoryRouter initialEntries={["/app/prestador/mototaxi/online"]}>
@@ -187,12 +187,9 @@ describe("Fase 2 (v1.15.1) — Trilha Zero-Atrito Pix, Trava de Auditoria e Asso
 
     fireEvent.click(screen.getByRole("button", { name: /Configurar Conta Mercado Pago/i }));
     await waitFor(() => {
-      expect(screen.getByText(/Você já tem conta no Mercado Pago\?/i)).toBeInTheDocument();
+      expect(screen.getByTestId("user-mp-link-step-modal")).toBeInTheDocument();
     });
-    fireEvent.click(screen.getByRole("button", { name: /Ainda não tenho conta/i }));
-    expect(
-      screen.getByText(/A UBT Serviços não é uma empresa do Mercado Pago/i),
-    ).toBeInTheDocument();
+    expect(screen.getByTestId("user-mp-step-connect-btn")).toBeInTheDocument();
   });
 
   it("3. PixKeyQuickModal chama save_my_pix_key e informa envio do saldo contingenciado para auditoria financeira", async () => {

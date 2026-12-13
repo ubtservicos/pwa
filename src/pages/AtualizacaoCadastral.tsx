@@ -68,8 +68,6 @@ type WizardStep = 1 | 2 | 3 | 4;
 
 const STEPS = [
   { id: 1, title: "Dados Pessoais", icon: User },
-  { id: 2, title: "Bairros", icon: MapPin },
-  { id: 3, title: "Praias", icon: Waves },
   { id: 4, title: "Financeiro & Indicação", icon: Wallet },
 ];
 
@@ -2046,7 +2044,7 @@ export default function AtualizacaoCadastral() {
                       type="button"
                       onClick={() => {
                         if (validateStep1()) {
-                          setCurrentStep(2);
+                          setCurrentStep(4);
                         }
                       }}
                       className="px-6 py-3.5 rounded-xl bg-green hover:bg-green-dark text-navy font-display font-bold text-xs uppercase tracking-wider transition-all flex items-center gap-2 cursor-pointer shadow-lg shadow-green/10"
@@ -2756,7 +2754,7 @@ export default function AtualizacaoCadastral() {
                     <button
                       type="button"
                       disabled={isSubmitting}
-                      onClick={() => setCurrentStep(3)}
+                      onClick={() => setCurrentStep(1)}
                       className="order-2 sm:order-1 px-5 py-3 rounded-xl bg-zinc-900 hover:bg-zinc-800 text-white/80 font-display font-medium text-xs uppercase tracking-wider transition-all flex items-center justify-center gap-2 cursor-pointer border border-zinc-800 disabled:opacity-50"
                     >
                       <ChevronLeft className="w-4 h-4" />

@@ -3,6 +3,8 @@ import { useNavigate } from "react-router-dom";
 import { Search, CreditCard, ArrowRight, RefreshCw, QrCode, Banknote, CircleHelp } from "lucide-react";
 import { Card, PageTitle, Pill } from "@/components/admin/ui";
 import { useAdminToast } from "@/components/admin/AdminToast";
+import { useTableSort } from "@/hooks/useTableSort";
+import { SortableTableHeader } from "@/components/admin/SortableTableHeader";
 import { supabase } from "@/lib/supabase";
 
 interface PaymentRecord {
@@ -226,8 +228,27 @@ export default function AdminPaymentsPage() {
     });
   }, [payments, search, statusFilter, serviceFilter, paymentMethodFilter]);
 
-  const paged = filtered.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE);
-  const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
+  const paymentSortExtractors = useMemo(
+    () => ({
+      transaction_id: (p: PaymentRecord) => p.transaction_id || p.id,
+      created_at: (p: PaymentRecord) => new Date(p.created_at || 0).getTime(),
+      service_type: (p: PaymentRecord) => serviceTypeLabel(p.service_type),
+      payment_method: (p: PaymentRecord) => paymentMethodLabel(normalizePaymentMethod(p.payment_method)),
+      total_amount: (p: PaymentRecord) => Number(p.total_amount || 0),
+      provider_amount: (p: PaymentRecord) => Number(p.provider_amount || 0),
+      status: (p: PaymentRecord) => p.status || "",
+    }),
+    [],
+  );
+
+  const {
+    sortedRows: sortedFiltered,
+    sortConfig: paymentSort,
+    toggleSort: togglePaymentSort,
+  } = useTableSort(filtered, paymentSortExtractors, { key: "created_at", direction: "desc" }, () => setPage(0));
+
+  const paged = sortedFiltered.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE);
+  const totalPages = Math.max(1, Math.ceil(sortedFiltered.length / PAGE_SIZE));
 
   const formatBR = (n: number) =>
     "R$ " + n.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -381,13 +402,65 @@ export default function AdminPaymentsPage() {
             <table className="w-full text-left border-collapse">
               <thead className="bg-zinc-950/70 border-b border-zinc-800 text-zinc-400 text-xs font-semibold uppercase tracking-wider">
                 <tr>
-                  <th className="py-3 px-4">Código / Transação</th>
-                  <th className="py-3 px-4">Data / Hora</th>
-                  <th className="py-3 px-4">Vertical</th>
-                  <th className="py-3 px-4">Método</th>
-                  <th className="py-3 px-4 text-right">Valor Bruto</th>
-                  <th className="py-3 px-4 text-right">Prestador (90%)</th>
-                  <th className="py-3 px-4 text-center">Status</th>
+                  <SortableTableHeader
+                    label="Código / Transação"
+                    sortKey="transaction_id"
+                    activeKey={paymentSort.key}
+                    direction={paymentSort.direction}
+                    onSort={(k) => togglePaymentSort(k, "asc")}
+                    className="py-3 px-4"
+                  />
+                  <SortableTableHeader
+                    label="Data / Hora"
+                    sortKey="created_at"
+                    activeKey={paymentSort.key}
+                    direction={paymentSort.direction}
+                    onSort={(k) => togglePaymentSort(k, "desc")}
+                    className="py-3 px-4"
+                  />
+                  <SortableTableHeader
+                    label="Vertical"
+                    sortKey="service_type"
+                    activeKey={paymentSort.key}
+                    direction={paymentSort.direction}
+                    onSort={(k) => togglePaymentSort(k, "asc")}
+                    className="py-3 px-4"
+                  />
+                  <SortableTableHeader
+                    label="Método"
+                    sortKey="payment_method"
+                    activeKey={paymentSort.key}
+                    direction={paymentSort.direction}
+                    onSort={(k) => togglePaymentSort(k, "asc")}
+                    className="py-3 px-4"
+                  />
+                  <SortableTableHeader
+                    label="Valor Bruto"
+                    sortKey="total_amount"
+                    activeKey={paymentSort.key}
+                    direction={paymentSort.direction}
+                    onSort={(k) => togglePaymentSort(k, "desc")}
+                    align="right"
+                    className="py-3 px-4"
+                  />
+                  <SortableTableHeader
+                    label="Prestador (90%)"
+                    sortKey="provider_amount"
+                    activeKey={paymentSort.key}
+                    direction={paymentSort.direction}
+                    onSort={(k) => togglePaymentSort(k, "desc")}
+                    align="right"
+                    className="py-3 px-4"
+                  />
+                  <SortableTableHeader
+                    label="Status"
+                    sortKey="status"
+                    activeKey={paymentSort.key}
+                    direction={paymentSort.direction}
+                    onSort={(k) => togglePaymentSort(k, "asc")}
+                    align="center"
+                    className="py-3 px-4"
+                  />
                   <th className="py-3 px-4 text-center">Ações</th>
                 </tr>
               </thead>

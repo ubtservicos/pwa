@@ -25,6 +25,8 @@ import { useAccessContext } from "@/hooks/useAccessContext";
 import { canSeeAdminItem } from "@/lib/accessControl";
 import { Card, GhostButton, Pill } from "@/components/admin/ui";
 import { useAdminToast } from "@/components/admin/AdminToast";
+import { useTableSort } from "@/hooks/useTableSort";
+import { SortableTableHeader } from "@/components/admin/SortableTableHeader";
 import {
   AdminRefundConfirmModal,
   type LinkedNfseSummary,
@@ -576,8 +578,29 @@ export default function AdminFinanceiroPage() {
     });
   }, [periodFilteredTransactions, searchQuery, filterCategory, filterType]);
 
-  const totalTableCount = tableFilteredTransactions.length;
-  const pagedTransactions = tableFilteredTransactions.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE);
+  const txSortExtractors = useMemo(
+    () => ({
+      id: (t: TransactionRow) => t.id,
+      date: (t: TransactionRow) => new Date(t.date || 0).getTime(),
+      category: (t: TransactionRow) => t.category,
+      method: (t: TransactionRow) => t.paymentMethod || "",
+      description: (t: TransactionRow) => t.description,
+      amount: (t: TransactionRow) => t.amount,
+      provider: (t: TransactionRow) => t.providerAmount ?? -1,
+      ubt: (t: TransactionRow) => t.ubtAmount ?? -1,
+      status: (t: TransactionRow) => t.statusLabel || t.status,
+    }),
+    [],
+  );
+
+  const {
+    sortedRows: sortedTransactions,
+    sortConfig: txSort,
+    toggleSort: toggleTxSort,
+  } = useTableSort(tableFilteredTransactions, txSortExtractors, { key: "date", direction: "desc" }, () => setPage(0));
+
+  const totalTableCount = sortedTransactions.length;
+  const pagedTransactions = sortedTransactions.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE);
   const totalPages = Math.max(1, Math.ceil(totalTableCount / PAGE_SIZE));
 
   // Timeline points for Area chart (Daily total confirmed volumes)
@@ -1325,22 +1348,29 @@ export default function AdminFinanceiroPage() {
           <table style={{ width: "100%", borderCollapse: "collapse" }}>
             <thead style={{ background: "var(--admin-bg)" }}>
               <tr>
-                {[
-                  { label: "ID", align: "left" },
-                  { label: "Data/Hora", align: "left" },
-                  { label: "Categoria", align: "left" },
-                  { label: "Meio", align: "left" },
-                  { label: "Descrição", align: "left" },
-                  { label: "Valor Bruto", align: "right" },
-                  { label: "Prestador", align: "right" },
-                  { label: "Taxa UBT", align: "right" },
-                  { label: "Status", align: "left" },
-                  { label: "Ações", align: "right" }
-                ].map((h) => (
-                  <th
-                    key={h.label}
+                {(
+                  [
+                    { key: "id", label: "ID", align: "left", defaultDir: "asc" },
+                    { key: "date", label: "Data/Hora", align: "left", defaultDir: "desc" },
+                    { key: "category", label: "Categoria", align: "left", defaultDir: "asc" },
+                    { key: "method", label: "Meio", align: "left", defaultDir: "asc" },
+                    { key: "description", label: "Descrição", align: "left", defaultDir: "asc" },
+                    { key: "amount", label: "Valor Bruto", align: "right", defaultDir: "desc" },
+                    { key: "provider", label: "Prestador", align: "right", defaultDir: "desc" },
+                    { key: "ubt", label: "Taxa UBT", align: "right", defaultDir: "desc" },
+                    { key: "status", label: "Status", align: "left", defaultDir: "asc" },
+                  ] as const
+                ).map((h) => (
+                  <SortableTableHeader
+                    key={h.key}
+                    label={h.label}
+                    sortKey={h.key}
+                    activeKey={txSort.key}
+                    direction={txSort.direction}
+                    onSort={(k) => toggleTxSort(k, h.defaultDir)}
+                    testId={`financeiro-sort-${h.key}`}
+                    align={h.align}
                     style={{
-                      textAlign: h.align as any,
                       padding: "12px 20px",
                       fontFamily: "DM Sans",
                       fontSize: 11,
@@ -1348,12 +1378,25 @@ export default function AdminFinanceiroPage() {
                       color: "var(--admin-muted)",
                       textTransform: "uppercase",
                       letterSpacing: 0.5,
-                      borderBottom: "1px solid var(--admin-border)"
+                      borderBottom: "1px solid var(--admin-border)",
                     }}
-                  >
-                    {h.label}
-                  </th>
+                  />
                 ))}
+                <th
+                  style={{
+                    textAlign: "right",
+                    padding: "12px 20px",
+                    fontFamily: "DM Sans",
+                    fontSize: 11,
+                    fontWeight: 600,
+                    color: "var(--admin-muted)",
+                    textTransform: "uppercase",
+                    letterSpacing: 0.5,
+                    borderBottom: "1px solid var(--admin-border)",
+                  }}
+                >
+                  Ações
+                </th>
               </tr>
             </thead>
             <tbody>

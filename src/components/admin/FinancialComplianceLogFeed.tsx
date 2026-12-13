@@ -1,5 +1,8 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import {
+  ArrowDown,
+  ArrowUp,
+  ArrowUpDown,
   CheckCircle2,
   Clock,
   Download,
@@ -15,6 +18,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { supabase } from "@/lib/supabase";
+import { useTableSort } from "@/hooks/useTableSort";
 
 export interface FinancialComplianceLogItem {
   id: string;
@@ -176,6 +180,22 @@ export function FinancialComplianceLogFeed({
     void loadLogs();
   }, [loadLogs]);
 
+  const complianceSortExtractors = useMemo(
+    () => ({
+      created_at: (l: FinancialComplianceLogItem) => new Date(l.created_at || 0).getTime(),
+      event_type: (l: FinancialComplianceLogItem) => EVENT_META[l.event_type]?.label || l.event_type || "",
+      actor: (l: FinancialComplianceLogItem) => l.actor_email || "",
+      amount: (l: FinancialComplianceLogItem) => Number(l.amount ?? -1),
+    }),
+    [],
+  );
+
+  const {
+    sortedRows: sortedLogs,
+    sortConfig: complianceSort,
+    toggleSort: toggleComplianceSort,
+  } = useTableSort(logs, complianceSortExtractors, { key: "created_at", direction: "desc" });
+
   const handleExportCsv = () => {
     const headers = [
       "Data/Hora (SP)",
@@ -290,6 +310,42 @@ export function FinancialComplianceLogFeed({
             />
           </div>
         </div>
+        <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-zinc-800/80">
+          <span className="text-[11px] font-mono uppercase tracking-wider text-zinc-500">
+            Ordenar por:
+          </span>
+          {(
+            [
+              { key: "created_at", label: "Data/Hora", defaultDir: "desc" },
+              { key: "event_type", label: "Evento", defaultDir: "asc" },
+              { key: "actor", label: "Operador", defaultDir: "asc" },
+              { key: "amount", label: "Valor", defaultDir: "desc" },
+            ] as const
+          ).map((col) => {
+            const active = complianceSort.key === col.key;
+            return (
+              <button
+                key={col.key}
+                type="button"
+                onClick={() => toggleComplianceSort(col.key, col.defaultDir)}
+                className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-bold border transition cursor-pointer ${
+                  active
+                    ? "bg-[#00E676]/15 border-[#00E676]/50 text-[#00E676]"
+                    : "bg-[#09090B] border-zinc-800 text-zinc-400 hover:text-zinc-200"
+                }`}
+              >
+                <span>{col.label}</span>
+                {!active ? (
+                  <ArrowUpDown className="w-3 h-3 opacity-50" />
+                ) : complianceSort.direction === "asc" ? (
+                  <ArrowUp className="w-3 h-3" />
+                ) : (
+                  <ArrowDown className="w-3 h-3" />
+                )}
+              </button>
+            );
+          })}
+        </div>
       </div>
 
       {/* Feed em linguagem humana clara */}
@@ -298,13 +354,13 @@ export function FinancialComplianceLogFeed({
           <Loader2 className="w-4 h-4 animate-spin inline mr-2 text-[#00E676]" />
           Carregando logs de compliance...
         </div>
-      ) : logs.length === 0 ? (
+      ) : sortedLogs.length === 0 ? (
         <div className="rounded-2xl bg-[#121215] border border-zinc-800 p-10 text-center text-xs text-zinc-400">
           Nenhum evento financeiro de compliance encontrado para os filtros aplicados.
         </div>
       ) : (
         <div className="space-y-2.5">
-          {logs.map((log) => {
+          {sortedLogs.map((log) => {
             const meta = EVENT_META[log.event_type] || {
               label: log.event_type,
               badgeClass: "bg-zinc-800 text-zinc-300 border-zinc-700",

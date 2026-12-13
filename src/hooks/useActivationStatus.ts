@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useState } from "react";
 import { supabase } from "@/lib/supabase";
 
-export type ActivationNextStep = "complementary" | "pix" | "completed";
-export type ProviderActivationNextStep = "complementary" | "mercadopago" | "completed";
+export type ActivationNextStep = "pix" | "mercadopago" | "completed";
+export type ProviderActivationNextStep = "pix" | "mercadopago" | "completed";
 
 export interface ProviderKycSummary {
   mototaxi: string;
@@ -14,12 +14,19 @@ export interface ProviderKycSummary {
 export interface ActivationStatusData {
   user_id: string | null;
   step1_initial_done: boolean;
+  /** Mantido como `true` por retrocompatibilidade após remoção do step Bairros/Praias (v1.40.0) */
   step2_complementary_done: boolean;
   step3_mp_connected: boolean;
   step3_pix_done: boolean;
   has_pix_key: boolean;
   chave_pix: string | null;
   tipo_chave_pix: string | null;
+  onboard_completed_at: string | null;
+  welcome_modal_seen_at: string | null;
+  pix_key_completed_at: string | null;
+  mp_linked_at: string | null;
+  has_godparent_commission: boolean;
+  godparent_commission_total: number;
   next_step: ActivationNextStep;
   completed_steps: number;
   provider_next_step: ProviderActivationNextStep;
@@ -43,40 +50,31 @@ export function clearActivationStatusCache() {
 }
 
 function normalizeActivationData(raw: any): ActivationStatusData | null {
-  if (!raw || typeof raw !== "object" || !("next_step" in raw)) return null;
-  const step2 = Boolean(raw.step2_complementary_done);
-  const step3Mp = Boolean(raw.step3_mp_connected);
+  if (!raw || typeof raw !== "object" || !("next_step" in raw || "user_id" in raw)) return null;
+  const step3Mp = Boolean(raw.step3_mp_connected || raw.mp_linked_at || raw.mp_connected_at);
   const rawPixKey =
     typeof raw.chave_pix === "string" && raw.chave_pix.trim().length > 0
       ? raw.chave_pix.trim()
       : null;
-  const hasPixKey = Boolean(raw.has_pix_key ?? raw.step3_pix_done ?? Boolean(rawPixKey));
+  const hasPixKey = Boolean(
+    raw.has_pix_key ?? raw.step3_pix_done ?? raw.pix_key_completed_at ?? Boolean(rawPixKey),
+  );
 
-  const nextStep: ActivationNextStep =
-    raw.next_step === "complementary" || raw.next_step === "pix" || raw.next_step === "completed"
-      ? raw.next_step
-      : !step2
-        ? "complementary"
-        : !hasPixKey
-          ? "pix"
-          : "completed";
+  const completedSteps = 1 + (hasPixKey ? 1 : 0) + (step3Mp ? 1 : 0);
+  const computedNextStep: ActivationNextStep = !hasPixKey
+    ? "pix"
+    : !step3Mp
+      ? "mercadopago"
+      : "completed";
 
-  const providerNextStep: ProviderActivationNextStep =
-    raw.provider_next_step === "complementary" ||
-    raw.provider_next_step === "mercadopago" ||
-    raw.provider_next_step === "completed"
-      ? raw.provider_next_step
-      : !step2
-        ? "complementary"
-        : !step3Mp
-          ? "mercadopago"
-          : "completed";
+  const godparentTotal = Number(raw.godparent_commission_total || 0);
+  const hasGodparentCommission = Boolean(raw.has_godparent_commission) || godparentTotal > 0;
 
   const summary = raw.provider_kyc_summary || {};
   return {
     user_id: raw.user_id ?? null,
     step1_initial_done: raw.step1_initial_done !== false,
-    step2_complementary_done: step2,
+    step2_complementary_done: true,
     step3_mp_connected: step3Mp,
     step3_pix_done: hasPixKey,
     has_pix_key: hasPixKey,
@@ -85,25 +83,18 @@ function normalizeActivationData(raw: any): ActivationStatusData | null {
       typeof raw.tipo_chave_pix === "string" && raw.tipo_chave_pix.trim().length > 0
         ? raw.tipo_chave_pix.trim()
         : null,
-    next_step: nextStep,
-    completed_steps:
-      raw.next_step === nextStep && Number.isFinite(Number(raw.completed_steps))
-        ? Number(raw.completed_steps)
-        : nextStep === "completed"
-          ? 3
-          : nextStep === "pix"
-            ? 2
-            : 1,
-    provider_next_step: providerNextStep,
-    provider_completed_steps: Number.isFinite(Number(raw.provider_completed_steps))
-      ? Number(raw.provider_completed_steps)
-      : providerNextStep === "completed"
-        ? 3
-        : providerNextStep === "mercadopago"
-          ? 2
-          : 1,
-    total_steps: Number.isFinite(Number(raw.total_steps)) ? Number(raw.total_steps) : 3,
-    mp_connected_at: raw.mp_connected_at ?? null,
+    onboard_completed_at: raw.onboard_completed_at ?? null,
+    welcome_modal_seen_at: raw.welcome_modal_seen_at ?? null,
+    pix_key_completed_at: raw.pix_key_completed_at ?? null,
+    mp_linked_at: raw.mp_linked_at ?? raw.mp_connected_at ?? null,
+    has_godparent_commission: hasGodparentCommission,
+    godparent_commission_total: Number.isFinite(godparentTotal) ? godparentTotal : 0,
+    next_step: computedNextStep,
+    completed_steps: completedSteps,
+    provider_next_step: computedNextStep,
+    provider_completed_steps: completedSteps,
+    total_steps: 3,
+    mp_connected_at: raw.mp_connected_at ?? raw.mp_linked_at ?? null,
     has_any_provider_profile: Boolean(raw.has_any_provider_profile),
     provider_kyc_summary: {
       mototaxi: String(summary.mototaxi || "none"),
@@ -169,13 +160,17 @@ export function useActivationStatus() {
     loading,
     nextStep: status?.next_step ?? null,
     providerNextStep: status?.provider_next_step ?? null,
-    step2Done: Boolean(status?.step2_complementary_done),
+    step1OnboardDone: Boolean(status?.step1_initial_done),
+    step2Done: true,
     step3Done: Boolean(status?.step3_mp_connected),
     step3MpDone: Boolean(status?.step3_mp_connected),
     step3PixDone: Boolean(status?.step3_pix_done),
     hasPixKey: Boolean(status?.has_pix_key),
     chavePix: status?.chave_pix ?? null,
     tipoChavePix: status?.tipo_chave_pix ?? null,
+    welcomeModalSeenAt: status?.welcome_modal_seen_at ?? null,
+    hasGodparentCommission: Boolean(status?.has_godparent_commission),
+    godparentCommissionTotal: status?.godparent_commission_total ?? 0,
     refresh,
   };
 }

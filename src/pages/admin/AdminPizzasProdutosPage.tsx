@@ -12,6 +12,8 @@ import {
   X,
 } from "lucide-react";
 import { supabase } from "@/lib/supabase";
+import { useTableSort } from "@/hooks/useTableSort";
+import { SortableTableHeader } from "@/components/admin/SortableTableHeader";
 import { useAssociationPermissions } from "@/hooks/useAssociationPermissions";
 import {
   PIZZA_INGREDIENTES_PRINCIPAIS,
@@ -101,6 +103,23 @@ export default function AdminPizzasProdutosPage() {
       }),
     [items, activeSecao, activeIngrediente, search],
   );
+
+  const pizzaSortExtractors = useMemo(
+    () => ({
+      nome: (item: any) => item.nome || "",
+      secao: (item: any) => item.secao || "",
+      ingrediente: (item: any) => item.ingrediente_principal || "",
+      preco_sugerido: (item: any) => Number(item.preco_sugerido || 0),
+      media_prestadores: (item: any) => Number(item.media_prestadores || 0),
+    }),
+    [],
+  );
+
+  const {
+    sortedRows: sortedPizzaItems,
+    sortConfig: pizzaSort,
+    toggleSort: togglePizzaSort,
+  } = useTableSort(filteredItems, pizzaSortExtractors, { key: "nome", direction: "asc" });
 
   const openCreateModal = () => {
     if (isReadOnly) return;
@@ -355,16 +374,53 @@ export default function AdminPizzasProdutosPage() {
             <table className="w-full text-left border-collapse">
               <thead>
                 <tr className="border-b border-zinc-800 bg-[#09090B]/80 text-[11px] font-bold uppercase tracking-wider text-zinc-400">
-                  <th className="py-3 px-4">Sabor / Item</th>
-                  <th className="py-3 px-4">Seção</th>
-                  <th className="py-3 px-4">Ingrediente Principal</th>
-                  <th className="py-3 px-4 text-right">Preço Sugerido (R$)</th>
-                  <th className="py-3 px-4 text-right">Média dos Prestadores (R$)</th>
+                  <SortableTableHeader
+                    label="Sabor / Item"
+                    sortKey="nome"
+                    activeKey={pizzaSort.key}
+                    direction={pizzaSort.direction}
+                    onSort={(k) => togglePizzaSort(k, "asc")}
+                    className="py-3 px-4"
+                  />
+                  <SortableTableHeader
+                    label="Seção"
+                    sortKey="secao"
+                    activeKey={pizzaSort.key}
+                    direction={pizzaSort.direction}
+                    onSort={(k) => togglePizzaSort(k, "asc")}
+                    className="py-3 px-4"
+                  />
+                  <SortableTableHeader
+                    label="Ingrediente Principal"
+                    sortKey="ingrediente"
+                    activeKey={pizzaSort.key}
+                    direction={pizzaSort.direction}
+                    onSort={(k) => togglePizzaSort(k, "asc")}
+                    className="py-3 px-4"
+                  />
+                  <SortableTableHeader
+                    label="Preço Sugerido (R$)"
+                    sortKey="preco_sugerido"
+                    activeKey={pizzaSort.key}
+                    direction={pizzaSort.direction}
+                    onSort={(k) => togglePizzaSort(k, "desc")}
+                    align="right"
+                    className="py-3 px-4"
+                  />
+                  <SortableTableHeader
+                    label="Média dos Prestadores (R$)"
+                    sortKey="media_prestadores"
+                    activeKey={pizzaSort.key}
+                    direction={pizzaSort.direction}
+                    onSort={(k) => togglePizzaSort(k, "desc")}
+                    align="right"
+                    className="py-3 px-4"
+                  />
                   {!isReadOnly && <th className="py-3 px-4 text-right">Ações</th>}
                 </tr>
               </thead>
               <tbody className="divide-y divide-zinc-800/80 text-xs">
-                {filteredItems.map((item) => (
+                {sortedPizzaItems.map((item) => (
                   <tr
                     key={item.id}
                     data-testid={`admin-pizza-row-${item.id}`}

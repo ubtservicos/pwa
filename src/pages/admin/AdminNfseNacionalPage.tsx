@@ -19,6 +19,8 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { supabase } from "@/lib/supabase";
+import { useTableSort } from "@/hooks/useTableSort";
+import { SortableTableHeader } from "@/components/admin/SortableTableHeader";
 import {
   NFSE_DEFAULT_CONFIG,
   NFSE_SCHEMA_VERSION,
@@ -1051,6 +1053,23 @@ export default function AdminNfseNacionalPage() {
     });
   }, [emissoes, searchQuery, statusFilter]);
 
+  const nfseSortExtractors = useMemo(
+    () => ({
+      created_at: (r: NfseEmissaoRow) => new Date(r.created_at || 0).getTime(),
+      tomador: (r: NfseEmissaoRow) => r.tomador_nome || r.tomador_documento || "",
+      categoria: (r: NfseEmissaoRow) => r.categoria || "",
+      valor: (r: NfseEmissaoRow) => Number(r.valor_servico_nfse || 0),
+      status: (r: NfseEmissaoRow) => r.status || "",
+    }),
+    [],
+  );
+
+  const {
+    sortedRows: sortedEmissoes,
+    sortConfig: nfseSort,
+    toggleSort: toggleNfseSort,
+  } = useTableSort(filteredEmissoes, nfseSortExtractors, { key: "created_at", direction: "desc" });
+
   const certAlert = certAlertStyle(certHealth.alertLevel);
   const schemaBadge = schemaWatchBadgeStyle(config.schema_watch_status);
 
@@ -1836,16 +1855,51 @@ export default function AdminNfseNacionalPage() {
             <table className="w-full text-left border-collapse text-xs">
               <thead>
                 <tr className="border-b border-zinc-800 text-[11px] uppercase text-zinc-500">
-                  <th className="py-2.5 pr-3">Data / DPS</th>
-                  <th className="py-2.5 pr-3">Tomador</th>
-                  <th className="py-2.5 pr-3">Categoria</th>
-                  <th className="py-2.5 pr-3">Base NFS-e</th>
-                  <th className="py-2.5 pr-3">Status / Chave</th>
+                  <SortableTableHeader
+                    label="Data / DPS"
+                    sortKey="created_at"
+                    activeKey={nfseSort.key}
+                    direction={nfseSort.direction}
+                    onSort={(k) => toggleNfseSort(k, "desc")}
+                    className="py-2.5 pr-3"
+                  />
+                  <SortableTableHeader
+                    label="Tomador"
+                    sortKey="tomador"
+                    activeKey={nfseSort.key}
+                    direction={nfseSort.direction}
+                    onSort={(k) => toggleNfseSort(k, "asc")}
+                    className="py-2.5 pr-3"
+                  />
+                  <SortableTableHeader
+                    label="Categoria"
+                    sortKey="categoria"
+                    activeKey={nfseSort.key}
+                    direction={nfseSort.direction}
+                    onSort={(k) => toggleNfseSort(k, "asc")}
+                    className="py-2.5 pr-3"
+                  />
+                  <SortableTableHeader
+                    label="Base NFS-e"
+                    sortKey="valor"
+                    activeKey={nfseSort.key}
+                    direction={nfseSort.direction}
+                    onSort={(k) => toggleNfseSort(k, "desc")}
+                    className="py-2.5 pr-3"
+                  />
+                  <SortableTableHeader
+                    label="Status / Chave"
+                    sortKey="status"
+                    activeKey={nfseSort.key}
+                    direction={nfseSort.direction}
+                    onSort={(k) => toggleNfseSort(k, "asc")}
+                    className="py-2.5 pr-3"
+                  />
                   <th className="py-2.5 text-right">Ações</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-zinc-800/70">
-                {filteredEmissoes.map((row) => {
+                {sortedEmissoes.map((row) => {
                   const badge = statusBadgeStyle(row.status);
                   const isBusy = busyRowId === row.id;
                   return (

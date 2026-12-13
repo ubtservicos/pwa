@@ -217,7 +217,8 @@ describe("v1.39.7 — Bypass PRE_LAUNCH_MODE para Coletor PF, Polimento da Tela 
         <GlobalBottomNav accessContextOverride={regularCtx} />
       </MemoryRouter>,
     );
-    expect(screen.queryByTestId("bottom-nav")).toBeNull();
+    // v1.40.0 (PRE_LAUNCH_MODE = false): PF comum em /app/home recebe BottomNav padrão (e nunca BottomNavLight de coletor)
+    expect(screen.getByTestId("bottom-nav")).toBeInTheDocument();
     expect(screen.queryByTestId("bottom-nav-light")).toBeNull();
     regularNav.unmount();
   });

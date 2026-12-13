@@ -181,9 +181,10 @@ describe("v1.34.0 — Trava PRE_LAUNCH_MODE, BottomNav + Admin RBAC, 404 Apadrin
     expect(canBypassPreLaunchAppLock({ email: "fepasantander@gmail.com" })).toBe(true);
     expect(canBypassPreLaunchAppLock({ email: "FEPASANTANDER@GMAIL.COM" })).toBe(true);
     expect(canBypassPreLaunchAppLock({ email: "qualquer@ubatuba.app", isSuperAdmin: true })).toBe(true);
-    expect(canBypassPreLaunchAppLock({ email: "comum@ubatuba.app", isSuperAdmin: false })).toBe(false);
+    expect(canBypassPreLaunchAppLock({ email: "comum@ubatuba.app", isSuperAdmin: false, preLaunchMode: true })).toBe(false);
+    expect(canBypassPreLaunchAppLock({ email: "comum@ubatuba.app", isSuperAdmin: false })).toBe(true);
 
-    // Usuário autenticado comum tentando entrar em /app/home -> redireciona para /sou-fundador
+    // v1.40.0 (PRE_LAUNCH_MODE = false): Usuário autenticado comum acessa /app/home diretamente
     mockGetUser.mockResolvedValue({
       data: { user: { id: "u-comum", email: "comum@ubatuba.app" } },
       error: null,
@@ -208,17 +209,17 @@ describe("v1.34.0 — Trava PRE_LAUNCH_MODE, BottomNav + Admin RBAC, 404 Apadrin
     );
 
     await waitFor(() => {
-      expect(screen.getByTestId("location-probe")).toHaveTextContent("/sou-fundador");
+      expect(screen.getByTestId("app-home-secret")).toHaveTextContent("App");
     });
-    expect(screen.queryByTestId("app-home-secret")).not.toBeInTheDocument();
     unmount();
 
-    // Usuário não autenticado tentando entrar em /app/home -> redireciona para /
+    // Usuário não autenticado tentando entrar em /app/home na abertura geral -> redireciona para /login
     mockGetUser.mockResolvedValue({ data: { user: null }, error: null });
     render(
       <MemoryRouter initialEntries={["/app/home"]}>
         <Routes>
           <Route path="/" element={<LocationProbe />} />
+          <Route path="/login" element={<LocationProbe />} />
           <Route element={<LgpdGuard />}>
             <Route path="/app/home" element={<div data-testid="app-home-secret">App</div>} />
           </Route>
@@ -227,7 +228,7 @@ describe("v1.34.0 — Trava PRE_LAUNCH_MODE, BottomNav + Admin RBAC, 404 Apadrin
     );
 
     await waitFor(() => {
-      expect(screen.getByTestId("location-probe")).toHaveTextContent("/");
+      expect(screen.getByTestId("location-probe")).toHaveTextContent("/login");
     });
   });
 
@@ -244,7 +245,7 @@ describe("v1.34.0 — Trava PRE_LAUNCH_MODE, BottomNav + Admin RBAC, 404 Apadrin
       unmount();
     }
 
-    // 2B: Em /app/home para usuário fora da allowlist -> oculto em PRE_LAUNCH_MODE
+    // 2B: Em /app/home para usuário PF comum em abertura geral (PRE_LAUNCH_MODE = false) -> BottomNav visível sem aba Admin
     mockAccessCtxRef.current = makeCtx({
       user_id: "u-comum",
       email: "comum@ubatuba.app",
@@ -256,7 +257,8 @@ describe("v1.34.0 — Trava PRE_LAUNCH_MODE, BottomNav + Admin RBAC, 404 Apadrin
         <GlobalBottomNav />
       </MemoryRouter>,
     );
-    expect(screen.queryByTestId("bottom-nav")).not.toBeInTheDocument();
+    expect(screen.getByTestId("bottom-nav")).toBeInTheDocument();
+    expect(screen.queryByTestId("bottom-nav-admin-tab")).not.toBeInTheDocument();
     unmountBlocked();
 
     // 2C: Botão Admin na BottomNav — gestao/gerencia/Super Admin/allowlist VEEM; colaborador/prestador NÃO VEEM
@@ -581,7 +583,7 @@ describe("v1.34.0 — Trava PRE_LAUNCH_MODE, BottomNav + Admin RBAC, 404 Apadrin
     expect(screen.getByTestId("bottom-nav-admin-tab")).toHaveTextContent("Admin");
   });
 
-  it("9. v1.34.1 — Usuário comum logado em /login durante PRE_LAUNCH_MODE vai para /sou-fundador e NÃO vê BottomNav", async () => {
+  it("9. v1.40.0 — Usuário comum logado em /login na abertura geral vai direto para /app/home e vê BottomNav (sem aba Admin)", async () => {
     mockGetSession.mockResolvedValue({ data: { session: null }, error: null });
     mockSignInWithPassword.mockResolvedValue({
       data: {
@@ -619,9 +621,10 @@ describe("v1.34.0 — Trava PRE_LAUNCH_MODE, BottomNav + Admin RBAC, 404 Apadrin
     fireEvent.submit(emailInput.closest("form")!);
 
     await waitFor(() => {
-      expect(screen.getByTestId("location-probe")).toHaveTextContent("/sou-fundador");
+      expect(screen.getByTestId("location-probe")).toHaveTextContent("/app/home");
     });
-    expect(screen.queryByTestId("bottom-nav")).not.toBeInTheDocument();
+    expect(screen.getByTestId("bottom-nav")).toBeInTheDocument();
+    expect(screen.queryByTestId("bottom-nav-admin-tab")).not.toBeInTheDocument();
   });
 
   it("10. v1.34.1 — Pós-cadastro recente em /sou-fundador (sem sessão Auth imediata) mantém o fundador na página, exibe aviso de persistência de indicações e permite renomear slug", async () => {

@@ -219,15 +219,16 @@ describe("Trilha de Ativação Progressiva — Fase 2 (Cofre KYC, Gates, Opção
     expect(screen.getAllByRole("button", { name: /Substituir arquivo/i })).toHaveLength(4);
   });
 
-  it("3. ProviderActivationGate: bloqueia Passo 2, bloqueia Passo 3 abrindo modal MP, e libera children quando completo", async () => {
-    // 3a) Falta Passo 2
+  it("3. ProviderActivationGate: bloqueia Etapa 2 (Chave-Pix), bloqueia Etapa 3 (Mercado Pago) abrindo modal MP, e libera children quando completo (v1.40.0)", async () => {
+    // 3a) Falta Etapa 2 (Chave-Pix)
     mockRpc.mockResolvedValueOnce({
       data: {
         user_id: "user-p2-1",
         step1_initial_done: true,
-        step2_complementary_done: false,
+        step2_complementary_done: true,
+        has_pix_key: false,
         step3_mp_connected: false,
-        next_step: "complementary",
+        next_step: "pix",
         completed_steps: 1,
         total_steps: 3,
       },
@@ -251,24 +252,24 @@ describe("Trilha de Ativação Progressiva — Fase 2 (Cofre KYC, Gates, Opção
     );
 
     await waitFor(() => {
-      expect(screen.getByTestId("provider-activation-gate")).toHaveAttribute("data-missing-step", "complementary");
+      expect(screen.getByTestId("provider-activation-gate")).toHaveAttribute("data-missing-step", "pix");
     });
     expect(screen.queryByTestId("protected-content")).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: /Completar Cadastro em Ubatuba/i }));
+    fireEvent.click(screen.getByTestId("provider-gate-pix-cta"));
     await waitFor(() => {
-      expect(screen.getByTestId("location-probe")).toHaveTextContent(
-        "/atualizacao-cadastral?returnTo=%2Fapp%2Fprestador%2Fcarros%2Fonboarding",
-      );
+      expect(screen.getByTestId("user-pix-key-step-modal")).toBeInTheDocument();
     });
     unmount1();
 
-    // 3b) Falta Passo 3 (Mercado Pago)
+    // 3b) Falta Etapa 3 (Mercado Pago)
     clearActivationStatusCache();
     mockRpc.mockResolvedValueOnce({
       data: {
         user_id: "user-p2-1",
         step1_initial_done: true,
         step2_complementary_done: true,
+        has_pix_key: true,
+        step3_pix_done: true,
         step3_mp_connected: false,
         next_step: "mercadopago",
         completed_steps: 2,
@@ -290,17 +291,19 @@ describe("Trilha de Ativação Progressiva — Fase 2 (Cofre KYC, Gates, Opção
     });
     fireEvent.click(screen.getByRole("button", { name: /Configurar Conta Mercado Pago/i }));
     await waitFor(() => {
-      expect(screen.getByText(/Você já tem conta no Mercado Pago\?/i)).toBeInTheDocument();
+      expect(screen.getByTestId("user-mp-link-step-modal")).toBeInTheDocument();
     });
     unmount2();
 
-    // 3c) Passos 2 e 3 concluídos -> libera children
+    // 3c) Etapas 2 e 3 concluídas -> libera children
     clearActivationStatusCache();
     mockRpc.mockResolvedValueOnce({
       data: {
         user_id: "user-p2-1",
         step1_initial_done: true,
         step2_complementary_done: true,
+        has_pix_key: true,
+        step3_pix_done: true,
         step3_mp_connected: true,
         next_step: "completed",
         completed_steps: 3,

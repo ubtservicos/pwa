@@ -1,6 +1,9 @@
 import { useState, useEffect } from "react";
-import { useNavigate } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 import GuidedOnboarding from "@/components/app/GuidedOnboarding";
+import { UserWelcomeOnboardModal } from "@/components/funnel/UserWelcomeOnboardModal";
+import { UserPixKeyStepModal } from "@/components/funnel/UserPixKeyStepModal";
+import { useActivationStatus } from "@/hooks/useActivationStatus";
 import {
   MapPin,
   Bike,
@@ -96,14 +99,26 @@ interface ActiveOrder {
 
 const AppHome = () => {
   const navigate = useNavigate();
+  const location = useLocation();
   const user = useCurrentUser();
   const { context: accessCtx } = useAccessContext();
   const { isVerticalActive, hasFlagOverride } = useVerticalFlags();
+  const {
+    status: activationStatus,
+    hasPixKey,
+    welcomeModalSeenAt,
+    hasGodparentCommission,
+    godparentCommissionTotal,
+    refresh: refreshActivation,
+  } = useActivationStatus();
   const services = getVisibleServices(
     (v) => isVerticalActive(v),
     (v) => hasFlagOverride(v),
   );
   const [showOnboarding, setShowOnboarding] = useState(false);
+  const [showWelcomeOnboardModal, setShowWelcomeOnboardModal] = useState(false);
+  const [showGodparentPixModal, setShowGodparentPixModal] = useState(false);
+  const [godparentPixDismissed, setGodparentPixDismissed] = useState(false);
   const [activeOrders, setActiveOrders] = useState<ActiveOrder[]>([]);
   const [loadingOrders, setLoadingOrders] = useState(true);
 
@@ -118,7 +133,48 @@ const AppHome = () => {
     }
   }, [accessCtx, navigate]);
 
+  // Step 1 do Funil (Onboard): Modal de Boas-Vindas no 1º acesso pós-cadastro
   useEffect(() => {
+    if (user.isLoading) return;
+    const params = new URLSearchParams(location.search || "");
+    const forcedByQuery = params.get("boas-vindas") === "1";
+    const forcedBySession =
+      typeof sessionStorage !== "undefined" &&
+      sessionStorage.getItem("ubt_show_welcome_onboard_modal") === "1";
+    const effectiveUid = activationStatus?.user_id || user.uid;
+    const locallySeen = effectiveUid
+      ? localStorage.getItem(`ubt_welcome_seen_${effectiveUid}`) === "1"
+      : false;
+    const dbUnseen = Boolean(activationStatus?.user_id && !welcomeModalSeenAt && !locallySeen);
+
+    if (forcedByQuery || forcedBySession || dbUnseen) {
+      setShowWelcomeOnboardModal(true);
+      setShowOnboarding(false);
+    }
+  }, [
+    user.isLoading,
+    user.uid,
+    location.search,
+    activationStatus?.user_id,
+    welcomeModalSeenAt,
+  ]);
+
+  // Step 2 do Funil (Chave-Pix): Gatilho 1 — 1º recebimento de % de apadrinhamento sem Chave-Pix
+  useEffect(() => {
+    if (showWelcomeOnboardModal || godparentPixDismissed) return;
+    if (activationStatus?.user_id && hasGodparentCommission && !hasPixKey) {
+      setShowGodparentPixModal(true);
+    }
+  }, [
+    showWelcomeOnboardModal,
+    godparentPixDismissed,
+    activationStatus?.user_id,
+    hasGodparentCommission,
+    hasPixKey,
+  ]);
+
+  useEffect(() => {
+    if (showWelcomeOnboardModal) return;
     const isTourCompleted =
       localStorage.getItem("ubt_onboarded_cliente") === "true" ||
       localStorage.getItem("ubt_tour_completed_cliente") === "true" ||
@@ -128,7 +184,7 @@ const AppHome = () => {
     if (!isTourCompleted && !user.isLoading) {
       setShowOnboarding(true);
     }
-  }, [user.uid, user.isLoading]);
+  }, [user.uid, user.isLoading, showWelcomeOnboardModal]);
 
   useEffect(() => {
     let isMounted = true;
@@ -462,7 +518,7 @@ const AppHome = () => {
         </div>
       </header>
 
-      {/* Toggle Tomador/Prestador no Topo */}
+      {/* Toggle Comprar / Vender no Topo */}
       <section className="mt-5 flex">
         <div
           className="inline-flex items-center rounded-full p-1 w-full"
@@ -470,16 +526,18 @@ const AppHome = () => {
         >
           <button
             type="button"
+            data-testid="mode-tab-comprar"
             className="rounded-full font-display text-[13px] font-semibold text-white flex-1 shadow-sm"
             style={{
               background: "#0DB87E",
               padding: "8px 0",
             }}
           >
-            Tomador
+            Comprar
           </button>
           <button
             type="button"
+            data-testid="mode-tab-vender"
             onClick={() => {
               const activeRideStr = sessionStorage.getItem("ubt_active_ride");
               if (activeRideStr) {
@@ -500,7 +558,7 @@ const AppHome = () => {
               padding: "8px 0",
             }}
           >
-            Prestador
+            Vender
           </button>
         </div>
       </section>
@@ -818,7 +876,7 @@ const AppHome = () => {
         </div>
       </section>
       
-      {showOnboarding && (
+      {showOnboarding && !showWelcomeOnboardModal && (
         <GuidedOnboarding
           role="cliente"
           onClose={() => {
@@ -832,6 +890,32 @@ const AppHome = () => {
           }}
         />
       )}
+
+      <UserWelcomeOnboardModal
+        isOpen={showWelcomeOnboardModal}
+        userId={activationStatus?.user_id || user.uid}
+        userName={user.name}
+        onClose={() => setShowWelcomeOnboardModal(false)}
+        onCompleted={() => {
+          void refreshActivation();
+        }}
+      />
+
+      <UserPixKeyStepModal
+        isOpen={showGodparentPixModal}
+        onClose={() => {
+          setShowGodparentPixModal(false);
+          setGodparentPixDismissed(true);
+        }}
+        triggerReason="godparent_commission"
+        commissionAmount={godparentCommissionTotal}
+        initialPixKey={activationStatus?.chave_pix}
+        initialPixKeyType={activationStatus?.tipo_chave_pix}
+        onSaved={() => {
+          setShowGodparentPixModal(false);
+          void refreshActivation();
+        }}
+      />
     </div>
   );
 };

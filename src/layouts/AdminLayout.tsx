@@ -142,8 +142,7 @@ export const NAV_ITEMS = [
   { icon: LayoutDashboard, label: "Dashboard", path: "/admin" },
   { icon: Activity, label: "Operações Realtime", path: "/admin/operacoes" },
   { icon: Activity, label: "Saúde da Plataforma", path: "/admin/health" },
-  // Operações & Cadastro (ordem exata 1→5)
-  { icon: Users, label: "Fila de Espera", path: "/admin/waitlist" },
+  // Operações & Cadastro (sem Wishlist/Fila de Espera — v1.40.0 abertura geral)
   { icon: Clock, label: "KYCs Pendentes", path: "/admin/kyc-pendentes" },
   { icon: Building2, label: "Associações", path: "/admin/entidades" },
   { icon: Store, label: "Estabelecimentos", path: "/admin/estabelecimentos" },
@@ -185,7 +184,6 @@ const GROUP_PATH_MAP: Record<
 > = {
   painel: ["/admin", "/admin/operacoes", "/admin/health"],
   operacoes: [
-    "/admin/waitlist",
     "/admin/kyc-pendentes",
     "/admin/entidades",
     "/admin/estabelecimentos",

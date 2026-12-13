@@ -740,7 +740,7 @@ describe("v1.36.2 — App Mobile-First de Estabelecimento, BottomNav 4 Abas e Ma
     expect(screen.queryByTestId("estab-bottom-nav-admin")).toBeNull();
     gNavColab.unmount();
 
-    // C) PF comum sem vínculo de estabelecimento continua bloqueado em PRE_LAUNCH_MODE = true (LgpdGuard -> /sou-fundador e GlobalBottomNav -> null)
+    // C) v1.40.0 (PRE_LAUNCH_MODE = false): PF comum sem vínculo de estabelecimento acessa /app/home com BottomNav padrão (nunca EstabelecimentoBottomNav)
     const pfComumCtx: AccessContextData = {
       user_id: "pf-comum-1",
       email: "cidadao.comum@gmail.com",
@@ -763,7 +763,7 @@ describe("v1.36.2 — App Mobile-First de Estabelecimento, BottomNav 4 Abas e Ma
       </MemoryRouter>,
     );
     expect(screen.queryByTestId("estabelecimento-bottom-nav")).toBeNull();
-    expect(gNavPf.container.firstChild).toBeNull();
+    expect(screen.getByTestId("bottom-nav")).toBeInTheDocument();
     gNavPf.unmount();
 
     render(
@@ -776,7 +776,6 @@ describe("v1.36.2 — App Mobile-First de Estabelecimento, BottomNav 4 Abas e Ma
         </Routes>
       </MemoryRouter>,
     );
-    expect(await screen.findByTestId("current-location")).toHaveTextContent("/sou-fundador");
-    expect(screen.queryByTestId("pf-app-home")).toBeNull();
+    expect(await screen.findByTestId("pf-app-home")).toHaveTextContent("App Home");
   });
 });

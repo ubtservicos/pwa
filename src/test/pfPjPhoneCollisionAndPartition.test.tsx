@@ -155,13 +155,13 @@ describe("v1.18.1 — PF x PJ phone collision prevention & exact partition Clien
     expect(screen.queryByText("Cooperativa Côco & Cia")).toBeNull();
   });
 
-  it("3. CadastroForm does NOT use destructive onConflict: 'telefone' upsert on waitlist", () => {
+  it("3. CadastroForm does NOT use destructive onConflict: 'telefone' upsert nor legacy waitlist insert (v1.40.0 direct signup)", () => {
     const cadastroSrc = fs.readFileSync(
       path.resolve(process.cwd(), "src/components/CadastroForm.tsx"),
       "utf8",
     );
     expect(cadastroSrc).not.toMatch(/onConflict:\s*["']telefone["']/);
-    expect(cadastroSrc).toContain(".insert(waitlistPayload)");
+    expect(cadastroSrc).not.toContain('.from("waitlist")');
   });
 
   it("4. SQL migration 20261204160000 contract enforces PF/PJ phone segregation and Carolina/Côco restoration", () => {

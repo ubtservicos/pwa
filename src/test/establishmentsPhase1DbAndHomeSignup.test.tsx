@@ -182,15 +182,7 @@ describe("v1.33.0 — Classe Estabelecimentos (PJ) Fase 1: DB + Formulário Home
     fireEvent.click(submitBtn);
 
     await waitFor(() => {
-      expect(waitlistInsertSpy).toHaveBeenCalledWith(
-        expect.objectContaining({
-          tipo_pessoa: "PJ",
-          tipo_cadastro: "estabelecimento",
-          role: "estabelecimento",
-          cnpj: "11222333000181",
-          nome: "Bar do Cais Ubatuba",
-        }),
-      );
+      expect(waitlistInsertSpy).not.toHaveBeenCalled();
       expect(usuariosUpsertSpy).toHaveBeenCalledWith(
         expect.objectContaining({
           id: "auth-estab-owner-1",
@@ -288,16 +280,11 @@ describe("v1.33.0 — Classe Estabelecimentos (PJ) Fase 1: DB + Formulário Home
     fireEvent.click(submitBtn);
 
     await waitFor(() => {
-      expect(waitlistInsertSpy).toHaveBeenCalledWith(
-        expect.objectContaining({
-          indicado_por_estabelecimento_id: estabId,
-          origem: "indicacao",
-        }),
-      );
+      expect(waitlistInsertSpy).not.toHaveBeenCalled();
       expect(apadrinhamentosInsertSpy).toHaveBeenCalledWith(
         expect.objectContaining({
           estabelecimento_id: estabId,
-          waitlist_id: "wl-ind-1",
+          waitlist_id: null,
           user_id: "auth-marina-1",
           codigo_usado: "quiosque-pg",
         }),

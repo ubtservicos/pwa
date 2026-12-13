@@ -38,14 +38,15 @@ describe("Trilha de Ativação Progressiva — Fase 1 (v1.14.0)", () => {
     sessionStorage.clear();
   });
 
-  it("1. ActivationNextStepCard exibe SOMENTE Passo 2 quando step2_complementary_done = false e navega com returnTo", async () => {
+  it("1. ActivationNextStepCard exibe SOMENTE Etapa 2 (Chave-Pix) quando has_pix_key = false e abre UserPixKeyStepModal (v1.40.0)", async () => {
     mockRpc.mockResolvedValueOnce({
       data: {
         user_id: "user-1",
         step1_initial_done: true,
-        step2_complementary_done: false,
+        step2_complementary_done: true,
+        has_pix_key: false,
         step3_mp_connected: false,
-        next_step: "complementary",
+        next_step: "pix",
         completed_steps: 1,
         total_steps: 3,
         mp_connected_at: null,
@@ -59,26 +60,23 @@ describe("Trilha de Ativação Progressiva — Fase 1 (v1.14.0)", () => {
       <MemoryRouter initialEntries={["/app/home"]}>
         <Routes>
           <Route path="/app/home" element={<ActivationNextStepCard returnTo="/app/home" />} />
-          <Route path="/atualizacao-cadastral" element={<LocationProbe />} />
         </Routes>
       </MemoryRouter>,
     );
 
     await waitFor(() => {
-      expect(screen.getByText(/Passo 2 de 3 · Complete seu cadastro em Ubatuba/i)).toBeInTheDocument();
+      expect(screen.getByText(/Etapa 2 de 3 · Cadastre sua Chave-Pix/i)).toBeInTheDocument();
     });
-    expect(screen.queryByText(/Passo 3 de 3/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Etapa 3 de 3/i)).not.toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole("button", { name: /Completar cadastro/i }));
+    fireEvent.click(screen.getByRole("button", { name: /Cadastrar Chave-Pix/i }));
 
     await waitFor(() => {
-      expect(screen.getByTestId("location-probe")).toHaveTextContent(
-        "/atualizacao-cadastral?returnTo=%2Fapp%2Fhome",
-      );
+      expect(screen.getByTestId("user-pix-key-step-modal")).toBeInTheDocument();
     });
   });
 
-  it("2. ActivationNextStepCard mode='provider' exibe SOMENTE Passo 3 (Mercado Pago) quando step2 = true e step3_mp_connected = false", async () => {
+  it("2. ActivationNextStepCard mode='provider' exibe SOMENTE Etapa 3 (Mercado Pago) quando has_pix_key = true e step3_mp_connected = false", async () => {
     mockRpc.mockResolvedValueOnce({
       data: {
         user_id: "user-2",
@@ -88,7 +86,7 @@ describe("Trilha de Ativação Progressiva — Fase 1 (v1.14.0)", () => {
         has_pix_key: true,
         step3_pix_done: true,
         next_step: "completed",
-        completed_steps: 3,
+        completed_steps: 2,
         provider_next_step: "mercadopago",
         provider_completed_steps: 2,
         total_steps: 3,
@@ -106,14 +104,14 @@ describe("Trilha de Ativação Progressiva — Fase 1 (v1.14.0)", () => {
     );
 
     await waitFor(() => {
-      expect(screen.getByText(/Passo 3 de 3 · Vincule sua conta Mercado Pago/i)).toBeInTheDocument();
+      expect(screen.getByText(/Etapa 3 de 3 · Vincule sua conta Mercado Pago/i)).toBeInTheDocument();
     });
-    expect(screen.queryByText(/Passo 2 de 3/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Etapa 2 de 3/i)).not.toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole("button", { name: /Configurar Mercado Pago/i }));
+    fireEvent.click(screen.getByRole("button", { name: /Vincular Mercado Pago/i }));
 
     await waitFor(() => {
-      expect(screen.getByText(/Você já tem conta no Mercado Pago\?/i)).toBeInTheDocument();
+      expect(screen.getByTestId("user-mp-link-step-modal")).toBeInTheDocument();
     });
   });
 
@@ -123,6 +121,8 @@ describe("Trilha de Ativação Progressiva — Fase 1 (v1.14.0)", () => {
         user_id: "user-3",
         step1_initial_done: true,
         step2_complementary_done: true,
+        has_pix_key: true,
+        step3_pix_done: true,
         step3_mp_connected: true,
         next_step: "completed",
         completed_steps: 3,

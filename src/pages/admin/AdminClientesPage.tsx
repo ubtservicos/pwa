@@ -46,6 +46,7 @@ import {
 
 type Tab = "todos" | "tomadores" | "prestadores";
 type PixFilter = "all" | "com_pix" | "sem_pix";
+type FunnelFilter = "all" | "onboard" | "pix" | "mp" | "sem_mp";
 type SortField = "name" | "slug" | "role" | "cadastro" | "services" | "createdAt" | "status";
 type SortDir = "asc" | "desc";
 
@@ -97,6 +98,7 @@ export default function AdminClientesPage() {
   const [diaristasMap, setDiaristasMap] = useState<Map<string, any>>(new Map());
   const [caminhoesMap, setCaminhoesMap] = useState<Map<string, any>>(new Map());
   const [cocoColabsMap, setCocoColabsMap] = useState<Map<string, any>>(new Map());
+  const [mpLinkedMap, setMpLinkedMap] = useState<Map<string, boolean>>(new Map());
   const [loading, setLoading] = useState(true);
 
   const [tab, setTab] = useState<Tab>("todos");
@@ -105,6 +107,7 @@ export default function AdminClientesPage() {
   const [filterCategory, setFilterCategory] = useState<string>("all");
   const [filterPeriod, setFilterPeriod] = useState<string>("all");
   const [filterPix, setFilterPix] = useState<PixFilter>("all");
+  const [filterFunnel, setFilterFunnel] = useState<FunnelFilter>("all");
   const [sortField, setSortField] = useState<SortField>("createdAt");
   const [sortDir, setSortDir] = useState<SortDir>("desc");
   const [page, setPage] = useState(0);
@@ -126,8 +129,9 @@ export default function AdminClientesPage() {
     if (filterCategory !== "all") count++;
     if (filterPeriod !== "all") count++;
     if (filterPix !== "all") count++;
+    if (filterFunnel !== "all") count++;
     return count;
-  }, [q, filterMonth, filterCategory, filterPeriod, filterPix]);
+  }, [q, filterMonth, filterCategory, filterPeriod, filterPix, filterFunnel]);
 
   const loadAssocMatrix = async () => {
     try {
@@ -174,6 +178,7 @@ export default function AdminClientesPage() {
           caminhoesRes,
           cocoColabsRes,
           waitlistRes,
+          mpAccountsRes,
         ] = await Promise.allSettled([
           supabase.from("profiles").select("*"),
           supabase.from("prestador_mototaxi").select("user_id, kyc_status, modalidade, plate, is_online"),
@@ -185,6 +190,9 @@ export default function AdminClientesPage() {
           supabase
             .from("waitlist")
             .select("id, email, telefone, user_id, cadastro_completo, status, referral_code, referral_slug, slug, padrinho_id, tipo_pessoa, tipo_cadastro, cnpj, chave_pix, pix_chave, tipo_chave_pix, data_nascimento"),
+          supabase
+            .from("marketplace_accounts")
+            .select("user_id, status"),
         ]);
 
         if (profilesRes.status === "fulfilled" && profilesRes.value.data) {
@@ -232,6 +240,16 @@ export default function AdminClientesPage() {
         if (waitlistRes.status === "fulfilled" && waitlistRes.value.data) {
           setDbWaitlist(waitlistRes.value.data);
         }
+
+        const mpMap = new Map<string, boolean>();
+        if (mpAccountsRes.status === "fulfilled" && Array.isArray(mpAccountsRes.value?.data)) {
+          mpAccountsRes.value.data.forEach((acc: any) => {
+            if (acc?.user_id && String(acc.status || "").toUpperCase() === "CONNECTED") {
+              mpMap.set(String(acc.user_id), true);
+            }
+          });
+        }
+        setMpLinkedMap(mpMap);
       } catch (e) {
         console.error("Erro geral no carregamento de usuários:", e);
       } finally {
@@ -333,6 +351,19 @@ export default function AdminClientesPage() {
           u.chave_pix || prof?.pix_key || matchedWl?.chave_pix || matchedWl?.pix_chave || "",
         ).trim();
 
+        const hasOnboard = Boolean(
+          u.onboard_completed_at ||
+            prof?.onboard_completed_at ||
+            isCadastroCompleto ||
+            status === "active" ||
+            u.created_at,
+        );
+        const hasPix = Boolean(chavePix || u.pix_key_completed_at || prof?.pix_key_completed_at);
+        const hasMpLinked = Boolean(
+          u.mp_linked_at || prof?.mp_linked_at || mpLinkedMap.get(u.id),
+        );
+        const funnelScore = (hasOnboard ? 1 : 0) + (hasPix ? 1 : 0) + (hasMpLinked ? 1 : 0);
+
         const isBlocked = Boolean(u.is_blocked);
         const blockedUntil = u.blocked_until || null;
         const blockDurationLabel = u.block_duration_label || null;
@@ -361,9 +392,12 @@ export default function AdminClientesPage() {
           birthMonth,
           cadastroCompleto: isCadastroCompleto,
           isPendente,
-          cadastroRank: isPendente ? 0 : isCadastroCompleto ? 2 : 1,
+          hasOnboard,
+          hasPix,
+          hasMpLinked,
+          funnelScore,
+          cadastroRank: funnelScore,
           chavePix,
-          hasPix: Boolean(chavePix),
           isBlocked,
           blockedUntil,
           blockDurationLabel,
@@ -371,7 +405,15 @@ export default function AdminClientesPage() {
           isBlockedActive: isUserBlockedActive({ isBlocked, blockedUntil }),
         };
       });
-  }, [dbUsers, dbProfiles, mototaxisMap, carrosMap, ambulantesMap, diaristasMap, caminhoesMap, dbWaitlist]);
+  }, [dbUsers, dbProfiles, mototaxisMap, carrosMap, ambulantesMap, diaristasMap, caminhoesMap, cocoColabsMap, dbWaitlist, mpLinkedMap]);
+
+  const funnelKpis = useMemo(() => {
+    const totalCount = users.length;
+    const onboardCount = users.filter((u) => u.hasOnboard).length;
+    const pixCount = users.filter((u) => u.hasPix).length;
+    const mpCount = users.filter((u) => u.hasMpLinked).length;
+    return { totalCount, onboardCount, pixCount, mpCount };
+  }, [users]);
 
   const filteredAndSorted = useMemo(() => {
     const ql = q.trim().toLowerCase();
@@ -392,6 +434,12 @@ export default function AdminClientesPage() {
         filterPix === "all" ||
         (filterPix === "com_pix" && u.hasPix) ||
         (filterPix === "sem_pix" && !u.hasPix);
+      const okFunnel =
+        filterFunnel === "all" ||
+        (filterFunnel === "onboard" && u.hasOnboard && !u.hasPix && !u.hasMpLinked) ||
+        (filterFunnel === "pix" && u.hasPix) ||
+        (filterFunnel === "mp" && u.hasMpLinked) ||
+        (filterFunnel === "sem_mp" && !u.hasMpLinked);
 
       let okPeriod = true;
       if (filterPeriod !== "all") {
@@ -402,7 +450,7 @@ export default function AdminClientesPage() {
         else if (filterPeriod === "year") okPeriod = diffDays <= 365;
       }
 
-      return okTab && okQ && okMonth && okCategory && okPix && okPeriod;
+      return okTab && okQ && okMonth && okCategory && okPix && okFunnel && okPeriod;
     });
 
     const mult = sortDir === "asc" ? 1 : -1;
@@ -415,7 +463,7 @@ export default function AdminClientesPage() {
         case "role":
           return a.role.localeCompare(b.role, "pt-BR") * mult;
         case "cadastro":
-          return (a.cadastroRank - b.cadastroRank) * mult;
+          return (a.funnelScore - b.funnelScore) * mult;
         case "services":
           return a.servicesLabel.localeCompare(b.servicesLabel, "pt-BR") * mult;
         case "status":
@@ -428,7 +476,7 @@ export default function AdminClientesPage() {
         }
       }
     });
-  }, [users, tab, q, filterMonth, filterCategory, filterPix, filterPeriod, sortField, sortDir]);
+  }, [users, tab, q, filterMonth, filterCategory, filterPix, filterFunnel, filterPeriod, sortField, sortDir]);
 
   const handleSort = (field: SortField) => {
     if (sortField === field) {
@@ -536,7 +584,7 @@ export default function AdminClientesPage() {
     { field: "name", label: "Nome" },
     { field: "slug", label: "Slug" },
     { field: "role", label: "Papel" },
-    { field: "cadastro", label: "Cadastro" },
+    { field: "cadastro", label: "Funil (3 Steps)" },
     { field: "services", label: "Serviços" },
     { field: "createdAt", label: "Cliente desde", align: "center" },
     { field: "status", label: "Status", align: "center" },
@@ -544,6 +592,29 @@ export default function AdminClientesPage() {
 
   return (
     <div style={{ padding: "28px 24px" }}>
+      {/* KPIs do Funil de 3 Steps (Onboard -> Chave-Pix -> Vínculo MP) */}
+      <div
+        data-testid="clientes-funnel-kpis"
+        className="grid grid-cols-2 sm:grid-cols-4 gap-3 mb-5"
+      >
+        <div className="rounded-2xl bg-[#121215] border border-zinc-800 px-4 py-3">
+          <div className="text-[10px] font-mono uppercase tracking-wider text-zinc-400">Total Clientes</div>
+          <div className="font-display text-xl font-extrabold text-zinc-100 mt-1">{funnelKpis.totalCount}</div>
+        </div>
+        <div className="rounded-2xl bg-[#121215] border border-emerald-500/30 px-4 py-3">
+          <div className="text-[10px] font-mono uppercase tracking-wider text-emerald-400">Step 1 · Onboard</div>
+          <div className="font-display text-xl font-extrabold text-[#00E676] mt-1">{funnelKpis.onboardCount}</div>
+        </div>
+        <div className="rounded-2xl bg-[#121215] border border-amber-500/30 px-4 py-3">
+          <div className="text-[10px] font-mono uppercase tracking-wider text-amber-300">Step 2 · Chave-Pix</div>
+          <div className="font-display text-xl font-extrabold text-amber-300 mt-1">{funnelKpis.pixCount}</div>
+        </div>
+        <div className="rounded-2xl bg-[#121215] border border-sky-500/30 px-4 py-3">
+          <div className="text-[10px] font-mono uppercase tracking-wider text-sky-300">Step 3 · Vínculo MP</div>
+          <div className="font-display text-xl font-extrabold text-sky-300 mt-1">{funnelKpis.mpCount}</div>
+        </div>
+      </div>
+
       {/* Desktop Title & Filters Bar */}
       <div
         className="hidden md:flex"
@@ -577,6 +648,22 @@ export default function AdminClientesPage() {
               className="w-full h-10 bg-[#09090B] border border-zinc-800 rounded-xl pl-9 pr-3 font-sans text-[13px] text-zinc-100 placeholder:text-zinc-500 outline-none focus:border-zinc-600"
             />
           </div>
+
+          <select
+            data-testid="clientes-funnel-filter"
+            value={filterFunnel}
+            onChange={(e) => {
+              setFilterFunnel(e.target.value as FunnelFilter);
+              setPage(0);
+            }}
+            className={selectClass}
+          >
+            <option value="all">Funil: Todas Etapas</option>
+            <option value="onboard">Apenas Onboard</option>
+            <option value="pix">Com Chave-Pix</option>
+            <option value="mp">Com Vínculo MP</option>
+            <option value="sem_mp">Sem Vínculo MP</option>
+          </select>
 
           <select
             value={filterPix}
@@ -734,6 +821,7 @@ export default function AdminClientesPage() {
                     return (
                       <th
                         key={col.field}
+                        data-testid={`clientes-sort-${col.field}`}
                         onClick={() => handleSort(col.field)}
                         title={`Ordenar por ${col.label}`}
                         className={`border-b border-zinc-800 ${stickyHeaderClass}`}
@@ -904,21 +992,40 @@ export default function AdminClientesPage() {
                           </div>
                         </td>
 
-                        {/* CADASTRO */}
+                        {/* FUNIL 3 STEPS (Onboard -> Chave-Pix -> Vínculo MP) */}
                         <td style={{ padding: "11px 14px" }} className="border-b border-zinc-800/80">
-                          {u.isPendente ? (
-                            <span className="bg-zinc-950 text-zinc-400 border border-zinc-700 px-2 py-0.5 rounded text-xs font-semibold inline-block">
-                              Pendente
+                          <div
+                            data-testid={`cliente-funnel-badges-${u.id}`}
+                            className="flex items-center gap-1.5 flex-wrap"
+                          >
+                            <span
+                              className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${
+                                u.hasOnboard
+                                  ? "bg-emerald-500/15 text-[#00E676] border-emerald-500/40"
+                                  : "bg-zinc-950 text-zinc-500 border-zinc-800"
+                              }`}
+                            >
+                              Onboard
                             </span>
-                          ) : u.cadastroCompleto ? (
-                            <span className="bg-emerald-500/10 text-emerald-400 border border-emerald-500/30 px-2 py-0.5 rounded text-xs font-semibold inline-block">
-                              Completo
+                            <span
+                              className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${
+                                u.hasPix
+                                  ? "bg-amber-500/15 text-amber-300 border-amber-500/40"
+                                  : "bg-zinc-950 text-zinc-500 border-zinc-800"
+                              }`}
+                            >
+                              Chave-Pix
                             </span>
-                          ) : (
-                            <span className="bg-amber-500/10 text-amber-400 border border-amber-500/30 px-2 py-0.5 rounded text-xs font-semibold inline-block">
-                              Incompleto
+                            <span
+                              className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${
+                                u.hasMpLinked
+                                  ? "bg-sky-500/15 text-sky-300 border-sky-500/40"
+                                  : "bg-zinc-950 text-zinc-500 border-zinc-800"
+                              }`}
+                            >
+                              Vínculo MP
                             </span>
-                          )}
+                          </div>
                         </td>
 
                         {/* SERVIÇOS */}

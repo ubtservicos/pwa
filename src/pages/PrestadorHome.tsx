@@ -32,6 +32,9 @@ import MototaxiIncomingRideListener from "@/components/prestador/MototaxiIncomin
 import CarroIncomingRideListener from "@/components/prestador/CarroIncomingRideListener";
 import { ActivationNextStepCard } from "@/components/ActivationNextStepCard";
 import { AreaSwitcherDropdown } from "@/components/AreaSwitcherDropdown";
+import { useActivationStatus } from "@/hooks/useActivationStatus";
+import { UserPixKeyStepModal } from "@/components/funnel/UserPixKeyStepModal";
+import { UserMpLinkStepModal } from "@/components/funnel/UserMpLinkStepModal";
 import {
   ProviderKycWizardModal,
   type KycCategoryKey,
@@ -51,6 +54,20 @@ const PrestadorHome = () => {
   const [showOnboarding, setShowOnboarding] = useState(false);
   const [kycWizardCategory, setKycWizardCategory] = useState<KycCategoryKey | null>(null);
   const [kycWizardInitialStep, setKycWizardInitialStep] = useState<number>(1);
+  const {
+    status: activationStatus,
+    hasPixKey,
+    step3MpDone,
+    refresh: refreshActivation,
+  } = useActivationStatus();
+  const [funnelPixModal, setFunnelPixModal] = useState<{
+    category: KycCategoryKey;
+    label: string;
+  } | null>(null);
+  const [funnelMpModal, setFunnelMpModal] = useState<{
+    category: KycCategoryKey;
+    label: string;
+  } | null>(null);
 
   // Retomada automática do Wizard KYC após callback OAuth do Mercado Pago
   useEffect(() => {
@@ -740,17 +757,19 @@ const PrestadorHome = () => {
               }
               navigate("/app/home");
             }}
+            data-testid="mode-tab-comprar"
             className="font-sans text-[13px] flex-1"
             style={{ color: theme.muted, padding: "8px 0" }}
           >
-            Tomador
+            Comprar
           </button>
           <button
             type="button"
+            data-testid="mode-tab-vender"
             className="rounded-full font-display text-[13px] font-semibold text-white shadow-sm flex-1"
             style={{ background: "#0DB87E", padding: "8px 0" }}
           >
-            Prestador
+            Vender
           </button>
         </div>
       </section>
@@ -1310,6 +1329,15 @@ const PrestadorHome = () => {
                   handleServiceNavigate(to);
                   return;
                 }
+                // Funil de 3 Steps (v1.40.0): Step 2 (Chave-Pix) -> Step 3 (Vínculo MP) antes do cadastro de categoria
+                if (activationStatus?.user_id && !hasPixKey) {
+                  setFunnelPixModal({ category: key as KycCategoryKey, label });
+                  return;
+                }
+                if (activationStatus?.user_id && !step3MpDone) {
+                  setFunnelMpModal({ category: key as KycCategoryKey, label });
+                  return;
+                }
                 setKycWizardInitialStep(1);
                 setKycWizardCategory(key as KycCategoryKey);
               }}
@@ -1404,6 +1432,35 @@ const PrestadorHome = () => {
           }}
         />
       )}
+
+      <UserPixKeyStepModal
+        isOpen={Boolean(funnelPixModal)}
+        onClose={() => setFunnelPixModal(null)}
+        triggerReason="provider_onboarding"
+        verticalName={funnelPixModal?.label}
+        initialPixKey={activationStatus?.chave_pix}
+        initialPixKeyType={activationStatus?.tipo_chave_pix}
+        onSaved={() => {
+          const target = funnelPixModal;
+          setFunnelPixModal(null);
+          void refreshActivation();
+          if (target) {
+            if (!step3MpDone) {
+              setFunnelMpModal(target);
+            } else {
+              setKycWizardInitialStep(1);
+              setKycWizardCategory(target.category);
+            }
+          }
+        }}
+      />
+
+      <UserMpLinkStepModal
+        isOpen={Boolean(funnelMpModal)}
+        onClose={() => setFunnelMpModal(null)}
+        verticalName={funnelMpModal?.label}
+        returnTo="/app/prestador/home"
+      />
 
       {showOnboarding && (
         <GuidedOnboarding

@@ -529,7 +529,6 @@ export function getAvailableAreas(ctx: AccessContextData | null | undefined): Sw
 // ----------------------------------------------------------------------------
 const PAINEL_PATHS = new Set(["/admin", "/admin/operacoes", "/admin/health"]);
 const OPERACOES_PATHS = new Set([
-  "/admin/waitlist",
   "/admin/kyc-pendentes",
   "/admin/entidades",
   "/admin/estabelecimentos",

@@ -17,6 +17,8 @@ import {
 } from "lucide-react";
 import { Card, PageTitle, Pill, GhostButton } from "@/components/admin/ui";
 import { useAdminToast } from "@/components/admin/AdminToast";
+import { useTableSort } from "@/hooks/useTableSort";
+import { SortableTableHeader } from "@/components/admin/SortableTableHeader";
 import { supabase } from "@/lib/supabase";
 import { HelpTooltip } from "@/components/admin/HelpTooltip";
 
@@ -209,6 +211,24 @@ export default function AdminAuditPage() {
     toast.show("Exportação JSON de Auditoria concluída!");
   };
 
+  const auditSortExtractors = useMemo(
+    () => ({
+      criticidade: (log: AuditLogItem) => log.criticidade || "",
+      created_at: (log: AuditLogItem) => new Date(log.created_at || 0).getTime(),
+      actor: (log: AuditLogItem) => log.actor_email || log.actor_id || "",
+      categoria: (log: AuditLogItem) => log.categoria || "",
+      acao: (log: AuditLogItem) => log.acao || "",
+      status: (log: AuditLogItem) => log.status || "",
+    }),
+    [],
+  );
+
+  const {
+    sortedRows: sortedLogs,
+    sortConfig: auditSort,
+    toggleSort: toggleAuditSort,
+  } = useTableSort(logs, auditSortExtractors, { key: "created_at", direction: "desc" });
+
   return (
     <div style={{ padding: 32 }}>
       <PageTitle sub="Trilha de Auditoria administrativa imutável (compliance LGPD e rastreabilidade)">
@@ -394,17 +414,59 @@ export default function AdminAuditPage() {
             <table style={{ width: "100%", borderCollapse: "collapse", textAlign: "left", fontFamily: "DM Sans" }}>
               <thead style={{ background: "var(--admin-bg)", borderBottom: "1px solid var(--admin-border)" }}>
                 <tr style={{ fontSize: 11, color: "var(--admin-muted)", textTransform: "uppercase" }}>
-                  <th style={{ padding: "12px 16px" }}>Criticidade</th>
-                  <th style={{ padding: "12px 16px" }}>Horário</th>
-                  <th style={{ padding: "12px 16px" }}>Operador</th>
-                  <th style={{ padding: "12px 16px" }}>Categoria</th>
-                  <th style={{ padding: "12px 16px" }}>Ação & Entidade</th>
-                  <th style={{ padding: "12px 16px" }}>Resultado</th>
+                  <SortableTableHeader
+                    label="Criticidade"
+                    sortKey="criticidade"
+                    activeKey={auditSort.key}
+                    direction={auditSort.direction}
+                    onSort={(k) => toggleAuditSort(k, "asc")}
+                    style={{ padding: "12px 16px" }}
+                  />
+                  <SortableTableHeader
+                    label="Horário"
+                    sortKey="created_at"
+                    activeKey={auditSort.key}
+                    direction={auditSort.direction}
+                    onSort={(k) => toggleAuditSort(k, "desc")}
+                    style={{ padding: "12px 16px" }}
+                  />
+                  <SortableTableHeader
+                    label="Operador"
+                    sortKey="actor"
+                    activeKey={auditSort.key}
+                    direction={auditSort.direction}
+                    onSort={(k) => toggleAuditSort(k, "asc")}
+                    style={{ padding: "12px 16px" }}
+                  />
+                  <SortableTableHeader
+                    label="Categoria"
+                    sortKey="categoria"
+                    activeKey={auditSort.key}
+                    direction={auditSort.direction}
+                    onSort={(k) => toggleAuditSort(k, "asc")}
+                    style={{ padding: "12px 16px" }}
+                  />
+                  <SortableTableHeader
+                    label="Ação & Entidade"
+                    sortKey="acao"
+                    activeKey={auditSort.key}
+                    direction={auditSort.direction}
+                    onSort={(k) => toggleAuditSort(k, "asc")}
+                    style={{ padding: "12px 16px" }}
+                  />
+                  <SortableTableHeader
+                    label="Resultado"
+                    sortKey="status"
+                    activeKey={auditSort.key}
+                    direction={auditSort.direction}
+                    onSort={(k) => toggleAuditSort(k, "asc")}
+                    style={{ padding: "12px 16px" }}
+                  />
                   <th style={{ padding: "12px 16px", textAlign: "right" }}>Ações</th>
                 </tr>
               </thead>
               <tbody>
-                {logs.map((log) => {
+                {sortedLogs.map((log) => {
                   const sevStyle = SEVERITY_COLORS[log.criticidade] || SEVERITY_COLORS.INFO;
                   return (
                     <tr key={log.id} style={{ borderBottom: "1px solid var(--admin-bg)", transition: "background 100ms" }}>

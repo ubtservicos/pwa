@@ -744,58 +744,13 @@ export function CadastroForm({
       }
 
       const generatedRefSlug = generateReferralSlug(nomeFinal, cleanCpf || cleanCnpj || values.email);
-
-      // Payload estrito para public.waitlist
-      const waitlistPayload: any = {
-        tipo_pessoa: values.tipoPessoa,
-        nome: nomeFinal,
-        cpf: isPF ? cleanCpf : cleanCpfResp,
-        cnpj: isPF ? null : cleanCnpj,
-        razao_social: isPF ? null : (values.razao_social || values.nome_empresa)?.trim(),
-        responsavel_legal: isPF ? null : (values.responsavel_nome || values.responsavel_legal)?.trim(),
-        responsavel_nome: isPF ? null : (values.responsavel_nome || values.responsavel_legal)?.trim(),
-        cpf_responsavel: isPF ? null : cleanCpfResp,
-        email: values.email.trim().toLowerCase(),
-        telefone: values.telefone.trim(),
-        cidade: "Ubatuba",
-        role: userRole,
-        perfil: perfilArray,
-        perfis: perfilArray,
-        referral_code: generatedRefSlug || null,
-        padrinho_id: finalPadrinhoId || null,
-        indicado_por_estabelecimento_id: finalEstabReferral?.id || null,
-        origem: finalPadrinhoId || finalEstabReferral?.id ? "indicacao" : "direto",
-        consentimento_lgpd: true,
-        aceita_termos: true,
-        status: "pendente_aprovacao",
-        cadastro_completo: false,
-        created_at_local: createdLocal,
-        referer: typeof document !== "undefined" ? document.referrer || null : null,
-        ip_hash: ipHashVal,
-        device_type: parsedUA.device_type,
-        browser: parsedUA.browser,
-        os: parsedUA.os,
-        updated_at: new Date().toISOString(),
-      };
-
-      // 1º Passo: Insert seguro na tabela public.waitlist (sem conflito por telefone para não colidir PF x PJ)
-      waitlistPayload.tipo_cadastro = isPF ? "pf" : isEstabelecimento ? "estabelecimento" : "associacao";
-      const { data: upsertData, error: upsertError } = await supabase
-        .from("waitlist")
-        .insert(waitlistPayload)
-        .select();
-
-      if (upsertError) {
-        console.error("[CadastroForm] Erro no upsert da waitlist:", upsertError);
-        throw upsertError;
-      }
-
-      const savedRecord = upsertData?.[0] || null;
-      const targetLeadId = savedRecord?.id || null;
+      const tipoCadastro = isPF ? "pf" : isEstabelecimento ? "estabelecimento" : "associacao";
+      const nowIso = new Date().toISOString();
 
       let authenticatedUser: any = null;
+      let targetLeadId: string | null = null;
 
-      // 2º Passo: Auth signUp não-bloqueante (protegido contra HTTP 429 e rate limit de e-mail)
+      // 1º Passo (v1.40.0 — Abertura Geral, zero Wishlist): Auth signUp + gravação direta em Clientes / Estabelecimentos / Associações
       try {
         const { data: authData, error: authError } = await supabase.auth.signUp({
           email: values.email.trim().toLowerCase(),
@@ -805,7 +760,7 @@ export function CadastroForm({
               nome: nomeFinal,
               full_name: nomeFinal,
               tipo_pessoa: values.tipoPessoa,
-              tipo_cadastro: waitlistPayload.tipo_cadastro,
+              tipo_cadastro: tipoCadastro,
               cpf: isPF ? cleanCpf : cleanCpfResp,
               cnpj: isPF ? null : cleanCnpj,
               telefone: values.telefone.trim(),
@@ -821,12 +776,6 @@ export function CadastroForm({
 
         if (!authError && authData?.user) {
           authenticatedUser = authData.user;
-          if (targetLeadId && authenticatedUser.id) {
-            await supabase
-              .from("waitlist")
-              .update({ user_id: authenticatedUser.id })
-              .eq("id", targetLeadId);
-          }
         } else if (authError) {
           console.warn("[CadastroForm] Auth SignUp capturado de forma não-bloqueante:", authError);
           const authMsg = authError.message?.toLowerCase() || "";
@@ -835,29 +784,44 @@ export function CadastroForm({
               email: values.email.trim().toLowerCase(),
               password: values.senha,
             });
-            if (signInData?.user?.id && targetLeadId) {
+            if (signInData?.user?.id) {
               authenticatedUser = signInData.user;
-              await supabase
-                .from("waitlist")
-                .update({ user_id: authenticatedUser.id })
-                .eq("id", targetLeadId);
             }
           }
         }
 
-        // Sincroniza padrinho_id e perfil base em public.usuarios quando o usuário autenticado existir
+        // Gravação direta em public.usuarios (Clientes = PF | Associações = PJ associacao | Estabelecimentos = PJ estabelecimento)
         if (authenticatedUser?.id) {
+          targetLeadId = authenticatedUser.id;
           try {
             await supabase.from("usuarios").upsert(
               {
                 id: authenticatedUser.id,
                 nome: nomeFinal,
+                email: values.email.trim().toLowerCase(),
+                tipo_pessoa: isPF ? "PF" : "PJ",
                 role: isPF ? "tomador" : isEstabelecimento ? "estabelecimento" : "associacao",
                 cpf: isPF ? cleanCpf : cleanCpfResp,
                 cnpj: isPF ? null : cleanCnpj,
                 telefone: values.telefone.trim(),
-                status: "pending",
+                status: "active",
+                cadastro_completo: isPF,
+                onboard_completed_at: nowIso,
+                welcome_modal_seen_at: null,
                 padrinho_id: finalPadrinhoId || null,
+                metadata: {
+                  tipo_cadastro: tipoCadastro,
+                  referral_slug: generatedRefSlug || null,
+                  razao_social: isPF ? null : (values.razao_social || values.nome_empresa)?.trim() || nomeFinal,
+                  responsavel_legal: isPF ? null : (values.responsavel_nome || values.responsavel_legal)?.trim() || null,
+                  cnpj: isPF ? null : cleanCnpj,
+                  origem: finalPadrinhoId || finalEstabReferral?.id ? "indicacao" : "direto",
+                  device_type: parsedUA.device_type,
+                  browser: parsedUA.browser,
+                  os: parsedUA.os,
+                  ip_hash: ipHashVal,
+                  created_at_local: createdLocal,
+                },
               },
               { onConflict: "id" },
             );
@@ -871,7 +835,8 @@ export function CadastroForm({
               name: nomeFinal,
               cpf: isPF ? cleanCpf : cleanCpfResp,
               phone: values.telefone.trim(),
-              updated_at: new Date().toISOString(),
+              onboard_completed_at: nowIso,
+              updated_at: nowIso,
             };
             if (isPF && values.genero) {
               profilePatch.genero = values.genero;
@@ -897,7 +862,7 @@ export function CadastroForm({
         console.warn("[CadastroForm] Exceção Auth não-bloqueante absorvida:", authCatchErr);
       }
 
-      // 2.1º Passo: Se cadastro for Estabelecimento (PJ), registra registro pendente em public.estabelecimentos (idempotente)
+      // 2º Passo: Se cadastro for Estabelecimento (PJ), registra diretamente em public.estabelecimentos (idempotente)
       if (isEstabelecimento && typeof (supabase as any).rpc === "function") {
         try {
           await (supabase as any).rpc("register_pending_estabelecimento_from_signup", {
@@ -911,7 +876,7 @@ export function CadastroForm({
             p_owner_user_id: authenticatedUser?.id || null,
           });
         } catch (estabRegErr) {
-          console.warn("[CadastroForm] Registro não-bloqueante de estabelecimento pendente:", estabRegErr);
+          console.warn("[CadastroForm] Registro não-bloqueante de estabelecimento:", estabRegErr);
         }
       }
 
@@ -920,7 +885,7 @@ export function CadastroForm({
         try {
           await (supabase as any).from("estabelecimento_apadrinhamentos").insert({
             estabelecimento_id: finalEstabReferral.id,
-            waitlist_id: targetLeadId,
+            waitlist_id: null,
             user_id: authenticatedUser?.id || null,
             codigo_usado: finalEstabReferral.codigoApadrinhamento,
           });
@@ -936,11 +901,15 @@ export function CadastroForm({
         // ignore storage errors
       }
 
-      // 3º Passo: Celebração, Feedback Visual, Registro Local e Modal de Aprovação
+      // 3º Passo: Celebração, Feedback Visual e Entrada Imediata na Plataforma (zero Wishlist / /sou-fundador)
       triggerExaggeratedConfetti();
 
       toast.success("Cadastro realizado com sucesso! 🎉", {
-        description: "Seus dados foram enviados para aprovação da Alta Gestão da UBT.",
+        description: isPF
+          ? "Bem-vindo à UBT! Sua conta já está ativa para comprar e contratar em toda Ubatuba."
+          : isEstabelecimento
+            ? "Estabelecimento registrado diretamente no painel de Estabelecimentos da UBT."
+            : "Associação registrada diretamente no painel de Associações da UBT.",
         duration: 6000,
         style: {
           background: "#052e16",
@@ -949,26 +918,26 @@ export function CadastroForm({
         },
       });
 
-      trackEvent("founder_lean_signup_success", "marketing", {
+      trackEvent("open_launch_signup_success", "marketing", {
         tipo_pessoa: values.tipoPessoa,
+        tipo_cadastro: tipoCadastro,
         role: userRole,
         has_padrinho: Boolean(finalPadrinhoId),
       });
-      logSystem("INFO", "WAITLIST", "founder_lean_signup_success", "success");
+      logSystem("INFO", "AUTH", "open_launch_signup_success", "success");
 
-      const wData = savedRecord || waitlistPayload;
-      const resolvedUserId = authenticatedUser?.id || wData?.id || null;
+      const resolvedUserId = authenticatedUser?.id || null;
       const refCode =
-        wData?.referral_code ||
-        generateReferralSlug(wData?.nome || nomeFinal, resolvedUserId || undefined);
+        generatedRefSlug ||
+        generateReferralSlug(nomeFinal, resolvedUserId || undefined);
 
       const recentFounderPayload: RecentFounderSignupState = {
-        id: resolvedUserId || targetLeadId || "recent-founder",
-        waitlistId: targetLeadId || null,
-        nome: wData?.nome || nomeFinal,
-        email: wData?.email || values.email.trim().toLowerCase(),
+        id: resolvedUserId || "recent-signup",
+        waitlistId: null,
+        nome: nomeFinal,
+        email: values.email.trim().toLowerCase(),
         referral_code: refCode,
-        tipoCadastro: waitlistPayload.tipo_cadastro as "pf" | "estabelecimento" | "associacao",
+        tipoCadastro: tipoCadastro as "pf" | "estabelecimento" | "associacao",
         createdAt: Date.now(),
       };
 
@@ -977,6 +946,9 @@ export function CadastroForm({
           RECENT_FOUNDER_SIGNUP_KEY,
           JSON.stringify(recentFounderPayload),
         );
+        if (isPF) {
+          sessionStorage.setItem("ubt_show_welcome_onboard_modal", "1");
+        }
       } catch {
         // ignore storage errors
       }
@@ -994,12 +966,12 @@ export function CadastroForm({
         canonicalSlug: finalCanonicalSlug || null,
       });
 
-      // Fluxo determinístico v1.34.2: redireciona imediatamente para /sou-fundador?boas-vindas=1
-      navigate("/sou-fundador?boas-vindas=1", {
+      // Fluxo v1.40.0: entrada direta na Home do App (CPF entra ativo + Step 1 Modal de Boas-Vindas)
+      navigate(isPF ? "/app/home?boas-vindas=1" : "/app/home", {
         replace: true,
         state: {
           recentFounder: recentFounderPayload,
-          showWelcome: true,
+          showWelcome: isPF,
         },
       });
     } catch (err: any) {
@@ -1771,16 +1743,16 @@ export function CadastroForm({
         isOpen={showWelcomeModal}
         onClose={() => {
           setShowWelcomeModal(false);
-          navigate("/sou-fundador");
+          navigate("/app/home?boas-vindas=1");
         }}
         userName={registeredUser?.nome}
         userEmail={registeredUser?.email}
         userId={registeredUser?.id}
         referralCode={registeredUser?.referral_code}
-        ctaText="Concluir"
+        ctaText="Começar a Comprar"
         onCtaClick={() => {
           setShowWelcomeModal(false);
-          navigate("/sou-fundador");
+          navigate("/app/home?boas-vindas=1");
         }}
       />
 

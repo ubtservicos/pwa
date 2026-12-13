@@ -594,6 +594,7 @@ export default function AdminEntidadesPage() {
                   return (
                     <th
                       key={col.field}
+                      data-testid={`entidades-sort-${col.field}`}
                       onClick={() => handleSort(col.field)}
                       title={`Ordenar por ${col.label}`}
                       className={`border-b border-zinc-800 ${stickyHeaderClass}`}

@@ -305,23 +305,8 @@ describe("v1.34.2 — Botão Admin direto p/ /admin, Pós-Cadastro -> /sou-funda
     expect(screen.queryByTestId("mobile-admin-area-sheet")).not.toBeInTheDocument();
   });
 
-  it("2. Submissão de cadastro novo em CadastroForm redireciona imediatamente para /sou-fundador?boas-vindas=1 sem ficar preso em /", async () => {
-    mockFrom.mockImplementation((table: string) => {
-      if (table === "waitlist") {
-        return makeQueryChain({
-          data: [
-            {
-              id: "wl-new-1",
-              nome: "Lucas Caiçara",
-              email: "lucas.caicara@ubatuba.app",
-              referral_code: "lucas-caicara",
-            },
-          ],
-          error: null,
-        });
-      }
-      return makeQueryChain({ data: null, error: null });
-    });
+  it("2. Submissão de cadastro novo PF em CadastroForm redireciona imediatamente para /app/home?boas-vindas=1 com modal de Onboard (v1.40.0 abertura geral)", async () => {
+    mockFrom.mockImplementation(() => makeQueryChain({ data: null, error: null }));
     mockSignUp.mockResolvedValue({
       data: { user: { id: "u-lucas", email: "lucas.caicara@ubatuba.app" }, session: null },
       error: null,
@@ -333,6 +318,7 @@ describe("v1.34.2 — Botão Admin direto p/ /admin, Pós-Cadastro -> /sou-funda
       <MemoryRouter initialEntries={["/"]}>
         <Routes>
           <Route path="/" element={<CadastroForm />} />
+          <Route path="/app/home" element={<LocationProbe />} />
           <Route
             path="/sou-fundador"
             element={
@@ -368,12 +354,13 @@ describe("v1.34.2 — Botão Admin direto p/ /admin, Pós-Cadastro -> /sou-funda
     fireEvent.click(submitBtn);
 
     await waitFor(() => {
-      expect(screen.getByTestId("location-probe")).toHaveTextContent("/sou-fundador?boas-vindas=1");
+      expect(screen.getByTestId("location-probe")).toHaveTextContent("/app/home?boas-vindas=1");
     });
 
-    expect(screen.getByTestId("sou-fundador-root")).toBeInTheDocument();
     expect(screen.queryByTestId("login-bounce")).not.toBeInTheDocument();
-    expect(sessionStorage.getItem(RECENT_FOUNDER_SIGNUP_KEY)).toContain("lucas-caicara");
+    expect(sessionStorage.getItem("ubt_show_welcome_onboard_modal")).toBe("1");
+    expect(sessionStorage.getItem(RECENT_FOUNDER_SIGNUP_KEY)).toContain('"waitlistId":null');
+    expect(sessionStorage.getItem(RECENT_FOUNDER_SIGNUP_KEY)).toContain("lucas-");
   });
 
   it("3. ProviderKycWizardModal em Adegas (Etapas 3, 4, 5 e 6) e Arte & Cultura pré-preenche TODOS os campos de get_my_canonical_prefill_data() sem campos em branco e chama sync_my_canonical_profile_data ao avançar", async () => {

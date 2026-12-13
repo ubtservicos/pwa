@@ -1,8 +1,10 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useMemo } from "react";
 import { useNavigate } from "react-router-dom";
 import { ArrowLeft, Search, Clock, Check, X } from "lucide-react";
 import { Card, Avatar, Pill } from "@/components/admin/ui";
 import { useAdminToast } from "@/components/admin/AdminToast";
+import { useTableSort } from "@/hooks/useTableSort";
+import { SortableTableHeader } from "@/components/admin/SortableTableHeader";
 import { supabase } from "@/lib/supabase";
 
 type KycPendingVertical = "mototaxi" | "carro" | "ambulante" | "diarista" | "arte_cultura";
@@ -297,11 +299,31 @@ export default function AdminKycListPage() {
     }
   };
 
-  const filtered = users.filter((u) => {
-    const matchName = u.name.toLowerCase().includes(q.toLowerCase());
-    const matchVertical = verticalFilter === "all" || u.vertical === verticalFilter;
-    return matchName && matchVertical;
-  });
+  const filtered = useMemo(
+    () =>
+      users.filter((u) => {
+        const matchName = u.name.toLowerCase().includes(q.toLowerCase());
+        const matchVertical = verticalFilter === "all" || u.vertical === verticalFilter;
+        return matchName && matchVertical;
+      }),
+    [users, q, verticalFilter],
+  );
+
+  const kycSortExtractors = useMemo(
+    () => ({
+      name: (u: any) => u.name || "",
+      email: (u: any) => u.email || "",
+      created_at: (u: any) => new Date(u.created_at || 0).getTime(),
+      vertical: (u: any) => u.verticalLabel || u.vertical || "",
+    }),
+    [],
+  );
+
+  const {
+    sortedRows: sortedFiltered,
+    sortConfig: kycSort,
+    toggleSort: toggleKycSort,
+  } = useTableSort(filtered, kycSortExtractors, { key: "created_at", direction: "desc" });
 
   if (loading) {
     return (
@@ -406,11 +428,22 @@ export default function AdminKycListPage() {
             <table style={{ width: "100%", borderCollapse: "collapse" }}>
               <thead style={{ background: "var(--admin-bg)" }}>
                 <tr>
-                  {["Nome", "E-mail", "Data de Cadastro", "Categoria Pretendida", "Ações"].map((h) => (
-                    <th
-                      key={h}
+                  {(
+                    [
+                      { key: "name", label: "Nome", defaultDir: "asc" },
+                      { key: "email", label: "E-mail", defaultDir: "asc" },
+                      { key: "created_at", label: "Data de Cadastro", defaultDir: "desc" },
+                      { key: "vertical", label: "Categoria Pretendida", defaultDir: "asc" },
+                    ] as const
+                  ).map((col) => (
+                    <SortableTableHeader
+                      key={col.key}
+                      label={col.label}
+                      sortKey={col.key}
+                      activeKey={kycSort.key}
+                      direction={kycSort.direction}
+                      onSort={(k) => toggleKycSort(k, col.defaultDir)}
                       style={{
-                        textAlign: "left",
                         padding: "12px 20px",
                         fontFamily: "DM Sans",
                         fontSize: 11,
@@ -419,14 +452,26 @@ export default function AdminKycListPage() {
                         textTransform: "uppercase",
                         letterSpacing: 1,
                       }}
-                    >
-                      {h}
-                    </th>
+                    />
                   ))}
+                  <th
+                    style={{
+                      textAlign: "left",
+                      padding: "12px 20px",
+                      fontFamily: "DM Sans",
+                      fontSize: 11,
+                      fontWeight: 600,
+                      color: "var(--admin-muted)",
+                      textTransform: "uppercase",
+                      letterSpacing: 1,
+                    }}
+                  >
+                    Ações
+                  </th>
                 </tr>
               </thead>
               <tbody>
-                {filtered.map((u) => (
+                {sortedFiltered.map((u) => (
                   <tr
                     key={`${u.vertical}-${u.id}`}
                     data-testid={`admin-kyc-row-${u.vertical}-${u.id}`}

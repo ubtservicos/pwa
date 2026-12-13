@@ -168,7 +168,7 @@ describe("v1.20.0 — PWA WebAuthn / Passkeys Biometrics (Login, Config & Migrat
     });
 
     await waitFor(() => {
-      expect(mockNavigate).toHaveBeenCalledWith("/sou-fundador", { replace: true });
+      expect(mockNavigate).toHaveBeenCalledWith("/app/home", { replace: true });
     });
 
     expect(localStorage.getItem("ubt_biometric_credential_id")).toBe("cred-abc-123");

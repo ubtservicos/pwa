@@ -113,10 +113,10 @@ describe("Modo Pré-Lançamento (v1.17.0) — Home Pública, /sou-fundador em 3 
     vi.restoreAllMocks();
   });
 
-  it("1. Home pública preserva SHOW_PUBLIC_LOGIN_BUTTON = false e exibe botão 'Já sou cadastrado' levando para /login", async () => {
+  it("1. Home pública preserva SHOW_PUBLIC_LOGIN_BUTTON = false, PRE_LAUNCH_MODE = false (v1.40.0) e exibe botão 'Já sou cadastrado' levando para /login", async () => {
     vi.spyOn(pwaStandalone, "isStandalonePwa").mockReturnValue(false);
     expect(SHOW_PUBLIC_LOGIN_BUTTON).toBe(false);
-    expect(PRE_LAUNCH_MODE).toBe(true);
+    expect(PRE_LAUNCH_MODE).toBe(false);
 
     render(
       <MemoryRouter initialEntries={["/"]}>
@@ -276,29 +276,17 @@ describe("Modo Pré-Lançamento (v1.17.0) — Home Pública, /sou-fundador em 3 
       expect.stringContaining("https://wa.me/?text="),
     );
 
-    // Seção 3: Cadastro incompleto -> botão Completar meu cadastro + nota Mercado Pago vs Chave Pix
-    const incompleteCard = screen.getByTestId("cadastral-incomplete-card");
-    expect(incompleteCard).toBeInTheDocument();
-    const completeBtn = screen.getByTestId("complete-cadastral-btn");
-    expect(completeBtn).toHaveTextContent("Completar meu cadastro");
-    expect(completeBtn).toHaveAttribute("href", "/atualizacao-cadastral?returnTo=/sou-fundador");
-    expect(completeBtn.className).toContain("bg-[#00E676]");
-    expect(completeBtn.className).toContain("text-[#09090B]");
-
+    // Seção 3: v1.40.0 removeu step Bairros/Praias -> cadastro inicial já nasce concluído + CTA Chave Pix ativo quando sem Chave Pix
     const pixCtaBtn = screen.getByTestId("open-pix-modal-from-referral-btn");
     expect(pixCtaBtn).toHaveTextContent("Cadastrar Chave Pix agora");
     expect(pixCtaBtn.className).toContain("bg-[#00E676]");
     expect(pixCtaBtn.className).toContain("text-[#09090B]");
 
-    const infoNote = screen.getByTestId("mp-vs-pix-info-note");
-    expect(infoNote).toHaveTextContent(/Mercado Pago é gratuito e obrigatório apenas para quem desejar atuar como Prestador/i);
-    expect(infoNote).not.toHaveTextContent(/para receber os 90% em cada serviço/i);
-    expect(infoNote).not.toHaveTextContent(/na hora/i);
-    expect(infoNote).toHaveTextContent(/Padrinhos e Madrinhas/i);
-    expect(infoNote).toHaveTextContent(/Chave Pix/i);
+    const completeCardInit = screen.getByTestId("cadastral-complete-card");
+    expect(completeCardInit).toHaveTextContent(/Cadastro completo! Parabéns/i);
     unmount();
 
-    // 4B: Cadastro completo -> estado Parabéns
+    // 4B: Com Chave Pix configurada -> aviso Pix desaparece e mantém estado Parabéns
     step2Done = true;
     clearActivationStatusCache();
     clearAccessContextCache();
@@ -311,10 +299,10 @@ describe("Modo Pré-Lançamento (v1.17.0) — Home Pública, /sou-fundador em 3 
 
     const completeCard = await screen.findByTestId("cadastral-complete-card");
     expect(completeCard).toHaveTextContent(/Cadastro completo! Parabéns/i);
-    expect(screen.queryByTestId("cadastral-incomplete-card")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("open-pix-modal-from-referral-btn")).not.toBeInTheDocument();
   });
 
-  it("5. Modo PWA standalone (isStandalonePwa): deslogado em / redireciona para /login; com sessão persistida redireciona direto para /sou-fundador (e /login também auto-redireciona)", async () => {
+  it("5. Modo PWA standalone (isStandalonePwa): deslogado em / redireciona para /login; com sessão persistida redireciona direto para /app/home na abertura geral v1.40.0", async () => {
     vi.spyOn(pwaStandalone, "isStandalonePwa").mockReturnValue(true);
 
     // 5A: Deslogado abrindo ícone PWA na rota / -> /login
@@ -325,7 +313,7 @@ describe("Modo Pré-Lançamento (v1.17.0) — Home Pública, /sou-fundador em 3 
         <Routes>
           <Route path="/" element={<Index />} />
           <Route path="/login" element={<div>Login PWA</div>} />
-          <Route path="/sou-fundador" element={<div>Hub Fundador PWA</div>} />
+          <Route path="/app/home" element={<div>App Home PWA</div>} />
         </Routes>
       </MemoryRouter>,
     );
@@ -335,7 +323,7 @@ describe("Modo Pré-Lançamento (v1.17.0) — Home Pública, /sou-fundador em 3 
     });
     unmountUnauth();
 
-    // 5B: Sessão persistida abrindo ícone PWA na rota / -> /sou-fundador
+    // 5B: Sessão persistida abrindo ícone PWA na rota / -> /app/home
     const pfCtx = makeCtx({ user_id: "u-pwa-1", is_cnpj: false });
     mocks.getSession.mockResolvedValue({
       data: { session: { user: { id: "u-pwa-1", email: "morador@ubatuba.com" } } },
@@ -352,28 +340,28 @@ describe("Modo Pré-Lançamento (v1.17.0) — Home Pública, /sou-fundador em 3 
         <Routes>
           <Route path="/" element={<Index />} />
           <Route path="/login" element={<div>Login PWA</div>} />
-          <Route path="/sou-fundador" element={<div>Hub Fundador PWA</div>} />
+          <Route path="/app/home" element={<div>App Home PWA</div>} />
         </Routes>
       </MemoryRouter>,
     );
 
     await waitFor(() => {
-      expect(screen.getByText("Hub Fundador PWA")).toBeInTheDocument();
+      expect(screen.getByText("App Home PWA")).toBeInTheDocument();
     });
     unmountAuth();
 
-    // 5C: Sessão persistida abrindo diretamente /login -> auto-redireciona para /sou-fundador sem pedir senha
+    // 5C: Sessão persistida abrindo diretamente /login -> auto-redireciona para /app/home sem pedir senha
     render(
       <MemoryRouter initialEntries={["/login"]}>
         <Routes>
           <Route path="/login" element={<Login />} />
-          <Route path="/sou-fundador" element={<div>Hub Fundador Via Login</div>} />
+          <Route path="/app/home" element={<div>App Home Via Login</div>} />
         </Routes>
       </MemoryRouter>,
     );
 
     await waitFor(() => {
-      expect(screen.getByText("Hub Fundador Via Login")).toBeInTheDocument();
+      expect(screen.getByText("App Home Via Login")).toBeInTheDocument();
     });
   });
 });

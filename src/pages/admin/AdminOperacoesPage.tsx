@@ -16,6 +16,8 @@ import {
 } from "lucide-react";
 import { Card, PageTitle, Pill } from "@/components/admin/ui";
 import { useAdminToast } from "@/components/admin/AdminToast";
+import { useTableSort } from "@/hooks/useTableSort";
+import { SortableTableHeader } from "@/components/admin/SortableTableHeader";
 import { supabase } from "@/lib/supabase";
 import { HelpTooltip } from "@/components/admin/HelpTooltip";
 
@@ -339,6 +341,26 @@ export default function AdminOperacoesPage() {
     }
   };
 
+  const rideSortExtractors = useMemo(
+    () => ({
+      created_at: (r: any) => new Date(r.created_at || 0).getTime(),
+      status: (r: any) => r.status || "",
+      price: (r: any) => Number(r.final_price || r.estimated_price || 0),
+      est_dist: (r: any) => Number(r.estimated_distance_km || 0),
+      real_dist: (r: any) => Number(r.real_distance_km || 0),
+      speed: (r: any) => Number(r.average_speed_kmh || 0),
+      flags: (r: any) => (Array.isArray(r.antifraud_flags) ? r.antifraud_flags.length : 0),
+      risk: (r: any) => r.risk_level || "",
+    }),
+    [],
+  );
+
+  const {
+    sortedRows: sortedRecentRides,
+    sortConfig: rideSort,
+    toggleSort: toggleRideSort,
+  } = useTableSort(recentRides, rideSortExtractors, { key: "created_at", direction: "desc" });
+
   const getRiskLabel = (level?: string) => {
     switch (level) {
       case "risk_high": return "Risco Alto";
@@ -465,15 +487,35 @@ export default function AdminOperacoesPage() {
               <table style={{ width: "100%", borderCollapse: "collapse" }}>
                 <thead style={{ background: "var(--admin-bg)", borderBottom: "1px solid var(--admin-border)" }}>
                   <tr>
-                    {["Corrida / Horário", "Status", "Valor / Pagamento", "Dist. Estimada", "Dist. Real", "Vel. Média", "Flags de Risco", "Nível Risco", "Ações"].map((h) => (
-                      <th key={h} style={{ textAlign: "left", padding: "12px 24px", fontSize: 11, fontWeight: 700, color: "var(--admin-subtle)", textTransform: "uppercase", letterSpacing: 1 }}>
-                        {h}
-                      </th>
+                    {(
+                      [
+                        { key: "created_at", label: "Corrida / Horário", defaultDir: "desc" },
+                        { key: "status", label: "Status", defaultDir: "asc" },
+                        { key: "price", label: "Valor / Pagamento", defaultDir: "desc" },
+                        { key: "est_dist", label: "Dist. Estimada", defaultDir: "desc" },
+                        { key: "real_dist", label: "Dist. Real", defaultDir: "desc" },
+                        { key: "speed", label: "Vel. Média", defaultDir: "desc" },
+                        { key: "flags", label: "Flags de Risco", defaultDir: "desc" },
+                        { key: "risk", label: "Nível Risco", defaultDir: "asc" },
+                      ] as const
+                    ).map((col) => (
+                      <SortableTableHeader
+                        key={col.key}
+                        label={col.label}
+                        sortKey={col.key}
+                        activeKey={rideSort.key}
+                        direction={rideSort.direction}
+                        onSort={(k) => toggleRideSort(k, col.defaultDir)}
+                        style={{ padding: "12px 24px", fontSize: 11, fontWeight: 700, color: "var(--admin-subtle)", textTransform: "uppercase", letterSpacing: 1 }}
+                      />
                     ))}
+                    <th style={{ textAlign: "left", padding: "12px 24px", fontSize: 11, fontWeight: 700, color: "var(--admin-subtle)", textTransform: "uppercase", letterSpacing: 1 }}>
+                      Ações
+                    </th>
                   </tr>
                 </thead>
                 <tbody>
-                  {recentRides.map((r) => {
+                  {sortedRecentRides.map((r) => {
                     const isHigh = r.risk_level === "risk_high";
                     const isMed = r.risk_level === "risk_medium";
                     const speed = r.average_speed_kmh ? Number(r.average_speed_kmh) : 0;

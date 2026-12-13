@@ -2,6 +2,8 @@ import { useState, useEffect, useMemo } from "react";
 import { Search, Filter, Ban, RefreshCw } from "lucide-react";
 import { Card, PageTitle, Pill } from "@/components/admin/ui";
 import { useAdminToast } from "@/components/admin/AdminToast";
+import { useTableSort } from "@/hooks/useTableSort";
+import { SortableTableHeader } from "@/components/admin/SortableTableHeader";
 import { supabase } from "@/lib/supabase";
 
 interface CancellationRecord {
@@ -59,8 +61,27 @@ export default function AdminCancellationsPage() {
     });
   }, [cancellations, search, serviceFilter]);
 
-  const paged = filtered.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE);
-  const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
+  const cancelSortExtractors = useMemo(
+    () => ({
+      id: (p: CancellationRecord) => p.id,
+      created_at: (p: CancellationRecord) => new Date(p.created_at || 0).getTime(),
+      service_type: (p: CancellationRecord) => p.service_type || "",
+      cancelled_by: (p: CancellationRecord) => p.cancelled_by || "",
+      reason: (p: CancellationRecord) => p.reason || "",
+      cancellation_fee: (p: CancellationRecord) => Number(p.cancellation_fee || 0),
+      eligible_for_refund: (p: CancellationRecord) => Boolean(p.eligible_for_refund),
+    }),
+    [],
+  );
+
+  const {
+    sortedRows: sortedFiltered,
+    sortConfig: cancelSort,
+    toggleSort: toggleCancelSort,
+  } = useTableSort(filtered, cancelSortExtractors, { key: "created_at", direction: "desc" }, () => setPage(0));
+
+  const paged = sortedFiltered.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE);
+  const totalPages = Math.max(1, Math.ceil(sortedFiltered.length / PAGE_SIZE));
 
   const formatBR = (n: number) =>
     "R$ " + n.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -127,11 +148,25 @@ export default function AdminCancellationsPage() {
             <table style={{ width: "100%", borderCollapse: "collapse" }}>
               <thead style={{ background: "var(--admin-bg)" }}>
                 <tr>
-                  {["ID Log", "Data", "Vertical", "Autor (ID)", "Motivo", "Taxa Aplicada", "Elegível Reembolso"].map((h) => (
-                    <th
-                      key={h}
+                  {(
+                    [
+                      { key: "id", label: "ID Log", defaultDir: "asc" },
+                      { key: "created_at", label: "Data", defaultDir: "desc" },
+                      { key: "service_type", label: "Vertical", defaultDir: "asc" },
+                      { key: "cancelled_by", label: "Autor (ID)", defaultDir: "asc" },
+                      { key: "reason", label: "Motivo", defaultDir: "asc" },
+                      { key: "cancellation_fee", label: "Taxa Aplicada", defaultDir: "desc" },
+                      { key: "eligible_for_refund", label: "Elegível Reembolso", defaultDir: "desc" },
+                    ] as const
+                  ).map((col) => (
+                    <SortableTableHeader
+                      key={col.key}
+                      label={col.label}
+                      sortKey={col.key}
+                      activeKey={cancelSort.key}
+                      direction={cancelSort.direction}
+                      onSort={(k) => toggleCancelSort(k, col.defaultDir)}
                       style={{
-                        textAlign: "left",
                         padding: "12px 20px",
                         fontFamily: "DM Sans",
                         fontSize: 11,
@@ -140,9 +175,7 @@ export default function AdminCancellationsPage() {
                         textTransform: "uppercase",
                         letterSpacing: 1,
                       }}
-                    >
-                      {h}
-                    </th>
+                    />
                   ))}
                 </tr>
               </thead>

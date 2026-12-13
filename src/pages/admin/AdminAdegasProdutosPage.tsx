@@ -12,6 +12,8 @@ import {
   X,
 } from "lucide-react";
 import { supabase } from "@/lib/supabase";
+import { useTableSort } from "@/hooks/useTableSort";
+import { SortableTableHeader } from "@/components/admin/SortableTableHeader";
 import { useAssociationPermissions } from "@/hooks/useAssociationPermissions";
 import {
   ADEGA_SECOES,
@@ -94,6 +96,24 @@ export default function AdminAdegasProdutosPage() {
       );
     });
   }, [items, activeSecao, search]);
+
+  const adegaSortExtractors = useMemo(
+    () => ({
+      tipo: (item: any) => item.tipo_produto || "",
+      marca: (item: any) => item.marca || "",
+      nome: (item: any) => item.nome || "",
+      preco_sugerido: (item: any) => Number(item.preco_sugerido || 0),
+      media_prestadores: (item: any) => Number(item.media_prestadores || 0),
+      ativo: (item: any) => Boolean(item.ativo),
+    }),
+    [],
+  );
+
+  const {
+    sortedRows: sortedAdegaItems,
+    sortConfig: adegaSort,
+    toggleSort: toggleAdegaSort,
+  } = useTableSort(filteredItems, adegaSortExtractors, { key: "nome", direction: "asc" });
 
   const countsBySecao = useMemo(() => {
     const map: Record<string, number> = { todas: items.length };
@@ -350,17 +370,62 @@ export default function AdminAdegasProdutosPage() {
             <table className="w-full text-left border-collapse" data-testid="admin-adegas-table">
               <thead>
                 <tr className="border-b border-zinc-800 bg-[#09090B] text-[11px] font-mono uppercase tracking-wider text-zinc-400">
-                  <th className="py-3 px-4">Tipo</th>
-                  <th className="py-3 px-4">Marca</th>
-                  <th className="py-3 px-4">Produto &amp; Descrição</th>
-                  <th className="py-3 px-4 text-right">Preço Sugerido (R$)</th>
-                  <th className="py-3 px-4 text-right">Média dos Prestadores (R$)</th>
-                  <th className="py-3 px-4 text-center">Status</th>
+                  <SortableTableHeader
+                    label="Tipo"
+                    sortKey="tipo"
+                    activeKey={adegaSort.key}
+                    direction={adegaSort.direction}
+                    onSort={(k) => toggleAdegaSort(k, "asc")}
+                    className="py-3 px-4"
+                  />
+                  <SortableTableHeader
+                    label="Marca"
+                    sortKey="marca"
+                    activeKey={adegaSort.key}
+                    direction={adegaSort.direction}
+                    onSort={(k) => toggleAdegaSort(k, "asc")}
+                    className="py-3 px-4"
+                  />
+                  <SortableTableHeader
+                    label="Produto & Descrição"
+                    sortKey="nome"
+                    activeKey={adegaSort.key}
+                    direction={adegaSort.direction}
+                    onSort={(k) => toggleAdegaSort(k, "asc")}
+                    className="py-3 px-4"
+                  />
+                  <SortableTableHeader
+                    label="Preço Sugerido (R$)"
+                    sortKey="preco_sugerido"
+                    activeKey={adegaSort.key}
+                    direction={adegaSort.direction}
+                    onSort={(k) => toggleAdegaSort(k, "desc")}
+                    align="right"
+                    className="py-3 px-4"
+                  />
+                  <SortableTableHeader
+                    label="Média dos Prestadores (R$)"
+                    sortKey="media_prestadores"
+                    activeKey={adegaSort.key}
+                    direction={adegaSort.direction}
+                    onSort={(k) => toggleAdegaSort(k, "desc")}
+                    align="right"
+                    className="py-3 px-4"
+                  />
+                  <SortableTableHeader
+                    label="Status"
+                    sortKey="ativo"
+                    activeKey={adegaSort.key}
+                    direction={adegaSort.direction}
+                    onSort={(k) => toggleAdegaSort(k, "desc")}
+                    align="center"
+                    className="py-3 px-4"
+                  />
                   {!isReadOnly && <th className="py-3 px-4 text-right">Ações</th>}
                 </tr>
               </thead>
               <tbody>
-                {filteredItems.map((item) => (
+                {sortedAdegaItems.map((item) => (
                   <tr
                     key={item.id}
                     data-testid={`admin-adega-row-${item.id}`}
