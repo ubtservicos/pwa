@@ -1,4 +1,4 @@
-import { useMemo, useState, useEffect } from "react";
+import { useCallback, useMemo, useState, useEffect } from "react";
 import { Link } from "react-router-dom";
 import {
   Download,
@@ -18,12 +18,18 @@ import {
   DollarSign,
   CheckCircle2,
   AlertCircle,
-  FileText
+  FileText,
+  RotateCcw
 } from "lucide-react";
 import { useAccessContext } from "@/hooks/useAccessContext";
 import { canSeeAdminItem } from "@/lib/accessControl";
 import { Card, GhostButton, Pill } from "@/components/admin/ui";
 import { useAdminToast } from "@/components/admin/AdminToast";
+import {
+  AdminRefundConfirmModal,
+  type LinkedNfseSummary,
+  type RefundModalTarget,
+} from "@/components/admin/AdminRefundConfirmModal";
 import { supabase } from "@/lib/supabase";
 import { trackEvent } from "@/services/AnalyticsService";
 import { logSystem } from "@/services/LoggingService";
@@ -64,8 +70,10 @@ interface TransactionRow {
   godparentTomadorAmount?: number;
   godparentPrestadorAmount?: number;
   serviceId?: string;
+  serviceType?: string;
   gatewayPaymentId?: string;
   recipient?: string;
+  isRefundablePayment?: boolean;
 }
 
 const CANONICAL_CATEGORIES: ReadonlyArray<{
@@ -199,6 +207,8 @@ export default function AdminFinanceiroPage() {
   const [disputes, setDisputes] = useState<any[]>([]);
   const [refunds, setRefunds] = useState<any[]>([]);
   const [cancellations, setCancellations] = useState<any[]>([]);
+  const [nfseByOrigin, setNfseByOrigin] = useState<Record<string, LinkedNfseSummary>>({});
+  const [refundTarget, setRefundTarget] = useState<RefundModalTarget | null>(null);
 
   // Simulation settings (sliders state)
   const [simSplit, setSimSplit] = useState({
@@ -211,60 +221,87 @@ export default function AdminFinanceiroPage() {
     padrinhoPrestador: 0.5
   });
 
-  useEffect(() => {
-    const fetchData = async () => {
-      const startTime = Date.now();
-      try {
-        setLoading(true);
-        const [
-          rpcTxResult,
-          { data: payoutData },
-          { data: disputeData },
-          { data: refundData },
-          { data: cancelData }
-        ] = await Promise.all([
-          (supabase as any).rpc("admin_list_financial_transactions"),
-          supabase.from("payouts").select("*"),
-          supabase.from("disputes").select("*"),
-          supabase.from("refunds").select("*"),
-          supabase.from("cancellations").select("*")
-        ]);
+  const fetchData = useCallback(async () => {
+    const startTime = Date.now();
+    try {
+      setLoading(true);
+      const [
+        rpcTxResult,
+        { data: payoutData },
+        { data: disputeData },
+        { data: refundData },
+        { data: cancelData },
+        nfseResult,
+      ] = await Promise.all([
+        (supabase as any).rpc("admin_list_financial_transactions"),
+        supabase.from("payouts").select("*"),
+        supabase.from("disputes").select("*"),
+        supabase.from("refunds").select("*"),
+        supabase.from("cancellations").select("*"),
+        Promise.resolve()
+          .then(() =>
+            supabase
+              .from("nfse_emissoes")
+              .select("id, origem_id, numero_dps, status, chave_acesso")
+              .eq("status", "authorized")
+              .order("created_at", { ascending: false }),
+          )
+          .catch(() => ({ data: [] as any[] })),
+      ]);
 
-        let realTransactions: any[] = [];
-        if (!rpcTxResult.error && Array.isArray(rpcTxResult.data)) {
-          realTransactions = rpcTxResult.data;
-        } else {
-          // Fallback directly to pagamentos_split if RPC is unavailable
-          const { data: fallbackSplits } = await supabase
-            .from("pagamentos_split")
-            .select("*")
-            .order("created_at", { ascending: false });
-          realTransactions = fallbackSplits || [];
-        }
-
-        const duration = Date.now() - startTime;
-
-        setPayments(realTransactions);
-        setSplits(realTransactions);
-        if (payoutData) setPayouts(payoutData);
-        if (disputeData) setDisputes(disputeData);
-        if (refundData) setRefunds(refundData);
-        if (cancelData) setCancellations(cancelData);
-
-        logSystem("INFO", "PAYMENTS", "fetch_financial_dashboard", "success", duration, undefined, undefined, {
-          paymentsCount: realTransactions.length,
-          payoutsCount: payoutData?.length || 0
-        });
-      } catch (err: any) {
-        const duration = Date.now() - startTime;
-        logSystem("ERROR", "PAYMENTS", "fetch_financial_dashboard", "failed", duration, err.message, err.code);
-        console.error("Erro ao carregar dados financeiros reais:", err);
-      } finally {
-        setLoading(false);
+      let realTransactions: any[] = [];
+      if (!rpcTxResult.error && Array.isArray(rpcTxResult.data)) {
+        realTransactions = rpcTxResult.data;
+      } else {
+        // Fallback directly to pagamentos_split if RPC is unavailable
+        const { data: fallbackSplits } = await supabase
+          .from("pagamentos_split")
+          .select("*")
+          .order("created_at", { ascending: false });
+        realTransactions = fallbackSplits || [];
       }
-    };
-    fetchData();
+
+      const nfseMap: Record<string, LinkedNfseSummary> = {};
+      if (Array.isArray(nfseResult?.data)) {
+        for (const row of nfseResult.data as any[]) {
+          const oid = row?.origem_id ? String(row.origem_id) : "";
+          if (oid && !nfseMap[oid]) {
+            nfseMap[oid] = {
+              id: String(row.id),
+              numero_dps: row.numero_dps ?? null,
+              status: String(row.status),
+              chave_acesso: row.chave_acesso ?? null,
+            };
+          }
+        }
+      }
+
+      const duration = Date.now() - startTime;
+
+      setPayments(realTransactions);
+      setSplits(realTransactions);
+      setNfseByOrigin(nfseMap);
+      if (payoutData) setPayouts(payoutData);
+      if (disputeData) setDisputes(disputeData);
+      if (refundData) setRefunds(refundData);
+      if (cancelData) setCancellations(cancelData);
+
+      logSystem("INFO", "PAYMENTS", "fetch_financial_dashboard", "success", duration, undefined, undefined, {
+        paymentsCount: realTransactions.length,
+        payoutsCount: payoutData?.length || 0
+      });
+    } catch (err: any) {
+      const duration = Date.now() - startTime;
+      logSystem("ERROR", "PAYMENTS", "fetch_financial_dashboard", "failed", duration, err.message, err.code);
+      console.error("Erro ao carregar dados financeiros reais:", err);
+    } finally {
+      setLoading(false);
+    }
   }, []);
+
+  useEffect(() => {
+    fetchData();
+  }, [fetchData]);
 
   // Merge database tables into transaction list
   const allTransactions = useMemo(() => {
@@ -343,7 +380,9 @@ export default function AdminFinanceiroPage() {
         godparentTomadorAmount: godparentTomadorAmt,
         godparentPrestadorAmount: godparentPrestadorAmt,
         serviceId: p.service_id || undefined,
+        serviceType: p.service_type || undefined,
         gatewayPaymentId: p.gateway_payment_id || undefined,
+        isRefundablePayment: true,
       });
     });
 
@@ -1295,7 +1334,8 @@ export default function AdminFinanceiroPage() {
                   { label: "Valor Bruto", align: "right" },
                   { label: "Prestador", align: "right" },
                   { label: "Taxa UBT", align: "right" },
-                  { label: "Status", align: "left" }
+                  { label: "Status", align: "left" },
+                  { label: "Ações", align: "right" }
                 ].map((h) => (
                   <th
                     key={h.label}
@@ -1374,13 +1414,53 @@ export default function AdminFinanceiroPage() {
                     <td style={{ padding: "14px 20px" }}>
                       <Pill bg={sp.bg} color={sp.color} size="sm">{displayStatusLabel}</Pill>
                     </td>
+                    <td style={{ padding: "14px 20px", textAlign: "right" }}>
+                      {t.isRefundablePayment && t.status === "confirmed" ? (
+                        <button
+                          type="button"
+                          data-testid={`financeiro-refund-btn-${t.id}`}
+                          onClick={() =>
+                            setRefundTarget({
+                              paymentId: t.id,
+                              serviceId: t.serviceId ?? null,
+                              serviceType: t.serviceType ?? null,
+                              categoryLabel: t.category,
+                              paymentMethodLabel: t.paymentMethod || "Outro",
+                              amount: t.amount,
+                              createdAt: t.date,
+                              gatewayPaymentId: t.gatewayPaymentId ?? null,
+                              description: t.description,
+                              linkedNfse: t.serviceId ? nfseByOrigin[t.serviceId] ?? null : null,
+                            })
+                          }
+                          style={{
+                            display: "inline-flex",
+                            alignItems: "center",
+                            gap: 5,
+                            padding: "5px 10px",
+                            borderRadius: 8,
+                            border: "1px solid rgba(239,68,68,0.45)",
+                            background: "rgba(239,68,68,0.12)",
+                            color: "#FCA5A5",
+                            fontFamily: "Syne",
+                            fontSize: 11,
+                            fontWeight: 800,
+                            cursor: "pointer",
+                          }}
+                        >
+                          <RotateCcw size={12} /> Estornar
+                        </button>
+                      ) : (
+                        <span style={{ fontSize: 12, color: "var(--admin-muted)" }}>—</span>
+                      )}
+                    </td>
                   </tr>
                 );
               })}
               
               {pagedTransactions.length === 0 && (
                 <tr>
-                  <td colSpan={9} style={{ padding: 40, textAlign: "center", color: "var(--admin-muted)", fontFamily: "DM Sans" }}>
+                  <td colSpan={10} style={{ padding: 40, textAlign: "center", color: "var(--admin-muted)", fontFamily: "DM Sans" }}>
                     Nenhuma transação encontrada correspondente aos filtros.
                   </td>
                 </tr>
@@ -1432,6 +1512,20 @@ export default function AdminFinanceiroPage() {
           </div>
         </div>
       </Card>
+
+      <AdminRefundConfirmModal
+        open={Boolean(refundTarget)}
+        target={refundTarget}
+        onClose={() => setRefundTarget(null)}
+        onSuccess={async (res) => {
+          toast.show(
+            res.nfse_cancel?.attempted && res.nfse_cancel.ok
+              ? "Estorno confirmado no Mercado Pago e NFS-e cancelada (e101101)!"
+              : "Estorno processado com sucesso no Mercado Pago!",
+          );
+          await fetchData();
+        }}
+      />
     </div>
   );
 }
