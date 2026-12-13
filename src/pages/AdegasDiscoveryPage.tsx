@@ -11,13 +11,14 @@ import {
   Navigation,
   RefreshCw,
   Search,
+  Star,
   Store,
   Truck,
   Wine,
 } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import { UBTMap, UBATUBA_CENTER, isValidLatLng } from "@/components/UBTMap";
-import { formatBrl } from "@/lib/adegasCatalog";
+import { formatBrl, resolveEffectiveAdegaPrice } from "@/lib/adegasCatalog";
 import {
   calculateDistanceKm,
   formatAdegaAddress,
@@ -82,7 +83,7 @@ export default function AdegasDiscoveryPage() {
       const { data, error } = await supabase
         .from("prestador_adega")
         .select(
-          "user_id, nome_fantasia, rua, numero, bairro, cidade, latitude, longitude, online, aceita_entrega, aceita_retirada, taxa_entrega, aviso_frete_ativo, horario_funcionamento",
+          "user_id, nome_fantasia, rua, numero, bairro, cidade, latitude, longitude, online, aceita_entrega, aceita_retirada, taxa_entrega, aviso_frete_ativo, horario_funcionamento, tempo_medio_preparo_min, avaliacao_media, total_avaliacoes",
         )
         .eq("kyc_status", "approved")
         .eq("online", true)
@@ -90,22 +91,74 @@ export default function AdegasDiscoveryPage() {
 
       if (error) throw error;
 
-      const normalized: AdegaStoreSummary[] = (Array.isArray(data) ? data : []).map((row: any) => ({
-        user_id: String(row.user_id),
-        nome_fantasia: String(row.nome_fantasia || "Adega Parceira UBT"),
-        rua: row.rua ?? null,
-        numero: row.numero ?? null,
-        bairro: row.bairro ?? null,
-        cidade: row.cidade ?? "Ubatuba",
-        latitude: typeof row.latitude === "number" ? row.latitude : row.latitude ? Number(row.latitude) : null,
-        longitude: typeof row.longitude === "number" ? row.longitude : row.longitude ? Number(row.longitude) : null,
-        online: Boolean(row.online),
-        aceita_entrega: row.aceita_entrega !== false,
-        aceita_retirada: row.aceita_retirada !== false,
-        taxa_entrega: Number(row.taxa_entrega || 0),
-        aviso_frete_ativo: row.aviso_frete_ativo !== false,
-        horario_funcionamento: row.horario_funcionamento ?? null,
-      }));
+      const rawRows = Array.isArray(data) ? data : [];
+      const storeIds = rawRows.map((r: any) => String(r.user_id)).filter(Boolean);
+
+      // Calcula dinamicamente a faixa de preços efetivos (considerando promoções) por adega
+      const priceRangeByStore = new Map<string, { min: number; max: number }>();
+      if (storeIds.length > 0) {
+        try {
+          const { data: cfgRows } = await supabase
+            .from("prestador_adega_cardapio_config")
+            .select("prestador_id, preco_venda, em_promocao, preco_promocional")
+            .in("prestador_id", storeIds)
+            .eq("ativo", true)
+            .eq("em_estoque", true);
+
+          const activeCfgs = Array.isArray(cfgRows) ? cfgRows : [];
+          for (const cfg of activeCfgs) {
+            const pid = String(cfg.prestador_id || "");
+            if (!pid) continue;
+            const effective = resolveEffectiveAdegaPrice(
+              Number(cfg.preco_venda || 0),
+              Boolean(cfg.em_promocao),
+              cfg.preco_promocional ?? null,
+            );
+            if (!Number.isFinite(effective) || effective <= 0) continue;
+            const cur = priceRangeByStore.get(pid);
+            if (!cur) {
+              priceRangeByStore.set(pid, { min: effective, max: effective });
+            } else {
+              cur.min = Math.min(cur.min, effective);
+              cur.max = Math.max(cur.max, effective);
+            }
+          }
+        } catch {
+          // fallback silencioso se mock/RLS não expuser cardápio
+        }
+      }
+
+      const normalized: AdegaStoreSummary[] = rawRows.map((row: any) => {
+        const uid = String(row.user_id);
+        const range = priceRangeByStore.get(uid);
+        const rawRating =
+          row.avaliacao_media !== null && row.avaliacao_media !== undefined
+            ? Number(row.avaliacao_media)
+            : null;
+        return {
+          user_id: uid,
+          nome_fantasia: String(row.nome_fantasia || "Adega Parceira UBT"),
+          rua: row.rua ?? null,
+          numero: row.numero ?? null,
+          bairro: row.bairro ?? null,
+          cidade: row.cidade ?? "Ubatuba",
+          latitude:
+            typeof row.latitude === "number" ? row.latitude : row.latitude ? Number(row.latitude) : null,
+          longitude:
+            typeof row.longitude === "number" ? row.longitude : row.longitude ? Number(row.longitude) : null,
+          online: Boolean(row.online),
+          aceita_entrega: row.aceita_entrega !== false,
+          aceita_retirada: row.aceita_retirada !== false,
+          taxa_entrega: Number(row.taxa_entrega || 0),
+          aviso_frete_ativo: row.aviso_frete_ativo !== false,
+          horario_funcionamento: row.horario_funcionamento ?? null,
+          tempo_medio_preparo_min: Number(row.tempo_medio_preparo_min || 25),
+          avaliacao_media: rawRating !== null && Number.isFinite(rawRating) ? rawRating : null,
+          total_avaliacoes: Number(row.total_avaliacoes || 0),
+          priceMin: range ? range.min : null,
+          priceMax: range ? range.max : null,
+        };
+      });
 
       setStores(normalized);
     } catch (err: any) {
@@ -181,10 +234,22 @@ export default function AdegasDiscoveryPage() {
                   Adegas em Ubatuba
                 </h1>
               </div>
-              <p className="text-xs text-zinc-400 m-0 flex items-center gap-1">
-                <Navigation size={11} className="text-[#00E676]" />
-                <span>{hasGpsFix ? "Ordenado pela sua localização" : "Referência: Centro de Ubatuba"}</span>
-              </p>
+              {hasGpsFix ? (
+                <p className="text-xs text-zinc-400 m-0 flex items-center gap-1">
+                  <Navigation size={11} className="text-[#00E676]" />
+                  <span>Ordenado pela sua localização</span>
+                </p>
+              ) : (
+                <button
+                  type="button"
+                  data-testid="adegas-activate-gps-btn"
+                  onClick={requestUserLocation}
+                  className="text-xs text-emerald-300 hover:text-emerald-200 m-0 p-0 bg-transparent border-0 flex items-center gap-1 cursor-pointer font-semibold"
+                >
+                  <Navigation size={11} className="text-[#00E676]" />
+                  <span>Ative o GPS para ver a distância</span>
+                </button>
+              )}
             </div>
           </div>
 
@@ -260,8 +325,11 @@ export default function AdegasDiscoveryPage() {
             </button>
           </div>
 
-          {/* Filtro de Distância */}
-          <div className="flex items-center gap-2 overflow-x-auto pb-1">
+          {/* Filtro de Distância sem scrollbar feia */}
+          <div
+            data-testid="adegas-distance-row"
+            className="flex items-center gap-2 overflow-x-auto no-scrollbar scrollbar-none pb-1"
+          >
             {DISTANCE_OPTIONS.map((opt) => {
               const active = distanceLimit === opt.value;
               return (
@@ -270,7 +338,7 @@ export default function AdegasDiscoveryPage() {
                   type="button"
                   data-testid={`adegas-distance-${opt.value}`}
                   onClick={() => setDistanceLimit(opt.value)}
-                  className={`px-3 py-1.5 rounded-full text-xs font-bold whitespace-nowrap cursor-pointer transition-colors border ${
+                  className={`px-3 py-1.5 rounded-full text-xs font-bold whitespace-nowrap shrink-0 cursor-pointer transition-colors border ${
                     active
                       ? "bg-[#00E676] border-[#00E676] text-[#09090B]"
                       : "bg-[#121215] border-zinc-800 text-zinc-400 hover:text-white"
@@ -365,9 +433,20 @@ export default function AdegasDiscoveryPage() {
               >
                 <div className="flex items-start justify-between gap-3">
                   <div className="min-w-0">
-                    <h3 className="text-base font-bold text-white m-0 truncate">
-                      {selectedMapStore.nome_fantasia}
-                    </h3>
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <h3 className="text-base font-bold text-white m-0 truncate">
+                        {selectedMapStore.nome_fantasia}
+                      </h3>
+                      <span className="px-2 py-0.5 rounded-full bg-amber-500/15 border border-amber-400/35 text-[11px] font-extrabold text-amber-300 inline-flex items-center gap-1 shrink-0">
+                        <Star size={11} className="fill-amber-400 text-amber-400" />
+                        {selectedMapStore.total_avaliacoes &&
+                        selectedMapStore.total_avaliacoes > 0 &&
+                        selectedMapStore.avaliacao_media &&
+                        selectedMapStore.avaliacao_media > 0
+                          ? `${selectedMapStore.avaliacao_media.toFixed(1).replace(".", ",")} (${selectedMapStore.total_avaliacoes})`
+                          : "Novo"}
+                      </span>
+                    </div>
                     <p className="text-xs text-zinc-400 m-0 mt-0.5 flex items-center gap-1">
                       <MapPin size={12} className="text-[#00E676] shrink-0" />
                       <span className="truncate">{formatAdegaAddress(selectedMapStore)}</span>
@@ -382,13 +461,16 @@ export default function AdegasDiscoveryPage() {
 
                 <div className="flex flex-wrap gap-2">
                   {selectedMapStore.aceita_entrega && (
-                    <span className="px-2.5 py-1 rounded-full bg-[#00E676]/15 border border-[#00E676]/30 text-[11px] font-semibold text-[#00E676] inline-flex items-center gap-1">
+                    <span className="px-2.5 py-1 rounded-full bg-[#00E676]/15 border border-[#00E676]/35 text-[11px] font-bold text-[#00E676] inline-flex items-center gap-1">
                       <Truck size={12} />
-                      Entrega • {selectedMapStore.taxa_entrega > 0 ? formatBrl(selectedMapStore.taxa_entrega) : "Grátis"}
+                      Entrega ·{" "}
+                      {selectedMapStore.taxa_entrega > 0
+                        ? `Frete ${formatBrl(selectedMapStore.taxa_entrega)}`
+                        : "Frete grátis"}
                     </span>
                   )}
                   {selectedMapStore.aceita_retirada && (
-                    <span className="px-2.5 py-1 rounded-full bg-zinc-900 border border-zinc-700 text-[11px] font-semibold text-zinc-300 inline-flex items-center gap-1">
+                    <span className="px-2.5 py-1 rounded-full bg-[#00E676]/15 border border-[#00E676]/35 text-[11px] font-bold text-[#00E676] inline-flex items-center gap-1">
                       <Store size={12} />
                       Retirada no balcão
                     </span>
@@ -398,7 +480,7 @@ export default function AdegasDiscoveryPage() {
                 <button
                   type="button"
                   onClick={() => navigate(`/app/adegas/${selectedMapStore.user_id}`)}
-                  className="w-full py-3 rounded-xl bg-[#00E676] text-[#09090B] font-extrabold text-sm border-0 cursor-pointer"
+                  className="w-full py-3 rounded-xl bg-amber-400 hover:bg-amber-300 text-zinc-950 font-extrabold text-sm border-0 cursor-pointer"
                 >
                   Ver Cardápio da Adega
                 </button>
@@ -417,48 +499,80 @@ export default function AdegasDiscoveryPage() {
               >
                 <div className="flex items-start justify-between gap-3">
                   <div className="min-w-0">
-                    <div className="flex items-center gap-2">
+                    <div className="flex items-center gap-2 flex-wrap">
                       <span className="w-2 h-2 rounded-full bg-[#00E676] shrink-0" />
                       <h2 className="text-base font-bold text-white m-0 truncate">
                         {store.nome_fantasia}
                       </h2>
+                      <span
+                        data-testid={`adega-store-rating-${store.user_id}`}
+                        className="px-2 py-0.5 rounded-full bg-amber-500/15 border border-amber-400/35 text-[11px] font-extrabold text-amber-300 inline-flex items-center gap-1 shrink-0"
+                      >
+                        <Star size={11} className="fill-amber-400 text-amber-400" />
+                        {store.total_avaliacoes &&
+                        store.total_avaliacoes > 0 &&
+                        store.avaliacao_media &&
+                        store.avaliacao_media > 0
+                          ? `${store.avaliacao_media.toFixed(1).replace(".", ",")} (${store.total_avaliacoes})`
+                          : "Novo"}
+                      </span>
                     </div>
                     <p className="text-xs text-zinc-400 m-0 mt-1 flex items-center gap-1">
                       <MapPin size={12} className="text-zinc-500 shrink-0" />
                       <span className="truncate">{formatAdegaAddress(store)}</span>
                     </p>
+                    {store.priceMin !== null &&
+                      store.priceMin !== undefined &&
+                      store.priceMax !== null &&
+                      store.priceMax !== undefined && (
+                        <p
+                          data-testid={`adega-store-price-range-${store.user_id}`}
+                          className="text-xs font-extrabold text-emerald-300 font-mono m-0 mt-1.5"
+                        >
+                          {store.priceMin === store.priceMax
+                            ? `Itens: ${formatBrl(store.priceMin)}`
+                            : `Itens: de ${formatBrl(store.priceMin)} a ${formatBrl(store.priceMax)}`}
+                        </p>
+                      )}
                   </div>
-                  {store.distanceKm !== null && (
-                    <span className="px-2.5 py-1 rounded-full bg-[#09090B] border border-zinc-800 text-[11px] font-mono text-[#00E676] shrink-0">
-                      {formatDistanceKm(store.distanceKm)}
+                  <div className="flex flex-col items-end gap-1 shrink-0">
+                    {store.distanceKm !== null && (
+                      <span className="px-2.5 py-1 rounded-full bg-[#09090B] border border-zinc-800 text-[11px] font-mono text-[#00E676]">
+                        {formatDistanceKm(store.distanceKm)}
+                      </span>
+                    )}
+                    <span className="text-[11px] text-zinc-400 inline-flex items-center gap-1">
+                      <Clock size={11} /> ~{store.tempo_medio_preparo_min || 25} min
                     </span>
-                  )}
+                  </div>
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2">
                   {store.aceita_entrega ? (
-                    <span className="px-2.5 py-1 rounded-full bg-[#00E676]/15 border border-[#00E676]/30 text-[11px] font-semibold text-[#00E676] inline-flex items-center gap-1">
+                    <span
+                      data-testid={`adega-store-delivery-badge-${store.user_id}`}
+                      className="px-2.5 py-1 rounded-full bg-[#00E676]/15 border border-[#00E676]/35 text-[11px] font-bold text-[#00E676] inline-flex items-center gap-1"
+                    >
                       <Truck size={12} />
-                      Entrega • {store.taxa_entrega > 0 ? `Frete ${formatBrl(store.taxa_entrega)}` : "Frete grátis"}
+                      Entrega ·{" "}
+                      {store.taxa_entrega > 0
+                        ? `Frete ${formatBrl(store.taxa_entrega)}`
+                        : "Frete grátis"}
                     </span>
                   ) : (
-                    <span className="px-2.5 py-1 rounded-full bg-amber-500/10 border border-amber-500/30 text-[11px] font-semibold text-amber-300 inline-flex items-center gap-1">
+                    <span className="px-2.5 py-1 rounded-full bg-amber-500/10 border border-amber-500/30 text-[11px] font-bold text-amber-300 inline-flex items-center gap-1">
                       <Store size={12} />
                       Somente Retirada no Local
                     </span>
                   )}
 
                   {store.aceita_entrega && store.aceita_retirada && (
-                    <span className="px-2.5 py-1 rounded-full bg-zinc-900 border border-zinc-800 text-[11px] font-semibold text-zinc-300 inline-flex items-center gap-1">
+                    <span
+                      data-testid={`adega-store-pickup-badge-${store.user_id}`}
+                      className="px-2.5 py-1 rounded-full bg-[#00E676]/15 border border-[#00E676]/35 text-[11px] font-bold text-[#00E676] inline-flex items-center gap-1"
+                    >
                       <Store size={12} />
-                      Retirada
-                    </span>
-                  )}
-
-                  {store.horario_funcionamento && (
-                    <span className="text-[11px] text-zinc-500 inline-flex items-center gap-1 ml-auto">
-                      <Clock size={11} />
-                      {store.horario_funcionamento}
+                      Retirada no balcão
                     </span>
                   )}
                 </div>

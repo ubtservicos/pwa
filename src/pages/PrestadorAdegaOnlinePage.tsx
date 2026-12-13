@@ -5,12 +5,16 @@ import {
   Bike,
   BookOpen,
   CheckCircle2,
+  Clock,
   Loader2,
   MapPin,
+  MessageSquare,
   Package,
   Power,
   RefreshCw,
+  Snowflake,
   Store,
+  Thermometer,
   Truck,
   Wine,
 } from "lucide-react";
@@ -37,10 +41,18 @@ interface AdegaProfileState {
   aviso_frete_ativo: boolean;
 }
 
+interface AdegaOrderItemSnapshot {
+  id: string;
+  nome_snapshot: string;
+  quantidade: number;
+  temperatura?: "gelada" | "natural" | null;
+}
+
 interface AdegaOrderRow {
   id: string;
   modalidade: "entrega" | "retirada";
   endereco_entrega: string | null;
+  observacoes?: string | null;
   delivery_lat: number | null;
   delivery_lng: number | null;
   subtotal: number;
@@ -49,6 +61,7 @@ interface AdegaOrderRow {
   status: string;
   payment_status: string;
   created_at: string;
+  adega_pedido_itens?: AdegaOrderItemSnapshot[];
 }
 
 export interface PrestadorAdegaOnlinePageProps {
@@ -123,7 +136,7 @@ function PrestadorAdegaStoreOnlineInner() {
         supabase
           .from("adega_pedidos")
           .select(
-            "id, modalidade, endereco_entrega, delivery_lat, delivery_lng, subtotal, taxa_entrega, total, status, payment_status, created_at",
+            "id, modalidade, endereco_entrega, observacoes, delivery_lat, delivery_lng, subtotal, taxa_entrega, total, status, payment_status, created_at, adega_pedido_itens(id, nome_snapshot, quantidade, temperatura)",
           )
           .eq("prestador_id", targetUid)
           .in("status", ["pending", "confirmed", "preparing", "out_for_delivery", "ready_for_pickup"])
@@ -466,49 +479,118 @@ function PrestadorAdegaStoreOnlineInner() {
             </div>
           ) : (
             <div className="space-y-3">
-              {orders.map((order) => (
-                <div
-                  key={order.id}
-                  data-testid={`adega-order-card-${order.id}`}
-                  className="rounded-2xl bg-[#121215] border border-zinc-800 p-4 space-y-3"
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="px-2.5 py-0.5 rounded-full bg-[#00E676]/15 border border-[#00E676]/30 text-[10px] font-mono font-bold uppercase text-[#00E676]">
-                      {order.modalidade === "entrega" ? "Entrega" : "Retirada"}
-                    </span>
-                    <span className="font-mono text-sm font-extrabold text-white">
-                      {formatBrl(order.total)}
-                    </span>
+              {orders.map((order) => {
+                const isOrderPaid = String(order.payment_status || "").trim().toLowerCase() === "paid";
+                return (
+                  <div
+                    key={order.id}
+                    data-testid={`adega-order-card-${order.id}`}
+                    className={`rounded-2xl bg-[#121215] border p-4 space-y-3 ${
+                      isOrderPaid ? "border-zinc-800" : "border-amber-500/45"
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2 flex-wrap">
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        <span className="px-2.5 py-0.5 rounded-full bg-[#00E676]/15 border border-[#00E676]/30 text-[10px] font-mono font-bold uppercase text-[#00E676]">
+                          {order.modalidade === "entrega" ? "Entrega" : "Retirada"}
+                        </span>
+                        {isOrderPaid ? (
+                          <span
+                            data-testid={`adega-order-paid-badge-${order.id}`}
+                            className="px-2 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-400/45 text-[10px] font-extrabold text-emerald-300 inline-flex items-center gap-1"
+                          >
+                            <CheckCircle2 size={11} /> ✓ PAGO
+                          </span>
+                        ) : (
+                          <span
+                            data-testid={`adega-order-unpaid-badge-${order.id}`}
+                            className="px-2 py-0.5 rounded-full bg-amber-500/15 border border-amber-400/45 text-[10px] font-extrabold text-amber-300 inline-flex items-center gap-1"
+                          >
+                            <Clock size={11} /> ⏳ AGUARDANDO PAGAMENTO
+                          </span>
+                        )}
+                      </div>
+                      <span className="font-mono text-sm font-extrabold text-white">
+                        {formatBrl(order.total)}
+                      </span>
+                    </div>
+
+                    {Array.isArray(order.adega_pedido_itens) && order.adega_pedido_itens.length > 0 && (
+                      <div className="space-y-1.5 rounded-xl bg-[#09090B] border border-zinc-800/80 p-2.5">
+                        {order.adega_pedido_itens.map((it) => (
+                          <div
+                            key={it.id}
+                            className="flex items-center justify-between gap-2 text-xs text-zinc-200"
+                          >
+                            <span className="truncate">
+                              {it.quantidade}x {it.nome_snapshot}
+                            </span>
+                            {it.temperatura === "gelada" && (
+                              <span className="px-1.5 py-0.5 rounded bg-sky-500/15 border border-sky-400/40 text-[10px] font-extrabold text-sky-300 inline-flex items-center gap-0.5 shrink-0">
+                                <Snowflake size={10} /> ❄️ Gelada
+                              </span>
+                            )}
+                            {it.temperatura === "natural" && (
+                              <span className="px-1.5 py-0.5 rounded bg-amber-500/15 border border-amber-400/40 text-[10px] font-extrabold text-amber-300 inline-flex items-center gap-0.5 shrink-0">
+                                <Thermometer size={10} /> 🌡️ Natural
+                              </span>
+                            )}
+                          </div>
+                        ))}
+                      </div>
+                    )}
+
+                    {order.observacoes && (
+                      <p
+                        data-testid={`adega-order-obs-${order.id}`}
+                        className="text-xs text-amber-200 bg-amber-500/10 border border-amber-500/30 rounded-xl px-3 py-2 m-0 flex items-start gap-1.5"
+                      >
+                        <MessageSquare size={13} className="shrink-0 mt-0.5 text-amber-300" />
+                        <span>{order.observacoes}</span>
+                      </p>
+                    )}
+
+                    {order.modalidade === "entrega" && order.endereco_entrega && (
+                      <p className="text-xs text-zinc-300 m-0 flex items-start gap-1.5">
+                        <MapPin size={14} className="text-[#00E676] shrink-0 mt-0.5" />
+                        <span>{order.endereco_entrega}</span>
+                      </p>
+                    )}
+
+                    {!isOrderPaid ? (
+                      <div
+                        data-testid={`adega-order-unpaid-guard-${order.id}`}
+                        className="rounded-xl bg-amber-500/10 border border-amber-500/35 px-3 py-2 text-[11px] font-semibold text-amber-200"
+                      >
+                        Aguardando confirmação de pagamento antes de separar ou despachar este pedido.
+                      </div>
+                    ) : (
+                      order.modalidade === "entrega" && (
+                        <button
+                          type="button"
+                          data-testid={`adega-order-call-mototaxi-${order.id}`}
+                          onClick={() => handleCallMototaxiEntrega(order)}
+                          className="w-full py-2.5 px-3 rounded-xl bg-[#00E676]/15 hover:bg-[#00E676]/25 border border-[#00E676]/40 text-[#00E676] text-xs font-extrabold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                        >
+                          <Bike size={14} />
+                          <span>Chamar Mototaxista UBT para Entrega</span>
+                        </button>
+                      )
+                    )}
+
+                    <div className="flex items-center justify-between text-[11px] text-zinc-500">
+                      <span>Status: {order.status}</span>
+                      <span className="inline-flex items-center gap-1 text-zinc-400">
+                        <CheckCircle2
+                          size={12}
+                          className={isOrderPaid ? "text-[#00E676]" : "text-amber-400"}
+                        />
+                        {order.payment_status}
+                      </span>
+                    </div>
                   </div>
-
-                  {order.modalidade === "entrega" && order.endereco_entrega && (
-                    <p className="text-xs text-zinc-300 m-0 flex items-start gap-1.5">
-                      <MapPin size={14} className="text-[#00E676] shrink-0 mt-0.5" />
-                      <span>{order.endereco_entrega}</span>
-                    </p>
-                  )}
-
-                  {order.modalidade === "entrega" && (
-                    <button
-                      type="button"
-                      data-testid={`adega-order-call-mototaxi-${order.id}`}
-                      onClick={() => handleCallMototaxiEntrega(order)}
-                      className="w-full py-2.5 px-3 rounded-xl bg-[#00E676]/15 hover:bg-[#00E676]/25 border border-[#00E676]/40 text-[#00E676] text-xs font-extrabold inline-flex items-center justify-center gap-1.5 cursor-pointer"
-                    >
-                      <Bike size={14} />
-                      <span>Chamar Mototaxista UBT para Entrega</span>
-                    </button>
-                  )}
-
-                  <div className="flex items-center justify-between text-[11px] text-zinc-500">
-                    <span>Status: {order.status}</span>
-                    <span className="inline-flex items-center gap-1 text-zinc-400">
-                      <CheckCircle2 size={12} className="text-[#00E676]" />
-                      {order.payment_status}
-                    </span>
-                  </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           )}
         </section>

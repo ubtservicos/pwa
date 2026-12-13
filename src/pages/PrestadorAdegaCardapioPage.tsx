@@ -48,6 +48,7 @@ export default function PrestadorAdegaCardapioPage({
   const [activeSecao, setActiveSecao] = useState<"todas" | AdegaSecaoKey>("todas");
   const [search, setSearch] = useState("");
   const [priceDrafts, setPriceDrafts] = useState<Record<string, string>>({});
+  const [promoPriceDrafts, setPromoPriceDrafts] = useState<Record<string, string>>({});
   const [busyItemId, setBusyItemId] = useState<string | null>(null);
 
   // Modal Adicionar Item Próprio / Editar Nome & Descrição
@@ -98,10 +99,16 @@ export default function PrestadorAdegaCardapioPage({
 
       const merged = mergeAdegaProviderMenu(loadedItems, loadedCfgs);
       const nextDrafts: Record<string, string> = {};
+      const nextPromoDrafts: Record<string, string> = {};
       for (const row of merged) {
         nextDrafts[row.item.id] = row.effectivePreco.toFixed(2).replace(".", ",");
+        nextPromoDrafts[row.item.id] =
+          row.effectivePrecoPromocional !== null
+            ? row.effectivePrecoPromocional.toFixed(2).replace(".", ",")
+            : "";
       }
       setPriceDrafts(nextDrafts);
+      setPromoPriceDrafts(nextPromoDrafts);
     } catch (err: any) {
       setErrorMsg(err?.message || "Erro ao carregar o cardápio da sua Adega.");
     } finally {
@@ -140,6 +147,10 @@ export default function PrestadorAdegaCardapioPage({
       nome_custom: string | null;
       marca_custom: string | null;
       descricao_custom: string | null;
+      em_promocao: boolean;
+      preco_promocional: number | null;
+      is_combo: boolean;
+      oferece_temperatura: boolean;
     }>,
   ) => {
     if (!user?.uid) return;
@@ -159,6 +170,17 @@ export default function PrestadorAdegaCardapioPage({
           patch.marca_custom !== undefined ? patch.marca_custom : row.effectiveMarca,
         descricao_custom:
           patch.descricao_custom !== undefined ? patch.descricao_custom : row.effectiveDescricao,
+        em_promocao:
+          patch.em_promocao !== undefined ? patch.em_promocao : row.effectiveEmPromocao,
+        preco_promocional:
+          patch.preco_promocional !== undefined
+            ? patch.preco_promocional
+            : row.effectivePrecoPromocional,
+        is_combo: patch.is_combo !== undefined ? patch.is_combo : row.effectiveIsCombo,
+        oferece_temperatura:
+          patch.oferece_temperatura !== undefined
+            ? patch.oferece_temperatura
+            : row.effectiveOfereceTemperatura,
         updated_at: new Date().toISOString(),
       };
 
@@ -180,6 +202,20 @@ export default function PrestadorAdegaCardapioPage({
       setErrorMsg(err?.message || "Erro ao atualizar item do cardápio.");
     } finally {
       setBusyItemId(null);
+    }
+  };
+
+  const handlePromoPriceBlur = (row: ResolvedAdegaProviderItem) => {
+    const raw = (promoPriceDrafts[row.item.id] ?? "").trim();
+    if (!raw) {
+      void upsertConfig(row, { preco_promocional: null });
+      return;
+    }
+    const parsed = Number(raw.replace(",", "."));
+    if (!Number.isFinite(parsed) || parsed <= 0) return;
+    const rounded = Number(parsed.toFixed(2));
+    if (rounded !== row.effectivePrecoPromocional) {
+      void upsertConfig(row, { preco_promocional: rounded });
     }
   };
 
@@ -524,6 +560,80 @@ export default function PrestadorAdegaCardapioPage({
                     Sugerido: {formatBrl(row.item.preco_sugerido)}
                   </span>
                 </div>
+
+                {/* Controles de Promoção, Combo e Temperatura (Gelada/Natural) */}
+                {canEditPricesAndItems && (
+                  <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-zinc-800/60">
+                    <button
+                      type="button"
+                      data-testid={`adega-toggle-promo-${row.item.id}`}
+                      disabled={busyItemId === row.item.id}
+                      onClick={() =>
+                        void upsertConfig(row, { em_promocao: !row.effectiveEmPromocao })
+                      }
+                      className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border cursor-pointer transition ${
+                        row.effectiveEmPromocao
+                          ? "bg-amber-400 text-zinc-950 border-amber-300"
+                          : "bg-[#09090B] text-zinc-300 border-zinc-700"
+                      }`}
+                    >
+                      🔥 Promoção
+                    </button>
+
+                    {row.effectiveEmPromocao && (
+                      <div className="flex items-center gap-1">
+                        <span className="text-[11px] font-bold text-amber-300">R$</span>
+                        <input
+                          data-testid={`adega-promo-price-input-${row.item.id}`}
+                          type="text"
+                          inputMode="decimal"
+                          placeholder="Promo"
+                          value={promoPriceDrafts[row.item.id] ?? ""}
+                          onChange={(e) =>
+                            setPromoPriceDrafts((prev) => ({
+                              ...prev,
+                              [row.item.id]: e.target.value,
+                            }))
+                          }
+                          onBlur={() => handlePromoPriceBlur(row)}
+                          className="w-20 px-2 py-1 rounded-lg bg-[#09090B] border border-amber-400/50 text-xs font-mono font-bold text-amber-200 outline-none"
+                        />
+                      </div>
+                    )}
+
+                    <button
+                      type="button"
+                      data-testid={`adega-toggle-combo-${row.item.id}`}
+                      disabled={busyItemId === row.item.id}
+                      onClick={() => void upsertConfig(row, { is_combo: !row.effectiveIsCombo })}
+                      className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border cursor-pointer transition ${
+                        row.effectiveIsCombo
+                          ? "bg-sky-400 text-zinc-950 border-sky-300"
+                          : "bg-[#09090B] text-zinc-300 border-zinc-700"
+                      }`}
+                    >
+                      🧊 Combo
+                    </button>
+
+                    <button
+                      type="button"
+                      data-testid={`adega-toggle-temp-${row.item.id}`}
+                      disabled={busyItemId === row.item.id}
+                      onClick={() =>
+                        void upsertConfig(row, {
+                          oferece_temperatura: !row.effectiveOfereceTemperatura,
+                        })
+                      }
+                      className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border cursor-pointer transition ${
+                        row.effectiveOfereceTemperatura
+                          ? "bg-emerald-400 text-zinc-950 border-emerald-300"
+                          : "bg-[#09090B] text-zinc-300 border-zinc-700"
+                      }`}
+                    >
+                      ❄️ Gelada/Natural
+                    </button>
+                  </div>
+                )}
               </div>
             ))}
           </div>

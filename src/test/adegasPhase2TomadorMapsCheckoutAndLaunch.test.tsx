@@ -351,7 +351,7 @@ describe("v1.28.1 — Release 2 & Lançamento Oficial de Adegas (Tomador + Googl
     fireEvent.click(finalizeBtn);
 
     await waitFor(() => {
-      expect(mockNavigate).toHaveBeenCalledWith("/app/adegas/pedido/pedido-adega-99", {
+      expect(mockNavigate).toHaveBeenCalledWith("/app/adegas/pedido/pedido-adega-99?pay=pix", {
         replace: true,
       });
     });

@@ -3,14 +3,20 @@ import { useNavigate } from "react-router-dom";
 import {
   AlertTriangle,
   ArrowLeft,
+  CreditCard,
   Crosshair,
+  Edit3,
   Loader2,
   MapPin,
+  MessageSquare,
   Minus,
   Plus,
+  QrCode,
   ShieldAlert,
   ShoppingBag,
+  Snowflake,
   Store,
+  Thermometer,
   Trash2,
   Truck,
 } from "lucide-react";
@@ -18,15 +24,18 @@ import { supabase } from "@/lib/supabase";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { formatBrl } from "@/lib/adegasCatalog";
 import {
-  clearAdegaCart,
+  clearAdegaCartForStore,
   formatAdegaAddress,
-  readAdegaCart,
-  writeAdegaCart,
+  getAdegaCartItemKey,
+  readAdegaCartForStore,
+  writeAdegaCartForStore,
   type AdegaCartState,
 } from "@/lib/adegaCart";
+import { reverseGeocode } from "@/lib/geoService";
 import { GpsAddressNumberModal } from "@/components/shared/GpsAddressNumberModal";
 import { CheckoutPriceTransparencyCard } from "@/components/Payment/CheckoutPriceTransparencyCard";
 import { useCheckoutFeeConfig } from "@/hooks/useCheckoutFeeConfig";
+import { formatFeePercentBR } from "@/lib/checkoutPricing";
 import {
   formatCanonicalAddressLine,
   useCanonicalUserPrefill,
@@ -38,7 +47,7 @@ export default function AdegaCarrinhoPage() {
   const { creditCardFeePercent } = useCheckoutFeeConfig();
   const { prefill, syncCanonicalProfile } = useCanonicalUserPrefill(Boolean(user?.uid));
 
-  const [cart, setCart] = useState<AdegaCartState | null>(() => readAdegaCart());
+  const [cart, setCart] = useState<AdegaCartState | null>(() => readAdegaCartForStore());
   const store = cart?.store ?? null;
 
   const defaultModalidade: "entrega" | "retirada" = useMemo(() => {
@@ -50,11 +59,14 @@ export default function AdegaCarrinhoPage() {
   const [modalidade, setModalidade] = useState<"entrega" | "retirada">(defaultModalidade);
   const [enderecoEntrega, setEnderecoEntrega] = useState("");
   const [referenciaEntrega, setReferenciaEntrega] = useState("");
+  const [observacoes, setObservacoes] = useState(() => cart?.observacoes || "");
+  const [selectedPayMethod, setSelectedPayMethod] = useState<"pix" | "card">("pix");
   const [deliveryLat, setDeliveryLat] = useState<number | null>(null);
   const [deliveryLng, setDeliveryLng] = useState<number | null>(null);
   const [gpsModalOpen, setGpsModalOpen] = useState(false);
   const [gpsInitialAddress, setGpsInitialAddress] = useState("");
   const [locatingGps, setLocatingGps] = useState(false);
+  const [gpsNotice, setGpsNotice] = useState<string | null>(null);
 
   const [confirmed18, setConfirmed18] = useState(false);
   const [submitting, setSubmitting] = useState(false);
@@ -105,42 +117,71 @@ export default function AdegaCarrinhoPage() {
     [subtotal, freteValue],
   );
 
-  const updateItemQty = (itemId: string, delta: number) => {
+  const updateItemQty = (cartKey: string, delta: number) => {
     if (!cart) return;
     const nextItems = cart.items
-      .map((it) =>
-        it.item_id === itemId
-          ? { ...it, quantidade: Math.max(0, it.quantidade + delta) }
-          : it,
-      )
+      .map((it) => {
+        const key = it.cart_key || getAdegaCartItemKey(it.item_id, it.temperatura);
+        return key === cartKey
+          ? { ...it, cart_key: key, quantidade: Math.max(0, it.quantidade + delta) }
+          : it;
+      })
       .filter((it) => it.quantidade > 0);
 
-    const nextCart = nextItems.length > 0 ? { ...cart, items: nextItems } : null;
+    const nextCart = nextItems.length > 0 ? { ...cart, items: nextItems, observacoes } : null;
     setCart(nextCart);
-    writeAdegaCart(nextCart);
+    writeAdegaCartForStore(nextCart, cart.prestador_id);
+  };
+
+  const handleChangeObservacoes = (val: string) => {
+    setObservacoes(val);
+    if (cart) {
+      const nextCart = { ...cart, observacoes: val };
+      setCart(nextCart);
+      writeAdegaCartForStore(nextCart, cart.prestador_id);
+    }
   };
 
   const handleOpenGpsConfirm = () => {
+    setGpsNotice(null);
     if (typeof navigator === "undefined" || !navigator.geolocation) {
-      setGpsInitialAddress(enderecoEntrega || "Ubatuba, SP");
+      setGpsNotice("GPS indisponível neste dispositivo. Digite sua rua ou CEP no modal.");
+      setGpsInitialAddress(enderecoEntrega || "");
       setGpsModalOpen(true);
       return;
     }
     setLocatingGps(true);
     navigator.geolocation.getCurrentPosition(
-      (pos) => {
-        setDeliveryLat(pos.coords.latitude);
-        setDeliveryLng(pos.coords.longitude);
-        setGpsInitialAddress(enderecoEntrega || "Ubatuba, SP");
+      async (pos) => {
+        const lat = pos.coords.latitude;
+        const lng = pos.coords.longitude;
+        setDeliveryLat(lat);
+        setDeliveryLng(lng);
+        try {
+          const resolved = await reverseGeocode(lat, lng);
+          const cleanResolved = (resolved || "").trim();
+          const isFallbackText =
+            !cleanResolved || /^ubatuba\s*[,-]\s*sp$/i.test(cleanResolved);
+          setGpsInitialAddress(isFallbackText ? enderecoEntrega || "" : cleanResolved);
+        } catch {
+          setGpsInitialAddress(enderecoEntrega || "");
+        } finally {
+          setLocatingGps(false);
+          setGpsModalOpen(true);
+        }
+      },
+      (geoErr) => {
+        const denied = geoErr?.code === 1;
+        setGpsNotice(
+          denied
+            ? "Permissão de localização negada. Digite sua rua ou CEP no formulário abaixo."
+            : "Não foi possível obter o sinal GPS agora. Informe sua rua ou CEP manualmente.",
+        );
+        setGpsInitialAddress(enderecoEntrega || "");
         setLocatingGps(false);
         setGpsModalOpen(true);
       },
-      () => {
-        setGpsInitialAddress(enderecoEntrega || "Ubatuba, SP");
-        setLocatingGps(false);
-        setGpsModalOpen(true);
-      },
-      { enableHighAccuracy: true, timeout: 6000 },
+      { enableHighAccuracy: true, timeout: 8000, maximumAge: 15000 },
     );
   };
 
@@ -167,10 +208,15 @@ export default function AdegaCarrinhoPage() {
     try {
       const fullDeliveryAddress =
         effectiveModalidade === "entrega"
-          ? [enderecoEntrega.trim(), referenciaEntrega.trim() ? `Ref: ${referenciaEntrega.trim()}` : ""]
+          ? [
+              enderecoEntrega.trim(),
+              referenciaEntrega.trim() ? `Ref: ${referenciaEntrega.trim()}` : "",
+            ]
               .filter(Boolean)
               .join(" — ")
           : null;
+
+      const cleanObs = observacoes.trim() || null;
 
       const { data: createdOrder, error: orderErr } = await supabase
         .from("adega_pedidos")
@@ -181,6 +227,7 @@ export default function AdegaCarrinhoPage() {
           endereco_entrega: fullDeliveryAddress,
           delivery_lat: effectiveModalidade === "entrega" ? deliveryLat : null,
           delivery_lng: effectiveModalidade === "entrega" ? deliveryLng : null,
+          observacoes: cleanObs,
           subtotal,
           taxa_entrega: freteValue,
           total: totalBase,
@@ -199,6 +246,8 @@ export default function AdegaCarrinhoPage() {
         item_id: it.item_id,
         nome_snapshot: it.nome,
         marca_snapshot: it.marca || null,
+        temperatura:
+          it.temperatura === "gelada" || it.temperatura === "natural" ? it.temperatura : null,
         quantidade: it.quantidade,
         preco_unitario: Number(it.preco_unitario),
         subtotal: Number((Number(it.preco_unitario) * Number(it.quantidade)).toFixed(2)),
@@ -209,7 +258,6 @@ export default function AdegaCarrinhoPage() {
         .insert(itemsPayload);
 
       if (itemsErr) {
-        // Reverte pedido órfão em caso de falha nos itens
         await supabase
           .from("adega_pedidos")
           .update({ status: "cancelled", updated_at: new Date().toISOString() })
@@ -217,8 +265,10 @@ export default function AdegaCarrinhoPage() {
         throw new Error(itemsErr.message || "Falha ao registrar os itens do pedido.");
       }
 
-      clearAdegaCart();
-      navigate(`/app/adegas/pedido/${createdOrder.id}`, { replace: true });
+      clearAdegaCartForStore(store.user_id);
+      navigate(`/app/adegas/pedido/${createdOrder.id}?pay=${selectedPayMethod}`, {
+        replace: true,
+      });
     } catch (err: any) {
       setErrorMsg(err?.message || "Erro ao finalizar o pedido da adega.");
     } finally {
@@ -244,7 +294,7 @@ export default function AdegaCarrinhoPage() {
         <button
           type="button"
           onClick={() => navigate("/app/adegas")}
-          className="px-5 py-3 rounded-xl bg-[#00E676] text-[#09090B] border-0 font-extrabold text-sm cursor-pointer"
+          className="px-5 py-3 rounded-xl bg-amber-400 hover:bg-amber-300 text-zinc-950 border-0 font-extrabold text-sm cursor-pointer"
         >
           Explorar Adegas
         </button>
@@ -255,273 +305,379 @@ export default function AdegaCarrinhoPage() {
   return (
     <div
       data-testid="adega-carrinho-page"
-      className="min-h-dvh overflow-y-auto bg-[#09090B] text-white font-sans px-5 pt-5 pb-44 pb-[calc(11rem+env(safe-area-inset-bottom))]"
+      className="h-[calc(100dvh-64px)] flex flex-col overflow-hidden bg-[#09090B] text-white font-sans"
     >
-      <div className="max-w-xl mx-auto space-y-5">
-        {/* Header */}
-        <header className="flex items-center gap-3">
+      {/* Bloco 1: Header fixo */}
+      <header className="shrink-0 z-40 bg-[#09090B]/95 backdrop-blur-md border-b border-zinc-800 px-5 py-3.5">
+        <div className="max-w-xl mx-auto flex items-center justify-between gap-3">
+          <div className="flex items-center gap-3 min-w-0">
+            <button
+              type="button"
+              aria-label="Voltar ao cardápio"
+              onClick={() => navigate(`/app/adegas/${store.user_id}`)}
+              className="w-10 h-10 rounded-full bg-[#121215] border border-zinc-800 flex items-center justify-center text-white cursor-pointer shrink-0"
+            >
+              <ArrowLeft size={18} />
+            </button>
+            <div className="min-w-0">
+              <h1 className="font-sans text-base font-extrabold text-white m-0 truncate">
+                Fechar Pedido
+              </h1>
+              <p className="text-xs text-zinc-400 m-0 truncate">{store.nome_fantasia}</p>
+            </div>
+          </div>
+
           <button
             type="button"
-            aria-label="Voltar ao cardápio"
+            data-testid="adega-edit-order-btn"
             onClick={() => navigate(`/app/adegas/${store.user_id}`)}
-            className="w-10 h-10 rounded-full bg-[#121215] border border-zinc-800 flex items-center justify-center text-white cursor-pointer shrink-0"
+            className="px-3 py-2 rounded-xl bg-[#121215] border border-zinc-700 hover:border-amber-400/60 text-xs font-bold text-zinc-200 inline-flex items-center gap-1.5 cursor-pointer shrink-0"
           >
-            <ArrowLeft size={18} />
+            <Edit3 size={13} />
+            <span>Editar pedido</span>
           </button>
-          <div className="min-w-0">
-            <h1 className="font-sans text-lg font-bold text-white m-0 truncate">
-              Fechar Pedido
-            </h1>
-            <p className="text-xs text-zinc-400 m-0 truncate">{store.nome_fantasia}</p>
-          </div>
-        </header>
+        </div>
+      </header>
 
-        {errorMsg && (
-          <div
-            data-testid="adega-cart-error"
-            className="rounded-xl px-4 py-3 bg-rose-500/10 border border-rose-500/35 text-xs text-rose-200"
-          >
-            {errorMsg}
-          </div>
-        )}
+      {/* Bloco 2: Corpo rolável */}
+      <div className="flex-1 min-h-0 overflow-y-auto px-5 pt-4 pb-6">
+        <div className="max-w-xl mx-auto space-y-5">
+          {errorMsg && (
+            <div
+              data-testid="adega-cart-error"
+              className="rounded-xl px-4 py-3 bg-rose-500/10 border border-rose-500/35 text-xs text-rose-200"
+            >
+              {errorMsg}
+            </div>
+          )}
 
-        {/* Itens no Carrinho */}
-        <section className="rounded-2xl bg-[#121215] border border-zinc-800 p-4 space-y-3">
-          <h2 className="text-sm font-bold text-white m-0">Itens selecionados</h2>
-          <div className="space-y-3">
-            {cart.items.map((it) => (
-              <div
-                key={it.item_id}
-                className="flex items-center justify-between gap-3 pb-3 border-b border-zinc-800/80 last:border-0 last:pb-0"
-              >
-                <div className="min-w-0 flex-1">
-                  <div className="flex items-center gap-1.5">
-                    <span className="text-sm font-bold text-white truncate">{it.nome}</span>
-                    {it.proibido_menores && (
-                      <span className="px-1.5 py-0.5 rounded bg-rose-500/15 border border-rose-500/35 text-[10px] font-extrabold text-rose-300 shrink-0">
-                        +18
+          {/* Itens no Carrinho */}
+          <section className="rounded-2xl bg-[#121215] border border-zinc-800 p-4 space-y-3">
+            <h2 className="text-sm font-bold text-white m-0">Itens selecionados</h2>
+            <div className="space-y-3">
+              {cart.items.map((it) => {
+                const rowKey = it.cart_key || getAdegaCartItemKey(it.item_id, it.temperatura);
+                return (
+                  <div
+                    key={rowKey}
+                    data-testid={`adega-cart-row-${rowKey}`}
+                    className="flex items-center justify-between gap-3 pb-3 border-b border-zinc-800/80 last:border-0 last:pb-0"
+                  >
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        <span className="text-sm font-bold text-white truncate">{it.nome}</span>
+                        {it.proibido_menores && (
+                          <span className="px-1.5 py-0.5 rounded bg-rose-500/15 border border-rose-500/35 text-[10px] font-extrabold text-rose-300 shrink-0">
+                            +18
+                          </span>
+                        )}
+                        {it.temperatura === "gelada" && (
+                          <span
+                            data-testid={`adega-cart-temp-${rowKey}`}
+                            className="px-1.5 py-0.5 rounded bg-sky-500/15 border border-sky-400/40 text-[10px] font-extrabold text-sky-300 inline-flex items-center gap-0.5 shrink-0"
+                          >
+                            <Snowflake size={10} /> ❄️ Gelada
+                          </span>
+                        )}
+                        {it.temperatura === "natural" && (
+                          <span
+                            data-testid={`adega-cart-temp-${rowKey}`}
+                            className="px-1.5 py-0.5 rounded bg-amber-500/15 border border-amber-400/40 text-[10px] font-extrabold text-amber-300 inline-flex items-center gap-0.5 shrink-0"
+                          >
+                            <Thermometer size={10} /> 🌡️ Natural
+                          </span>
+                        )}
+                      </div>
+                      <p className="text-xs font-mono text-[#00E676] m-0 mt-0.5">
+                        {formatBrl(it.preco_unitario)} un.
+                      </p>
+                    </div>
+
+                    <div className="flex items-center gap-2 shrink-0">
+                      <button
+                        type="button"
+                        aria-label={`Diminuir ${it.nome}`}
+                        onClick={() => updateItemQty(rowKey, -1)}
+                        className="w-7 h-7 rounded-lg bg-zinc-800 text-white border-0 flex items-center justify-center cursor-pointer"
+                      >
+                        {it.quantidade === 1 ? <Trash2 size={13} /> : <Minus size={13} />}
+                      </button>
+                      <span className="w-5 text-center font-mono text-xs font-bold">
+                        {it.quantidade}
                       </span>
-                    )}
+                      <button
+                        type="button"
+                        aria-label={`Aumentar ${it.nome}`}
+                        onClick={() => updateItemQty(rowKey, 1)}
+                        className="w-7 h-7 rounded-lg bg-[#00E676] text-[#09090B] border-0 flex items-center justify-center cursor-pointer"
+                      >
+                        <Plus size={13} />
+                      </button>
+                    </div>
                   </div>
-                  <p className="text-xs font-mono text-[#00E676] m-0 mt-0.5">
-                    {formatBrl(it.preco_unitario)} un.
+                );
+              })}
+            </div>
+          </section>
+
+          {/* Modalidade: Entrega vs Retirada no balcão */}
+          <section className="rounded-2xl bg-[#121215] border border-zinc-800 p-4 space-y-3.5">
+            <h2 className="text-sm font-bold text-white m-0">Como deseja receber?</h2>
+
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                data-testid="adega-modalidade-entrega"
+                disabled={!store.aceita_entrega}
+                onClick={() => store.aceita_entrega && setModalidade("entrega")}
+                className={`py-3 px-3 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 border transition-colors ${
+                  effectiveModalidade === "entrega"
+                    ? "bg-[#00E676] text-[#09090B] border-[#00E676] cursor-pointer"
+                    : store.aceita_entrega
+                      ? "bg-[#09090B] text-zinc-300 border-zinc-800 cursor-pointer"
+                      : "bg-[#09090B] text-zinc-600 border-zinc-900 opacity-50 cursor-not-allowed"
+                }`}
+              >
+                <Truck size={15} />
+                <span>Entrega</span>
+              </button>
+
+              <button
+                type="button"
+                data-testid="adega-modalidade-retirada"
+                disabled={!store.aceita_retirada}
+                onClick={() => store.aceita_retirada && setModalidade("retirada")}
+                className={`py-3 px-3 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 border transition-colors ${
+                  effectiveModalidade === "retirada"
+                    ? "bg-[#00E676] text-[#09090B] border-[#00E676] cursor-pointer"
+                    : store.aceita_retirada
+                      ? "bg-[#09090B] text-zinc-300 border-zinc-800 cursor-pointer"
+                      : "bg-[#09090B] text-zinc-600 border-zinc-900 opacity-50 cursor-not-allowed"
+                }`}
+              >
+                <Store size={15} />
+                <span>Retirada no balcão</span>
+              </button>
+            </div>
+
+            {!store.aceita_entrega && (
+              <p className="text-[11px] text-amber-300 m-0">
+                Esta adega está operando somente com retirada no balcão no momento.
+              </p>
+            )}
+
+            {effectiveModalidade === "entrega" ? (
+              <div className="space-y-3 pt-1">
+                {/* Aviso explícito de frete */}
+                <div
+                  data-testid="adega-frete-notice"
+                  className="rounded-xl p-3 bg-amber-500/10 border border-amber-400/35 flex items-start gap-2.5"
+                >
+                  <AlertTriangle size={16} className="text-amber-300 shrink-0 mt-0.5" />
+                  <p className="text-xs text-amber-200 m-0 leading-relaxed">
+                    {freteValue > 0 ? (
+                      <>
+                        <strong>Aviso de frete:</strong> pedidos para entrega nesta adega possuem
+                        acréscimo de frete de <strong>{formatBrl(freteValue)}</strong> incluído no
+                        total abaixo.
+                      </>
+                    ) : (
+                      <>
+                        <strong>Entrega confirmada:</strong> esta adega oferece frete grátis (
+                        <strong>R$ 0,00</strong>) para entrega.
+                      </>
+                    )}
                   </p>
                 </div>
 
-                <div className="flex items-center gap-2 shrink-0">
-                  <button
-                    type="button"
-                    aria-label={`Diminuir ${it.nome}`}
-                    onClick={() => updateItemQty(it.item_id, -1)}
-                    className="w-7 h-7 rounded-lg bg-zinc-800 text-white border-0 flex items-center justify-center cursor-pointer"
-                  >
-                    {it.quantidade === 1 ? <Trash2 size={13} /> : <Minus size={13} />}
-                  </button>
-                  <span className="w-5 text-center font-mono text-xs font-bold">
-                    {it.quantidade}
-                  </span>
-                  <button
-                    type="button"
-                    aria-label={`Aumentar ${it.nome}`}
-                    onClick={() => updateItemQty(it.item_id, 1)}
-                    className="w-7 h-7 rounded-lg bg-[#00E676] text-[#09090B] border-0 flex items-center justify-center cursor-pointer"
-                  >
-                    <Plus size={13} />
-                  </button>
-                </div>
-              </div>
-            ))}
-          </div>
-        </section>
+                <div className="space-y-2.5">
+                  <label className="text-xs font-bold text-zinc-300 block">
+                    Endereço de entrega
+                  </label>
 
-        {/* Modalidade: Entrega vs Retirada no balcão */}
-        <section className="rounded-2xl bg-[#121215] border border-zinc-800 p-4 space-y-3.5">
-          <h2 className="text-sm font-bold text-white m-0">Como deseja receber?</h2>
-
-          <div className="grid grid-cols-2 gap-2">
-            <button
-              type="button"
-              data-testid="adega-modalidade-entrega"
-              disabled={!store.aceita_entrega}
-              onClick={() => store.aceita_entrega && setModalidade("entrega")}
-              className={`py-3 px-3 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 border transition-colors ${
-                effectiveModalidade === "entrega"
-                  ? "bg-[#00E676] text-[#09090B] border-[#00E676] cursor-pointer"
-                  : store.aceita_entrega
-                  ? "bg-[#09090B] text-zinc-300 border-zinc-800 cursor-pointer"
-                  : "bg-[#09090B] text-zinc-600 border-zinc-900 opacity-50 cursor-not-allowed"
-              }`}
-            >
-              <Truck size={15} />
-              <span>Entrega</span>
-            </button>
-
-            <button
-              type="button"
-              data-testid="adega-modalidade-retirada"
-              disabled={!store.aceita_retirada}
-              onClick={() => store.aceita_retirada && setModalidade("retirada")}
-              className={`py-3 px-3 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 border transition-colors ${
-                effectiveModalidade === "retirada"
-                  ? "bg-[#00E676] text-[#09090B] border-[#00E676] cursor-pointer"
-                  : store.aceita_retirada
-                  ? "bg-[#09090B] text-zinc-300 border-zinc-800 cursor-pointer"
-                  : "bg-[#09090B] text-zinc-600 border-zinc-900 opacity-50 cursor-not-allowed"
-              }`}
-            >
-              <Store size={15} />
-              <span>Retirada no balcão</span>
-            </button>
-          </div>
-
-          {!store.aceita_entrega && (
-            <p className="text-[11px] text-amber-300 m-0">
-              Esta adega está operando somente com retirada no balcão no momento.
-            </p>
-          )}
-
-          {effectiveModalidade === "entrega" ? (
-            <div className="space-y-3 pt-1">
-              {/* Aviso explícito de frete */}
-              <div
-                data-testid="adega-frete-notice"
-                className="rounded-xl p-3 bg-amber-500/10 border border-amber-400/35 flex items-start gap-2.5"
-              >
-                <AlertTriangle size={16} className="text-amber-300 shrink-0 mt-0.5" />
-                <p className="text-xs text-amber-200 m-0 leading-relaxed">
-                  {freteValue > 0 ? (
-                    <>
-                      <strong>Aviso de frete:</strong> pedidos para entrega nesta adega possuem
-                      acréscimo de frete de <strong>{formatBrl(freteValue)}</strong> incluído no
-                      total abaixo.
-                    </>
-                  ) : (
-                    <>
-                      <strong>Entrega confirmada:</strong> esta adega oferece frete grátis (
-                      <strong>R$ 0,00</strong>) para entrega.
-                    </>
-                  )}
-                </p>
-              </div>
-
-              <div className="space-y-2">
-                <div className="flex items-center justify-between gap-2">
-                  <label className="text-xs font-bold text-zinc-300">Endereço de entrega</label>
                   <button
                     type="button"
                     data-testid="adega-gps-btn"
                     disabled={locatingGps}
                     onClick={handleOpenGpsConfirm}
-                    className="px-2.5 py-1 rounded-lg bg-[#00E676]/15 border border-[#00E676]/40 text-[#00E676] text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                    className="w-full py-3 px-4 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border-2 border-emerald-400/60 text-emerald-200 text-xs font-extrabold inline-flex items-center justify-center gap-2 cursor-pointer transition disabled:opacity-60"
                   >
-                    <Crosshair size={12} />
-                    <span>{locatingGps ? "Localizando..." : "Usar GPS / Confirmar número"}</span>
+                    {locatingGps ? (
+                      <Loader2 size={15} className="animate-spin text-[#00E676]" />
+                    ) : (
+                      <Crosshair size={15} className="text-[#00E676]" />
+                    )}
+                    <span>
+                      {locatingGps
+                        ? "Buscando sua rua exata pelo GPS..."
+                        : "📍 Usar meu GPS para preencher a rua exata"}
+                    </span>
                   </button>
+
+                  {gpsNotice && (
+                    <p
+                      data-testid="adega-gps-notice"
+                      className="text-[11px] text-amber-300 bg-amber-500/10 border border-amber-500/30 rounded-xl px-3 py-2 m-0"
+                    >
+                      {gpsNotice}
+                    </p>
+                  )}
+
+                  <input
+                    data-testid="adega-endereco-input"
+                    type="text"
+                    value={enderecoEntrega}
+                    onChange={(e) => setEnderecoEntrega(e.target.value)}
+                    placeholder="Rua, número e bairro em Ubatuba"
+                    className="w-full px-3.5 py-2.5 rounded-xl bg-[#09090B] border border-zinc-800 focus:border-[#00E676] text-sm text-white placeholder:text-zinc-500 outline-none"
+                  />
+
+                  <input
+                    data-testid="adega-referencia-input"
+                    type="text"
+                    value={referenciaEntrega}
+                    onChange={(e) => setReferenciaEntrega(e.target.value)}
+                    placeholder="Complemento ou ponto de referência (opcional)"
+                    className="w-full px-3.5 py-2.5 rounded-xl bg-[#09090B] border border-zinc-800 focus:border-[#00E676] text-sm text-white placeholder:text-zinc-500 outline-none"
+                  />
                 </div>
+              </div>
+            ) : (
+              <div className="rounded-xl p-3 bg-[#09090B] border border-zinc-800 space-y-1">
+                <p className="text-xs font-bold text-white m-0 flex items-center gap-1.5">
+                  <MapPin size={14} className="text-[#00E676]" />
+                  <span>Retirar em: {store.nome_fantasia}</span>
+                </p>
+                <p className="text-xs text-zinc-400 m-0">{formatAdegaAddress(store)}</p>
+                <p className="text-[11px] text-[#00E676] font-semibold m-0 pt-1">
+                  Frete: R$ 0,00 (Retirada no balcão)
+                </p>
+              </div>
+            )}
+          </section>
 
-                <input
-                  data-testid="adega-endereco-input"
-                  type="text"
-                  value={enderecoEntrega}
-                  onChange={(e) => setEnderecoEntrega(e.target.value)}
-                  placeholder="Rua, número e bairro em Ubatuba"
-                  className="w-full px-3.5 py-2.5 rounded-xl bg-[#09090B] border border-zinc-800 focus:border-[#00E676] text-sm text-white placeholder:text-zinc-500 outline-none"
-                />
+          {/* Observações do Pedido */}
+          <section className="rounded-2xl bg-[#121215] border border-zinc-800 p-4 space-y-2.5">
+            <label
+              htmlFor="adega-observacoes-field"
+              className="text-xs font-bold text-zinc-200 flex items-center gap-1.5"
+            >
+              <MessageSquare size={14} className="text-amber-300" />
+              <span>Observações do pedido (opcional)</span>
+            </label>
+            <textarea
+              id="adega-observacoes-field"
+              data-testid="adega-observacoes-input"
+              rows={2}
+              value={observacoes}
+              onChange={(e) => handleChangeObservacoes(e.target.value)}
+              placeholder="Ex.: Caprichar no gelo, interfone 12, troco ou aviso na portaria..."
+              className="w-full px-3.5 py-2.5 rounded-xl bg-[#09090B] border border-zinc-800 focus:border-amber-400 text-xs sm:text-sm text-white placeholder:text-zinc-500 outline-none resize-none"
+            />
+          </section>
 
-                <input
-                  data-testid="adega-referencia-input"
-                  type="text"
-                  value={referenciaEntrega}
-                  onChange={(e) => setReferenciaEntrega(e.target.value)}
-                  placeholder="Complemento ou ponto de referência (opcional)"
-                  className="w-full px-3.5 py-2.5 rounded-xl bg-[#09090B] border border-zinc-800 focus:border-[#00E676] text-sm text-white placeholder:text-zinc-500 outline-none"
-                />
+          {/* Compliance +18 obrigatório quando houver itens restritos */}
+          {hasAdultItems && (
+            <label
+              data-testid="adega-18-box"
+              className="flex items-start gap-3 rounded-2xl bg-rose-500/10 border border-rose-500/35 p-4 cursor-pointer"
+            >
+              <input
+                data-testid="adega-confirm-18-checkbox"
+                type="checkbox"
+                checked={confirmed18}
+                onChange={(e) => setConfirmed18(e.target.checked)}
+                className="accent-[#00E676] w-4 h-4 mt-0.5 shrink-0"
+              />
+              <div className="space-y-1">
+                <span className="text-xs font-extrabold text-rose-200 flex items-center gap-1.5">
+                  <ShieldAlert size={14} />
+                  <span>Confirmação obrigatória (+18)</span>
+                </span>
+                <span className="text-[11px] text-rose-200/80 block leading-relaxed">
+                  Declaro ser maior de 18 anos. A venda de bebidas alcoólicas e tabacaria é proibida
+                  para menores de 18 anos (Lei nº 13.106/2015). Documento poderá ser conferido na
+                  entrega/retirada.
+                </span>
+              </div>
+            </label>
+          )}
+
+          {/* Forma de Pagamento + Resumo Transparente */}
+          <section className="rounded-2xl bg-[#121215] border border-zinc-800 p-4 space-y-3.5">
+            <h2 className="text-sm font-bold text-white m-0">Forma de Pagamento &amp; Resumo</h2>
+
+            <div className="grid grid-cols-2 gap-2 p-1 rounded-xl bg-[#09090B] border border-zinc-800">
+              <button
+                type="button"
+                data-testid="adega-cart-pay-pix"
+                onClick={() => setSelectedPayMethod("pix")}
+                className={`py-2.5 rounded-lg text-xs font-extrabold border-0 inline-flex items-center justify-center gap-1.5 cursor-pointer ${
+                  selectedPayMethod === "pix"
+                    ? "bg-[#00E676] text-[#09090B]"
+                    : "bg-transparent text-zinc-400 hover:text-white"
+                }`}
+              >
+                <QrCode size={14} />
+                <span>PIX (0% taxa)</span>
+              </button>
+              <button
+                type="button"
+                data-testid="adega-cart-pay-card"
+                onClick={() => setSelectedPayMethod("card")}
+                className={`py-2.5 rounded-lg text-xs font-extrabold border-0 inline-flex items-center justify-center gap-1.5 cursor-pointer ${
+                  selectedPayMethod === "card"
+                    ? "bg-[#00E676] text-[#09090B]"
+                    : "bg-transparent text-zinc-400 hover:text-white"
+                }`}
+              >
+                <CreditCard size={14} />
+                <span>Cartão (+{formatFeePercentBR(creditCardFeePercent)})</span>
+              </button>
+            </div>
+
+            <div className="space-y-1.5 text-sm">
+              <div className="flex items-center justify-between text-zinc-300">
+                <span>Subtotal dos itens</span>
+                <span className="font-mono font-semibold text-white">{formatBrl(subtotal)}</span>
+              </div>
+              <div
+                data-testid="adega-summary-frete"
+                className="flex items-center justify-between text-zinc-300"
+              >
+                <span>
+                  Preço do frete ({effectiveModalidade === "entrega" ? "Entrega" : "Retirada"})
+                </span>
+                <span className="font-mono font-semibold text-amber-300">
+                  {formatBrl(freteValue)}
+                </span>
               </div>
             </div>
-          ) : (
-            <div className="rounded-xl p-3 bg-[#09090B] border border-zinc-800 space-y-1">
-              <p className="text-xs font-bold text-white m-0 flex items-center gap-1.5">
-                <MapPin size={14} className="text-[#00E676]" />
-                <span>Retirar em: {store.nome_fantasia}</span>
-              </p>
-              <p className="text-xs text-zinc-400 m-0">{formatAdegaAddress(store)}</p>
-              <p className="text-[11px] text-[#00E676] font-semibold m-0 pt-1">
-                Frete: R$ 0,00 (Retirada no balcão)
-              </p>
-            </div>
-          )}
-        </section>
 
-        {/* Compliance +18 obrigatório quando houver itens restritos */}
-        {hasAdultItems && (
-          <label
-            data-testid="adega-18-box"
-            className="flex items-start gap-3 rounded-2xl bg-rose-500/10 border border-rose-500/35 p-4 cursor-pointer"
-          >
-            <input
-              data-testid="adega-confirm-18-checkbox"
-              type="checkbox"
-              checked={confirmed18}
-              onChange={(e) => setConfirmed18(e.target.checked)}
-              className="accent-[#00E676] w-4 h-4 mt-0.5 shrink-0"
+            <CheckoutPriceTransparencyCard
+              baseAmount={totalBase}
+              selectedMethod={selectedPayMethod}
+              creditCardFeePercent={creditCardFeePercent}
             />
-            <div className="space-y-1">
-              <span className="text-xs font-extrabold text-rose-200 flex items-center gap-1.5">
-                <ShieldAlert size={14} />
-                <span>Confirmação obrigatória (+18)</span>
-              </span>
-              <span className="text-[11px] text-rose-200/80 block leading-relaxed">
-                Declaro ser maior de 18 anos. A venda de bebidas alcoólicas e tabacaria é proibida
-                para menores de 18 anos (Lei nº 13.106/2015). Documento poderá ser conferido na
-                entrega/retirada.
-              </span>
-            </div>
-          </label>
-        )}
-
-        {/* Resumo Transparente (Subtotal + Preço do Frete + PIX vs Cartão) */}
-        <section className="rounded-2xl bg-[#121215] border border-zinc-800 p-4 space-y-3">
-          <h2 className="text-sm font-bold text-white m-0">Resumo de Valores</h2>
-
-          <div className="space-y-1.5 text-sm">
-            <div className="flex items-center justify-between text-zinc-300">
-              <span>Subtotal dos itens</span>
-              <span className="font-mono font-semibold text-white">{formatBrl(subtotal)}</span>
-            </div>
-            <div
-              data-testid="adega-summary-frete"
-              className="flex items-center justify-between text-zinc-300"
-            >
-              <span>Preço do frete ({effectiveModalidade === "entrega" ? "Entrega" : "Retirada"})</span>
-              <span className="font-mono font-semibold text-amber-300">
-                {formatBrl(freteValue)}
-              </span>
-            </div>
-          </div>
-
-          <CheckoutPriceTransparencyCard
-            baseAmount={totalBase}
-            selectedMethod={null}
-            creditCardFeePercent={creditCardFeePercent}
-          />
-        </section>
+          </section>
+        </div>
       </div>
 
-      {/* CTA Fixo Finalizar Pedido em z-[1600] acima da BottomNav (1500) */}
-      <div className="fixed left-0 right-0 bottom-[calc(4.75rem+env(safe-area-inset-bottom))] z-[1600] px-5 pointer-events-none">
-        <div className="max-w-xl mx-auto pointer-events-auto">
+      {/* Bloco 3: Dock de Ação dedicado em Ouro/Âmbar */}
+      <div className="shrink-0 z-[1600] bg-zinc-950 border-t-2 border-amber-500/45 shadow-[0_-8px_24px_rgba(0,0,0,0.65)] px-5 py-3">
+        <div className="max-w-xl mx-auto">
           <button
             type="button"
             data-testid="adega-finalize-order-btn"
             disabled={submitting || (hasAdultItems && !confirmed18)}
             onClick={() => void handleFinalizeOrder()}
-            className="w-full py-4 px-5 rounded-2xl bg-[#00E676] hover:bg-[#00d36b] disabled:opacity-50 text-[#09090B] border-0 shadow-2xl shadow-black/60 font-extrabold text-sm flex items-center justify-between cursor-pointer"
+            className="w-full min-h-[48px] py-3.5 px-5 rounded-2xl bg-amber-400 hover:bg-amber-300 disabled:opacity-50 text-zinc-950 border-0 shadow-[0_0_20px_rgba(251,191,36,0.3)] font-display font-extrabold text-sm flex items-center justify-between cursor-pointer transition"
           >
             <span className="inline-flex items-center gap-2">
               {submitting && <Loader2 size={16} className="animate-spin" />}
-              <span>{submitting ? "Criando pedido..." : "Finalizar Pedido"}</span>
+              <span>{submitting ? "Criando pedido..." : "Concluir Pedido"}</span>
             </span>
-            <span className="font-mono text-sm">{formatBrl(totalBase)}</span>
+            <span className="font-mono font-black text-sm">{formatBrl(totalBase)}</span>
           </button>
         </div>
       </div>
@@ -530,8 +686,11 @@ export default function AdegaCarrinhoPage() {
         isOpen={gpsModalOpen}
         initialAddress={gpsInitialAddress}
         onClose={() => setGpsModalOpen(false)}
+        onRequestGps={handleOpenGpsConfirm}
+        gpsLoading={locatingGps}
         onConfirm={(confirmed) => {
           setEnderecoEntrega(confirmed.fullAddress);
+          setGpsNotice(null);
           setGpsModalOpen(false);
           void syncCanonicalProfile({
             rua: confirmed.rua || null,

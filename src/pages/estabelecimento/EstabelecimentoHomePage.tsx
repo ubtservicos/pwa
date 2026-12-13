@@ -45,6 +45,7 @@ interface EstablishmentOrderRow {
   id: string;
   modalidade: "entrega" | "retirada" | string;
   endereco_entrega: string | null;
+  observacoes?: string | null;
   subtotal: number;
   taxa_entrega: number;
   total: number;
@@ -57,6 +58,12 @@ interface EstablishmentOrderRow {
   entregador_assigned_at?: string | null;
   entregador_frete_valor?: number | null;
   created_at: string;
+  adega_pedido_itens?: Array<{
+    id: string;
+    nome_snapshot: string;
+    quantidade: number;
+    temperatura?: "gelada" | "natural" | null;
+  }>;
 }
 
 interface DriverVinculoRow {
@@ -177,11 +184,13 @@ export default function EstabelecimentoHomePage({
       const targetProviderId = est?.owner_user_id || user?.uid || null;
 
       if (ordersTable && targetProviderId) {
+        const selectFields =
+          ordersTable === "adega_pedidos"
+            ? "id, modalidade, endereco_entrega, observacoes, subtotal, taxa_entrega, total, status, payment_status, mototaxi_corrida_id, entregador_user_id, entregador_nome, entregador_assignment_status, entregador_assigned_at, entregador_frete_valor, created_at, adega_pedido_itens(id, nome_snapshot, quantidade, temperatura)"
+            : "id, modalidade, endereco_entrega, observacoes, subtotal, taxa_entrega, total, status, payment_status, mototaxi_corrida_id, entregador_user_id, entregador_nome, entregador_assignment_status, entregador_assigned_at, entregador_frete_valor, created_at";
         const { data: orderRows, error: ordErr } = await (supabase as any)
           .from(ordersTable)
-          .select(
-            "id, modalidade, endereco_entrega, subtotal, taxa_entrega, total, status, payment_status, mototaxi_corrida_id, entregador_user_id, entregador_nome, entregador_assignment_status, entregador_assigned_at, entregador_frete_valor, created_at",
-          )
+          .select(selectFields)
           .eq("prestador_id", targetProviderId)
           .order("created_at", { ascending: false })
           .limit(100);
@@ -1006,6 +1015,37 @@ export default function EstabelecimentoHomePage({
                         <span>
                           Aguardando pagamento confirmado para iniciar preparo ou despacho.
                         </span>
+                      </div>
+                    )}
+
+                    {Array.isArray(order.adega_pedido_itens) && order.adega_pedido_itens.length > 0 && (
+                      <div className="space-y-1 rounded-xl bg-[#09090B] border border-zinc-800/80 px-3 py-2">
+                        {order.adega_pedido_itens.map((it) => (
+                          <div
+                            key={it.id}
+                            className="flex items-center justify-between gap-2 text-xs text-zinc-200"
+                          >
+                            <span className="truncate">
+                              {it.quantidade}x {it.nome_snapshot}
+                            </span>
+                            {it.temperatura === "gelada" && (
+                              <span className="px-1.5 py-0.5 rounded bg-sky-500/15 border border-sky-400/40 text-[10px] font-extrabold text-sky-300 shrink-0">
+                                ❄️ Gelada
+                              </span>
+                            )}
+                            {it.temperatura === "natural" && (
+                              <span className="px-1.5 py-0.5 rounded bg-amber-500/15 border border-amber-400/40 text-[10px] font-extrabold text-amber-300 shrink-0">
+                                🌡️ Natural
+                              </span>
+                            )}
+                          </div>
+                        ))}
+                      </div>
+                    )}
+
+                    {order.observacoes && (
+                      <div className="rounded-xl bg-amber-500/10 border border-amber-500/30 px-3 py-2 text-xs text-amber-200">
+                        <strong className="text-amber-300">Obs.:</strong> {order.observacoes}
                       </div>
                     )}
 

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { useNavigate, useParams } from "react-router-dom";
+import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import {
   ArrowLeft,
   Check,
@@ -9,16 +9,21 @@ import {
   KeyRound,
   Loader2,
   MapPin,
+  MessageSquare,
   Package,
   QrCode,
   ShieldCheck,
+  Snowflake,
   Store,
+  Thermometer,
   Truck,
   Wine,
   XCircle,
+  Zap,
 } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import { extractEdgeFunctionErrorMessage } from "@/lib/edgeFunctionError";
+import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { formatBrl } from "@/lib/adegasCatalog";
 import { formatAdegaAddress } from "@/lib/adegaCart";
 import CheckoutUniversal from "@/components/Payment/CheckoutUniversal";
@@ -40,6 +45,7 @@ interface AdegaPedidoItemRow {
   item_id: string | null;
   nome_snapshot: string;
   marca_snapshot: string | null;
+  temperatura?: "gelada" | "natural" | null;
   quantidade: number;
   preco_unitario: number;
   subtotal: number;
@@ -51,6 +57,7 @@ interface AdegaPedidoRow {
   prestador_id: string;
   modalidade: "entrega" | "retirada";
   endereco_entrega: string | null;
+  observacoes?: string | null;
   subtotal: number;
   taxa_entrega: number;
   total: number;
@@ -89,9 +96,24 @@ const PICKUP_STEPS: Array<{ key: AdegaOrderStatus; label: string }> = [
   { key: "completed", label: "Concluído" },
 ];
 
+function isStrictHmlRuntime(): boolean {
+  const supaUrl = String(import.meta.env.VITE_SUPABASE_URL || "").toLowerCase();
+  if (supaUrl.includes("bfqidoduceusbqlnrsol")) return false;
+  if (supaUrl.includes("xqujubbqcfqxkfczbidq")) return true;
+  if (typeof window !== "undefined") {
+    const host = window.location.hostname.toLowerCase();
+    if (host.includes("homologacao") || host === "localhost" || host === "127.0.0.1") {
+      return true;
+    }
+  }
+  return false;
+}
+
 export default function AdegaPedidoPage() {
   const { id } = useParams<{ id: string }>();
+  const [searchParams] = useSearchParams();
   const navigate = useNavigate();
+  const currentUser = useCurrentUser();
   const { creditCardFeePercent } = useCheckoutFeeConfig();
 
   const [pedido, setPedido] = useState<AdegaPedidoRow | null>(null);
@@ -100,8 +122,11 @@ export default function AdegaPedidoPage() {
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
 
-  const [payTab, setPayTab] = useState<"pix" | "card">("pix");
+  const [payTab, setPayTab] = useState<"pix" | "card">(
+    searchParams.get("pay") === "card" ? "card" : "pix",
+  );
   const [pixLoading, setPixLoading] = useState(false);
+  const [simulatingPix, setSimulatingPix] = useState(false);
   const [pixData, setPixData] = useState<{
     qr_code?: string;
     qr_code_base64?: string;
@@ -125,7 +150,7 @@ export default function AdegaPedidoPage() {
       const { data, error } = await supabase
         .from("adega_pedidos")
         .select(
-          "id, tomador_id, prestador_id, modalidade, endereco_entrega, subtotal, taxa_entrega, total, status, payment_status, payment_method, pix_copy_paste, mp_payment_id, delivery_pin, delivery_pin_verified_at, created_at, adega_pedido_itens(id, item_id, nome_snapshot, marca_snapshot, quantidade, preco_unitario, subtotal)",
+          "id, tomador_id, prestador_id, modalidade, endereco_entrega, observacoes, subtotal, taxa_entrega, total, status, payment_status, payment_method, pix_copy_paste, mp_payment_id, delivery_pin, delivery_pin_verified_at, created_at, adega_pedido_itens(id, item_id, nome_snapshot, marca_snapshot, temperatura, quantidade, preco_unitario, subtotal)",
         )
         .eq("id", id)
         .maybeSingle();
@@ -294,6 +319,46 @@ export default function AdegaPedidoPage() {
       setErrorMsg(err?.message || "Erro ao gerar cobrança PIX no Mercado Pago.");
     } finally {
       setPixLoading(false);
+    }
+  };
+
+  const canShowHmlPixSimulator =
+    isStrictHmlRuntime() &&
+    (String(currentUser?.role || "").toLowerCase() === "super_admin" ||
+      String(currentUser?.email || "").trim().toLowerCase() === "fepasantander@gmail.com");
+
+  const handleSimulateHmlPix = async () => {
+    if (!pedido || !canShowHmlPixSimulator) return;
+    setSimulatingPix(true);
+    setErrorMsg(null);
+    try {
+      const { data, error } = await supabase.functions.invoke("payment-gateway", {
+        body: { action: "simulate_hml_adega_pix_approval", pedido_id: pedido.id },
+      });
+      if (error || data?.error || data?.success === false) {
+        const realMsg = await extractEdgeFunctionErrorMessage(
+          error,
+          data,
+          "Não foi possível simular a aprovação PIX em Homologação.",
+        );
+        throw new Error(realMsg);
+      }
+      setPedido((prev) =>
+        prev
+          ? {
+              ...prev,
+              payment_status: "paid",
+              payment_method: "pix",
+              status: prev.status === "pending" ? "confirmed" : prev.status,
+            }
+          : prev,
+      );
+      showTempToast("Pagamento PIX simulado em Homologação com sucesso!");
+      void fetchPedido();
+    } catch (err: any) {
+      setErrorMsg(err?.message || "Erro ao simular aprovação PIX em Homologação.");
+    } finally {
+      setSimulatingPix(false);
     }
   };
 
@@ -599,22 +664,66 @@ export default function AdegaPedidoPage() {
                       {copiedPix ? <Check size={15} /> : <Copy size={15} />}
                       <span>{copiedPix ? "Código PIX copiado!" : "Copiar código PIX"}</span>
                     </button>
+
+                    {canShowHmlPixSimulator && (
+                      <button
+                        type="button"
+                        data-testid="adega-simulate-hml-pix-btn"
+                        disabled={simulatingPix}
+                        onClick={() => void handleSimulateHmlPix()}
+                        className="w-full py-2.5 rounded-xl bg-amber-400/15 hover:bg-amber-400/25 border border-amber-400/45 text-amber-300 text-xs font-extrabold inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-60"
+                      >
+                        {simulatingPix ? (
+                          <Loader2 size={14} className="animate-spin" />
+                        ) : (
+                          <Zap size={14} />
+                        )}
+                        <span>
+                          {simulatingPix
+                            ? "Simulando pagamento PIX..."
+                            : "⚡ Simular Pagamento PIX (Somente HML)"}
+                        </span>
+                      </button>
+                    )}
                   </div>
                 ) : (
-                  <button
-                    type="button"
-                    data-testid="adega-generate-pix-btn"
-                    disabled={pixLoading}
-                    onClick={() => void handleGeneratePix()}
-                    className="w-full py-3.5 rounded-xl bg-[#00E676] hover:bg-[#00d36b] disabled:opacity-50 text-[#09090B] border-0 text-sm font-extrabold inline-flex items-center justify-center gap-2 cursor-pointer"
-                  >
-                    {pixLoading ? <Loader2 size={16} className="animate-spin" /> : <QrCode size={16} />}
-                    <span>
-                      {pixLoading
-                        ? "Gerando PIX..."
-                        : `Gerar PIX de ${formatBrl(baseTotal)}`}
-                    </span>
-                  </button>
+                  <div className="space-y-2.5">
+                    <button
+                      type="button"
+                      data-testid="adega-generate-pix-btn"
+                      disabled={pixLoading}
+                      onClick={() => void handleGeneratePix()}
+                      className="w-full py-3.5 rounded-xl bg-[#00E676] hover:bg-[#00d36b] disabled:opacity-50 text-[#09090B] border-0 text-sm font-extrabold inline-flex items-center justify-center gap-2 cursor-pointer"
+                    >
+                      {pixLoading ? <Loader2 size={16} className="animate-spin" /> : <QrCode size={16} />}
+                      <span>
+                        {pixLoading
+                          ? "Gerando PIX..."
+                          : `Gerar PIX de ${formatBrl(baseTotal)}`}
+                      </span>
+                    </button>
+
+                    {canShowHmlPixSimulator && (
+                      <button
+                        type="button"
+                        data-testid="adega-simulate-hml-pix-btn"
+                        disabled={simulatingPix}
+                        onClick={() => void handleSimulateHmlPix()}
+                        className="w-full py-2.5 rounded-xl bg-amber-400/15 hover:bg-amber-400/25 border border-amber-400/45 text-amber-300 text-xs font-extrabold inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-60"
+                      >
+                        {simulatingPix ? (
+                          <Loader2 size={14} className="animate-spin" />
+                        ) : (
+                          <Zap size={14} />
+                        )}
+                        <span>
+                          {simulatingPix
+                            ? "Simulando pagamento PIX..."
+                            : "⚡ Simular Pagamento PIX (Somente HML)"}
+                        </span>
+                      </button>
+                    )}
+                  </div>
                 )}
               </div>
             ) : (
@@ -670,14 +779,42 @@ export default function AdegaPedidoPage() {
 
           <div className="space-y-2">
             {(pedido.adega_pedido_itens || []).map((item) => (
-              <div key={item.id} className="flex items-center justify-between text-xs text-zinc-200">
-                <span>
-                  {item.quantidade}x {item.nome_snapshot}
+              <div key={item.id} className="flex items-center justify-between gap-2 text-xs text-zinc-200">
+                <span className="flex items-center gap-1.5 flex-wrap min-w-0">
+                  <span>
+                    {item.quantidade}x {item.nome_snapshot}
+                  </span>
+                  {item.temperatura === "gelada" && (
+                    <span
+                      data-testid={`adega-pedido-item-temp-${item.id}`}
+                      className="px-1.5 py-0.5 rounded bg-sky-500/15 border border-sky-400/40 text-[10px] font-extrabold text-sky-300 inline-flex items-center gap-0.5"
+                    >
+                      <Snowflake size={10} /> ❄️ Gelada
+                    </span>
+                  )}
+                  {item.temperatura === "natural" && (
+                    <span
+                      data-testid={`adega-pedido-item-temp-${item.id}`}
+                      className="px-1.5 py-0.5 rounded bg-amber-500/15 border border-amber-400/40 text-[10px] font-extrabold text-amber-300 inline-flex items-center gap-0.5"
+                    >
+                      <Thermometer size={10} /> 🌡️ Natural
+                    </span>
+                  )}
                 </span>
-                <span className="font-mono font-semibold">{formatBrl(item.subtotal)}</span>
+                <span className="font-mono font-semibold shrink-0">{formatBrl(item.subtotal)}</span>
               </div>
             ))}
           </div>
+
+          {pedido.observacoes && (
+            <div
+              data-testid="adega-pedido-observacoes"
+              className="rounded-xl bg-[#09090B] border border-zinc-800 px-3 py-2 text-xs text-zinc-300 flex items-start gap-2"
+            >
+              <MessageSquare size={13} className="text-amber-300 shrink-0 mt-0.5" />
+              <span>{pedido.observacoes}</span>
+            </div>
+          )}
 
           <div className="pt-3 border-t border-zinc-800 space-y-1.5 text-xs">
             <div className="flex justify-between text-zinc-400">
