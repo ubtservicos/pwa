@@ -15,6 +15,14 @@ import {
   X,
 } from "lucide-react";
 import { MATERIAIS_COCO, getMaterial } from "@/mocks/cocoMateriais";
+import {
+  formatAgendaDayShort,
+  getModalidadeMeta,
+  getTurnoDisplay,
+  resolveEntryFrequencia,
+  type CocoAgendaLocationGroup,
+  type CocoAgendaMatchResult,
+} from "@/lib/cocoAgendaMatcher";
 
 export const QUANTIDADE_OPTIONS = [
   { id: "1 a 2 sacolas (pequeno)", label: "1 a 2 sacolas", desc: "Pequeno" },
@@ -80,6 +88,8 @@ export interface CocoCollectionWizardModalProps {
   locatingGps: boolean;
   onRequestGps: () => void;
   matchedBairroAgenda: any | null;
+  agendaMatch?: CocoAgendaMatchResult | null;
+  onSelectDisambiguatedOption?: (option: CocoAgendaLocationGroup) => void;
   isBairroHoje: boolean;
   submitting: boolean;
   errorMessage?: string | null;
@@ -112,6 +122,8 @@ export function CocoCollectionWizardModal({
   locatingGps,
   onRequestGps,
   matchedBairroAgenda,
+  agendaMatch,
+  onSelectDisambiguatedOption,
   isBairroHoje,
   submitting,
   errorMessage,
@@ -559,8 +571,110 @@ export function CocoCollectionWizardModal({
                 </div>
               </div>
 
-              {/* Aviso de Rota Automático */}
-              {matchedBairroAgenda && (
+              {/* Aviso de Rota Automático Inteligente (Modalidades, Quinzenal e Desambiguação Sumaré) */}
+              {agendaMatch?.needsDisambiguation && agendaMatch.disambiguationOptions.length >= 2 ? (
+                <div
+                  data-testid="coco-agenda-disambiguation-box"
+                  className="p-3.5 rounded-2xl border border-amber-500/45 bg-amber-500/10 space-y-2.5 text-xs"
+                >
+                  <div className="font-bold text-amber-200 flex items-center gap-1.5">
+                    <MapPin className="w-4 h-4 text-amber-400 shrink-0" />
+                    <span>Qual região do Sumaré você está?</span>
+                  </div>
+                  <p className="text-[11px] text-amber-100/80 m-0">
+                    Existem dois dias de rota distintos. Toque na opção correta (ou use o GPS acima para seleção automática):
+                  </p>
+                  <div className="grid grid-cols-1 gap-2">
+                    {agendaMatch.disambiguationOptions.map((opt) => {
+                      const first = opt.entries[0];
+                      return (
+                        <button
+                          key={opt.key}
+                          type="button"
+                          data-testid={`coco-disambiguate-opt-${opt.key}`}
+                          onClick={() => onSelectDisambiguatedOption?.(opt)}
+                          className="w-full text-left px-3 py-2.5 rounded-xl bg-[#09090B] hover:bg-zinc-900 border border-amber-400/40 hover:border-[#00E676] text-white cursor-pointer flex items-center justify-between gap-2 transition-colors"
+                        >
+                          <span className="font-bold text-xs">
+                            {opt.canonicalName}
+                          </span>
+                          {first && (
+                            <span className="text-[11px] font-mono text-[#00E676] shrink-0">
+                              {formatAgendaDayShort(first.dia_semana)} · {getTurnoDisplay(first)}
+                            </span>
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              ) : agendaMatch?.matched && agendaMatch.entries.length > 0 ? (
+                <div
+                  data-testid="coco-agenda-match-card"
+                  className={`p-3.5 rounded-2xl border space-y-2 text-xs leading-relaxed ${
+                    isBairroHoje
+                      ? "bg-emerald-500/10 border-emerald-500/40 text-emerald-200"
+                      : "bg-[#09090B] border-zinc-700 text-zinc-200"
+                  }`}
+                >
+                  <div className="flex items-center gap-1.5 flex-wrap">
+                    {Array.from(
+                      new Set(agendaMatch.entries.map((e) => getModalidadeMeta(e.modalidade).key)),
+                    ).map((modKey) => {
+                      const meta = getModalidadeMeta(modKey);
+                      return (
+                        <span
+                          key={modKey}
+                          data-testid={`coco-agenda-modality-badge-${modKey}`}
+                          className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-extrabold ${
+                            meta.tone === "emerald"
+                              ? "bg-emerald-500/20 text-emerald-300 border border-emerald-500/40"
+                              : meta.tone === "amber"
+                                ? "bg-amber-500/20 text-amber-200 border border-amber-500/45"
+                                : "bg-sky-500/20 text-sky-200 border border-sky-500/45"
+                          }`}
+                        >
+                          {meta.badgeText}
+                        </span>
+                      );
+                    })}
+                    {agendaMatch.hasQuinzenal && (
+                      <span
+                        data-testid="coco-agenda-quinzenal-badge"
+                        className="inline-flex items-center px-2 py-0.5 rounded-full bg-amber-400/20 border border-amber-400/50 text-amber-200 text-[10px] font-extrabold"
+                      >
+                        ⏱ Coleta a cada 15 dias
+                      </span>
+                    )}
+                  </div>
+
+                  <div className="space-y-1">
+                    {agendaMatch.entries.map((entry) => {
+                      const meta = getModalidadeMeta(entry.modalidade);
+                      const isQuinz = resolveEntryFrequencia(entry) === "quinzenal";
+                      return (
+                        <div
+                          key={entry.id}
+                          className="flex items-center justify-between gap-2 text-[11px] bg-white/[0.03] rounded-lg px-2.5 py-1.5"
+                        >
+                          <span className="font-bold text-white truncate">
+                            {entry.bairro_nome}
+                            {agendaMatch.entries.length > 1 ? ` · ${meta.label}` : ""}
+                          </span>
+                          <span className="font-mono text-[#00E676] shrink-0">
+                            {formatAgendaDayShort(entry.dia_semana)} · {getTurnoDisplay(entry)}
+                            {isQuinz ? " (15x15)" : ""}
+                          </span>
+                        </div>
+                      );
+                    })}
+                  </div>
+
+                  <p className="text-[11px] text-zinc-400 m-0">
+                    {getModalidadeMeta(agendaMatch.primaryEntry?.modalidade).description}
+                  </p>
+                </div>
+              ) : matchedBairroAgenda ? (
                 <div
                   className={`p-3 rounded-2xl border flex items-start gap-2.5 text-xs leading-relaxed ${
                     isBairroHoje
@@ -590,7 +704,7 @@ export function CocoCollectionWizardModal({
                     )}
                   </div>
                 </div>
-              )}
+              ) : null}
 
               {/* Resumo compacto dos 4 passos anteriores com atalho de edição */}
               <div className="rounded-2xl bg-[#09090B] border border-zinc-800 p-3.5 space-y-2 text-xs">

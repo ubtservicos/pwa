@@ -27,6 +27,15 @@ import { trackEvent } from "@/services/AnalyticsService";
 import { logSystem } from "@/services/LoggingService";
 import Toast from "@/components/auth/Toast";
 import { resolveCocoPontoPhotoUrl } from "@/utils/cocoStorage";
+import {
+  formatAgendaDayShort,
+  getModalidadeMeta,
+  getSaoPauloWeekdayName,
+  resolveEntryFrequencia,
+  resolveEntryTurno,
+  sortAgendaEntries,
+  type CocoAgendaEntry,
+} from "@/lib/cocoAgendaMatcher";
 
 export const COCO_OCCURRENCE_REASONS = [
   "Material não encontrado no local",
@@ -95,7 +104,24 @@ const CocoOnlinePage = () => {
   const [occurrenceTarget, setOccurrenceTarget] = useState<PontoOperacional | null>(null);
   const [occurrenceReason, setOccurrenceReason] = useState<string>(COCO_OCCURRENCE_REASONS[0]);
   const [submittingOccurrence, setSubmittingOccurrence] = useState(false);
+  const [todayOfficialAgenda, setTodayOfficialAgenda] = useState<CocoAgendaEntry[]>([]);
   const [mounted, setMounted] = useState(false);
+
+  const todayWeekdayName = useMemo(() => getSaoPauloWeekdayName(), []);
+  const todayManhaRoutes = useMemo(
+    () =>
+      sortAgendaEntries(
+        todayOfficialAgenda.filter((item) => resolveEntryTurno(item) === "manha"),
+      ),
+    [todayOfficialAgenda],
+  );
+  const todayTardeRoutes = useMemo(
+    () =>
+      sortAgendaEntries(
+        todayOfficialAgenda.filter((item) => resolveEntryTurno(item) === "tarde"),
+      ),
+    [todayOfficialAgenda],
+  );
 
   useEffect(() => {
     let active = true;
@@ -239,6 +265,21 @@ const CocoOnlinePage = () => {
     }
   };
 
+  const fetchTodayOfficialAgenda = async () => {
+    try {
+      const { data, error } = await supabase
+        .from("coco_agenda_bairros")
+        .select("*")
+        .eq("is_active", true)
+        .eq("dia_semana", todayWeekdayName);
+      if (!error && Array.isArray(data)) {
+        setTodayOfficialAgenda(data as CocoAgendaEntry[]);
+      }
+    } catch (err) {
+      console.warn("Erro ao carregar rota oficial do dia:", err);
+    }
+  };
+
   useEffect(() => {
     if (!user.uid) {
       if (!user.isLoading) setLoadingInit(false);
@@ -246,6 +287,7 @@ const CocoOnlinePage = () => {
     }
     fetchLinkedTrucks();
     fetchPontos();
+    fetchTodayOfficialAgenda();
 
     const channelPontos = supabase
       .channel("realtime-pontos-online-v2")
@@ -841,6 +883,143 @@ const CocoOnlinePage = () => {
             </button>
           )}
         </div>
+
+        {/* Rota Oficial do Dia (Controle 07.2025 · Manhã 08:00 e Tarde 13:00 com badges de modalidade) */}
+        {todayOfficialAgenda.length > 0 && (
+          <div
+            data-testid="coco-online-today-route-card"
+            style={{
+              marginTop: 14,
+              background: "#111827",
+              border: "1px solid rgba(16,185,129,0.28)",
+              borderRadius: 16,
+              padding: 14,
+            }}
+          >
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, marginBottom: 10 }}>
+              <div>
+                <span style={{ fontSize: 10, fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.12em", color: "#10B981" }}>
+                  Rota Oficial do Dia · {formatAgendaDayShort(todayWeekdayName)}
+                </span>
+                <div style={{ fontSize: 12, color: "#D1D5DB", marginTop: 2 }}>
+                  Agenda Côco &amp; Cia ({todayOfficialAgenda.length} paradas programadas)
+                </div>
+              </div>
+            </div>
+
+            {todayManhaRoutes.length > 0 && (
+              <div data-testid="coco-online-today-manha" style={{ marginBottom: todayTardeRoutes.length > 0 ? 10 : 0 }}>
+                <div style={{ fontSize: 11, fontWeight: 700, color: "#FDE68A", marginBottom: 6 }}>
+                  ☀️ Manhã (08:00)
+                </div>
+                <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+                  {todayManhaRoutes.map((item) => {
+                    const meta = getModalidadeMeta(item.modalidade);
+                    const isQuinz = resolveEntryFrequencia(item) === "quinzenal";
+                    const bg =
+                      meta.tone === "emerald"
+                        ? "rgba(16,185,129,0.14)"
+                        : meta.tone === "amber"
+                          ? "rgba(245,158,11,0.16)"
+                          : "rgba(56,189,248,0.16)";
+                    const bd =
+                      meta.tone === "emerald"
+                        ? "rgba(16,185,129,0.4)"
+                        : meta.tone === "amber"
+                          ? "rgba(245,158,11,0.45)"
+                          : "rgba(56,189,248,0.45)";
+                    const txt =
+                      meta.tone === "emerald"
+                        ? "#A7F3D0"
+                        : meta.tone === "amber"
+                          ? "#FDE68A"
+                          : "#BAE6FD";
+                    return (
+                      <span
+                        key={item.id}
+                        data-testid={`coco-online-route-chip-${item.id}`}
+                        style={{
+                          display: "inline-flex",
+                          alignItems: "center",
+                          gap: 5,
+                          padding: "4px 8px",
+                          borderRadius: 999,
+                          fontSize: 11,
+                          fontWeight: 700,
+                          background: bg,
+                          border: `1px solid ${bd}`,
+                          color: txt,
+                        }}
+                      >
+                        <span>{item.bairro_nome}</span>
+                        <span style={{ opacity: 0.8, fontSize: 10 }}>
+                          · {meta.label}
+                          {isQuinz ? " 15x15" : ""}
+                        </span>
+                      </span>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            {todayTardeRoutes.length > 0 && (
+              <div data-testid="coco-online-today-tarde">
+                <div style={{ fontSize: 11, fontWeight: 700, color: "#93C5FD", marginBottom: 6 }}>
+                  🌤️ Tarde (13:00)
+                </div>
+                <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+                  {todayTardeRoutes.map((item) => {
+                    const meta = getModalidadeMeta(item.modalidade);
+                    const isQuinz = resolveEntryFrequencia(item) === "quinzenal";
+                    const bg =
+                      meta.tone === "emerald"
+                        ? "rgba(16,185,129,0.14)"
+                        : meta.tone === "amber"
+                          ? "rgba(245,158,11,0.16)"
+                          : "rgba(56,189,248,0.16)";
+                    const bd =
+                      meta.tone === "emerald"
+                        ? "rgba(16,185,129,0.4)"
+                        : meta.tone === "amber"
+                          ? "rgba(245,158,11,0.45)"
+                          : "rgba(56,189,248,0.45)";
+                    const txt =
+                      meta.tone === "emerald"
+                        ? "#A7F3D0"
+                        : meta.tone === "amber"
+                          ? "#FDE68A"
+                          : "#BAE6FD";
+                    return (
+                      <span
+                        key={item.id}
+                        data-testid={`coco-online-route-chip-${item.id}`}
+                        style={{
+                          display: "inline-flex",
+                          alignItems: "center",
+                          gap: 5,
+                          padding: "4px 8px",
+                          borderRadius: 999,
+                          fontSize: 11,
+                          fontWeight: 700,
+                          background: bg,
+                          border: `1px solid ${bd}`,
+                          color: txt,
+                        }}
+                      >
+                        <span>{item.bairro_nome}</span>
+                        <span style={{ opacity: 0.8, fontSize: 10 }}>
+                          · {meta.label}
+                          {isQuinz ? " 15x15" : ""}
+                        </span>
+                      </span>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+          </div>
+        )}
 
         {/* Detalhes do Ponto Selecionado no Mapa */}
         {selectedPonto && (

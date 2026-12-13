@@ -41,6 +41,18 @@ import CocoSmartBanner from "@/components/notifications/CocoSmartBanner";
 import { CocoCollectionWizardModal } from "@/components/coco/CocoCollectionWizardModal";
 import { GpsAddressNumberModal } from "@/components/shared/GpsAddressNumberModal";
 import { uploadCocoPontoPhoto, resolveCocoPontoPhotoUrl, stripHtmlToParagraphs } from "@/utils/cocoStorage";
+import {
+  formatAgendaDayShort,
+  getModalidadeMeta,
+  getSaoPauloWeekdayName,
+  getTurnoDisplay,
+  matchCocoAgendaEntries,
+  resolveEntryFrequencia,
+  resolveEntryModalidade,
+  sortAgendaEntries,
+  type CocoAgendaEntry,
+  type CocoAgendaLocationGroup,
+} from "@/lib/cocoAgendaMatcher";
 
 
 type Tab = "informar" | "acompanhar" | "contribuir";
@@ -113,7 +125,10 @@ const CocoPage = () => {
   } | null>(null);
   const [dicasMateriais, setDicasMateriais] = useState<Record<string, { titulo: string; conteudo_html: string }>>({});
   const [activeMaterialDica, setActiveMaterialDica] = useState<{ id: string; nome: string; emoji: string; cor: string; titulo?: string; html?: string } | null>(null);
-  const [agendaBairros, setAgendaBairros] = useState<any[]>([]);
+  const [agendaBairros, setAgendaBairros] = useState<CocoAgendaEntry[]>([]);
+  const [agendaSearchQuery, setAgendaSearchQuery] = useState("");
+  const [agendaModalityFilter, setAgendaModalityFilter] = useState<"todos" | "porta_a_porta" | "pontos_pev">("todos");
+  const [selectedDisambiguatedOpt, setSelectedDisambiguatedOpt] = useState<CocoAgendaLocationGroup | null>(null);
   const [showSuccess, setShowSuccess] = useState(false);
   const [pontoConfirmadoId, setPontoConfirmadoId] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
@@ -223,24 +238,74 @@ const CocoPage = () => {
     fetchDicasEAgenda();
   }, []);
 
-  const DIAS_MAP: Record<number, string> = {
-    0: "Domingo",
-    1: "Segunda-feira",
-    2: "Terça-feira",
-    3: "Quarta-feira",
-    4: "Quinta-feira",
-    5: "Sexta-feira",
-    6: "Sábado"
-  };
-  const hojeNome = DIAS_MAP[new Date().getDay()];
+  const hojeNome = getSaoPauloWeekdayName();
 
-  const matchedBairroAgenda = useMemo(() => {
+  const rawAgendaMatch = useMemo(() => {
     if (!endereco) return null;
-    const endLower = endereco.toLowerCase();
-    return agendaBairros.find((a) => endLower.includes(a.bairro_nome.toLowerCase())) || null;
-  }, [endereco, agendaBairros]);
+    const coordsForMatch = coordenadas || geoCoords || null;
+    return matchCocoAgendaEntries({
+      query: endereco,
+      lat: coordsForMatch?.lat ?? null,
+      lng: coordsForMatch?.lng ?? null,
+      agenda: agendaBairros,
+    });
+  }, [endereco, coordenadas?.lat, coordenadas?.lng, geoCoords?.lat, geoCoords?.lng, agendaBairros]);
 
-  const isBairroHoje = matchedBairroAgenda ? matchedBairroAgenda.dia_semana === hojeNome : true;
+  const effectiveAgendaMatch = useMemo(() => {
+    if (!rawAgendaMatch) return null;
+    if (selectedDisambiguatedOpt && rawAgendaMatch.needsDisambiguation) {
+      const matchedOpt = rawAgendaMatch.disambiguationOptions.find(
+        (opt) => opt.key === selectedDisambiguatedOpt.key,
+      );
+      if (matchedOpt) {
+        const entries = sortAgendaEntries(matchedOpt.entries);
+        const mods = entries.map((e) => resolveEntryModalidade(e));
+        return {
+          ...rawAgendaMatch,
+          needsDisambiguation: false,
+          entries,
+          primaryEntry: entries[0] ?? null,
+          hasPortaAPorta: mods.includes("porta_a_porta"),
+          hasPev: mods.includes("pev"),
+          hasPontoColeta: mods.includes("ponto_coleta"),
+          hasColetaPontual: mods.includes("coleta_pontual"),
+          hasQuinzenal: entries.some((e) => resolveEntryFrequencia(e) === "quinzenal"),
+        };
+      }
+    }
+    return rawAgendaMatch;
+  }, [rawAgendaMatch, selectedDisambiguatedOpt]);
+
+  const matchedBairroAgenda = effectiveAgendaMatch?.primaryEntry ?? null;
+
+  const isBairroHoje = effectiveAgendaMatch?.matched
+    ? effectiveAgendaMatch.entries.some((e) => e.dia_semana === hojeNome)
+    : true;
+
+  const agendaExplorerMatch = useMemo(() => {
+    if (!agendaSearchQuery.trim()) return null;
+    return matchCocoAgendaEntries({
+      query: agendaSearchQuery,
+      lat: coordenadas?.lat ?? geoCoords?.lat ?? null,
+      lng: coordenadas?.lng ?? geoCoords?.lng ?? null,
+      agenda: agendaBairros,
+    });
+  }, [agendaSearchQuery, coordenadas?.lat, coordenadas?.lng, geoCoords?.lat, geoCoords?.lng, agendaBairros]);
+
+  const filteredWeeklyAgenda = useMemo(() => {
+    const base = agendaExplorerMatch?.matched ? agendaExplorerMatch.entries : agendaBairros;
+    const sorted = sortAgendaEntries(base);
+    if (agendaModalityFilter === "porta_a_porta") {
+      return sorted.filter((e) => resolveEntryModalidade(e) === "porta_a_porta");
+    }
+    if (agendaModalityFilter === "pontos_pev") {
+      return sorted.filter((e) => {
+        const m = resolveEntryModalidade(e);
+        return m === "pev" || m === "ponto_coleta";
+      });
+    }
+    return sorted;
+  }, [agendaExplorerMatch, agendaBairros, agendaModalityFilter]);
 
   const fetchCaminhoes = async () => {
     const { data, error } = await supabase
@@ -698,6 +763,7 @@ const CocoPage = () => {
         {/* Smart Scheduled Pickup Notification Banner */}
         <CocoSmartBanner
           currentAddress={endereco}
+          currentCoords={coordenadas || geoCoords || null}
           onCtaClick={() => {
             setActiveTab("informar");
             setShowSuccess(false);
@@ -761,24 +827,52 @@ const CocoPage = () => {
                     </div>
                   </div>
 
-                  {matchedBairroAgenda && (
+                  {effectiveAgendaMatch?.matched && matchedBairroAgenda && (
                     <div
-                      className={`p-3 rounded-xl border flex items-center gap-2.5 text-xs ${
+                      data-testid="coco-informar-agenda-summary"
+                      className={`p-3 rounded-xl border space-y-1.5 text-xs ${
                         isBairroHoje
                           ? "bg-emerald-500/10 border-emerald-500/30 text-emerald-300"
-                          : "bg-amber-500/10 border-amber-500/30 text-amber-300"
+                          : "bg-amber-500/10 border-amber-500/30 text-amber-200"
                       }`}
                     >
-                      {isBairroHoje ? (
-                        <CheckCircle size={16} className="shrink-0" />
-                      ) : (
-                        <Calendar size={16} className="shrink-0" />
-                      )}
-                      <span>
-                        {isBairroHoje
-                          ? `Rota ativa hoje em ${matchedBairroAgenda.bairro_nome} (${matchedBairroAgenda.horario_inicio} às ${matchedBairroAgenda.horario_fim}).`
-                          : `Próxima coleta em ${matchedBairroAgenda.bairro_nome}: ${matchedBairroAgenda.dia_semana} (${matchedBairroAgenda.horario_inicio} às ${matchedBairroAgenda.horario_fim}).`}
-                      </span>
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        {Array.from(
+                          new Set(
+                            effectiveAgendaMatch.entries.map(
+                              (e) => getModalidadeMeta(e.modalidade).key,
+                            ),
+                          ),
+                        ).map((modKey) => {
+                          const meta = getModalidadeMeta(modKey);
+                          return (
+                            <span
+                              key={modKey}
+                              className="inline-flex items-center px-2 py-0.5 rounded-full bg-black/30 border border-white/15 text-[10px] font-bold"
+                            >
+                              {meta.badgeText}
+                            </span>
+                          );
+                        })}
+                        {effectiveAgendaMatch.hasQuinzenal && (
+                          <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-amber-400/20 border border-amber-400/50 text-amber-200 text-[10px] font-extrabold">
+                            ⏱ Coleta a cada 15 dias
+                          </span>
+                        )}
+                      </div>
+                      <div className="flex items-center gap-2">
+                        {isBairroHoje ? (
+                          <CheckCircle size={15} className="shrink-0" />
+                        ) : (
+                          <Calendar size={15} className="shrink-0" />
+                        )}
+                        <span>
+                          <strong>{matchedBairroAgenda.bairro_nome}:</strong>{" "}
+                          {effectiveAgendaMatch.entries
+                            .map((e) => `${formatAgendaDayShort(e.dia_semana)} · ${getTurnoDisplay(e)}`)
+                            .join(" | ")}
+                        </span>
+                      </div>
                     </div>
                   )}
 
@@ -811,6 +905,136 @@ const CocoPage = () => {
                     </div>
                   </div>
                 </div>
+
+                {/* Consulta Interativa da Agenda Oficial Côco & Cia (Porta a Porta vs PEVs & Pontos de Coleta) */}
+                {agendaBairros.length > 0 && (
+                  <div
+                    data-testid="coco-weekly-agenda-card"
+                    className="rounded-2xl bg-[#121215]/90 border border-zinc-800 p-4 space-y-3"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <div>
+                        <span className="text-[10px] font-mono uppercase tracking-widest text-[#00E676] font-bold">
+                          Agenda Oficial · Controle 07.2025
+                        </span>
+                        <h3 className="font-display text-sm font-extrabold text-white m-0 mt-0.5">
+                          Consulte seu bairro, PEV ou ponto
+                        </h3>
+                      </div>
+                    </div>
+
+                    <input
+                      type="text"
+                      data-testid="coco-agenda-search-input"
+                      value={agendaSearchQuery}
+                      onChange={(e) => setAgendaSearchQuery(e.target.value)}
+                      placeholder="Ex.: PVSul, Itamambuca, Almada, Estufa 2, Sumaré..."
+                      className="w-full h-10 px-3 rounded-xl bg-[#09090B] border border-zinc-700 focus:border-[#00E676] text-xs text-white placeholder-zinc-500 outline-none"
+                    />
+
+                    <div className="flex gap-1.5 flex-wrap">
+                      {(
+                        [
+                          { key: "todos", label: "Todos" },
+                          { key: "porta_a_porta", label: "🟢 Porta a Porta" },
+                          { key: "pontos_pev", label: "🟡 PEVs & Pontos" },
+                        ] as const
+                      ).map((tab) => {
+                        const active = agendaModalityFilter === tab.key;
+                        return (
+                          <button
+                            key={tab.key}
+                            type="button"
+                            data-testid={`coco-agenda-filter-${tab.key}`}
+                            onClick={() => setAgendaModalityFilter(tab.key)}
+                            className={`px-2.5 py-1.5 rounded-xl text-[11px] font-bold border cursor-pointer transition-colors ${
+                              active
+                                ? "bg-[#00E676] text-[#09090B] border-[#00E676]"
+                                : "bg-[#09090B] text-zinc-300 border-zinc-800 hover:border-zinc-600"
+                            }`}
+                          >
+                            {tab.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    {agendaExplorerMatch?.needsDisambiguation && (
+                      <div
+                        data-testid="coco-agenda-explorer-disambiguation"
+                        className="rounded-xl bg-amber-500/10 border border-amber-500/40 p-2.5 text-[11px] text-amber-200 space-y-1.5"
+                      >
+                        <div className="font-bold">Duas regiões com este nome — escolha abaixo:</div>
+                        {agendaExplorerMatch.disambiguationOptions.map((opt) => (
+                          <button
+                            key={opt.key}
+                            type="button"
+                            onClick={() => setAgendaSearchQuery(opt.canonicalName)}
+                            className="w-full text-left px-2.5 py-1.5 rounded-lg bg-[#09090B] border border-amber-400/35 text-white flex items-center justify-between gap-2 cursor-pointer"
+                          >
+                            <span className="font-bold">{opt.canonicalName}</span>
+                            <span className="font-mono text-[#00E676]">
+                              {formatAgendaDayShort(opt.entries[0]?.dia_semana)} ·{" "}
+                              {opt.entries[0] ? getTurnoDisplay(opt.entries[0]) : ""}
+                            </span>
+                          </button>
+                        ))}
+                      </div>
+                    )}
+
+                    <div className="max-h-56 overflow-y-auto space-y-1.5 pr-1">
+                      {filteredWeeklyAgenda.length === 0 ? (
+                        <p className="text-xs text-zinc-500 text-center py-4 m-0">
+                          Nenhuma localidade encontrada para "{agendaSearchQuery}".
+                        </p>
+                      ) : (
+                        filteredWeeklyAgenda.slice(0, agendaSearchQuery.trim() ? 20 : 12).map((item) => {
+                          const meta = getModalidadeMeta(item.modalidade);
+                          const isQuinz = resolveEntryFrequencia(item) === "quinzenal";
+                          return (
+                            <div
+                              key={item.id}
+                              data-testid={`coco-agenda-row-${item.id}`}
+                              className="rounded-xl bg-[#09090B] border border-zinc-800/90 px-3 py-2 flex items-center justify-between gap-2"
+                            >
+                              <div className="min-w-0">
+                                <div className="text-xs font-bold text-white truncate">
+                                  {item.bairro_nome}
+                                </div>
+                                <div className="flex items-center gap-1.5 mt-0.5 flex-wrap">
+                                  <span
+                                    className={`text-[10px] font-bold ${
+                                      meta.tone === "emerald"
+                                        ? "text-emerald-400"
+                                        : meta.tone === "amber"
+                                          ? "text-amber-300"
+                                          : "text-sky-300"
+                                    }`}
+                                  >
+                                    {meta.badgeText}
+                                  </span>
+                                  {isQuinz && (
+                                    <span className="text-[10px] font-extrabold text-amber-200 bg-amber-500/20 px-1.5 py-0.5 rounded-full">
+                                      ⏱ 15x15 dias
+                                    </span>
+                                  )}
+                                </div>
+                              </div>
+                              <div className="text-right shrink-0">
+                                <div className="text-[11px] font-mono font-bold text-[#00E676]">
+                                  {formatAgendaDayShort(item.dia_semana)}
+                                </div>
+                                <div className="text-[10px] font-mono text-zinc-400">
+                                  {getTurnoDisplay(item)}
+                                </div>
+                              </div>
+                            </div>
+                          );
+                        })
+                      )}
+                    </div>
+                  </div>
+                )}
               </div>
             )}
 
@@ -1747,11 +1971,21 @@ const CocoPage = () => {
         endereco={endereco}
         onChangeEndereco={(val) => {
           setEndereco(val);
+          setSelectedDisambiguatedOpt(null);
           if (pontoErrorMsg) setPontoErrorMsg(null);
         }}
         locatingGps={locatingGps}
         onRequestGps={() => void useGps()}
         matchedBairroAgenda={matchedBairroAgenda}
+        agendaMatch={effectiveAgendaMatch}
+        onSelectDisambiguatedOption={(opt) => {
+          setSelectedDisambiguatedOpt(opt);
+          if (!endereco.toLowerCase().includes(opt.canonicalName.toLowerCase())) {
+            setEndereco((prev) =>
+              prev.trim() ? `${prev.trim()} (${opt.referenciaGeo || opt.canonicalName})` : opt.canonicalName,
+            );
+          }
+        }}
         isBairroHoje={isBairroHoje}
         submitting={submittingPonto}
         errorMessage={pontoErrorMsg}
