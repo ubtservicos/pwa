@@ -187,7 +187,7 @@ describe("Sistema Unificado de Link de Apadrinhamento (/:slug + Fonte Única + T
     );
 
     await waitFor(() => {
-      expect(screen.getByText(/Link de indicação temporariamente desativado/i)).toBeInTheDocument();
+      expect(screen.getByText(/Link UBT temporariamente desativado/i)).toBeInTheDocument();
     });
     expect(sessionStorage.getItem(PENDING_REF_STORAGE_KEY)).toBeNull();
     expect(screen.queryByTestId("location-probe")).not.toBeInTheDocument();
@@ -256,7 +256,7 @@ describe("Sistema Unificado de Link de Apadrinhamento (/:slug + Fonte Única + T
     await waitFor(() => {
       expect(screen.getByText("https://ubtservicos.vercel.app/?ref=pedro-maroso")).toBeInTheDocument();
     });
-    const cpfToggle = screen.getByRole("switch", { name: /Permitido link de apadrinhamento/i });
+    const cpfToggle = screen.getByRole("switch", { name: /Permitido Link UBT/i });
     expect(cpfToggle).toBeChecked();
 
     fireEvent.click(cpfToggle);
@@ -287,7 +287,7 @@ describe("Sistema Unificado de Link de Apadrinhamento (/:slug + Fonte Única + T
     await waitFor(() => {
       expect(screen.getByText("https://ubtservicos.vercel.app/?ref=cocoecia")).toBeInTheDocument();
     });
-    const cnpjToggle = screen.getByRole("switch", { name: /Permitido link de apadrinhamento/i });
+    const cnpjToggle = screen.getByRole("switch", { name: /Permitido Link UBT/i });
     expect(cnpjToggle).toBeChecked();
 
     fireEvent.click(cnpjToggle);

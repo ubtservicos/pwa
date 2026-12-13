@@ -102,7 +102,7 @@ export function exportEstablishmentDisplayPdf(opts: EstablishmentDisplayPdfOptio
   doc.setFont("helvetica", "normal");
   doc.setFontSize(9);
   doc.text(
-    `Codigo de apadrinhamento: ${opts.codigoApadrinhamento}  •  Ubatuba / SP`,
+    `Codigo do Link UBT: ${opts.codigoApadrinhamento}  •  Ubatuba / SP`,
     pageW / 2,
     pageH - 20,
     { align: "center" },

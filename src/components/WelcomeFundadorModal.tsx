@@ -84,7 +84,7 @@ export default function WelcomeFundadorModal({
     trackEvent("welcome_modal_referral_copy", "marketing", { userId, slug });
   };
 
-  const whatsAppMessage = `🚀 Olá! Conheça a UBT, a plataforma que conecta prestadores de serviço locais com taxas justas em Ubatuba.\n\nCadastre-se como pioneiro(a) pelo meu link exclusivo de fundador e garanta benefícios:\n${referralUrl}`;
+  const whatsAppMessage = `🚀 Olá! Conheça a UBT, o superapp de Ubatuba para comprar, contratar serviços e vender com taxas justas.\n\nFaça seu cadastro gratuito por aqui:\n${referralUrl}`;
   const whatsAppUrl = `https://api.whatsapp.com/send?text=${encodeURIComponent(whatsAppMessage)}`;
 
   return (
@@ -151,8 +151,11 @@ export default function WelcomeFundadorModal({
         <div className="w-full p-4 rounded-2xl bg-white/5 border border-white/10 text-left mb-4 flex flex-col gap-3">
           <div className="flex items-center gap-2 text-xs font-bold text-white">
             <Users className="w-4 h-4 text-green" />
-            <span>Seu Link de Indicação (Padrinho/Madrinha):</span>
+            <span>Seu link UBT:</span>
           </div>
+          <p className="text-[11px] text-white/75 font-sans leading-relaxed m-0">
+            É o seu link pessoal na UBT: quem entrar por ele garante a você uma parte do valor de compra e/ou venda de produtos e serviços dentro da plataforma.
+          </p>
 
           <div className="flex items-center gap-2">
             <input

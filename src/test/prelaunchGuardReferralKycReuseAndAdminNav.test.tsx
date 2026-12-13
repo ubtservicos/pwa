@@ -662,7 +662,7 @@ describe("v1.34.0 — Trava PRE_LAUNCH_MODE, BottomNav + Admin RBAC, 404 Apadrin
     expect(screen.queryByTestId("location-probe")).not.toBeInTheDocument();
     expect(screen.getByTestId("official-referral-url")).toHaveTextContent("/?ref=marina-caicara");
     expect(screen.getByTestId("slug-persistence-notice")).toHaveTextContent(
-      /100% garantidos pelo seu ID de fundador/i,
+      /100% garantidos na sua conta/i,
     );
 
     // Renomeia o slug sem erro

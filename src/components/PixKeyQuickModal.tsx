@@ -120,7 +120,7 @@ export function PixKeyQuickModal({
       const feedback =
         releasedAmount > 0 || releasedCount > 0
           ? `Chave Pix salva! R$ ${formatBrl(releasedAmount)} enviados para auditoria financeira para repasse no dia 15.`
-          : "Chave Pix salva com sucesso! Suas comissões de apadrinhamento serão repassadas no dia 15.";
+          : "Chave Pix salva com sucesso! Seus ganhos do Seu link UBT serão repassados no dia 15.";
 
       setSuccessMsg(feedback);
       toast.success(feedback);
@@ -183,7 +183,7 @@ export function PixKeyQuickModal({
         <div className="rounded-2xl bg-[#09090B] border border-zinc-800 p-3.5 flex items-start gap-2.5">
           <ShieldCheck className="w-4 h-4 text-[#00E676] shrink-0 mt-0.5" />
           <p className="text-xs text-zinc-300 leading-relaxed m-0">
-            Informe uma Chave Pix vinculada ao seu próprio CPF/CNPJ. Suas comissões de apadrinhamento são fechadas no último dia útil do mês e repassadas no dia 15 (ou dia útil subsequente).
+            Informe uma Chave Pix vinculada ao seu próprio CPF/CNPJ. Seus ganhos do Seu link UBT são fechados no último dia útil do mês e repassados no dia 15 (ou dia útil subsequente).
           </p>
         </div>
 

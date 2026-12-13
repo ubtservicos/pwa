@@ -350,7 +350,7 @@ export default function SouFundadorPage() {
     return <Navigate to="/login" replace />;
   }
 
-  // Preview e link oficial de apadrinhamento (URL curta canônica: https://origem/<slug>)
+  // Preview e Seu link UBT (URL curta canônica: https://origem/<slug>)
   const appOrigin = getAppOrigin();
   const normalizedDraftSlug = sanitizeSlugInput(slugInput).replace(/^-+|-+$/g, "");
   const activeSlug = profile?.referral_code || normalizedDraftSlug || "";
@@ -444,7 +444,7 @@ export default function SouFundadorPage() {
     try {
       await navigator.clipboard.writeText(officialReferralUrl);
       setCopiedLink(true);
-      toast.success("Link de apadrinhamento copiado!");
+      toast.success("Seu link UBT copiado!");
       trackEvent("founder_unified_link_copied", "referral", { slug: activeSlug });
       setTimeout(() => setCopiedLink(false), 2500);
     } catch {
@@ -462,7 +462,7 @@ export default function SouFundadorPage() {
   const currentPixType = activationStatus?.tipo_chave_pix || profile?.tipo_chave_pix || null;
   const isMpConnected = Boolean(activationStatus?.step3_mp_connected);
 
-  const whatsAppMessage = `Olá! A UBT Serviços está chegando oficialmente em Ubatuba com Mobilidade, Praia, Adegas, Pizzas, Diaristas, Arte & Cultura e Coleta Seletiva.\n\nFaça seu cadastro gratuito pelo meu link de apadrinhamento:\n${officialReferralUrl}`;
+  const whatsAppMessage = `Olá! A UBT Serviços está em Ubatuba com Mobilidade, Praia, Adegas, Pizzas, Diaristas, Arte & Cultura e Coleta Seletiva.\n\nFaça seu cadastro gratuito por aqui:\n${officialReferralUrl}`;
   const whatsAppShareUrl = `https://wa.me/?text=${encodeURIComponent(whatsAppMessage)}`;
 
   return (
@@ -664,19 +664,23 @@ export default function SouFundadorPage() {
                 </div>
                 <div>
                   <span className="text-[10px] font-mono uppercase tracking-widest text-[#00E676] font-bold block">
-                    Seção 2 · Construa sua rede agora
+                    Seção 2 · Compartilhe e ganhe
                   </span>
                   <h2 className="font-display font-extrabold text-lg sm:text-xl text-white m-0">
-                    Apadrinhamento
+                    Seu link UBT
                   </h2>
                 </div>
               </div>
+
+              <p className="text-xs text-zinc-300 leading-relaxed m-0">
+                É o seu link pessoal na UBT: quem entrar por ele garante a você uma parte do valor de compra e/ou venda de produtos e serviços dentro da plataforma.
+              </p>
 
               {profile?.referral_link_enabled === false ? (
                 <div className="rounded-2xl bg-amber-500/10 border border-amber-500/35 p-4 text-xs text-amber-200 flex items-start gap-2.5">
                   <AlertCircle className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
                   <span>
-                    Seu link de apadrinhamento está temporariamente pausado pela moderação da UBT.
+                    Seu link UBT está temporariamente pausado pela moderação da UBT.
                   </span>
                 </div>
               ) : (
@@ -739,7 +743,7 @@ export default function SouFundadorPage() {
                       data-testid="slug-persistence-notice"
                       className="text-[11px] text-zinc-400 leading-relaxed m-0 break-words"
                     >
-                      Apadrinhamentos já concluídos permanecem <strong className="text-zinc-200">100% garantidos</strong> pelo seu ID de fundador. Ao renomear seu slug, lembre-se de compartilhar o novo link atualizado.
+                      Os vínculos já concluídos pelo Seu link UBT permanecem <strong className="text-zinc-200">100% garantidos</strong> na sua conta. Ao renomear seu slug, lembre-se de compartilhar o novo link atualizado.
                     </p>
                   </form>
 
@@ -748,7 +752,7 @@ export default function SouFundadorPage() {
                     <div className="flex items-center justify-between gap-2">
                       <span className="text-[11px] font-mono uppercase text-zinc-400 flex items-center gap-1.5">
                         <Link2 className="w-3.5 h-3.5 text-[#00E676]" />
-                        Seu link de apadrinhamento
+                        Seu link UBT
                       </span>
                       <button
                         type="button"
@@ -764,7 +768,7 @@ export default function SouFundadorPage() {
                         ) : (
                           <>
                             <Copy className="w-3.5 h-3.5 text-[#00E676]" />
-                            <span>Copiar link</span>
+                            <span>Copiar seu link UBT</span>
                           </>
                         )}
                       </button>
@@ -790,7 +794,7 @@ export default function SouFundadorPage() {
                       className="w-full rounded-2xl bg-[#00E676] hover:bg-[#00d36b] text-[#09090B] font-display font-extrabold uppercase min-h-[48px] px-5 py-3.5 flex items-center justify-center text-center gap-2.5 text-xs sm:text-sm leading-snug tracking-wide transition-colors shadow-lg shadow-[#00E676]/15"
                     >
                       <WhatsAppIcon className="w-4 h-4 sm:w-5 sm:h-5 shrink-0" />
-                      <span>Compartilhar no WhatsApp</span>
+                      <span>Compartilhar seu link UBT</span>
                     </a>
                   </div>
 
@@ -869,7 +873,7 @@ export default function SouFundadorPage() {
                   <div className="rounded-xl bg-[#09090B]/90 border border-zinc-800 p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                     <div className="space-y-0.5">
                       <span className="text-[10px] font-mono uppercase text-zinc-400 block">
-                        Chave Pix (Repasses de Apadrinhamento · Dia 15)
+                        Chave Pix (Repasses do Seu link UBT · Dia 15)
                       </span>
                       {hasPixKey ? (
                         <div className="text-xs font-semibold text-[#00E676] flex items-center gap-1.5">

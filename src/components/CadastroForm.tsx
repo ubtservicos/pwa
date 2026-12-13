@@ -1019,11 +1019,10 @@ export function CadastroForm({
           <div className="w-full p-5 rounded-2xl bg-zinc-950 border border-zinc-800 text-left mb-6 flex flex-col gap-3">
             <div className="flex items-center gap-2 text-xs font-bold text-white">
               <Users className="w-4 h-4 text-[#00E676]" />
-              <span>Seu Link Exclusivo de Indicação:</span>
+              <span>Seu link UBT:</span>
             </div>
             <p className="text-[11px] text-zinc-400 font-sans leading-relaxed m-0">
-              Ganhe <strong className="text-white">0,5% de comissão</strong>{" "}
-              nas corridas e serviços concluídos pelas pessoas que você indicar!
+              É o seu link pessoal na UBT: quem entrar por ele garante a você uma parte do valor de compra e/ou venda de produtos e serviços dentro da plataforma.
             </p>
             <div className="flex items-center gap-2">
               <input
@@ -1049,21 +1048,21 @@ export function CadastroForm({
                 ) : (
                   <>
                     <Copy className="w-3.5 h-3.5" />
-                    <span>Copiar</span>
+                    <span>Copiar seu link UBT</span>
                   </>
                 )}
               </button>
             </div>
             <a
               href={`https://api.whatsapp.com/send?text=${encodeURIComponent(
-                `Olá! Conheça a UBT, a plataforma oficial da economia local de Ubatuba.\n\nCadastre-se pelo meu link de indicação:\n${ownReferralLink}`,
+                `Olá! Conheça a UBT, o superapp de Ubatuba para comprar, pedir delivery, contratar serviços e vender na cidade.\n\nCadastre-se grátis por aqui:\n${ownReferralLink}`,
               )}`}
               target="_blank"
               rel="noopener noreferrer"
               className="w-full py-3 rounded-xl font-display font-bold text-xs tracking-wider uppercase bg-[#25D366] hover:bg-[#20bd5a] text-black flex items-center justify-center gap-2"
             >
               <Share2 className="w-4 h-4" />
-              <span>Compartilhar no WhatsApp</span>
+              <span>Compartilhar seu link UBT</span>
             </a>
           </div>
 
@@ -1114,7 +1113,7 @@ export function CadastroForm({
                     </span>
                   </div>
                   <div className="text-[11px] text-zinc-400 mt-0.5 truncate">
-                    Vínculo de apadrinhamento UBT ativo para este cadastro
+                    Vínculo pelo Link UBT ativo para este cadastro
                   </div>
                 </div>
               </div>
@@ -1699,7 +1698,7 @@ export function CadastroForm({
 
             <p className="text-xs sm:text-sm text-zinc-300 font-sans leading-relaxed mb-4">
               Sua solicitação de cadastro foi registrada com sucesso e enviada para a fila de validação da{" "}
-              <strong className="text-white">UBT Serviços</strong>. Em breve você receberá a confirmação de ativação da sua conta e o seu link oficial de apadrinhamento via WhatsApp.
+              <strong className="text-white">UBT Serviços</strong>. Em breve você receberá a confirmação de ativação da sua conta e o Seu link UBT via WhatsApp.
             </p>
 
             {resolvedReferral && (

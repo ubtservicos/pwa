@@ -207,7 +207,7 @@ export function buildWhatsAppTemplate(
     case "abrir_mercadopago":
       return `Olá, ${firstName}! Tudo bem? Aqui é da equipe UBT Serviços 💳\n\nPara receber seus pagamentos e repasses automaticamente com split na UBT, conecte ou abra sua conta no Mercado Pago:\n• Abrir conta: https://www.mercadopago.com.br/hub/registration/landing\n• Conectar no app UBT: ${appOrigin}/app/config/financeiro\n\nSe precisar de ajuda, conte com a gente!`;
     case "cadastrar_pix":
-      return `Olá, ${firstName}! Aqui é da equipe UBT Serviços ⚡\n\nIdentificamos que você ainda não cadastrou sua chave PIX na UBT. Cadastre sua chave PIX no seu perfil para liberar o recebimento de repasses, apadrinhamento e prêmios:\n${appOrigin}/app/config/financeiro\n\nLeva menos de 1 minuto!`;
+      return `Olá, ${firstName}! Aqui é da equipe UBT Serviços ⚡\n\nIdentificamos que você ainda não cadastrou sua chave PIX na UBT. Cadastre sua chave PIX no seu perfil para liberar o recebimento de repasses, ganhos do Seu link UBT e prêmios:\n${appOrigin}/app/config/financeiro\n\nLeva menos de 1 minuto!`;
     case "aniversario":
       return `Parabéns pelo seu aniversário, ${firstName}! 🎉🎂\n\nA equipe da UBT Serviços deseja muita saúde, alegria e conquistas neste novo ciclo! Obrigado por fazer parte da nossa comunidade em Ubatuba. 🌴✨`;
     case "livre":

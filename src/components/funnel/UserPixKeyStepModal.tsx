@@ -170,14 +170,14 @@ export function UserPixKeyStepModal({
             <ShieldCheck className="w-4 h-4 text-[#00E676] shrink-0 mt-0.5" />
             <p className="text-xs text-zinc-300 leading-relaxed m-0">
               {isGodparentTrigger
-                ? `Você já possui ${
-                    commissionAmount > 0 ? formatBRL(commissionAmount) : "comissão"
-                  } em apadrinhamento! Cadastre sua Chave-Pix para receber seus repasses com segurança.`
+                ? commissionAmount > 0
+                  ? `Você já recebeu ${formatBRL(commissionAmount)} em ganhos de compras e/ou vendas feitas através do Seu link UBT. Cadastre sua chave Pix para receber seus repasses.`
+                  : "Você já recebeu ganhos de compras e/ou vendas feitas através do Seu link UBT. Cadastre sua chave Pix para receber seus repasses."
                 : isProviderTrigger
                   ? `Para atuar na aba Vender${
                       verticalName ? ` em ${verticalName}` : ""
                     }, cadastre primeiro sua Chave-Pix. Em seguida, conectaremos sua conta Mercado Pago.`
-                  : "Informe uma Chave-Pix vinculada ao seu CPF/CNPJ para liberar o selo Chave-Pix e receber comissões de apadrinhamento."}
+                  : "Informe uma Chave-Pix vinculada ao seu CPF/CNPJ para liberar o selo Chave-Pix e receber ganhos do Seu link UBT."}
             </p>
           </div>
 

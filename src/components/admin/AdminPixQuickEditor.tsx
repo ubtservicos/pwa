@@ -114,7 +114,7 @@ export default function AdminPixQuickEditor({
               <div style={{ fontSize: 11, color: "var(--admin-subtle)", marginTop: 2 }}>
                 {saldoContingenciado > 0
                   ? `Saldo retido: R$ ${saldoContingenciado.toLocaleString("pt-BR", { minimumFractionDigits: 2 })}`
-                  : "Repasses de 0,5% por apadrinhamento ficarão retidos até o cadastro da chave."}
+                  : "Ganhos pelo Link UBT ficarão retidos até o cadastro da chave."}
               </div>
             )}
           </div>

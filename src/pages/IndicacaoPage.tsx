@@ -229,7 +229,7 @@ export default function IndicacaoPage() {
     ? window.location.origin
     : "https://ubtservicos.vercel.app";
 
-  // Unificação Rigorosa do Link de Apadrinhamento (exatamente o mesmo para exibição, cópia, QR Code e WhatsApp)
+  // Unificação Rigorosa do Seu link UBT (exatamente o mesmo para exibição, cópia, QR Code e WhatsApp)
   const shareUrl = buildReferralLink(cleanSlug, origin);
 
   // Chuva de confetes inicial festiva em primeiro plano
@@ -253,7 +253,7 @@ export default function IndicacaoPage() {
     try {
       await navigator.clipboard.writeText(shareUrl);
       setCopied(true);
-      toast.success("Link de apadrinhamento copiado com sucesso! ✓");
+      toast.success("Seu link UBT copiado com sucesso! ✓");
       setTimeout(() => setCopied(false), 3000);
       try {
         trackEvent("referral_link_copied", "referral", { slug: cleanSlug });
@@ -263,7 +263,7 @@ export default function IndicacaoPage() {
     }
   };
 
-  const whatsAppMessage = `🚀 Olá! Acabei de ativar meu cadastro pioneiro como Membro Fundador na UBT Serviços em Ubatuba.\n\nCadastre-se pelo meu link exclusivo e garanta benefícios e acesso antecipado:\n${shareUrl}`;
+  const whatsAppMessage = `🚀 Olá! Já estou na UBT Serviços em Ubatuba — o app para comprar, contratar serviços e vender na cidade.\n\nFaça seu cadastro gratuito por aqui:\n${shareUrl}`;
   const whatsAppUrl = `https://api.whatsapp.com/send?text=${encodeURIComponent(whatsAppMessage)}`;
 
   return (
@@ -314,7 +314,7 @@ export default function IndicacaoPage() {
           </h1>
 
           <p className="text-xs sm:text-sm text-zinc-400 font-sans max-w-xl leading-relaxed">
-            Sua atualização cadastral foi concluída com sucesso. Seu link exclusivo de apadrinhamento já está ativo para você convidar pessoas, formar sua rede em Ubatuba e receber até 1% de cashback e comissão contínua.
+            É o seu link pessoal na UBT: quem entrar por ele garante a você uma parte do valor de compra e/ou venda de produtos e serviços dentro da plataforma.
           </p>
         </div>
 
@@ -326,10 +326,10 @@ export default function IndicacaoPage() {
             </div>
             <div>
               <h2 className="font-display font-bold text-base sm:text-lg text-white">
-                Seu Link Exclusivo de Indicação
+                Seu link UBT
               </h2>
               <p className="text-xs text-zinc-400 font-sans">
-                Convide novos prestadores, moradores e turistas para a plataforma.
+                É o seu link pessoal na UBT: quem entrar por ele garante a você uma parte do valor de compra e/ou venda de produtos e serviços dentro da plataforma.
               </p>
             </div>
           </div>
@@ -337,7 +337,7 @@ export default function IndicacaoPage() {
           {/* Campo com Link e Botão Copiar */}
           <div className="flex flex-col gap-2">
             <label className="text-xs font-mono text-white/70 uppercase tracking-wider block">
-              Link Oficial do seu Perfil:
+              Seu link UBT:
             </label>
             <div className="flex items-center gap-2 flex-wrap sm:flex-nowrap">
               <div className="flex-1 min-w-[220px] max-w-full bg-black border border-zinc-800 rounded-xl px-4 py-3 text-xs sm:text-sm font-mono text-green font-semibold truncate select-all">
@@ -550,10 +550,10 @@ export default function IndicacaoPage() {
                 </div>
                 <div>
                   <h2 className="font-display font-bold text-base sm:text-lg text-white">
-                    Ganhos por Apadrinhamento
+                    Ganhos com Seu link UBT
                   </h2>
                   <p className="text-xs text-zinc-400 font-sans">
-                    Comissões de 0,5% sobre transações dos seus indicados (tomadores e prestadores).
+                    Parte do valor de compra e/ou venda de produtos e serviços realizados por quem entrou pelo Seu link UBT.
                   </p>
                 </div>
               </div>

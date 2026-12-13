@@ -966,7 +966,7 @@ export default function AtualizacaoCadastral() {
     try {
       await navigator.clipboard.writeText(link);
       setCopiedReferral(true);
-      toast.success("Link de apadrinhamento copiado com sucesso! ✓");
+      toast.success("Seu link UBT copiado com sucesso! ✓");
       setTimeout(() => setCopiedReferral(false), 2500);
     } catch (e) {
       toast.error("Não foi possível copiar o link.");
@@ -1680,7 +1680,7 @@ export default function AtualizacaoCadastral() {
               </h1>
 
               <p className="text-xs sm:text-sm text-zinc-400 font-sans max-w-xl leading-relaxed">
-                Complete seus dados complementares para configurar suas áreas de atendimento em Ubatuba e ativar seu link de apadrinhamento.
+                Complete seus dados complementares para configurar sua conta em Ubatuba e ativar o Seu link UBT.
               </p>
 
               {padrinhoNome && (
@@ -2609,7 +2609,7 @@ export default function AtualizacaoCadastral() {
                   <div className="flex items-center gap-2 pb-3 border-b border-zinc-800">
                     <Wallet className="w-5 h-5 text-green" />
                     <h2 className="font-display font-bold text-lg text-white">
-                      4. Financeiro & Apadrinhamento
+                      4. Financeiro & Seu link UBT
                     </h2>
                   </div>
 
@@ -2684,7 +2684,7 @@ export default function AtualizacaoCadastral() {
                     </div>
                   </div>
 
-                  {/* Programa de Apadrinhamento & Link de Indicação Oficial */}
+                  {/* Seu link UBT Oficial */}
                   <div className="p-5 sm:p-6 rounded-2xl bg-gradient-to-br from-zinc-950 to-zinc-900 border border-green/30 shadow-[0_0_25px_rgba(0,255,102,0.06)] flex flex-col gap-4">
                     <div className="flex items-start gap-3">
                       <div className="w-9 h-9 rounded-xl bg-green/10 border border-green/30 flex items-center justify-center text-green shrink-0">
@@ -2692,17 +2692,17 @@ export default function AtualizacaoCadastral() {
                       </div>
                       <div>
                         <h3 className="font-display font-bold text-sm text-white">
-                          Programa de Apadrinhamento UBT
+                          Seu link UBT
                         </h3>
                         <p className="text-xs text-zinc-300 mt-0.5 leading-relaxed">
-                          Ganhe até 1% de cashback e comissão contínua sobre as corridas e serviços realizados por quem você convidar para a plataforma.
+                          É o seu link pessoal na UBT: quem entrar por ele garante a você uma parte do valor de compra e/ou venda de produtos e serviços dentro da plataforma.
                         </p>
                       </div>
                     </div>
 
                     <div className="flex flex-col gap-2 pt-1">
                       <label className="text-xs font-mono text-white/70 uppercase tracking-wider">
-                        Seu Link de Convite Personalizado:
+                        Personalize o Seu link UBT:
                       </label>
 
                       <div className="flex items-center gap-2 flex-wrap sm:flex-nowrap">

@@ -267,9 +267,9 @@ describe("Modo Pré-Lançamento (v1.17.0) — Home Pública, /sou-fundador em 3 
     expect(sec1).toHaveTextContent("Mototaxistas");
     expect(sec1).toHaveTextContent("Carros por app");
 
-    // Seção 2: Apadrinhamento com slug e WhatsApp
+    // Seção 2: Seu link UBT com slug e WhatsApp
     const sec2 = screen.getByTestId("section-apadrinhamento");
-    expect(sec2).toHaveTextContent("Apadrinhamento");
+    expect(sec2).toHaveTextContent("Seu link UBT");
     expect(screen.getByDisplayValue("ana-caicara")).toBeInTheDocument();
     expect(screen.getByTestId("share-whatsapp-btn")).toHaveAttribute(
       "href",

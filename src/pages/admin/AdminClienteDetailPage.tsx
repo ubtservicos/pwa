@@ -562,8 +562,8 @@ export default function AdminClienteDetailPage() {
       setDbUser((prev: any) => (prev ? { ...prev, referral_link_enabled: nextEnabled } : prev));
       toast.show(
         nextEnabled
-          ? "Link de apadrinhamento ativado! ✓"
-          : "Link de apadrinhamento desativado.",
+          ? "Link UBT ativado! ✓"
+          : "Link UBT desativado.",
       );
     } catch (err: any) {
       toast.show(`Erro ao atualizar permissão: ${err?.message || "tente novamente."}`);
@@ -1211,12 +1211,12 @@ export default function AdminClienteDetailPage() {
             {refCodeError && <p className="text-xs text-red-400 m-0">{refCodeError}</p>}
           </div>
 
-          {/* BLOCO SEPARADO B: LINK DE APADRINHAMENTO (CONVITE) */}
+          {/* BLOCO SEPARADO B: LINK UBT */}
           <div className="mt-4 pt-4 border-t border-zinc-800 space-y-2.5">
             <div className="flex items-center justify-between gap-2 flex-wrap">
               <div className="flex items-center gap-1.5 text-[11px] uppercase tracking-wider font-bold text-zinc-300">
                 <Link2 size={13} className="text-emerald-400" />
-                Link de Apadrinhamento (Convite)
+                Link UBT
                 {!client.referralLinkEnabled && (
                   <span className="ml-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-500/15 text-rose-400 border border-rose-500/30">
                     Desativado
@@ -1225,12 +1225,12 @@ export default function AdminClienteDetailPage() {
               </div>
               <label className="inline-flex items-center gap-2 cursor-pointer select-none">
                 <span className="text-[11px] text-zinc-400 font-medium">
-                  Permitido link de apadrinhamento
+                  Permitido Link UBT
                 </span>
                 <input
                   type="checkbox"
                   role="switch"
-                  aria-label="Permitido link de apadrinhamento"
+                  aria-label="Permitido Link UBT"
                   checked={client.referralLinkEnabled}
                   disabled={togglingReferralLink}
                   onChange={handleToggleReferralLink}
@@ -1257,7 +1257,7 @@ export default function AdminClienteDetailPage() {
               <button
                 type="button"
                 onClick={() =>
-                  void handleCopy(referralInviteUrl, "reflink", "Link de apadrinhamento copiado")
+                  void handleCopy(referralInviteUrl, "reflink", "Link UBT copiado")
                 }
                 className="h-8 px-3 rounded-lg bg-zinc-900 border border-zinc-700 hover:bg-zinc-800 text-emerald-400 text-xs font-semibold inline-flex items-center gap-1.5 shrink-0"
               >

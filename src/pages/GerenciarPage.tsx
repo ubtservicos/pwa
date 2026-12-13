@@ -653,7 +653,7 @@ const GerenciarPage = () => {
                   }}
                 >
                   <span style={{ fontFamily: "Syne", fontSize: 14, fontWeight: 700, color: "#FFFFFF" }}>
-                    Comissões de Apadrinhamento · Repasse Dia 15
+                    Ganhos com Seu link UBT · Repasse Dia 15
                   </span>
                   {hasPixKey ? (
                     <button
@@ -825,7 +825,7 @@ const GerenciarPage = () => {
                     <p style={{ fontFamily: "DM Sans", fontSize: 12.5, color: "#A1A1AA", margin: 0, lineHeight: 1.45 }}>
                       {totalContingenciado > 0
                         ? `Você possui R$ ${formatBRLNumber(totalContingenciado)} em comissões reservadas com segurança. Cadastre sua Chave Pix para enviar o saldo para auditoria financeira e receber no dia 15.`
-                        : "Cadastre sua Chave Pix (CPF/CNPJ) para receber suas comissões de apadrinhamento todo dia 15 — sem precisar criar conta bancária nova."}
+                        : "Cadastre sua Chave Pix (CPF/CNPJ) para receber seus ganhos do Seu link UBT todo dia 15 — sem precisar criar conta bancária nova."}
                     </p>
                     <button
                       type="button"

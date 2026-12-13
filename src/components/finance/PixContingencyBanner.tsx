@@ -91,7 +91,7 @@ export default function PixContingencyBanner({
       toast.success(
         liberados > 0
           ? `Chave PIX salva! ${liberados} repasse(s) contingenciado(s) liberado(s) automaticamente.`
-          : "Chave PIX salva com sucesso! Seus repasses por apadrinhamento estão habilitados."
+          : "Chave PIX salva com sucesso! Seus repasses do Seu link UBT estão habilitados."
       );
       setShowForm(false);
       setValor("");
@@ -168,7 +168,7 @@ export default function PixContingencyBanner({
               )}
             </div>
             <p className={`text-xs leading-relaxed ${variant === "adaptive" && !isDarkTheme ? "text-amber-900" : "text-zinc-300"}`}>
-              Sem uma chave PIX cadastrada, seus repasses de <strong className="text-amber-300">0,5% por apadrinhamento</strong> ficam{" "}
+              Sem uma chave PIX cadastrada, seus repasses de <strong className="text-amber-300">0,5% pelo Seu link UBT</strong> ficam{" "}
               <strong className="text-amber-300">contingenciados</strong> (retidos em segurança para você, sem expirar) até a regularização da chave.
             </p>
           </div>

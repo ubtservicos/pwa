@@ -123,7 +123,7 @@ export function MercadoPagoConnectModal({
         {mode === "ask" ? (
           <div className="space-y-3">
             <p className="text-xs sm:text-sm text-zinc-400 leading-relaxed m-0">
-              Para receber repasses automáticos de serviços, comissões de apadrinhamento ou de Associação, conecte sua conta do Mercado Pago com segurança via OAuth oficial.
+              Para receber repasses automáticos de vendas, ganhos do Seu link UBT ou de Associação, conecte sua conta do Mercado Pago com segurança via OAuth oficial.
             </p>
 
             <button

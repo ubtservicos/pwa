@@ -250,7 +250,7 @@ export default function MercadoPagoOnboardingCard({
                     </span>
                   ) : (
                     <span className="text-amber-300 font-medium">
-                      Repasses de 0,5% por apadrinhamento ficam contingenciados até cadastrar sua chave PIX
+                      Repasses de 0,5% pelo Seu link UBT ficam contingenciados até cadastrar sua chave PIX
                       {saldoContingenciado > 0
                         ? ` (R$ ${saldoContingenciado.toLocaleString("pt-BR", { minimumFractionDigits: 2 })} retidos).`
                         : "."}

@@ -82,9 +82,9 @@ export function EstablishmentMarketingTab({
       },
       {
         id: "vip",
-        title: "Convite VIP de Apadrinhamento",
+        title: "Convite VIP · Link UBT",
         contextLabel: "Ideal para clientes fiéis, amigos e vizinhos",
-        defaultMessage: `Olá! Estou te enviando um convite VIP da ${nomeFantasia} para entrar na UBT Serviços de Ubatuba 🚀 Cadastre-se usando nosso link exclusivo de apadrinhamento e fique por dentro das novidades: ${referralUrl}`,
+        defaultMessage: `Olá! Estou te enviando um convite VIP da ${nomeFantasia} para entrar na UBT Serviços de Ubatuba 🚀 Cadastre-se grátis pelo nosso Link UBT e aproveite tudo na cidade: ${referralUrl}`,
       },
     ],
     [nomeFantasia, referralUrl],
@@ -197,11 +197,11 @@ export function EstablishmentMarketingTab({
         <div className="flex items-center justify-between gap-2">
           <div>
             <h2 className="font-display font-bold text-base text-white">
-              Indicadores Reais de Apadrinhamento
+              Indicadores do Link UBT
             </h2>
             <p className="text-xs text-zinc-400">
-              Cadastros atribuídos ao código{" "}
-              <span className="font-mono text-[#00E676]">{codigoApadrinhamento}</span>.
+              Cadastros atribuídos ao Link UBT{" "}
+              <span className="font-mono text-[#00E676]">{codigoApadrinhamento}</span> — quem entra por ele gera ganhos sobre compras e/ou vendas na plataforma.
             </p>
           </div>
           <button
@@ -274,7 +274,7 @@ export function EstablishmentMarketingTab({
         <div className="lg:col-span-5 rounded-2xl bg-[#121215] border border-zinc-800/90 p-5 flex flex-col items-center text-center space-y-4">
           <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-[#00E676]">
             <QrCode className="w-4 h-4" />
-            <span>QR Code Oficial de Apadrinhamento</span>
+            <span>QR Code Oficial · Link UBT</span>
           </div>
 
           <div

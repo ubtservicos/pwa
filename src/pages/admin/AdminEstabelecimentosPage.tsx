@@ -403,7 +403,7 @@ export default function AdminEstabelecimentosPage() {
               Estabelecimentos (PJ)
             </h1>
             <p className="text-xs sm:text-sm text-zinc-400 mt-0.5">
-              Gestão de empresas parceiras, hierarquia de equipe e kits de apadrinhamento UBT.
+              Gestão de empresas parceiras, hierarquia de equipe e Link UBT dos estabelecimentos.
             </p>
           </div>
         </div>
@@ -684,7 +684,7 @@ export default function AdminEstabelecimentosPage() {
                           type="button"
                           onClick={() => void handleCopyCode(row)}
                           className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#09090B] border border-zinc-800 hover:border-[#00E676]/50 text-[11px] font-mono text-[#00E676] cursor-pointer transition-colors"
-                          title="Copiar código de apadrinhamento"
+                          title="Copiar código do Link UBT"
                         >
                           <span>{row.codigo_apadrinhamento}</span>
                           {copiedId === row.id ? (
@@ -787,7 +787,7 @@ export default function AdminEstabelecimentosPage() {
                     Novo Estabelecimento (PJ)
                   </h2>
                   <p className="text-[11px] text-zinc-400">
-                    O código único de apadrinhamento é gerado automaticamente.
+                    O código único do Link UBT é gerado automaticamente.
                   </p>
                 </div>
               </div>

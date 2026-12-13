@@ -114,7 +114,7 @@ export default function VanitySlugRedirectPage() {
       <div className="min-h-[100svh] bg-[#09090B] text-zinc-100 flex flex-col items-center justify-center p-6 gap-3">
         <Loader2 className="w-8 h-8 text-[#00E676] animate-spin" />
         <p className="text-sm text-zinc-400 font-sans">
-          Validando link de apadrinhamento...
+          Validando link UBT...
         </p>
       </div>
     );
@@ -137,10 +137,10 @@ export default function VanitySlugRedirectPage() {
             <Link2Off className="w-6 h-6" />
           </div>
           <h1 className="font-display text-xl font-bold text-zinc-50 m-0">
-            Link de indicação temporariamente desativado
+            Link UBT temporariamente desativado
           </h1>
           <p className="text-sm text-zinc-400 font-sans m-0 leading-relaxed">
-            O link de apadrinhamento{" "}
+            O link UBT{" "}
             {state.canonicalSlug ? (
               <span className="font-mono text-zinc-200">@{state.canonicalSlug}</span>
             ) : (

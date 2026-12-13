@@ -385,7 +385,7 @@ describe("Trilha de Ativação Progressiva — Fase 2 (Cofre KYC, Gates, Opção
     await waitFor(() => {
       expect(screen.getByTestId("referral-option-a-notice")).toBeInTheDocument();
     });
-    expect(screen.getByText(/Copiar Link/i)).toBeInTheDocument();
+    expect(screen.getByText(/Copiar seu link UBT/i)).toBeInTheDocument();
     expect(screen.getByText(/Cadastre sua Chave Pix para receber suas comissões todo dia 15/i)).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: /Cadastrar Chave Pix agora/i }));
     await waitFor(() => {

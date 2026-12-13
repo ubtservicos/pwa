@@ -321,7 +321,7 @@ describe("Fase 2 (v1.15.1) — Trilha Zero-Atrito Pix, Trava de Auditoria e Asso
     await waitFor(() => {
       expect(screen.getByTestId("referral-option-a-notice")).toBeInTheDocument();
     });
-    expect(screen.getByText(/Copiar Link/i)).toBeInTheDocument();
+    expect(screen.getByText(/Copiar seu link UBT/i)).toBeInTheDocument();
     expect(screen.getByText(/Cadastre sua Chave Pix para receber suas comissões todo dia 15/i)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Cadastrar Chave Pix agora/i })).toBeInTheDocument();
     unmount();

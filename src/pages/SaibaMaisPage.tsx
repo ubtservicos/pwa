@@ -57,7 +57,7 @@ const FAQ_ITEMS: FaqItemProps[] = [
   {
     question: "Como participar?",
     answer:
-      "Basta preencher o formulário de cadastro ao final desta página ou na página inicial. Você já recebe seu acesso e seu link exclusivo de indicação na comunidade UBT.",
+      "Basta preencher o formulário de cadastro ao final desta página ou na página inicial. Você já recebe seu acesso e o Seu link UBT — é o seu link pessoal na UBT: quem entrar por ele garante a você uma parte do valor de compra e/ou venda de produtos e serviços dentro da plataforma.",
   },
   {
     question: "Como indicar pessoas?",

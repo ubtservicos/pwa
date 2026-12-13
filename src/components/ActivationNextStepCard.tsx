@@ -88,7 +88,7 @@ export function ActivationNextStepCard({
               </h2>
               <p className="text-xs text-zinc-400 font-sans m-0 leading-relaxed">
                 {isStep2Pix
-                  ? "Receba comissões de apadrinhamento e libere a próxima etapa para atuar na aba Vender."
+                  ? "Receba ganhos pelo Seu link UBT e libere a próxima etapa para atuar na aba Vender."
                   : "Obrigatório para vender ou prestar serviços e receber os 90% na hora via split automático."}
               </p>
             </div>

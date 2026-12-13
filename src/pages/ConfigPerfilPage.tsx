@@ -1015,16 +1015,16 @@ const ConfigPerfilPage = () => {
             </div>
             <div style={{ flex: 1 }}>
               <p style={{ fontFamily: "Syne", fontSize: 15, fontWeight: 700, color: t.text, margin: 0, textAlign: "left" }}>
-                Seja um Padrinho/Madrinha
+                Seu link UBT
               </p>
               <p style={{ fontFamily: "DM Sans", fontSize: 12, color: t.muted, margin: 0, textAlign: "left" }}>
-                Ganhe 1% sobre todos os serviços de quem indicar
+                Ganhe sobre compras e/ou vendas de quem entrar por ele
               </p>
             </div>
           </div>
 
-          <p style={{ fontFamily: "DM Sans", fontSize: 13, color: t.text, opacity: 0.7, margin: "4px 0 8px 0", lineHeight: "1.4", textAlign: "left" }}>
-            Compartilhe seu link de indicação exclusivo. Cada novo usuário que se cadastrar através dele será vinculado a você como afilhado direto.
+          <p style={{ fontFamily: "DM Sans", fontSize: 13, color: t.text, opacity: 0.8, margin: "4px 0 8px 0", lineHeight: "1.45", textAlign: "left" }}>
+            É o seu link pessoal na UBT: quem entrar por ele garante a você uma parte do valor de compra e/ou venda de produtos e serviços dentro da plataforma.
           </p>
 
           {!referralLinkEnabled ? (
@@ -1041,7 +1041,7 @@ const ConfigPerfilPage = () => {
                 textAlign: "left",
               }}
             >
-              Seu link de apadrinhamento está temporariamente desativado pela administração.
+              Seu link UBT está temporariamente desativado pela administração.
             </div>
           ) : (
             <div style={{ display: "grid", gridTemplateColumns: "repeat(2, 1fr)", gap: 10, marginTop: 8 }}>
@@ -1069,11 +1069,11 @@ const ConfigPerfilPage = () => {
                 }}
               >
                 {copiedLink ? <Check size={16} color="#0DB87E" /> : <Copy size={16} color="#0DB87E" />}
-                {copiedLink ? "Copiado!" : "Copiar Link"}
+                {copiedLink ? "Copiado!" : "Copiar seu link UBT"}
               </a>
 
               <a
-                href={`https://wa.me/?text=${encodeURIComponent(`Olá! Cadastre-se na UBT Serviços utilizando meu link de convite e tenha acesso aos melhores profissionais de Ubatuba: ${officialReferralLink}`)}`}
+                href={`https://wa.me/?text=${encodeURIComponent(`Olá! Conheça a UBT Serviços em Ubatuba — dá para pedir delivery, contratar serviços e vender na plataforma. Cadastre-se grátis por aqui: ${officialReferralLink}`)}`}
                 target="_blank"
                 rel="noopener noreferrer"
                 style={{

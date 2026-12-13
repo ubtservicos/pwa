@@ -221,7 +221,7 @@ export default function AdminCocoCaptacao() {
           </h1>
         </div>
         <p style={{ fontFamily: "DM Sans", fontSize: 14, color: "var(--admin-subtle)", margin: 0 }}>
-          Gerencie o link curto de apadrinhamento oficial da Côco &amp; Cia (/{currentRef}) sincronizado com o cadastro da entidade.
+          Gerencie o Link UBT oficial da Côco &amp; Cia (/{currentRef}) sincronizado com o cadastro da entidade.
         </p>
         {!referralLinkEnabled && (
           <div
@@ -237,7 +237,7 @@ export default function AdminCocoCaptacao() {
               fontWeight: 600,
             }}
           >
-            ⚠️ O link de apadrinhamento desta entidade está temporariamente desativado pela administração da UBT.
+            ⚠️ O Link UBT desta entidade está temporariamente desativado pela administração da UBT.
           </div>
         )}
         <div

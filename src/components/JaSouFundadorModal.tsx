@@ -412,7 +412,7 @@ export default function JaSouFundadorModal({
 
             <p className="text-xs sm:text-sm text-white/70 leading-relaxed font-sans mb-6 max-w-md text-center">
               Nossa plataforma ainda está recebendo os últimos ajustes para te entregar a melhor experiência.
-              Enquanto preparamos o lançamento oficial, você já tem acesso ao seu link exclusivo de indicação para montar sua rede pioneira!
+              Você já tem acesso ao Seu link UBT — quem entrar por ele garante a você uma parte do valor de compra e/ou venda de produtos e serviços dentro da plataforma!
             </p>
 
             <form onSubmit={handleSearch} className="w-full flex flex-col gap-4 text-left">
@@ -467,7 +467,7 @@ export default function JaSouFundadorModal({
                   </>
                 ) : (
                   <>
-                    <span>Consultar meu Link de Indicação</span>
+                    <span>Consultar Seu link UBT</span>
                     <ArrowRight className="w-4 h-4" />
                   </>
                 )}
@@ -506,7 +506,7 @@ export default function JaSouFundadorModal({
             </h3>
 
             <p className="text-xs sm:text-sm text-white/70 leading-relaxed font-sans mb-6 max-w-md text-center">
-              Para proteger seu link exclusivo de indicação e suas futuras comissões, por favor confirme a sua senha cadastrada.
+              Para proteger o Seu link UBT e seus repasses, por favor confirme a sua senha cadastrada.
             </p>
 
             <form onSubmit={handlePasswordSubmit} className="w-full flex flex-col gap-4 text-left">
@@ -627,7 +627,7 @@ export default function JaSouFundadorModal({
                 <span>Programa Padrinho & Madrinha</span>
               </div>
               <p className="text-[11px] text-white/60 leading-relaxed font-sans">
-                A cada corrida ou serviço concluído pelas pessoas cadastradas pelo seu link, você recebe <strong>0,5% de comissão</strong> direta, além de concorrer aos prêmios anuais dos Fundos UBT.
+                É o seu link pessoal na UBT: quem entrar por ele garante a você uma parte do valor de compra e/ou venda de produtos e serviços dentro da plataforma.
               </p>
             </div>
 
@@ -635,7 +635,7 @@ export default function JaSouFundadorModal({
             <div className="w-full flex flex-col gap-2 text-left mb-4">
               <div className="flex justify-between items-center pl-1">
                 <label className="text-xs font-mono text-white/50 uppercase tracking-wider">
-                  Seu Link Exclusivo de Indicação:
+                  Seu link UBT:
                 </label>
               </div>
 
@@ -651,7 +651,7 @@ export default function JaSouFundadorModal({
                   type="button"
                   onClick={handleCopyLink}
                   className="px-3.5 py-3 rounded-xl bg-white/10 hover:bg-white/20 text-white font-display font-bold text-xs flex items-center gap-1.5 transition-all shrink-0 border border-white/10 cursor-pointer active:scale-95"
-                  aria-label="Copiar link de indicação"
+                  aria-label="Copiar seu link UBT"
                 >
                   {copied ? (
                     <>
@@ -677,8 +677,8 @@ export default function JaSouFundadorModal({
                       ? "bg-green text-navy border-green"
                       : "bg-[#0DB87E]/15 hover:bg-[#0DB87E]/25 text-[#0DB87E] border-[#0DB87E]/30"
                   }`}
-                  aria-label="Personalizar Link"
-                  title="Personalizar seu Link de Indicação"
+                  aria-label="Personalizar Seu link UBT"
+                  title="Personalizar Seu link UBT"
                 >
                   <Edit3 className="w-4 h-4" />
                   <span>{isEditingSlug ? "Fechar" : "Personalizar"}</span>
