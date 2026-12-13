@@ -10,6 +10,7 @@ import {
   Crosshair,
   Edit3,
   Flame,
+  HelpCircle,
   Info,
   Loader2,
   MapPin,
@@ -68,6 +69,8 @@ import {
 } from "@/components/pizza/PizzaForgeWizardModal";
 import { PizzaFloatingCartHud } from "@/components/pizza/PizzaFloatingCartHud";
 import { PizzaCartCheckoutModal } from "@/components/pizza/PizzaCartCheckoutModal";
+import { PizzaInstructionsModal } from "@/components/pizza/PizzaInstructionsModal";
+import { usePizzaInstructionsModal } from "@/hooks/usePizzaInstructionsModal";
 import { PizzaStep2AssemblyBoard } from "@/components/pizza/PizzaStep2AssemblyBoard";
 import { PizzaStep3ReorderBoard } from "@/components/pizza/PizzaStep3ReorderBoard";
 import {
@@ -182,6 +185,7 @@ export default function PizzaCatalogPage() {
   const { prestadorId } = useParams<{ prestadorId: string }>();
   const navigate = useNavigate();
   const user = useCurrentUser();
+  const instructionsModal = usePizzaInstructionsModal();
   const { creditCardFeePercent } = useCheckoutFeeConfig();
 
   const [store, setStore] = useState<PizzaStoreSummary | null>(null);
@@ -1399,19 +1403,30 @@ export default function PizzaCatalogPage() {
                 </p>
               )}
             </div>
-            {effectiveSubtotal > 0 && (
-              <div className="text-right shrink-0">
-                <span className="block text-[9px] uppercase tracking-wider font-bold text-zinc-400">
-                  Parcial
-                </span>
-                <span
-                  data-testid="wizard-header-subtotal"
-                  className="font-mono text-sm font-black text-emerald-400"
-                >
-                  {formatBrl(effectiveSubtotal)}
-                </span>
-              </div>
-            )}
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                data-testid="pizza-instructions-btn"
+                onClick={instructionsModal.openModal}
+                className="h-9 px-2.5 sm:px-3 rounded-xl border border-amber-400/50 bg-amber-400/10 text-amber-300 hover:bg-amber-400/20 text-[11px] font-extrabold inline-flex items-center gap-1 cursor-pointer transition shrink-0"
+              >
+                <HelpCircle size={14} />
+                <span>Instruções</span>
+              </button>
+              {effectiveSubtotal > 0 && (
+                <div className="text-right shrink-0">
+                  <span className="block text-[9px] uppercase tracking-wider font-bold text-zinc-400">
+                    Parcial
+                  </span>
+                  <span
+                    data-testid="wizard-header-subtotal"
+                    className="font-mono text-sm font-black text-emerald-400"
+                  >
+                    {formatBrl(effectiveSubtotal)}
+                  </span>
+                </div>
+              )}
+            </div>
           </div>
 
           {/* Barra Horizontal de 5 Steps Game + Carrinho */}
@@ -2648,6 +2663,13 @@ export default function PizzaCatalogPage() {
         onConfirm={handleConfirmGpsModal}
         onRequestGps={handleUseGps}
         gpsLoading={gpsLoading}
+      />
+
+      {/* Modal de Instruções do Pedido de Pizza (6 passos) */}
+      <PizzaInstructionsModal
+        isOpen={instructionsModal.isOpen}
+        openedAutomatically={instructionsModal.openedAutomatically}
+        onClose={instructionsModal.closeModal}
       />
     </div>
   );

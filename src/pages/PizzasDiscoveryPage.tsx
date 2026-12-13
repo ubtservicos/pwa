@@ -4,6 +4,7 @@ import { AdvancedMarker } from "@vis.gl/react-google-maps";
 import {
   ArrowLeft,
   Clock,
+  HelpCircle,
   List,
   Loader2,
   Map as MapIcon,
@@ -18,6 +19,8 @@ import {
 } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import { UBTMap, UBATUBA_CENTER, isValidLatLng } from "@/components/UBTMap";
+import { usePizzaInstructionsModal } from "@/hooks/usePizzaInstructionsModal";
+import { PizzaInstructionsModal } from "@/components/pizza/PizzaInstructionsModal";
 import { formatBrl, resolvePizzaPriceForSize, type PizzaTamanhoKey } from "@/lib/pizzasCatalog";
 import {
   calculatePizzaDistanceKm,
@@ -42,6 +45,7 @@ interface PizzaStoreWithDistance extends PizzaStoreSummary {
 
 export default function PizzasDiscoveryPage() {
   const navigate = useNavigate();
+  const instructionsModal = usePizzaInstructionsModal();
 
   const [stores, setStores] = useState<PizzaStoreSummary[]>([]);
   const [loading, setLoading] = useState(true);
@@ -286,14 +290,26 @@ export default function PizzasDiscoveryPage() {
             </div>
           </div>
 
-          <button
-            type="button"
-            aria-label="Atualizar pizzarias"
-            onClick={() => void fetchStores()}
-            className="w-10 h-10 rounded-full bg-[#121215] border border-zinc-800 flex items-center justify-center text-zinc-300 cursor-pointer shrink-0"
-          >
-            <RefreshCw size={16} className={loading ? "animate-spin text-[#00E676]" : ""} />
-          </button>
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              data-testid="pizza-instructions-btn"
+              onClick={instructionsModal.openModal}
+              className="h-10 px-3 rounded-full border border-amber-400/50 bg-amber-400/10 text-amber-300 hover:bg-amber-400/20 text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer transition shrink-0"
+            >
+              <HelpCircle size={15} />
+              <span>Instruções</span>
+            </button>
+
+            <button
+              type="button"
+              aria-label="Atualizar pizzarias"
+              onClick={() => void fetchStores()}
+              className="w-10 h-10 rounded-full bg-[#121215] border border-zinc-800 flex items-center justify-center text-zinc-300 cursor-pointer shrink-0"
+            >
+              <RefreshCw size={16} className={loading ? "animate-spin text-[#00E676]" : ""} />
+            </button>
+          </div>
         </header>
 
         {/* Busca + Lista/Mapa + Somente entrega + Distância */}
@@ -598,6 +614,12 @@ export default function PizzasDiscoveryPage() {
           </div>
         )}
       </div>
+
+      <PizzaInstructionsModal
+        isOpen={instructionsModal.isOpen}
+        openedAutomatically={instructionsModal.openedAutomatically}
+        onClose={instructionsModal.closeModal}
+      />
     </div>
   );
 }
