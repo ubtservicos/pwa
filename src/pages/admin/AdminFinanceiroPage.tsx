@@ -129,59 +129,27 @@ const formatPaymentMethodLabel = (method?: string | null): string => {
   return "Outro";
 };
 
-// Fixed baseline volume of R$ 54,200.00 to show populated dashboard
-const BASELINE_VOLUME = 54200.00;
+const ENTITY_BADGE_PALETTE = ["#00E676", "#38BDF8", "#A855F7", "#F59E0B", "#EC4899"];
 
-// Hardcoded entities for the collective donations
-const ENTITIES = [
-  { name: "Lar dos Velhinhos de Ubatuba", sigla: "LVU", weight: 0.50, color: "#9B59B6" },
-  { name: "Côco & Cia (Logística Reversa)", sigla: "C&C", weight: 0.30, color: "#2B6EE8" },
-  { name: "Santa Casa de Ubatuba", sigla: "SCU", weight: 0.20, color: "#0DB87E" }
-];
+interface RealAssociationRow {
+  id: string;
+  name?: string | null;
+  nome?: string | null;
+  cnpj?: string | null;
+  categoria?: string | null;
+  is_active?: boolean | null;
+}
 
-// Helper to generate historical baseline transactions to populate charts realistically
-const generateBaselineTransactions = (): TransactionRow[] => {
-  const txs: TransactionRow[] = [];
-  const categories: TransactionRow["category"][] = ["Mototáxi", "Diarista", "Ambulante", "Coco & Cia / Reciclagem"];
-  const descriptions: Record<string, string[]> = {
-    "Mototáxi": ["Corrida - Centro para Praia Grande", "Carona Express - Itaguá", "Entrega de Encomenda - Perequê-Açu", "Corrida - Toninhas"],
-    "Diarista": ["Limpa Completa - Apt 12 Centro", "Serviço de Limpeza - Res. Praia Dura", "Diarista - Casa de Veraneio Tenório"],
-    "Ambulante": ["Venda de Coco Gelado - Quiosque", "Porção de Milho Cozido - Areia", "Venda de Pamonha Doce - Praia Grande"],
-    "Coco & Cia / Reciclagem": ["Coleta Coletiva - Côco & Cia", "Descarte Vidro - Ponto Centro", "Entrega Sucata Triagem"]
-  };
-
-  // Generate 120 transactions over the last 30 days
-  const now = new Date();
-  for (let i = 0; i < 120; i++) {
-    const date = new Date(now);
-    date.setDate(now.getDate() - Math.floor(i / 4));
-    date.setHours(8 + (i % 12), (i * 13) % 60, 0, 0);
-
-    const category = categories[i % 4];
-    const descList = descriptions[category];
-    const description = descList[i % descList.length];
-
-    let amount = 0;
-    if (category === "Diarista") amount = 140 + (i * 17) % 180;
-    else if (category === "Mototáxi") amount = 12 + (i * 7) % 35;
-    else if (category === "Ambulante") amount = 7 + (i * 3) % 25;
-    else amount = 15 + (i * 4) % 45;
-
-    // 80% confirmed, 12% pending, 8% attempt_failed
-    const rand = i % 25;
-    const status: TransactionRow["status"] = rand < 20 ? "confirmed" : rand < 23 ? "pending" : "attempt_failed";
-
-    txs.push({
-      id: `base_${1000 + i}`,
-      date: date.toISOString(),
-      category,
-      type: "entrada",
-      description,
-      amount,
-      status
-    });
-  }
-  return txs;
+const buildEntityAcronym = (label: string): string => {
+  const words = label
+    .replace(/[^a-zA-ZÀ-ÿ0-9\s]/g, " ")
+    .split(/\s+/)
+    .filter((w) => w.length > 2);
+  if (words.length === 0) return "ENT";
+  return words
+    .slice(0, 3)
+    .map((w) => w[0]?.toUpperCase() || "")
+    .join("");
 };
 
 const formatBR = (n: number) =>
@@ -209,6 +177,7 @@ export default function AdminFinanceiroPage() {
   const [disputes, setDisputes] = useState<any[]>([]);
   const [refunds, setRefunds] = useState<any[]>([]);
   const [cancellations, setCancellations] = useState<any[]>([]);
+  const [realAssociations, setRealAssociations] = useState<RealAssociationRow[]>([]);
   const [nfseByOrigin, setNfseByOrigin] = useState<Record<string, LinkedNfseSummary>>({});
   const [refundTarget, setRefundTarget] = useState<RefundModalTarget | null>(null);
 
@@ -234,6 +203,7 @@ export default function AdminFinanceiroPage() {
         { data: refundData },
         { data: cancelData },
         nfseResult,
+        assocResult,
       ] = await Promise.all([
         (supabase as any).rpc("admin_list_financial_transactions"),
         supabase.from("payouts").select("*"),
@@ -249,6 +219,15 @@ export default function AdminFinanceiroPage() {
               .order("created_at", { ascending: false }),
           )
           .catch(() => ({ data: [] as any[] })),
+        Promise.resolve()
+          .then(() =>
+            supabase
+              .from("associations")
+              .select("id, name, nome, cnpj, categoria, is_active")
+              .eq("is_active", true)
+              .order("created_at", { ascending: true }),
+          )
+          .catch(() => ({ data: [] as RealAssociationRow[] })),
       ]);
 
       let realTransactions: any[] = [];
@@ -283,6 +262,11 @@ export default function AdminFinanceiroPage() {
       setPayments(realTransactions);
       setSplits(realTransactions);
       setNfseByOrigin(nfseMap);
+      setRealAssociations(
+        Array.isArray(assocResult?.data)
+          ? (assocResult.data as RealAssociationRow[]).filter((a) => a.is_active !== false)
+          : [],
+      );
       if (payoutData) setPayouts(payoutData);
       if (disputeData) setDisputes(disputeData);
       if (refundData) setRefunds(refundData);
@@ -1202,45 +1186,80 @@ export default function AdminFinanceiroPage() {
             </p>
           </Card>
 
-          {/* Recipient Entities List */}
+          {/* Recipient Entities List — 100% Dados Reais do Banco */}
           <Card style={{ padding: 24 }}>
             <h3 style={{ fontFamily: "Syne", fontSize: 16, fontWeight: 700, color: "var(--admin-text)", margin: 0, marginBottom: 16 }}>
               Repasses Proporcionais por Entidade
             </h3>
-            
-            <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
-              {ENTITIES.map((ent) => {
-                const allocatedVal = financialTotals.collectiveDonations * ent.weight;
-                return (
-                  <div key={ent.sigla} style={{ background: "var(--admin-bg)", border: "1px solid var(--admin-bg)", borderRadius: 12, padding: 14 }}>
-                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: 10 }}>
-                      <div>
-                        <span style={{ fontFamily: "DM Sans", fontSize: 14, fontWeight: 600, color: "var(--admin-text)" }}>
-                          {ent.name}
-                        </span>
-                        <div style={{ marginTop: 4 }}>
-                          <Pill bg={ent.color + "16"} color={ent.color} size="sm">
-                            {ent.sigla} · {(ent.weight * 100).toFixed(0)}% das doações
-                          </Pill>
+
+            {realAssociations.length === 0 || financialTotals.collectiveDonations <= 0 ? (
+              <div
+                data-testid="impacto-entidades-empty-state"
+                style={{
+                  background: "rgba(255,255,255,0.03)",
+                  border: "1px dashed var(--admin-border)",
+                  borderRadius: 12,
+                  padding: "24px 18px",
+                  textAlign: "center",
+                }}
+              >
+                <Building2 size={28} color="var(--admin-muted)" style={{ margin: "0 auto 10px" }} />
+                <p style={{ fontFamily: "DM Sans", fontSize: 13, fontWeight: 600, color: "var(--admin-text)", margin: 0 }}>
+                  Nenhuma associação/entidade habilitada com repasses registrados neste período.
+                </p>
+                <p style={{ fontFamily: "DM Sans", fontSize: 12, color: "var(--admin-muted)", marginTop: 6, marginBottom: 0 }}>
+                  {realAssociations.length > 0
+                    ? `${realAssociations.length} associação(ões) ativa(s) cadastrada(s) no banco — aguardando transações confirmadas com fundo coletivo no período.`
+                    : "Cadastre e ative associações ou ONGs em Entidades & Associações para visualizar a distribuição real."}
+                </p>
+              </div>
+            ) : (
+              <div data-testid="impacto-entidades-real-list" style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+                {realAssociations.map((assoc, idx) => {
+                  const displayName = String(assoc.nome || assoc.name || "Associação Ativa").trim();
+                  const sigla = buildEntityAcronym(displayName);
+                  const weight = 1 / realAssociations.length;
+                  const color = ENTITY_BADGE_PALETTE[idx % ENTITY_BADGE_PALETTE.length];
+                  const allocatedVal = financialTotals.collectiveDonations * weight;
+                  return (
+                    <div
+                      key={assoc.id}
+                      style={{
+                        background: "var(--admin-bg)",
+                        border: "1px solid var(--admin-border)",
+                        borderRadius: 12,
+                        padding: 14,
+                      }}
+                    >
+                      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: 10 }}>
+                        <div>
+                          <span style={{ fontFamily: "DM Sans", fontSize: 14, fontWeight: 600, color: "var(--admin-text)" }}>
+                            {displayName}
+                          </span>
+                          <div style={{ marginTop: 4 }}>
+                            <Pill bg={color + "16"} color={color} size="sm">
+                              {sigla} · {(weight * 100).toFixed(1)}% ({realAssociations.length} ativa{realAssociations.length > 1 ? "s" : ""})
+                            </Pill>
+                          </div>
+                        </div>
+
+                        <div style={{ textAlign: "right" }}>
+                          <span style={{ fontFamily: "DM Sans", fontSize: 11, color: "var(--admin-muted)" }}>Total Destinado</span>
+                          <div style={{ fontFamily: "Syne", fontSize: 16, fontWeight: 800, color: "var(--admin-text)", marginTop: 2 }}>
+                            {formatBR(allocatedVal)}
+                          </div>
                         </div>
                       </div>
-                      
-                      <div style={{ textAlign: "right" }}>
-                        <span style={{ fontFamily: "DM Sans", fontSize: 11, color: "var(--admin-muted)" }}>Total Destinado</span>
-                        <div style={{ fontFamily: "Syne", fontSize: 16, fontWeight: 800, color: "var(--admin-text)", marginTop: 2 }}>
-                          {formatBR(allocatedVal)}
-                        </div>
+
+                      {/* Share Bar */}
+                      <div style={{ width: "100%", background: "var(--admin-border)", height: 6, borderRadius: 99 }}>
+                        <div style={{ width: `${weight * 100}%`, height: "100%", background: color, borderRadius: 99 }} />
                       </div>
                     </div>
-                    
-                    {/* Share Bar */}
-                    <div style={{ width: "100%", background: "#E2E8F0", height: 6, borderRadius: 99 }}>
-                      <div style={{ width: `${ent.weight * 100}%`, height: "100%", background: ent.color, borderRadius: 99 }} />
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
+                  );
+                })}
+              </div>
+            )}
           </Card>
         </div>
       )}

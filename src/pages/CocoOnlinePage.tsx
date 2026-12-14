@@ -1,14 +1,14 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { AdvancedMarker } from "@vis.gl/react-google-maps";
 import {
   AlertTriangle,
   ArrowLeft,
   Check,
-  CheckCircle2,
   Clock,
   MapPin,
   Navigation,
+  Radio,
   RefreshCw,
   Truck,
   X,
@@ -16,6 +16,7 @@ import {
 import { getMaterial, getMaterialsList } from "@/mocks/cocoMateriais";
 import { CaminhaoMarker, ColetaMarker } from "@/lib/mapIcons";
 import { formatDist, haversineKm } from "@/utils/geo";
+import { COCO_GPS_INFERENCE_RADIUS_M, getSaoPauloDateParts } from "@/lib/cocoGpsInference";
 import UBTMap, { isValidLatLng } from "@/components/UBTMap";
 import { supabase } from "@/lib/supabase";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
@@ -75,6 +76,10 @@ interface PontoOperacional {
   quantidadeEstimada?: string | null;
   localArmazenamento?: string | null;
   caminhaoId?: string | null;
+  coletaInferida?: boolean;
+  coletaInferidaAt?: number | null;
+  coletaInferidaDistanciaM?: number | null;
+  naoHouveColeta?: boolean;
 }
 
 const CocoOnlinePage = () => {
@@ -100,12 +105,13 @@ const CocoOnlinePage = () => {
   const [collectionsToday, setCollectionsToday] = useState(0);
   const [selectedPonto, setSelectedPonto] = useState<PontoOperacional | null>(null);
   const [selectedPhotoUrl, setSelectedPhotoUrl] = useState<string | null>(null);
-  const [confirmingId, setConfirmingId] = useState<string | null>(null);
   const [occurrenceTarget, setOccurrenceTarget] = useState<PontoOperacional | null>(null);
   const [occurrenceReason, setOccurrenceReason] = useState<string>(COCO_OCCURRENCE_REASONS[0]);
   const [submittingOccurrence, setSubmittingOccurrence] = useState(false);
   const [todayOfficialAgenda, setTodayOfficialAgenda] = useState<CocoAgendaEntry[]>([]);
   const [mounted, setMounted] = useState(false);
+  const lastGpsInferenceRef = useRef<{ lat: number; lng: number; at: number } | null>(null);
+  const inferringGpsRef = useRef(false);
 
   const todayWeekdayName = useMemo(() => getSaoPauloWeekdayName(), []);
   const todayManhaRoutes = useMemo(
@@ -228,21 +234,34 @@ const CocoOnlinePage = () => {
     }
   };
 
-  // 2. Carregar pontos de coleta pendentes (aguardando ou confirmados)
+  // 2. Carregar pontos de coleta pendentes e coletas inferidas por GPS no dia de hoje (America/Sao_Paulo)
   const fetchPontos = async () => {
     try {
       const { data, error } = await supabase
         .from("coco_pontos")
         .select(
-          "id, tomador_id, lat, lng, address, material, status, created_at, coletado_at, foto_url, horario_previsto, quantidade_estimada, local_armazenamento, caminhao_id"
+          "id, tomador_id, lat, lng, address, material, status, created_at, coletado_at, foto_url, horario_previsto, quantidade_estimada, local_armazenamento, caminhao_id, coleta_inferida, coleta_inferida_at, coleta_inferida_distancia_m, nao_houve_coleta"
         )
-        .in("status", ["aguardando", "confirmado"])
+        .in("status", ["aguardando", "confirmado", "coletado"])
         .order("created_at", { ascending: true });
 
       if (error) throw error;
       if (data) {
+        const todaySp = getSaoPauloDateParts().dateKey;
+        const filtered = data.filter((p: any) => {
+          if (p.status === "aguardando" || p.status === "confirmado") return true;
+          if (p.status === "coletado" && Boolean(p.coleta_inferida) && !p.nao_houve_coleta) {
+            const createdDay = p.created_at ? getSaoPauloDateParts(new Date(p.created_at)).dateKey : "";
+            const inferredDay = p.coleta_inferida_at
+              ? getSaoPauloDateParts(new Date(p.coleta_inferida_at)).dateKey
+              : createdDay;
+            return createdDay === todaySp || inferredDay === todaySp;
+          }
+          return false;
+        });
+
         setPontos(
-          data.map((p: any) => ({
+          filtered.map((p: any) => ({
             id: p.id,
             tomador_id: p.tomador_id,
             lat: Number(p.lat),
@@ -257,6 +276,11 @@ const CocoOnlinePage = () => {
             quantidadeEstimada: p.quantidade_estimada,
             localArmazenamento: p.local_armazenamento,
             caminhaoId: p.caminhao_id,
+            coletaInferida: Boolean(p.coleta_inferida),
+            coletaInferidaAt: p.coleta_inferida_at ? new Date(p.coleta_inferida_at).getTime() : null,
+            coletaInferidaDistanciaM:
+              p.coleta_inferida_distancia_m != null ? Number(p.coleta_inferida_distancia_m) : null,
+            naoHouveColeta: Boolean(p.nao_houve_coleta),
           }))
         );
       }
@@ -310,73 +334,87 @@ const CocoOnlinePage = () => {
   }, [user.uid, user.isLoading, activeCaminhaoId]);
 
   useEffect(() => {
-    if (isOnline && geoCoords && activeCaminhaoId) {
-      setMyLocation({ lat: geoCoords.lat, lng: geoCoords.lng });
-      supabase
-        .from("coco_caminhoes")
-        .update({ lat: geoCoords.lat, lng: geoCoords.lng, updated_at: new Date().toISOString() })
-        .eq("id", activeCaminhaoId)
-        .then(({ error }) => {
-          if (error) console.warn("Erro ao atualizar GPS do caminhão:", error.message);
-        });
+    if (!isOnline || !geoCoords || !activeCaminhaoId) return;
+
+    setMyLocation({ lat: geoCoords.lat, lng: geoCoords.lng });
+    supabase
+      .from("coco_caminhoes")
+      .update({ lat: geoCoords.lat, lng: geoCoords.lng, updated_at: new Date().toISOString() })
+      .eq("id", activeCaminhaoId)
+      .then(({ error }) => {
+        if (error) console.warn("Erro ao atualizar GPS do caminhão:", error.message);
+      });
+
+    // Inferência automática de coleta por passagem GPS (com throttle seguro: 8s ou >= 15m)
+    const nowMs = Date.now();
+    const prev = lastGpsInferenceRef.current;
+    const movedMeters = prev
+      ? haversineKm(prev.lat, prev.lng, geoCoords.lat, geoCoords.lng) * 1000
+      : Number.POSITIVE_INFINITY;
+    const elapsedMs = prev ? nowMs - prev.at : Number.POSITIVE_INFINITY;
+
+    if (inferringGpsRef.current || (elapsedMs < 8000 && movedMeters < 15)) {
+      return;
     }
+
+    lastGpsInferenceRef.current = { lat: geoCoords.lat, lng: geoCoords.lng, at: nowMs };
+    inferringGpsRef.current = true;
+
+    Promise.resolve()
+      .then(() =>
+        (supabase as any).rpc("coco_infer_collections_from_truck_gps", {
+          p_lat: geoCoords.lat,
+          p_lng: geoCoords.lng,
+          p_radius_m: COCO_GPS_INFERENCE_RADIUS_M,
+          p_caminhao_id: activeCaminhaoId,
+        }),
+      )
+      .then((res: any) => {
+        const inferredCount = Number(res?.data?.inferred_count || 0);
+        if (!res?.error && inferredCount > 0) {
+          setCollectionsToday((curr) => curr + inferredCount);
+          void fetchPontos();
+          trackEvent("pickup_inferred_gps", "operational", {
+            vertical: "coco",
+            inferred_count: inferredCount,
+            caminhao_id: activeCaminhaoId,
+          });
+          logSystem("INFO", "COCO", "pickup_inferred_gps", "success", undefined, undefined, undefined, {
+            inferred_count: inferredCount,
+            caminhao_id: activeCaminhaoId,
+          });
+          showToast(
+            inferredCount === 1
+              ? "✓ Coleta inferida automaticamente por GPS!"
+              : `✓ ${inferredCount} coletas inferidas automaticamente por GPS!`,
+          );
+        }
+      })
+      .catch((err: any) => {
+        console.warn("Erro na inferência automática GPS:", err?.message || err);
+      })
+      .finally(() => {
+        inferringGpsRef.current = false;
+      });
   }, [isOnline, geoCoords?.lat, geoCoords?.lng, activeCaminhaoId]);
 
   const toggleOnline = async () => {
     if (!activeCaminhaoId) return;
     const next = !isOnline;
     setIsOnline(next);
+    if (!next) {
+      lastGpsInferenceRef.current = null;
+    }
     try {
       const { error } = await supabase
         .from("coco_caminhoes")
         .update({ is_online: next, updated_at: new Date().toISOString() })
         .eq("id", activeCaminhaoId);
       if (error) throw error;
-      showToast(next ? "🟢 Caminhão ONLINE na rota!" : "⚪ Caminhão OFFLINE.");
+      showToast(next ? "🟢 Caminhão ONLINE na rota (inferência GPS ativa)!" : "⚪ Caminhão OFFLINE.");
     } catch (err: any) {
       setIsOnline(!next);
       showToast(`Erro ao alterar status: ${err?.message || "tente novamente"}`);
-    }
-  };
-
-  // Dar OK / Confirmar Coleta -> atualiza coco_pontos e dispara notificação ao Tomador
-  const handleConfirmarColeta = async (ponto: PontoOperacional) => {
-    if (confirmingId) return;
-    setConfirmingId(ponto.id);
-    const startTime = Date.now();
-    try {
-      const { error } = await supabase.rpc("confirmar_coleta_ponto_coco", {
-        p_ponto_id: ponto.id,
-        p_caminhao_id: activeCaminhaoId || null,
-      });
-      if (error) throw error;
-
-      const newToday = collectionsToday + 1;
-      setCollectionsToday(newToday);
-      setPontos((prev) => prev.filter((item) => item.id !== ponto.id));
-      if (selectedPonto?.id === ponto.id) {
-        setSelectedPonto(null);
-      }
-
-      const duration = Date.now() - startTime;
-      trackEvent("pickup_completed", "operational", {
-        vertical: "coco",
-        ponto_id: ponto.id,
-        collections_today: newToday,
-      });
-      logSystem("INFO", "COCO", "pickup_completed", "success", duration, undefined, undefined, {
-        ponto_id: ponto.id,
-        collections_today: newToday,
-      });
-
-      showToast("✅ Coleta confirmada! O morador foi notificado.");
-    } catch (err: any) {
-      logSystem("ERROR", "COCO", "pickup_completed", "failed", undefined, err?.message, err?.code, {
-        ponto_id: ponto.id,
-      });
-      showToast(`Erro ao confirmar coleta: ${err?.message || "tente novamente"}`);
-    } finally {
-      setConfirmingId(null);
     }
   };
 
@@ -801,6 +839,31 @@ const CocoOnlinePage = () => {
             </button>
           </div>
 
+          {/* Banner informativo: Coleta automática por passagem GPS */}
+          <div
+            data-testid="coco-gps-inference-banner"
+            style={{
+              marginTop: 12,
+              padding: "9px 12px",
+              borderRadius: 10,
+              background: isOnline ? "rgba(16,185,129,0.10)" : "rgba(255,255,255,0.04)",
+              border: `1px solid ${isOnline ? "rgba(16,185,129,0.32)" : "rgba(255,255,255,0.10)"}`,
+              display: "flex",
+              alignItems: "center",
+              gap: 8,
+              fontSize: 11,
+              color: isOnline ? "#A7F3D0" : "#9CA3AF",
+              lineHeight: 1.4,
+            }}
+          >
+            <Radio size={14} color={isOnline ? "#10B981" : "#9CA3AF"} style={{ flexShrink: 0 }} />
+            <span>
+              {isOnline
+                ? `Inferência automática por GPS ativa (raio ${COCO_GPS_INFERENCE_RADIUS_M}m): basta dirigir pela rota — sem precisar confirmar coletas manualmente.`
+                : "Fique ONLINE para ativar o registro automático de coletas pela passagem do GPS do caminhão."}
+            </span>
+          </div>
+
           {/* Horários de Saída / Retorno */}
           {(caminhao.hora_saida || caminhao.expectativa_retorno) && (
             <div
@@ -1100,6 +1163,27 @@ const CocoOnlinePage = () => {
               </div>
             )}
 
+            {selectedPonto.status === "coletado" && selectedPonto.coletaInferida && (
+              <div
+                data-testid={`coco-selected-inferred-badge-${selectedPonto.id}`}
+                style={{
+                  marginTop: 10,
+                  display: "inline-flex",
+                  alignItems: "center",
+                  gap: 6,
+                  padding: "5px 10px",
+                  borderRadius: 999,
+                  background: "rgba(16,185,129,0.16)",
+                  border: "1px solid rgba(16,185,129,0.45)",
+                  color: "#6EE7B7",
+                  fontSize: 11,
+                  fontWeight: 700,
+                }}
+              >
+                <span>✓ Coleta inferida (GPS)</span>
+              </div>
+            )}
+
             <div style={{ display: "flex", gap: 8, marginTop: 12 }}>
               <a
                 href={`https://www.google.com/maps/dir/?api=1&destination=${selectedPonto.lat},${selectedPonto.lng}`}
@@ -1110,9 +1194,9 @@ const CocoOnlinePage = () => {
                   textDecoration: "none",
                   padding: "10px 12px",
                   borderRadius: 10,
-                  background: "rgba(255,255,255,0.06)",
-                  border: "1px solid rgba(255,255,255,0.14)",
-                  color: "#E5E7EB",
+                  background: "rgba(16,185,129,0.14)",
+                  border: "1px solid rgba(16,185,129,0.38)",
+                  color: "#A7F3D0",
                   fontSize: 12,
                   fontWeight: 700,
                   display: "inline-flex",
@@ -1123,60 +1207,37 @@ const CocoOnlinePage = () => {
               >
                 <Navigation size={14} /> Abrir Rota
               </a>
+            </div>
+            {selectedPonto.status !== "coletado" && (
               <button
                 type="button"
-                data-testid={`coco-confirm-selected-btn-${selectedPonto.id}`}
-                disabled={confirmingId === selectedPonto.id}
-                onClick={() => handleConfirmarColeta(selectedPonto)}
+                data-testid={`coco-selected-occurrence-btn-${selectedPonto.id}`}
+                disabled={submittingOccurrence}
+                onClick={() => {
+                  setOccurrenceReason(COCO_OCCURRENCE_REASONS[0]);
+                  setOccurrenceTarget(selectedPonto);
+                }}
                 style={{
-                  flex: 1.4,
-                  padding: "10px 14px",
+                  width: "100%",
+                  marginTop: 8,
+                  padding: "9px 12px",
                   borderRadius: 10,
-                  background: "#10B981",
-                  border: "none",
-                  color: "#0B0F14",
-                  fontFamily: "Syne",
-                  fontSize: 12,
-                  fontWeight: 800,
-                  cursor: confirmingId === selectedPonto.id ? "wait" : "pointer",
+                  background: "rgba(245,158,11,0.10)",
+                  border: "1px solid rgba(245,158,11,0.35)",
+                  color: "#FCD34D",
+                  fontSize: 11,
+                  fontWeight: 700,
+                  cursor: "pointer",
                   display: "inline-flex",
                   alignItems: "center",
                   justifyContent: "center",
                   gap: 6,
                 }}
               >
-                <CheckCircle2 size={15} />
-                {confirmingId === selectedPonto.id ? "Confirmando..." : "OK · Confirmar Coleta"}
+                <AlertTriangle size={13} />
+                <span>Ocorrência / Não encontrado</span>
               </button>
-            </div>
-            <button
-              type="button"
-              data-testid={`coco-selected-occurrence-btn-${selectedPonto.id}`}
-              disabled={confirmingId === selectedPonto.id || submittingOccurrence}
-              onClick={() => {
-                setOccurrenceReason(COCO_OCCURRENCE_REASONS[0]);
-                setOccurrenceTarget(selectedPonto);
-              }}
-              style={{
-                width: "100%",
-                marginTop: 8,
-                padding: "9px 12px",
-                borderRadius: 10,
-                background: "rgba(245,158,11,0.10)",
-                border: "1px solid rgba(245,158,11,0.35)",
-                color: "#FCD34D",
-                fontSize: 11,
-                fontWeight: 700,
-                cursor: "pointer",
-                display: "inline-flex",
-                alignItems: "center",
-                justifyContent: "center",
-                gap: 6,
-              }}
-            >
-              <AlertTriangle size={13} />
-              <span>Ocorrência / Não encontrado</span>
-            </button>
+            )}
           </div>
         )}
 
@@ -1232,7 +1293,7 @@ const CocoOnlinePage = () => {
                 const materialsList = getMaterialsList(p.material);
                 const primaryMat = materialsList[0] || getMaterial(p.material);
                 const dist = haversineKm(myLocation.lat, myLocation.lng, p.lat, p.lng);
-                const isBusy = confirmingId === p.id;
+                const isInferred = p.status === "coletado" && Boolean(p.coletaInferida);
 
                 return (
                   <div
@@ -1240,8 +1301,10 @@ const CocoOnlinePage = () => {
                     data-testid={`coco-ponto-card-${p.id}`}
                     onClick={() => setSelectedPonto(p)}
                     style={{
-                      background: "#111827",
-                      border: "1px solid rgba(16,185,129,0.25)",
+                      background: isInferred ? "rgba(16,185,129,0.06)" : "#111827",
+                      border: isInferred
+                        ? "1px solid rgba(16,185,129,0.42)"
+                        : "1px solid rgba(16,185,129,0.25)",
                       borderRadius: 14,
                       padding: 14,
                       display: "flex",
@@ -1324,67 +1387,62 @@ const CocoOnlinePage = () => {
                       </div>
                     </div>
 
-                    <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                      <button
-                        type="button"
-                        data-testid={`coco-occurrence-btn-${p.id}`}
-                        disabled={isBusy || submittingOccurrence}
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          setOccurrenceReason(COCO_OCCURRENCE_REASONS[0]);
-                          setOccurrenceTarget(p);
-                        }}
+                    {isInferred ? (
+                      <div
+                        data-testid={`coco-inferred-badge-${p.id}`}
                         style={{
-                          flex: 1,
-                          padding: "8px 10px",
+                          display: "inline-flex",
+                          alignItems: "center",
+                          justifyContent: "space-between",
+                          gap: 8,
+                          padding: "7px 10px",
                           borderRadius: 10,
-                          background: "rgba(245,158,11,0.10)",
-                          border: "1px solid rgba(245,158,11,0.35)",
-                          color: "#FCD34D",
+                          background: "rgba(16,185,129,0.14)",
+                          border: "1px solid rgba(16,185,129,0.38)",
+                          color: "#6EE7B7",
                           fontSize: 11,
                           fontWeight: 700,
-                          cursor: "pointer",
-                          display: "inline-flex",
-                          alignItems: "center",
-                          justifyContent: "center",
-                          gap: 5,
                         }}
                       >
-                        <AlertTriangle size={12} />
-                        <span>Ocorrência / Não encontrado</span>
-                      </button>
-
-                      <button
-                        type="button"
-                        data-testid={`coco-confirm-btn-${p.id}`}
-                        disabled={isBusy}
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          handleConfirmarColeta(p);
-                        }}
-                        style={{
-                          padding: "9px 14px",
-                          borderRadius: 10,
-                          background: "#10B981",
-                          border: "none",
-                          color: "#0B0F14",
-                          fontFamily: "Syne",
-                          fontSize: 11,
-                          fontWeight: 800,
-                          textTransform: "uppercase",
-                          letterSpacing: "0.05em",
-                          cursor: isBusy ? "wait" : "pointer",
-                          display: "inline-flex",
-                          alignItems: "center",
-                          gap: 4,
-                          flexShrink: 0,
-                          boxShadow: "0 0 14px rgba(16,185,129,0.28)",
-                        }}
-                      >
-                        <Check size={14} />
-                        {isBusy ? "..." : "OK"}
-                      </button>
-                    </div>
+                        <span>✓ Coleta inferida (GPS)</span>
+                        {p.coletaInferidaDistanciaM != null && (
+                          <span style={{ fontFamily: "monospace", fontSize: 10, opacity: 0.85 }}>
+                            {Math.round(p.coletaInferidaDistanciaM)}m
+                          </span>
+                        )}
+                      </div>
+                    ) : (
+                      <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                        <button
+                          type="button"
+                          data-testid={`coco-occurrence-btn-${p.id}`}
+                          disabled={submittingOccurrence}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setOccurrenceReason(COCO_OCCURRENCE_REASONS[0]);
+                            setOccurrenceTarget(p);
+                          }}
+                          style={{
+                            flex: 1,
+                            padding: "8px 10px",
+                            borderRadius: 10,
+                            background: "rgba(245,158,11,0.10)",
+                            border: "1px solid rgba(245,158,11,0.35)",
+                            color: "#FCD34D",
+                            fontSize: 11,
+                            fontWeight: 700,
+                            cursor: "pointer",
+                            display: "inline-flex",
+                            alignItems: "center",
+                            justifyContent: "center",
+                            gap: 5,
+                          }}
+                        >
+                          <AlertTriangle size={12} />
+                          <span>Ocorrência / Não encontrado</span>
+                        </button>
+                      </div>
+                    )}
                   </div>
                 );
               })}

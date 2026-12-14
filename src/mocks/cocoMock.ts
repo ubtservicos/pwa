@@ -4,12 +4,18 @@ export interface PontoColeta {
   lng: number;
   address: string;
   material: string;
-  status: "aguardando" | "confirmado" | "coletado" | "recusado";
+  status: "aguardando" | "confirmado" | "coletado" | "recusado" | "nao_coletado";
   createdAt: number;
   coletadoAt: number | null;
   caminhaoId?: string | null;
   fotoUrl?: string | null;
   horarioPrevisto?: string | null;
+  coletaInferida?: boolean;
+  coletaInferidaAt?: number | null;
+  coletaInferidaDistanciaM?: number | null;
+  naoHouveColeta?: boolean;
+  naoHouveColetaAt?: number | null;
+  naoHouveColetaObservacao?: string | null;
 }
 
 export interface CaminhaoCoco {

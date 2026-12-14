@@ -52,7 +52,7 @@ describe("v1.44.2 — Splash circular branco puro + brilho animado + SEU ID NA U
     }
   });
 
-  it("4. ConfigPerfilPage exibe 'SEU ID NA UBT' sem quebra, slug full-width em linha única (sem break-all), botões abaixo e zero 'apadrinhar pessoas'", () => {
+  it("4. ConfigPerfilPage exibe 'SEU ID NA UBT' sem quebra, slug full-width em linha única (sem break-all), apenas botão Editar abaixo (zero Copiar) e zero 'apadrinhar pessoas'", () => {
     const perfilSrc = fs.readFileSync(
       path.resolve(process.cwd(), "src/pages/ConfigPerfilPage.tsx"),
       "utf8",
@@ -63,26 +63,32 @@ describe("v1.44.2 — Splash circular branco puro + brilho animado + SEU ID NA U
     expect(perfilSrc).not.toContain('wordBreak: "break-all"');
     expect(perfilSrc).not.toContain("apadrinhar pessoas");
 
-    // Ordem estrutural: label -> slug full-width -> linha própria de botões (Editar + Copiar)
+    // Ordem estrutural: label -> slug full-width -> linha própria com apenas o botão Editar (sem Copiar)
     const idxLabel = perfilSrc.indexOf('data-testid="profile-ubt-id-label"');
     const idxValue = perfilSrc.indexOf('data-testid="profile-ubt-id-value"');
     const idxActions = perfilSrc.indexOf('data-testid="profile-ubt-id-actions"');
+    const idxEditing = perfilSrc.indexOf("{editingSlug && (");
     expect(idxLabel).toBeGreaterThan(-1);
     expect(idxValue).toBeGreaterThan(idxLabel);
     expect(idxActions).toBeGreaterThan(idxValue);
+
+    const actionsSlice = perfilSrc.slice(idxActions, idxEditing);
+    expect(actionsSlice).toContain("Editar");
+    expect(actionsSlice).not.toContain("handleCopySlug");
+    expect(actionsSlice).not.toContain("Copiar");
 
     // Slug sem quebra forçada e com scroll horizontal limpo se muito longo
     expect(perfilSrc).toContain("w-full whitespace-nowrap overflow-x-auto no-scrollbar");
   });
 
-  it("5. index.html, manifest.json, vite.config.ts e sw.js estão alinhados em v69 com boot splash e ícones atualizados", () => {
+  it("5. index.html, manifest.json, vite.config.ts e sw.js estão alinhados em v70 com boot splash e ícones atualizados", () => {
     const htmlSrc = fs.readFileSync(path.resolve(process.cwd(), "index.html"), "utf8");
     const manifestSrc = fs.readFileSync(path.resolve(process.cwd(), "public/manifest.json"), "utf8");
     const viteSrc = fs.readFileSync(path.resolve(process.cwd(), "vite.config.ts"), "utf8");
     const swSrc = fs.readFileSync(path.resolve(process.cwd(), "public/sw.js"), "utf8");
 
-    expect(swSrc).toContain("ubt-v69-prod-20261213");
-    expect(htmlSrc).toContain("sw.js?v=20261213_v69");
+    expect(swSrc).toContain("ubt-v70-prod-20261214");
+    expect(htmlSrc).toContain("sw.js?v=20261214_v70");
     expect(htmlSrc).toContain("ubt-boot-splash");
     expect(htmlSrc).toContain("/ubt-logo-mark.png");
     expect(manifestSrc).toContain("/pwa-512x512.png?v=69");

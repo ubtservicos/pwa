@@ -53,6 +53,7 @@ import {
   type CocoAgendaEntry,
   type CocoAgendaLocationGroup,
 } from "@/lib/cocoAgendaMatcher";
+import { canReportCocoNotCollected } from "@/lib/cocoGpsInference";
 
 
 type Tab = "informar" | "acompanhar" | "contribuir";
@@ -155,6 +156,10 @@ const CocoPage = () => {
   const [mounted, setMounted] = useState(false);
   const [locatingGps, setLocatingGps] = useState(false);
   const [recentCollectedBanner, setRecentCollectedBanner] = useState<{ address: string; at: string } | null>(null);
+  const [notCollectedTarget, setNotCollectedTarget] = useState<PontoColeta | null>(null);
+  const [notCollectedObs, setNotCollectedObs] = useState("");
+  const [submittingNotCollected, setSubmittingNotCollected] = useState(false);
+  const [notCollectedError, setNotCollectedError] = useState<string | null>(null);
   const addressInputRef = useRef<HTMLInputElement | null>(null);
 
   const flyMapTo = (lat: number, lng: number, zoom = 16) => {
@@ -347,7 +352,7 @@ const CocoPage = () => {
       .order("created_at", { ascending: false });
 
     if (data) {
-      const mapped = data.map((p) => ({
+      const mapped: PontoColeta[] = data.map((p: any) => ({
         id: p.id,
         lat: Number(p.lat),
         lng: Number(p.lng),
@@ -357,9 +362,59 @@ const CocoPage = () => {
         createdAt: new Date(p.created_at).getTime(),
         coletadoAt: p.coletado_at ? new Date(p.coletado_at).getTime() : null,
         fotoUrl: p.foto_url,
-        horarioPrevisto: p.horario_previsto
+        horarioPrevisto: p.horario_previsto,
+        coletaInferida: Boolean(p.coleta_inferida),
+        coletaInferidaAt: p.coleta_inferida_at ? new Date(p.coleta_inferida_at).getTime() : null,
+        coletaInferidaDistanciaM:
+          p.coleta_inferida_distancia_m != null ? Number(p.coleta_inferida_distancia_m) : null,
+        naoHouveColeta: Boolean(p.nao_houve_coleta),
+        naoHouveColetaAt: p.nao_houve_coleta_at ? new Date(p.nao_houve_coleta_at).getTime() : null,
+        naoHouveColetaObservacao: p.nao_houve_coleta_observacao ?? null,
       }));
       setPontos(mapped);
+    }
+  };
+
+  const handleReportNotCollected = async () => {
+    if (!notCollectedTarget || submittingNotCollected) return;
+    setSubmittingNotCollected(true);
+    setNotCollectedError(null);
+    try {
+      const { error } = await (supabase as any).rpc("coco_report_not_collected", {
+        p_ponto_id: notCollectedTarget.id,
+        p_observacao: notCollectedObs.trim() || null,
+      });
+      if (error) {
+        const msg = String(error.message || "");
+        if (/before_18h_not_allowed/i.test(msg)) {
+          setNotCollectedError(
+            "O aviso de 'NÃO HOUVE COLETA' só é liberado a partir das 18h (horário de Brasília/Ubatuba).",
+          );
+          return;
+        }
+        throw error;
+      }
+
+      setPontos((prev) =>
+        prev.map((item) =>
+          item.id === notCollectedTarget.id
+            ? {
+                ...item,
+                status: "nao_coletado",
+                naoHouveColeta: true,
+                naoHouveColetaAt: Date.now(),
+                naoHouveColetaObservacao: notCollectedObs.trim() || null,
+              }
+            : item,
+        ),
+      );
+      setNotCollectedTarget(null);
+      setNotCollectedObs("");
+      toast.success("Aviso registrado! A equipe Côco & Cia foi informada de que não houve coleta.");
+    } catch (err: any) {
+      setNotCollectedError(err?.message || "Não foi possível registrar o aviso agora. Tente novamente.");
+    } finally {
+      setSubmittingNotCollected(false);
     }
   };
 
@@ -1335,9 +1390,16 @@ const CocoPage = () => {
               </p>
               {pontos.map((p) => {
                 const m = getMaterial(p.material);
+                const isNotCollected = p.status === "nao_coletado" || Boolean(p.naoHouveColeta);
+                const showNotCollectedBtn =
+                  !isNotCollected &&
+                  p.status !== "recusado" &&
+                  canReportCocoNotCollected(p.createdAt);
+
                 return (
                   <div
                     key={p.id}
+                    data-testid={`coco-morador-ponto-${p.id}`}
                     onClick={() => {
                       if (isValidLatLng(p.lat, p.lng)) {
                         setSelectedCaminhao(null);
@@ -1347,97 +1409,145 @@ const CocoPage = () => {
                     }}
                     style={{
                       display: "flex",
-                      alignItems: "center",
-                      gap: 10,
+                      flexDirection: "column",
+                      gap: 8,
                       padding: "10px 0",
                       borderBottom: "1px solid rgba(255,255,255,0.07)",
                       cursor: "pointer",
                     }}
                   >
-                    <span style={{ fontSize: 20 }}>{m.emoji}</span>
-                    <div style={{ flex: 1, minWidth: 0 }}>
-                      <p
+                    <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                      <span style={{ fontSize: 20 }}>{m.emoji}</span>
+                      <div style={{ flex: 1, minWidth: 0 }}>
+                        <p
+                          style={{
+                            fontFamily: "DM Sans",
+                            fontSize: 13,
+                            color: "white",
+                            overflow: "hidden",
+                            whiteSpace: "nowrap",
+                            textOverflow: "ellipsis",
+                          }}
+                        >
+                          {p.address}
+                        </p>
+                        <p
+                          style={{
+                            fontFamily: "DM Sans",
+                            fontSize: 11,
+                            color: "rgba(255,255,255,0.45)",
+                            marginTop: 2,
+                          }}
+                        >
+                          {isNotCollected ? (
+                            <span style={{ color: "#F87171", fontWeight: 600 }}>
+                              ⚠️ Reportado: Não houve coleta
+                              {p.naoHouveColetaObservacao ? ` · ${p.naoHouveColetaObservacao}` : ""}
+                            </span>
+                          ) : p.status === "coletado" ? (
+                            <span style={{ color: "#10B981", fontWeight: 600 }}>
+                              {p.coletaInferida
+                                ? "✓ Coleta registrada pela passagem do caminhão"
+                                : "✅ Recolhido pela Côco & Cia"}
+                              {p.coletadoAt
+                                ? ` às ${new Date(p.coletadoAt).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}`
+                                : ""}
+                            </span>
+                          ) : (
+                            <>
+                              {new Date(p.createdAt).toLocaleTimeString("pt-BR", {
+                                hour: "2-digit",
+                                minute: "2-digit",
+                              })}{" "}
+                              · {m.nome}
+                              {p.horarioPrevisto && ` · Previsão: ${p.horarioPrevisto}`}
+                            </>
+                          )}
+                        </p>
+                      </div>
+                      <span
                         style={{
+                          borderRadius: 999,
+                          padding: "3px 8px",
                           fontFamily: "DM Sans",
-                          fontSize: 13,
-                          color: "white",
-                          overflow: "hidden",
-                          whiteSpace: "nowrap",
-                          textOverflow: "ellipsis",
+                          fontSize: 10,
+                          fontWeight: 600,
+                          flexShrink: 0,
+                          background: isNotCollected
+                            ? "rgba(239,68,68,0.14)"
+                            : p.status === "coletado"
+                              ? "rgba(13,184,126,0.12)"
+                              : p.status === "confirmado"
+                                ? "rgba(13,184,126,0.12)"
+                                : p.status === "recusado"
+                                  ? "rgba(232,64,64,0.12)"
+                                  : "rgba(245,166,35,0.12)",
+                          border: `1px solid ${
+                            isNotCollected
+                              ? "rgba(239,68,68,0.38)"
+                              : p.status === "coletado"
+                                ? "rgba(13,184,126,0.30)"
+                                : p.status === "confirmado"
+                                  ? "rgba(13,184,126,0.30)"
+                                  : p.status === "recusado"
+                                    ? "rgba(232,64,64,0.30)"
+                                    : "rgba(245,166,35,0.30)"
+                          }`,
+                          color: isNotCollected
+                            ? "#F87171"
+                            : p.status === "coletado"
+                              ? "#0DB87E"
+                              : p.status === "confirmado"
+                                ? "#0DB87E"
+                                : p.status === "recusado"
+                                  ? "#E84040"
+                                  : "#F5A623",
                         }}
                       >
-                        {p.address}
-                      </p>
-                      <p
-                        style={{
-                          fontFamily: "DM Sans",
-                          fontSize: 11,
-                          color: "rgba(255,255,255,0.40)",
-                          marginTop: 2,
-                        }}
-                      >
-                        {p.status === "coletado" ? (
-                          <span style={{ color: "#10B981", fontWeight: 600 }}>
-                            ✅ Recolhido pela Côco &amp; Cia
-                            {p.coletadoAt
-                              ? ` às ${new Date(p.coletadoAt).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}`
-                              : ""}
-                          </span>
-                        ) : (
-                          <>
-                            {new Date(p.createdAt).toLocaleTimeString("pt-BR", {
-                              hour: "2-digit",
-                              minute: "2-digit",
-                            })}{" "}
-                            · {m.nome}
-                            {p.horarioPrevisto && ` · Previsão: ${p.horarioPrevisto}`}
-                          </>
-                        )}
-                      </p>
+                        {isNotCollected
+                          ? "⚠️"
+                          : p.status === "coletado"
+                            ? "✅"
+                            : p.status === "confirmado"
+                              ? "🚚"
+                              : p.status === "recusado"
+                                ? "❌"
+                                : "⏳"}
+                      </span>
                     </div>
-                    <span
-                      style={{
-                        borderRadius: 999,
-                        padding: "3px 8px",
-                        fontFamily: "DM Sans",
-                        fontSize: 10,
-                        fontWeight: 600,
-                        flexShrink: 0,
-                        background:
-                          p.status === "coletado"
-                            ? "rgba(13,184,126,0.12)"
-                            : p.status === "confirmado"
-                            ? "rgba(13,184,126,0.12)"
-                            : p.status === "recusado"
-                            ? "rgba(232,64,64,0.12)"
-                            : "rgba(245,166,35,0.12)",
-                        border: `1px solid ${
-                          p.status === "coletado"
-                            ? "rgba(13,184,126,0.30)"
-                            : p.status === "confirmado"
-                            ? "rgba(13,184,126,0.30)"
-                            : p.status === "recusado"
-                            ? "rgba(232,64,64,0.30)"
-                            : "rgba(245,166,35,0.30)"
-                        }`,
-                        color:
-                          p.status === "coletado"
-                            ? "#0DB87E"
-                            : p.status === "confirmado"
-                            ? "#0DB87E"
-                            : p.status === "recusado"
-                            ? "#E84040"
-                            : "#F5A623",
-                      }}
-                    >
-                      {p.status === "coletado"
-                        ? "✅"
-                        : p.status === "confirmado"
-                        ? "🚚"
-                        : p.status === "recusado"
-                        ? "❌"
-                        : "⏳"}
-                    </span>
+
+                    {showNotCollectedBtn && (
+                      <div style={{ display: "flex", justifyContent: "flex-end" }}>
+                        <button
+                          type="button"
+                          data-testid={`coco-report-not-collected-btn-${p.id}`}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setNotCollectedError(null);
+                            setNotCollectedObs("");
+                            setNotCollectedTarget(p);
+                          }}
+                          style={{
+                            display: "inline-flex",
+                            alignItems: "center",
+                            gap: 6,
+                            padding: "6px 12px",
+                            borderRadius: 10,
+                            background: "rgba(239,68,68,0.12)",
+                            border: "1px solid rgba(239,68,68,0.42)",
+                            color: "#FCA5A5",
+                            fontFamily: "Syne",
+                            fontSize: 11,
+                            fontWeight: 800,
+                            letterSpacing: "0.04em",
+                            cursor: "pointer",
+                          }}
+                        >
+                          <AlertTriangle size={13} />
+                          NÃO HOUVE COLETA
+                        </button>
+                      </div>
+                    )}
                   </div>
                 );
               })}
@@ -1991,6 +2101,197 @@ const CocoPage = () => {
         errorMessage={pontoErrorMsg}
         onSubmit={() => void confirmarPonto()}
       />
+
+      {/* Modal Dark Gamer/Bet: Confirmar "NÃO HOUVE COLETA" após as 18h (zero window.confirm) */}
+      {notCollectedTarget && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          data-testid="coco-not-collected-modal"
+          onClick={() => !submittingNotCollected && setNotCollectedTarget(null)}
+          style={{
+            position: "fixed",
+            inset: 0,
+            zIndex: 10250,
+            background: "rgba(0,0,0,0.82)",
+            backdropFilter: "blur(6px)",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            padding: 16,
+          }}
+        >
+          <div
+            className="max-h-[90dvh] flex flex-col overflow-hidden"
+            onClick={(e) => e.stopPropagation()}
+            style={{
+              width: "100%",
+              maxWidth: 420,
+              background: "#121215",
+              border: "1px solid rgba(239,68,68,0.45)",
+              borderRadius: 20,
+              color: "#F9FAFB",
+              boxShadow: "0 20px 50px rgba(0,0,0,0.7)",
+            }}
+          >
+            <div
+              style={{
+                padding: "18px 20px 14px",
+                borderBottom: "1px solid #27272A",
+                display: "flex",
+                alignItems: "flex-start",
+                justifyContent: "space-between",
+                gap: 10,
+              }}
+            >
+              <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                <div
+                  style={{
+                    width: 38,
+                    height: 38,
+                    borderRadius: 12,
+                    background: "rgba(239,68,68,0.16)",
+                    border: "1px solid rgba(239,68,68,0.4)",
+                    color: "#F87171",
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    flexShrink: 0,
+                  }}
+                >
+                  <AlertTriangle size={18} />
+                </div>
+                <div>
+                  <h3 style={{ fontFamily: "Syne", fontSize: 16, fontWeight: 800, margin: 0, color: "#FFFFFF" }}>
+                    Informar: Não Houve Coleta
+                  </h3>
+                  <p style={{ fontSize: 12, color: "#A1A1AA", margin: "2px 0 0" }}>
+                    {notCollectedTarget.address}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                disabled={submittingNotCollected}
+                onClick={() => setNotCollectedTarget(null)}
+                aria-label="Fechar modal"
+                style={{ background: "none", border: "none", color: "#A1A1AA", cursor: "pointer", padding: 4 }}
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            <div style={{ padding: "16px 20px", overflowY: "auto" }}>
+              <p style={{ fontFamily: "DM Sans", fontSize: 13, color: "#D4D4D8", margin: 0, lineHeight: 1.5 }}>
+                Confirma que o material informado neste endereço ainda não foi recolhido hoje? A ocorrência será registrada imediatamente para a gestão da <strong>Côco &amp; Cia</strong>.
+              </p>
+
+              <label
+                style={{
+                  display: "block",
+                  fontFamily: "DM Sans",
+                  fontSize: 11,
+                  fontWeight: 700,
+                  textTransform: "uppercase",
+                  letterSpacing: "0.08em",
+                  color: "#A1A1AA",
+                  marginTop: 14,
+                  marginBottom: 6,
+                }}
+              >
+                Observação (opcional)
+              </label>
+              <textarea
+                data-testid="coco-not-collected-obs-input"
+                rows={3}
+                maxLength={400}
+                value={notCollectedObs}
+                onChange={(e) => setNotCollectedObs(e.target.value)}
+                placeholder="Ex.: Saco ficou na calçada desde 08h e o caminhão não passou..."
+                style={{
+                  width: "100%",
+                  borderRadius: 12,
+                  background: "#09090B",
+                  border: "1px solid #27272A",
+                  color: "#FFFFFF",
+                  padding: "10px 12px",
+                  fontFamily: "DM Sans",
+                  fontSize: 13,
+                  resize: "none",
+                  outline: "none",
+                }}
+              />
+
+              {notCollectedError && (
+                <p
+                  data-testid="coco-not-collected-error"
+                  style={{
+                    marginTop: 10,
+                    marginBottom: 0,
+                    padding: "8px 10px",
+                    borderRadius: 10,
+                    background: "rgba(239,68,68,0.12)",
+                    border: "1px solid rgba(239,68,68,0.35)",
+                    color: "#FCA5A5",
+                    fontSize: 12,
+                    fontWeight: 600,
+                  }}
+                >
+                  {notCollectedError}
+                </p>
+              )}
+            </div>
+
+            <div
+              style={{
+                padding: "12px 20px 18px",
+                borderTop: "1px solid #27272A",
+                display: "flex",
+                gap: 8,
+              }}
+            >
+              <button
+                type="button"
+                disabled={submittingNotCollected}
+                onClick={() => setNotCollectedTarget(null)}
+                style={{
+                  flex: 1,
+                  height: 42,
+                  borderRadius: 12,
+                  background: "#18181B",
+                  border: "1px solid #3F3F46",
+                  color: "#D4D4D8",
+                  fontSize: 12,
+                  fontWeight: 700,
+                  cursor: "pointer",
+                }}
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                data-testid="coco-not-collected-confirm-btn"
+                disabled={submittingNotCollected}
+                onClick={() => void handleReportNotCollected()}
+                style={{
+                  flex: 1.4,
+                  height: 42,
+                  borderRadius: 12,
+                  background: "#EF4444",
+                  border: "none",
+                  color: "#FFFFFF",
+                  fontFamily: "Syne",
+                  fontSize: 12,
+                  fontWeight: 800,
+                  cursor: submittingNotCollected ? "wait" : "pointer",
+                }}
+              >
+                {submittingNotCollected ? "Enviando..." : "Confirmar: Não Houve Coleta"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Modal Compartilhado de Confirmação de Rua & Número via GPS */}
       <GpsAddressNumberModal

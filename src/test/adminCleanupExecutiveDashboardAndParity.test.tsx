@@ -317,10 +317,10 @@ describe("v1.44.0 — Admin Cleanup, Executive Dashboard 5s, Split Official Sync
     );
     expect(nfseSrc).toContain("Tomador");
 
-    // SW v69
+    // SW v70
     const swSrc = fs.readFileSync(path.resolve(process.cwd(), "public/sw.js"), "utf8");
     const htmlSrc = fs.readFileSync(path.resolve(process.cwd(), "index.html"), "utf8");
-    expect(swSrc).toContain("ubt-v69-prod-20261213");
-    expect(htmlSrc).toContain("sw.js?v=20261213_v69");
+    expect(swSrc).toContain("ubt-v70-prod-20261214");
+    expect(htmlSrc).toContain("sw.js?v=20261214_v70");
   });
 });

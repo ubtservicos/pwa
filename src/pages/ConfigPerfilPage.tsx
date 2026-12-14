@@ -853,14 +853,15 @@ const ConfigPerfilPage = () => {
                 >
                   <button
                     type="button"
+                    data-testid="profile-ubt-id-edit-btn"
                     onClick={handleStartEditSlug}
                     disabled={!colaboradorSlug}
-                    className="flex-1 sm:flex-none justify-center"
+                    className="inline-flex items-center justify-center"
                     style={{
                       display: "inline-flex",
                       alignItems: "center",
                       gap: 6,
-                      padding: "9px 14px",
+                      padding: "9px 16px",
                       borderRadius: 12,
                       background: "rgba(255,255,255,0.06)",
                       border: "1px solid rgba(16,185,129,0.35)",
@@ -873,29 +874,6 @@ const ConfigPerfilPage = () => {
                   >
                     <Edit3 size={14} color="#10B981" />
                     Editar
-                  </button>
-                  <button
-                    type="button"
-                    onClick={handleCopySlug}
-                    disabled={!colaboradorSlug}
-                    className="flex-1 sm:flex-none justify-center"
-                    style={{
-                      display: "inline-flex",
-                      alignItems: "center",
-                      gap: 6,
-                      padding: "9px 16px",
-                      borderRadius: 12,
-                      background: copiedSlug ? "#059669" : "#10B981",
-                      border: "none",
-                      color: "#0B0F14",
-                      fontFamily: "Syne",
-                      fontSize: 12,
-                      fontWeight: 700,
-                      cursor: "pointer",
-                    }}
-                  >
-                    {copiedSlug ? <Check size={15} /> : <Copy size={15} />}
-                    {copiedSlug ? "Copiado!" : "Copiar"}
                   </button>
                 </div>
               </>

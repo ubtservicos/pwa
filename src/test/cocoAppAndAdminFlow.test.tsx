@@ -185,7 +185,7 @@ describe("Reforma Completa Côco & Cia — App + Admin + Cadastro (Fase 2 — v1
     expect(screen.getByText("19")).toBeInTheDocument();
   });
 
-  it("2. CocoOnlinePage: confirma coleta via RPC confirmar_coleta_ponto_coco e renderiza toast com texto real (toastState.msg)", async () => {
+  it("2. CocoOnlinePage (v1.45.0): remove botão manual OK e infere coletas automaticamente via GPS (coco_infer_collections_from_truck_gps)", async () => {
     mocks.currentUser = {
       uid: "colab-campo-1",
       role: "prestador",
@@ -193,7 +193,7 @@ describe("Reforma Completa Côco & Cia — App + Admin + Cadastro (Fase 2 — v1
       name: "Coletor Campo",
       isLoading: false,
     };
-    mocks.rpc.mockResolvedValue({ data: { ok: true }, error: null });
+    mocks.rpc.mockResolvedValue({ data: { ok: true, inferred_count: 1, inferred_ids: ["pt-101"] }, error: null });
     mocks.from.mockImplementation((table: string) => {
       if (table === "coco_colaboradores") {
         return buildChain({
@@ -249,14 +249,19 @@ describe("Reforma Completa Côco & Cia — App + Admin + Cadastro (Fase 2 — v1
       expect(screen.getByText("Rua Guarani, 50 - Centro")).toBeInTheDocument();
     });
 
-    fireEvent.click(screen.getByRole("button", { name: /^OK$/i }));
+    // Zero botão manual de confirmar coleta
+    expect(screen.queryByRole("button", { name: /^OK$/i })).toBeNull();
+    expect(screen.queryByTestId("coco-confirm-btn-pt-101")).toBeNull();
 
+    // Inferência automática acionada via GPS
     await waitFor(() => {
-      expect(mocks.rpc).toHaveBeenCalledWith("confirmar_coleta_ponto_coco", {
-        p_ponto_id: "pt-101",
+      expect(mocks.rpc).toHaveBeenCalledWith("coco_infer_collections_from_truck_gps", {
+        p_lat: -23.4332,
+        p_lng: -45.0834,
+        p_radius_m: 80,
         p_caminhao_id: "cam-1",
       });
-      expect(screen.getByText(/Coleta confirmada/i)).toBeInTheDocument();
+      expect(screen.getByText(/Coleta inferida automaticamente por GPS/i)).toBeInTheDocument();
     });
   });
 

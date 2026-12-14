@@ -25,7 +25,7 @@ export default function AdminCocoMapa() {
         supabase
           .from("coco_pontos")
           .select("*")
-          .in("status", ["aguardando", "confirmado"])
+          .in("status", ["aguardando", "confirmado", "nao_coletado"])
           .order("created_at", { ascending: false }),
       ]);
       if (dataCaminhoes) setCaminhoes(dataCaminhoes);

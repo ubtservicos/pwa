@@ -28,7 +28,11 @@ import {
   type AdminActionClientTarget,
 } from "@/components/admin/AdminClienteActionsModals";
 import { supabase } from "@/lib/supabase";
-import { isEntidadePJ } from "@/lib/entityClassification";
+import {
+  isCommercialEstablishmentUser,
+  isEntidadePJ,
+  type EstabelecimentoMatchRow,
+} from "@/lib/entityClassification";
 import { maskCNPJ, maskPhone, generateReferralSlug } from "@/utils/masks";
 import { useAccessContext } from "@/hooks/useAccessContext";
 import {
@@ -144,15 +148,27 @@ export default function AdminEntidadesPage() {
     setLoading(true);
     try {
       void loadAssocMatrix();
-      const { data: rawUsers, error: errUsers } = await supabase
-        .from("usuarios")
-        .select("*")
-        .or("tipo_pessoa.eq.PJ,cnpj.not.is.null,metadata->>tipo_cadastro.eq.pj,metadata->>tipo_cadastro.eq.PJ")
-        .order("created_at", { ascending: false });
+      const [{ data: rawUsers, error: errUsers }, { data: rawWaitlist }, estabRes] = await Promise.all([
+        supabase
+          .from("usuarios")
+          .select("*")
+          .or("tipo_pessoa.eq.PJ,cnpj.not.is.null,metadata->>tipo_cadastro.eq.pj,metadata->>tipo_cadastro.eq.PJ")
+          .order("created_at", { ascending: false }),
+        supabase.from("waitlist").select("*"),
+        Promise.resolve()
+          .then(() =>
+            supabase
+              .from("estabelecimentos")
+              .select("id, owner_user_id, cnpj, email_comercial, responsavel_legal_email, categoria_principal"),
+          )
+          .catch(() => ({ data: [] as EstabelecimentoMatchRow[] })),
+      ]);
 
       if (errUsers) throw errUsers;
 
-      const { data: rawWaitlist } = await supabase.from("waitlist").select("*");
+      const rawEstabelecimentos: EstabelecimentoMatchRow[] = Array.isArray(estabRes?.data)
+        ? (estabRes.data as EstabelecimentoMatchRow[])
+        : [];
 
       const wlEmailMap = new Map<string, any>();
       const wlCnpjMap = new Map<string, any>();
@@ -173,7 +189,7 @@ export default function AdminEntidadesPage() {
       });
 
       const mappedList: EntidadeItem[] = (rawUsers || [])
-        .filter((u: any) => isEntidadePJ(u))
+        .filter((u: any) => isEntidadePJ(u) && !isCommercialEstablishmentUser(u, rawEstabelecimentos))
         .map((u: any) => {
         const cleanDoc = cleanDigits(u.cnpj || u.metadata?.cnpj);
         const cleanMail = String(u.email || "").toLowerCase().trim();
