@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { useProviderNewOrderAlert } from "@/lib/providerOrderAlert";
 import { useNavigate } from "react-router-dom";
 import {
   ArrowLeft,
@@ -115,6 +116,15 @@ function PrestadorAdegaStoreOnlineInner() {
   const [taxaInput, setTaxaInput] = useState("0,00");
   const [orders, setOrders] = useState<AdegaOrderRow[]>([]);
   const [effectiveProviderUid, setEffectiveProviderUid] = useState<string | null>(null);
+
+  const paidAdegaOrderIds = useMemo(
+    () =>
+      orders
+        .filter((o) => String(o.payment_status || "").toLowerCase() === "paid")
+        .map((o) => `adega:${o.id}`),
+    [orders],
+  );
+  useProviderNewOrderAlert(paidAdegaOrderIds, !loading, "Novo pedido de Adega");
 
   const loadData = useCallback(async () => {
     if (!user?.uid) return;

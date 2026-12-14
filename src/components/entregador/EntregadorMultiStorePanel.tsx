@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { useProviderNewOrderAlert } from "@/lib/providerOrderAlert";
 import { useNavigate } from "react-router-dom";
 import {
   AlertTriangle,
@@ -150,6 +151,12 @@ export function EntregadorMultiStorePanel({ categoria }: EntregadorMultiStorePan
   const [loading, setLoading] = useState(true);
   const [stores, setStores] = useState<AvailableEstablishmentRow[]>([]);
   const [assignedOrders, setAssignedOrders] = useState<AssignedDeliveryOrderRow[]>([]);
+
+  const assignedDeliveryIds = useMemo(
+    () => assignedOrders.map((o) => `entregador:${o.pedido_id}`),
+    [assignedOrders],
+  );
+  useProviderNewOrderAlert(assignedDeliveryIds, !loading, "Nova entrega atribuída");
   const [togglingShiftId, setTogglingShiftId] = useState<string | null>(null);
   const [requestingStoreId, setRequestingStoreId] = useState<string | null>(null);
   const [updatingOrderId, setUpdatingOrderId] = useState<string | null>(null);

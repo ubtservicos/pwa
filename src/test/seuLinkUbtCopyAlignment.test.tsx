@@ -96,7 +96,7 @@ describe("v1.44.1 — Alinhamento de Copy: 'Seu link UBT' + explicacao de compra
     expect(body).not.toMatch(/link de apadrinhamento/i);
   });
 
-  it("4. Telas-chave (ConfigPerfilPage, IndicacaoPage, SouFundadorPage, AtualizacaoCadastral, CadastroForm) usam 'Seu link UBT' + explicacao oficial e preservam SW v70", () => {
+  it("4. Telas-chave (ConfigPerfilPage, IndicacaoPage, SouFundadorPage, AtualizacaoCadastral, CadastroForm) usam 'Seu link UBT' + explicacao oficial e preservam SW v71", () => {
     const keyFiles = [
       "src/pages/ConfigPerfilPage.tsx",
       "src/pages/IndicacaoPage.tsx",
@@ -115,7 +115,7 @@ describe("v1.44.1 — Alinhamento de Copy: 'Seu link UBT' + explicacao de compra
 
     const swSrc = fs.readFileSync(path.resolve(process.cwd(), "public/sw.js"), "utf8");
     const htmlSrc = fs.readFileSync(path.resolve(process.cwd(), "index.html"), "utf8");
-    expect(swSrc).toContain("ubt-v70-prod-20261214");
-    expect(htmlSrc).toContain("sw.js?v=20261214_v70");
+    expect(swSrc).toContain("ubt-v71-prod-20261214");
+    expect(htmlSrc).toContain("sw.js?v=20261214_v71");
   });
 });

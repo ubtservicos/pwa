@@ -223,6 +223,7 @@ describe("v1.33.1 — Release 2 Estabelecimentos (PJ): Menu Operações & Cadast
       "Associações",
       "Estabelecimentos",
       "Clientes",
+      "Feedback usuários",
     ]);
 
     // Divisores + 11 categorias A→Z + Wiki intactos

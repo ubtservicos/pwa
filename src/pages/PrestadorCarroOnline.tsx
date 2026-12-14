@@ -21,6 +21,7 @@ import { supabase } from "@/lib/supabase";
 import { toast } from "sonner";
 import { useRealtimeChannel } from "@/hooks/useRealtimeChannel";
 import { parseChamadoData, playChamadoSound, type Chamado } from "@/components/prestador/MototaxiIncomingRideListener";
+import { triggerProviderOrderAlert } from "@/lib/providerOrderAlert";
 
 const UBATUBA = { lat: -23.4336, lng: -45.0838 };
 
@@ -154,6 +155,15 @@ export default function PrestadorCarroOnline() {
 
   const watchIdRef = useRef<number | null>(null);
   const rejectedRideIdsRef = useRef<Set<string>>(new Set());
+
+  useEffect(() => {
+    if (isOnline && chamado?.id) {
+      triggerProviderOrderAlert({
+        orderId: `carro:${chamado.id}`,
+        label: "Nova corrida Carro",
+      });
+    }
+  }, [isOnline, chamado?.id]);
 
   useEffect(() => {
     if (!user.isLoading && user.uid && user.carroKycStatus === "none") {

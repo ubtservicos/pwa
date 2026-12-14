@@ -9,6 +9,8 @@ import { AmbulantePedidoProvider } from "@/contexts/AmbulantePedidoContext";
 import { VerticalFlagsProvider } from "@/hooks/useVerticalFlags";
 import VerticalRouteGuard from "@/components/VerticalRouteGuard";
 import GlobalBottomNav from "@/components/app/GlobalBottomNav";
+import { GlobalFeedbackTrigger } from "@/components/feedback/GlobalFeedbackTrigger";
+import { ProviderOrderAlertOverlay } from "@/components/ProviderOrderAlertOverlay";
 import { useNetworkStatus } from "@/hooks/useNetworkStatus";
 
 const OfflineBanner = () => {
@@ -79,6 +81,7 @@ import { AdminLayout } from "./layouts/AdminLayout.tsx";
 import AdminDashboardPage from "./pages/admin/AdminDashboardPage.tsx";
 import AdminClientesPage from "./pages/admin/AdminClientesPage.tsx";
 import AdminClienteDetailPage from "./pages/admin/AdminClienteDetailPage.tsx";
+import AdminFeedbacksPage from "./pages/admin/AdminFeedbacksPage.tsx";
 import AdminKycDetailPage from "./pages/admin/AdminKycDetailPage.tsx";
 import AdminKycListPage from "./pages/admin/AdminKycListPage.tsx";
 import AdminFinanceiroPage from "./pages/admin/AdminFinanceiroPage.tsx";
@@ -360,6 +363,7 @@ const App = () => (
               <Route path="/admin/associacoes" element={<Navigate to="/admin/entidades" replace />} />
               <Route path="/admin/estabelecimentos" element={adminGuard(<AdminEstabelecimentosPage />, ["operator", "admin", "super_admin"])} />
               <Route path="/admin/estabelecimentos/:id" element={adminGuard(<AdminEstabelecimentoDetailPage />, ["operator", "admin", "super_admin"])} />
+              <Route path="/admin/feedbacks" element={adminGuard(<AdminFeedbacksPage />, ["operator", "admin", "super_admin"])} />
               <Route path="/admin/preco" element={<Navigate to="/admin/mototaxistas/preco-dinamico" replace />} />
               <Route path="/admin/arbitragem" element={<Navigate to="/admin/disputes" replace />} />
               <Route path="/admin/conteudo" element={<Navigate to="/admin/mensageria" replace />} />
@@ -424,6 +428,8 @@ const App = () => (
               <Route path="*" element={<NotFound />} />
             </Routes>
             <GlobalBottomNav />
+            <GlobalFeedbackTrigger />
+            <ProviderOrderAlertOverlay />
           </AmbulantePedidoProvider>
         </RideProvider>
         </VerticalFlagsProvider>

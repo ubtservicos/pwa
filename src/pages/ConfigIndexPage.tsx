@@ -11,8 +11,10 @@ import {
   Download,
   ChevronRight,
   ArrowRight,
+  MessageSquareWarning,
 } from "lucide-react";
 import { useTheme } from "@/hooks/useTheme";
+import { openReportProblemModal } from "@/components/feedback/GlobalFeedbackTrigger";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { useMyRegisteredKycCategories } from "@/hooks/useMyRegisteredKycCategories";
 import SettingsGroup from "@/components/settings/SettingsGroup";
@@ -242,8 +244,14 @@ const ConfigIndexPage = () => {
           <SettingsRow
             icon={Bell}
             label="Notificações"
-            subtitle="Chamados · Sorteios · Comunidade"
+            subtitle="Alertas sonoro, visual e vibração"
             onClick={() => navigate("/app/config/notificacoes")}
+          />
+          <SettingsRow
+            icon={MessageSquareWarning}
+            label="Informar problemas"
+            subtitle="Reportar erro, enviar sugestão ou tirar dúvida"
+            onClick={() => openReportProblemModal()}
           />
           <SettingsRow
             icon={HelpCircle}

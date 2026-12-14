@@ -533,6 +533,7 @@ const OPERACOES_PATHS = new Set([
   "/admin/entidades",
   "/admin/estabelecimentos",
   "/admin/clientes",
+  "/admin/feedbacks",
 ]);
 const MARKETING_PATHS = new Set(["/admin/mensageria"]);
 const FINANCEIRO_PATHS = new Set([

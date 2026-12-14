@@ -46,6 +46,7 @@ import {
   Palette,
   PawPrint,
   Store,
+  MessageSquareWarning,
 } from "lucide-react";
 import { AdminToastProvider } from "@/components/admin/AdminToast";
 import { AdminVerticalActivationToggle } from "@/components/admin/AdminVerticalActivationToggle";
@@ -147,6 +148,7 @@ export const NAV_ITEMS = [
   { icon: Building2, label: "Associações", path: "/admin/entidades" },
   { icon: Store, label: "Estabelecimentos", path: "/admin/estabelecimentos" },
   { icon: Users, label: "Clientes", path: "/admin/clientes" },
+  { icon: MessageSquareWarning, label: "Feedback usuários", path: "/admin/feedbacks" },
   // Comunicação & Marketing (Conteúdo oculto até CMS real no banco — v1.44.0)
   { icon: Send, label: "Mensageria", path: "/admin/mensageria" },
   // Financeiro (inclui Logs Financeiros migrado de Compliance & Risco; Saques legado consolidado em Fechamento)
@@ -185,6 +187,7 @@ const GROUP_PATH_MAP: Record<
     "/admin/entidades",
     "/admin/estabelecimentos",
     "/admin/clientes",
+    "/admin/feedbacks",
   ],
   marketing: ["/admin/mensageria"],
   financeiro: [
@@ -217,6 +220,7 @@ const GROUP_PATH_MAP: Record<
 
 const sectionTitle = (path: string) => {
   if (path === "/admin") return "Dashboard";
+  if (path === "/admin/feedbacks") return "Operações & Cadastro › Feedback usuários";
   if (path === "/admin/financeiro/nfse") return "Financeiro › NFS-e Nacional";
   if (path === "/admin/estabelecimentos") return "Estabelecimentos";
   if (path.startsWith("/admin/estabelecimentos/")) return "Estabelecimentos › Detalhes";
@@ -367,6 +371,32 @@ const Sidebar = ({
   const casaReparosItems = filterCategoryGroup("casa_reparos", CASA_REPAROS_NAV_ITEMS);
   const esportesItems = filterCategoryGroup("esportes_bem_estar", ESPORTES_BEM_ESTAR_NAV_ITEMS);
 
+  const [newFeedbacksCount, setNewFeedbacksCount] = useState<number>(0);
+
+  useEffect(() => {
+    let active = true;
+    const canSeeFeedbacks = canSeeAdminItem(context, "/admin/feedbacks");
+    if (!canSeeFeedbacks || typeof (supabase as any)?.from !== "function") return;
+    Promise.resolve()
+      .then(() =>
+        (supabase as any)
+          .from("user_feedbacks")
+          .select("id", { count: "exact", head: true })
+          .eq("status", "novo"),
+      )
+      .then((res: any) => {
+        if (active && typeof res?.count === "number") {
+          setNewFeedbacksCount(res.count);
+        }
+      })
+      .catch(() => {
+        // non-blocking
+      });
+    return () => {
+      active = false;
+    };
+  }, [context, pathname]);
+
   // Todos os grupos do menu lateral iniciam 100% recolhidos de primeira (o usuário expande ao clicar)
   const [expanded, setExpanded] = useState<Record<AdminGroupId, boolean>>({
     painel: false,
@@ -491,7 +521,26 @@ const Sidebar = ({
                   }}
                 >
                   <ItemIcon size={14} color={active ? "#0DB87E" : "rgba(255,255,255,0.35)"} />
-                  {item.label}
+                  <span style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                    {item.label}
+                  </span>
+                  {item.path === "/admin/feedbacks" && newFeedbacksCount > 0 && (
+                    <span
+                      data-testid="admin-nav-feedbacks-new-count"
+                      style={{
+                        fontSize: 10,
+                        fontWeight: 800,
+                        padding: "1px 6px",
+                        borderRadius: 999,
+                        background: "rgba(0,230,118,0.18)",
+                        border: "1px solid rgba(0,230,118,0.45)",
+                        color: "#00E676",
+                        lineHeight: 1.4,
+                      }}
+                    >
+                      {newFeedbacksCount}
+                    </span>
+                  )}
                 </NavLink>
               );
             })}

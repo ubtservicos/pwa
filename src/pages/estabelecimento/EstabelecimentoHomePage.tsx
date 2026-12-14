@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { useProviderNewOrderAlert } from "@/lib/providerOrderAlert";
 import { useNavigate, useParams } from "react-router-dom";
 import {
   AlertTriangle,
@@ -134,6 +135,15 @@ export default function EstabelecimentoHomePage({
   const [updatingOrderId, setUpdatingOrderId] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<OrderTabKey>("fila");
   const [highlightedOrderId, setHighlightedOrderId] = useState<string | null>(null);
+
+  const paidActiveOrderIds = useMemo(
+    () =>
+      orders
+        .filter((o) => String(o.payment_status || "").toLowerCase() === "paid")
+        .map((o) => `estab:${o.id}`),
+    [orders],
+  );
+  useProviderNewOrderAlert(paidActiveOrderIds, !loading, "Novo pedido no estabelecimento");
 
   const effectiveEmail = accessCtx?.email || user?.email || null;
   const isSuperAdminOrAllowed =

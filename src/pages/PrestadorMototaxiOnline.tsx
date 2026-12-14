@@ -27,6 +27,7 @@ import { toast } from "sonner";
 import { isLocationInUbatuba } from "@/services/GeofenceService";
 import { useRealtimeChannel } from "@/hooks/useRealtimeChannel";
 import { parseChamadoData, type Chamado } from "@/components/prestador/MototaxiIncomingRideListener";
+import { triggerProviderOrderAlert } from "@/lib/providerOrderAlert";
 
 const UBATUBA = { lat: -23.4336, lng: -45.0838 };
 
@@ -182,6 +183,15 @@ export default function PrestadorMototaxiOnline() {
 
   const watchIdRef = useRef<number | null>(null);
   const rejectedRideIdsRef = useRef<Set<string>>(new Set());
+
+  useEffect(() => {
+    if (isOnline && chamado?.id) {
+      triggerProviderOrderAlert({
+        orderId: `mototaxi:${chamado.id}`,
+        label: "Nova corrida Mototaxi",
+      });
+    }
+  }, [isOnline, chamado?.id]);
 
   // Redirecionamento se não tem cadastro KYC
   useEffect(() => {

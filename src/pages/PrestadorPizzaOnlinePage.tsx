@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { useProviderNewOrderAlert } from "@/lib/providerOrderAlert";
 import { useNavigate } from "react-router-dom";
 import {
   ArrowLeft,
@@ -123,6 +124,15 @@ function PrestadorPizzaStoreOnlineInner() {
   const [tempoInput, setTempoInput] = useState("40");
   const [orders, setOrders] = useState<PizzaOrderRow[]>([]);
   const [effectiveProviderUid, setEffectiveProviderUid] = useState<string | null>(null);
+
+  const paidPizzaOrderIds = useMemo(
+    () =>
+      orders
+        .filter((o) => String(o.payment_status || "").toLowerCase() === "paid")
+        .map((o) => `pizza:${o.id}`),
+    [orders],
+  );
+  useProviderNewOrderAlert(paidPizzaOrderIds, !loading, "Novo pedido de Pizza");
 
   const loadData = useCallback(async () => {
     if (!user?.uid) return;

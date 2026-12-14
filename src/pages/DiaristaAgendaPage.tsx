@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { useProviderNewOrderAlert } from "@/lib/providerOrderAlert";
 import { useNavigate } from "react-router-dom";
 import { ArrowLeft, ChevronLeft, ChevronRight, Settings, Calendar, ShieldAlert } from "lucide-react";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
@@ -44,6 +45,15 @@ const DiaristaAgendaPage = () => {
   const [agendamentos, setAgendamentos] = useState<any[]>([]);
   const [materialCatalog, setMaterialCatalog] = useState<Record<string, MaterialCatalogItem>>({});
   const [loading, setLoading] = useState(true);
+
+  const pendingBookingIds = useMemo(
+    () =>
+      agendamentos
+        .filter((a) => a.status === "pending_confirm")
+        .map((a) => `diarista:${a.id}`),
+    [agendamentos],
+  );
+  useProviderNewOrderAlert(pendingBookingIds, !loading, "Novo agendamento de Diarista");
   const [showCalendar, setShowCalendar] = useState(false);
   const [activeMaterials, setActiveMaterials] = useState<{ tomador: string; materiais: string[] } | null>(null);
 

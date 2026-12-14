@@ -1,0 +1,768 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useNavigate } from "react-router-dom";
+import {
+  Bug,
+  Camera,
+  CheckCircle2,
+  Clock,
+  ExternalLink,
+  HelpCircle,
+  Lightbulb,
+  MessageSquareWarning,
+  RefreshCw,
+  Search,
+  Sparkles,
+  User,
+  X,
+} from "lucide-react";
+import { Card, Pill } from "@/components/admin/ui";
+import { useAdminToast } from "@/components/admin/AdminToast";
+import { useTableSort } from "@/hooks/useTableSort";
+import { SortableTableHeader } from "@/components/admin/SortableTableHeader";
+import { supabase } from "@/lib/supabase";
+import { useAccessContext } from "@/hooks/useAccessContext";
+
+export interface UserFeedbackRow {
+  id: string;
+  user_id: string | null;
+  user_name: string | null;
+  user_email: string | null;
+  user_role_mode: "comprar" | "vender" | "admin" | "anon" | string;
+  tipo: "erro" | "sugestao" | "duvida";
+  status: "novo" | "em_analise" | "resolvido" | "descartado";
+  mensagem: string;
+  inferred_action: string;
+  route_path: string;
+  vertical: string | null;
+  screenshot_path: string | null;
+  technical_context: any;
+  admin_notes: string | null;
+  resolved_at: string | null;
+  resolved_by: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+const TIPO_META: Record<
+  UserFeedbackRow["tipo"],
+  { label: string; bg: string; color: string; Icon: typeof Bug }
+> = {
+  erro: {
+    label: "Informar erro",
+    bg: "rgba(244,63,94,0.16)",
+    color: "#FB7185",
+    Icon: Bug,
+  },
+  sugestao: {
+    label: "Sugestão",
+    bg: "rgba(251,191,36,0.16)",
+    color: "#FBBF24",
+    Icon: Lightbulb,
+  },
+  duvida: {
+    label: "Tenho uma dúvida",
+    bg: "rgba(56,189,248,0.16)",
+    color: "#38BDF8",
+    Icon: HelpCircle,
+  },
+};
+
+const STATUS_META: Record<
+  UserFeedbackRow["status"],
+  { label: string; bg: string; color: string }
+> = {
+  novo: { label: "Novo", bg: "rgba(0,230,118,0.16)", color: "#00E676" },
+  em_analise: { label: "Em análise", bg: "rgba(251,191,36,0.16)", color: "#FBBF24" },
+  resolvido: { label: "Resolvido", bg: "rgba(56,189,248,0.16)", color: "#38BDF8" },
+  descartado: { label: "Descartado", bg: "rgba(161,161,170,0.16)", color: "#A1A1AA" },
+};
+
+const formatDateTimeBR = (iso?: string | null) => {
+  if (!iso) return "—";
+  const d = new Date(iso);
+  if (!Number.isFinite(d.getTime())) return "—";
+  return d.toLocaleString("pt-BR", {
+    day: "2-digit",
+    month: "2-digit",
+    year: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+};
+
+export default function AdminFeedbacksPage() {
+  const navigate = useNavigate();
+  const toast = useAdminToast();
+  const toastRef = useRef(toast);
+  toastRef.current = toast;
+  const { context: accessCtx } = useAccessContext();
+
+  const [rows, setRows] = useState<UserFeedbackRow[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [filterTipo, setFilterTipo] = useState<"todos" | UserFeedbackRow["tipo"]>("todos");
+  const [filterStatus, setFilterStatus] = useState<"todos" | UserFeedbackRow["status"]>("todos");
+  const [searchQuery, setSearchQuery] = useState("");
+
+  // Modal de Detalhes e Triagem
+  const [selected, setSelected] = useState<UserFeedbackRow | null>(null);
+  const [signedScreenshotUrl, setSignedScreenshotUrl] = useState<string | null>(null);
+  const [loadingScreenshot, setLoadingScreenshot] = useState(false);
+  const [triageStatus, setTriageStatus] = useState<UserFeedbackRow["status"]>("novo");
+  const [triageNotes, setTriageNotes] = useState("");
+  const [savingTriage, setSavingTriage] = useState(false);
+
+  const fetchFeedbacks = useCallback(async () => {
+    setLoading(true);
+    try {
+      const { data, error } = await (supabase as any)
+        .from("user_feedbacks")
+        .select("*")
+        .order("created_at", { ascending: false })
+        .limit(300);
+
+      if (error) throw error;
+      setRows(Array.isArray(data) ? (data as UserFeedbackRow[]) : []);
+    } catch (err: any) {
+      toastRef.current.show(`Erro ao carregar feedbacks: ${err?.message || "tente novamente"}`, "error");
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void fetchFeedbacks();
+  }, [fetchFeedbacks]);
+
+  const openDetails = async (row: UserFeedbackRow) => {
+    setSelected(row);
+    setTriageStatus(row.status);
+    setTriageNotes(row.admin_notes || "");
+    setSignedScreenshotUrl(null);
+
+    if (!row.screenshot_path || !supabase?.storage?.from) return;
+    setLoadingScreenshot(true);
+    try {
+      const { data, error } = await supabase.storage
+        .from("feedback-screenshots")
+        .createSignedUrl(row.screenshot_path, 3600);
+      if (!error && data?.signedUrl) {
+        setSignedScreenshotUrl(data.signedUrl);
+      }
+    } catch {
+      setSignedScreenshotUrl(null);
+    } finally {
+      setLoadingScreenshot(false);
+    }
+  };
+
+  const handleSaveTriage = async () => {
+    if (!selected || savingTriage) return;
+    setSavingTriage(true);
+    try {
+      const isResolved = triageStatus === "resolvido" || triageStatus === "descartado";
+      const patch = {
+        status: triageStatus,
+        admin_notes: triageNotes.trim() || null,
+        resolved_at: isResolved ? new Date().toISOString() : null,
+        resolved_by: isResolved ? accessCtx?.user_id || null : null,
+      };
+      const { error } = await (supabase as any)
+        .from("user_feedbacks")
+        .update(patch)
+        .eq("id", selected.id);
+      if (error) throw error;
+
+      setRows((prev) =>
+        prev.map((item) =>
+          item.id === selected.id ? { ...item, ...patch, updated_at: new Date().toISOString() } : item,
+        ),
+      );
+      setSelected((prev) => (prev ? { ...prev, ...patch } : prev));
+      toast.show("Triagem salva com sucesso!", "success");
+    } catch (err: any) {
+      toast.show(`Erro ao salvar triagem: ${err?.message || "tente novamente"}`, "error");
+    } finally {
+      setSavingTriage(false);
+    }
+  };
+
+  const kpis = useMemo(() => {
+    let erros = 0;
+    let sugestoes = 0;
+    let duvidas = 0;
+    let novos = 0;
+    for (const r of rows) {
+      if (r.tipo === "erro") erros += 1;
+      else if (r.tipo === "sugestao") sugestoes += 1;
+      else if (r.tipo === "duvida") duvidas += 1;
+      if (r.status === "novo") novos += 1;
+    }
+    return { total: rows.length, erros, sugestoes, duvidas, novos };
+  }, [rows]);
+
+  const filteredRows = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return rows.filter((r) => {
+      if (filterTipo !== "todos" && r.tipo !== filterTipo) return false;
+      if (filterStatus !== "todos" && r.status !== filterStatus) return false;
+      if (!q) return true;
+      const haystack = [
+        r.user_name,
+        r.user_email,
+        r.route_path,
+        r.vertical,
+        r.inferred_action,
+        r.mensagem,
+        r.admin_notes,
+      ]
+        .filter(Boolean)
+        .join(" ")
+        .toLowerCase();
+      return haystack.includes(q);
+    });
+  }, [rows, filterTipo, filterStatus, searchQuery]);
+
+  const sortExtractors = useMemo(
+    () => ({
+      created_at: (r: UserFeedbackRow) => new Date(r.created_at || 0).getTime(),
+      tipo: (r: UserFeedbackRow) => r.tipo,
+      usuario: (r: UserFeedbackRow) => (r.user_name || r.user_email || "").toLowerCase(),
+      rota: (r: UserFeedbackRow) => `${r.vertical || ""} ${r.route_path || ""}`.toLowerCase(),
+      inferred_action: (r: UserFeedbackRow) => (r.inferred_action || "").toLowerCase(),
+      status: (r: UserFeedbackRow) => r.status,
+      print: (r: UserFeedbackRow) => (r.screenshot_path ? 1 : 0),
+    }),
+    [],
+  );
+
+  const { sortedRows, sortConfig, toggleSort } = useTableSort(filteredRows, sortExtractors, {
+    key: "created_at",
+    direction: "desc",
+  });
+
+  const selectedTimeline: any[] = Array.isArray(selected?.technical_context?.timeline)
+    ? selected.technical_context.timeline
+    : [];
+  const selectedErrors: any[] = Array.isArray(selected?.technical_context?.recent_errors)
+    ? selected.technical_context.recent_errors
+    : [];
+
+  return (
+    <div style={{ maxWidth: 1280, margin: "0 auto", padding: "24px 20px 64px" }}>
+      {/* Header */}
+      <div
+        style={{
+          display: "flex",
+          justifyContent: "space-between",
+          alignItems: "flex-start",
+          flexWrap: "wrap",
+          gap: 14,
+          marginBottom: 20,
+        }}
+      >
+        <div>
+          <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+            <div
+              style={{
+                width: 38,
+                height: 38,
+                borderRadius: 12,
+                background: "rgba(0,230,118,0.14)",
+                border: "1px solid rgba(0,230,118,0.35)",
+                color: "#00E676",
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+              }}
+            >
+              <MessageSquareWarning size={19} />
+            </div>
+            <div>
+              <h1 style={{ fontFamily: "Syne", fontSize: 22, fontWeight: 800, margin: 0, color: "var(--admin-text)" }}>
+                Feedback usuários
+              </h1>
+              <p style={{ fontFamily: "DM Sans", fontSize: 13, color: "var(--admin-subtle)", margin: "2px 0 0" }}>
+                Erros, sugestões e dúvidas enviados pelo App com print automático e inferência da ação.
+              </p>
+            </div>
+          </div>
+        </div>
+
+        <button
+          type="button"
+          onClick={() => void fetchFeedbacks()}
+          style={{
+            display: "inline-flex",
+            alignItems: "center",
+            gap: 8,
+            padding: "10px 14px",
+            borderRadius: 10,
+            background: "var(--admin-surface)",
+            border: "1px solid var(--admin-border)",
+            color: "var(--admin-text)",
+            fontFamily: "DM Sans",
+            fontSize: 13,
+            fontWeight: 600,
+            cursor: "pointer",
+          }}
+        >
+          <RefreshCw size={14} className={loading ? "animate-spin" : ""} />
+          Atualizar
+        </button>
+      </div>
+
+      {/* KPIs */}
+      <div
+        style={{
+          display: "grid",
+          gridTemplateColumns: "repeat(auto-fit, minmax(170px, 1fr))",
+          gap: 12,
+          marginBottom: 20,
+        }}
+      >
+        {[
+          { label: "Total", value: kpis.total, color: "#F4F4F5", testId: "kpi-feedback-total" },
+          { label: "Erros", value: kpis.erros, color: "#FB7185", testId: "kpi-feedback-erros" },
+          { label: "Sugestões", value: kpis.sugestoes, color: "#FBBF24", testId: "kpi-feedback-sugestoes" },
+          { label: "Dúvidas", value: kpis.duvidas, color: "#38BDF8", testId: "kpi-feedback-duvidas" },
+          { label: "Novos (não tratados)", value: kpis.novos, color: "#00E676", testId: "kpi-feedback-novos" },
+        ].map((k) => (
+          <Card key={k.label} style={{ padding: 16 }}>
+            <div style={{ fontFamily: "DM Sans", fontSize: 11, color: "var(--admin-muted)", textTransform: "uppercase", letterSpacing: "0.06em" }}>
+              {k.label}
+            </div>
+            <div
+              data-testid={k.testId}
+              style={{ fontFamily: "Syne", fontSize: 26, fontWeight: 800, color: k.color, marginTop: 6 }}
+            >
+              {k.value}
+            </div>
+          </Card>
+        ))}
+      </div>
+
+      {/* Filtros */}
+      <Card style={{ padding: 16, marginBottom: 16 }}>
+        <div style={{ display: "flex", flexWrap: "wrap", gap: 12, alignItems: "center", justifyContent: "space-between" }}>
+          <div className="flex flex-wrap items-center gap-2">
+            {(
+              [
+                { id: "todos", label: "Todos os tipos" },
+                { id: "erro", label: "Informar erro" },
+                { id: "sugestao", label: "Sugestão" },
+                { id: "duvida", label: "Tenho uma dúvida" },
+              ] as const
+            ).map((btn) => (
+              <button
+                key={btn.id}
+                type="button"
+                data-testid={`filter-tipo-${btn.id}`}
+                onClick={() => setFilterTipo(btn.id)}
+                style={{
+                  padding: "7px 12px",
+                  borderRadius: 999,
+                  fontSize: 12,
+                  fontWeight: 700,
+                  cursor: "pointer",
+                  border: filterTipo === btn.id ? "1px solid #00E676" : "1px solid var(--admin-border)",
+                  background: filterTipo === btn.id ? "rgba(0,230,118,0.16)" : "var(--admin-bg)",
+                  color: filterTipo === btn.id ? "#00E676" : "var(--admin-subtle)",
+                }}
+              >
+                {btn.label}
+              </button>
+            ))}
+          </div>
+
+          <div style={{ display: "flex", flexWrap: "wrap", gap: 10, alignItems: "center" }}>
+            <select
+              aria-label="Filtrar por status"
+              data-testid="filter-status-select"
+              value={filterStatus}
+              onChange={(e) => setFilterStatus(e.target.value as any)}
+              style={{
+                padding: "8px 12px",
+                borderRadius: 10,
+                border: "1px solid var(--admin-border)",
+                background: "var(--admin-bg)",
+                color: "var(--admin-text)",
+                fontSize: 12,
+                fontWeight: 600,
+              }}
+            >
+              <option value="todos">Todos os status</option>
+              <option value="novo">Novo</option>
+              <option value="em_analise">Em análise</option>
+              <option value="resolvido">Resolvido</option>
+              <option value="descartado">Descartado</option>
+            </select>
+
+            <div style={{ position: "relative", minWidth: 220 }}>
+              <Search size={14} color="var(--admin-muted)" style={{ position: "absolute", left: 10, top: 10 }} />
+              <input
+                type="text"
+                data-testid="feedback-search-input"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Buscar usuário, rota, inferência..."
+                style={{
+                  width: "100%",
+                  padding: "8px 12px 8px 32px",
+                  borderRadius: 10,
+                  border: "1px solid var(--admin-border)",
+                  background: "var(--admin-bg)",
+                  color: "var(--admin-text)",
+                  fontSize: 12,
+                }}
+              />
+            </div>
+          </div>
+        </div>
+      </Card>
+
+      {/* Tabela com OrderBy e .no-scrollbar */}
+      <Card style={{ padding: 0, overflow: "hidden" }}>
+        <div className="overflow-x-auto no-scrollbar">
+          <table style={{ width: "100%", borderCollapse: "collapse", minWidth: 880 }}>
+            <thead>
+              <tr style={{ background: "var(--admin-bg)", borderBottom: "1px solid var(--admin-border)" }}>
+                <SortableTableHeader label="Data/Hora" sortKey="created_at" sortConfig={sortConfig} onToggle={toggleSort} />
+                <SortableTableHeader label="Tipo" sortKey="tipo" sortConfig={sortConfig} onToggle={toggleSort} />
+                <SortableTableHeader label="Usuário" sortKey="usuario" sortConfig={sortConfig} onToggle={toggleSort} />
+                <SortableTableHeader label="Vertical / Rota" sortKey="rota" sortConfig={sortConfig} onToggle={toggleSort} />
+                <SortableTableHeader label="Ação Inferida" sortKey="inferred_action" sortConfig={sortConfig} onToggle={toggleSort} />
+                <SortableTableHeader label="Status" sortKey="status" sortConfig={sortConfig} onToggle={toggleSort} />
+                <SortableTableHeader label="Print" sortKey="print" sortConfig={sortConfig} onToggle={toggleSort} align="center" />
+              </tr>
+            </thead>
+            <tbody>
+              {loading ? (
+                <tr>
+                  <td colSpan={7} style={{ padding: 32, textAlign: "center", color: "var(--admin-muted)", fontSize: 13 }}>
+                    Carregando feedbacks dos usuários...
+                  </td>
+                </tr>
+              ) : sortedRows.length === 0 ? (
+                <tr>
+                  <td
+                    colSpan={7}
+                    data-testid="admin-feedbacks-empty"
+                    style={{ padding: 36, textAlign: "center", color: "var(--admin-muted)", fontSize: 13 }}
+                  >
+                    Nenhum feedback encontrado para os filtros selecionados.
+                  </td>
+                </tr>
+              ) : (
+                sortedRows.map((row) => {
+                  const tipoInfo = TIPO_META[row.tipo] || TIPO_META.erro;
+                  const statusInfo = STATUS_META[row.status] || STATUS_META.novo;
+                  return (
+                    <tr
+                      key={row.id}
+                      data-testid={`feedback-row-${row.id}`}
+                      onClick={() => void openDetails(row)}
+                      style={{
+                        borderBottom: "1px solid var(--admin-border)",
+                        cursor: "pointer",
+                      }}
+                      className="hover:bg-white/[0.03] transition-colors"
+                    >
+                      <td style={{ padding: "12px 14px", fontSize: 12, color: "var(--admin-subtle)", whiteSpace: "nowrap" }}>
+                        {formatDateTimeBR(row.created_at)}
+                      </td>
+                      <td style={{ padding: "12px 14px", whiteSpace: "nowrap" }}>
+                        <Pill bg={tipoInfo.bg} color={tipoInfo.color} size="sm">
+                          {tipoInfo.label}
+                        </Pill>
+                      </td>
+                      <td style={{ padding: "12px 14px", fontSize: 12, color: "var(--admin-text)" }}>
+                        <div style={{ fontWeight: 700 }}>{row.user_name || "Usuário UBT"}</div>
+                        <div style={{ fontSize: 11, color: "var(--admin-muted)" }}>{row.user_email || "—"}</div>
+                      </td>
+                      <td style={{ padding: "12px 14px", fontSize: 12, color: "var(--admin-subtle)" }}>
+                        <div style={{ fontWeight: 600, color: "var(--admin-text)", textTransform: "capitalize" }}>
+                          {row.vertical || "geral"}
+                        </div>
+                        <div style={{ fontFamily: "monospace", fontSize: 11, color: "var(--admin-muted)" }}>
+                          {row.route_path}
+                        </div>
+                      </td>
+                      <td style={{ padding: "12px 14px", fontSize: 12, color: "var(--admin-text)", maxWidth: 320 }}>
+                        <div style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", fontWeight: 600 }}>
+                          {row.inferred_action}
+                        </div>
+                        <div style={{ fontSize: 11, color: "var(--admin-muted)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", marginTop: 2 }}>
+                          “{row.mensagem}”
+                        </div>
+                      </td>
+                      <td style={{ padding: "12px 14px", whiteSpace: "nowrap" }}>
+                        <Pill bg={statusInfo.bg} color={statusInfo.color} size="sm">
+                          {statusInfo.label}
+                        </Pill>
+                      </td>
+                      <td style={{ padding: "12px 14px", textAlign: "center" }}>
+                        {row.screenshot_path ? (
+                          <span title="Print anexado" className="inline-flex items-center justify-center text-[#00E676]">
+                            <Camera size={15} />
+                          </span>
+                        ) : (
+                          <span style={{ color: "var(--admin-muted)", fontSize: 11 }}>—</span>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })
+              )}
+            </tbody>
+          </table>
+        </div>
+      </Card>
+
+      {/* Modal de Detalhes Completo (max-h-[90dvh] flex flex-col overflow-hidden) */}
+      {selected && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          data-testid="admin-feedback-detail-modal"
+          onClick={() => !savingTriage && setSelected(null)}
+          className="fixed inset-0 z-[10500] bg-black/80 backdrop-blur-sm flex items-center justify-center p-4"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-2xl max-h-[90dvh] flex flex-col overflow-hidden rounded-2xl bg-[#121215] border border-zinc-800 shadow-[0_24px_60px_rgba(0,0,0,0.8)] text-white"
+          >
+            {/* Header fixo */}
+            <div className="px-5 py-4 border-b border-zinc-800 flex items-center justify-between gap-3 shrink-0">
+              <div className="flex items-center gap-2.5 flex-wrap">
+                <Pill
+                  bg={(TIPO_META[selected.tipo] || TIPO_META.erro).bg}
+                  color={(TIPO_META[selected.tipo] || TIPO_META.erro).color}
+                  size="sm"
+                >
+                  {(TIPO_META[selected.tipo] || TIPO_META.erro).label}
+                </Pill>
+                <Pill
+                  bg={(STATUS_META[selected.status] || STATUS_META.novo).bg}
+                  color={(STATUS_META[selected.status] || STATUS_META.novo).color}
+                  size="sm"
+                >
+                  {(STATUS_META[selected.status] || STATUS_META.novo).label}
+                </Pill>
+                <span className="text-xs text-zinc-400 font-mono">
+                  {formatDateTimeBR(selected.created_at)}
+                </span>
+              </div>
+              <button
+                type="button"
+                disabled={savingTriage}
+                onClick={() => setSelected(null)}
+                aria-label="Fechar detalhes do feedback"
+                className="w-8 h-8 rounded-full bg-zinc-900 border border-zinc-800 text-zinc-400 hover:text-white flex items-center justify-center cursor-pointer"
+              >
+                <X size={16} />
+              </button>
+            </div>
+
+            {/* Corpo rolável */}
+            <div className="px-5 py-4 overflow-y-auto no-scrollbar flex flex-col gap-4">
+              {/* Bloco: Inferência da Ação */}
+              <div
+                data-testid="feedback-detail-inferred-action"
+                className="rounded-xl bg-[#00E676]/10 border border-[#00E676]/35 p-4"
+              >
+                <div className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-widest text-[#00E676]">
+                  <Sparkles size={13} />
+                  <span>Inferência da Ação</span>
+                </div>
+                <p className="text-sm font-bold text-white mt-1.5 mb-0 leading-snug">
+                  {selected.inferred_action}
+                </p>
+                <div className="mt-2 flex flex-wrap gap-2 text-[11px] text-zinc-300 font-mono">
+                  <span>Rota: {selected.route_path}</span>
+                  <span>·</span>
+                  <span>Vertical: {selected.vertical || "geral"}</span>
+                  <span>·</span>
+                  <span>Modo: {selected.user_role_mode || "comprar"}</span>
+                </div>
+              </div>
+
+              {/* Depoimento + Remetente */}
+              <div className="rounded-xl bg-[#09090B] border border-zinc-800 p-4">
+                <div className="flex items-center justify-between gap-2 flex-wrap mb-2">
+                  <div className="flex items-center gap-2 text-xs text-zinc-300">
+                    <User size={14} className="text-[#00E676]" />
+                    <strong>{selected.user_name || "Usuário UBT"}</strong>
+                    <span className="text-zinc-500">({selected.user_email || "sem e-mail"})</span>
+                  </div>
+                  {selected.user_id && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSelected(null);
+                        navigate(`/admin/clientes/${selected.user_id}`);
+                      }}
+                      className="inline-flex items-center gap-1 text-[11px] font-bold text-[#00E676] bg-transparent border-0 cursor-pointer"
+                    >
+                      <span>Ver perfil do cliente</span>
+                      <ExternalLink size={12} />
+                    </button>
+                  )}
+                </div>
+                <div className="text-[11px] font-bold uppercase tracking-wider text-zinc-500 mb-1">
+                  Depoimento do Usuário
+                </div>
+                <p
+                  data-testid="feedback-detail-message"
+                  className="text-sm text-zinc-100 m-0 whitespace-pre-wrap leading-relaxed"
+                >
+                  {selected.mensagem}
+                </p>
+              </div>
+
+              {/* Print automático da tela */}
+              <div className="rounded-xl bg-[#09090B] border border-zinc-800 p-4">
+                <div className="flex items-center justify-between gap-2 mb-2.5">
+                  <span className="text-[11px] font-bold uppercase tracking-wider text-zinc-400 inline-flex items-center gap-1.5">
+                    <Camera size={13} className="text-[#00E676]" /> Print Automático da Tela
+                  </span>
+                  {signedScreenshotUrl && (
+                    <a
+                      href={signedScreenshotUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1 text-[11px] font-bold text-[#00E676] no-underline"
+                    >
+                      <span>Abrir em tamanho real</span>
+                      <ExternalLink size={12} />
+                    </a>
+                  )}
+                </div>
+
+                {loadingScreenshot ? (
+                  <p className="text-xs text-zinc-400 m-0">Gerando link seguro do print...</p>
+                ) : signedScreenshotUrl ? (
+                  <img
+                    data-testid="feedback-detail-screenshot-img"
+                    src={signedScreenshotUrl}
+                    alt="Print automático enviado pelo usuário"
+                    className="w-full max-h-80 object-contain rounded-lg border border-zinc-800 bg-black block"
+                  />
+                ) : (
+                  <p className="text-xs text-zinc-500 m-0">
+                    {selected.technical_context?.screenshot_note || "Nenhum print anexado a este relato."}
+                  </p>
+                )}
+              </div>
+
+              {/* Diagnóstico Técnico Completo */}
+              <div className="rounded-xl bg-[#09090B] border border-zinc-800 p-4">
+                <div className="text-[11px] font-bold uppercase tracking-wider text-zinc-400 mb-2">
+                  Diagnóstico Técnico
+                </div>
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 text-[11px] text-zinc-300 font-mono mb-3">
+                  <div>App: {selected.technical_context?.app_version || "—"}</div>
+                  <div>SW: {selected.technical_context?.sw_version || "—"}</div>
+                  <div>Viewport: {selected.technical_context?.viewport || "—"}</div>
+                  <div>Rede: {selected.technical_context?.online === false ? "Offline" : "Online"}</div>
+                  <div>GPS: {selected.technical_context?.gps_permission || "—"}</div>
+                  <div className="col-span-2 sm:col-span-1 truncate" title={selected.technical_context?.user_agent || ""}>
+                    Dispositivo: {selected.technical_context?.user_agent || "—"}
+                  </div>
+                </div>
+
+                {selectedErrors.length > 0 && (
+                  <div className="mb-3">
+                    <div className="text-[10px] font-bold uppercase text-rose-400 mb-1">
+                      Erros JS / API Recentes ({selectedErrors.length})
+                    </div>
+                    <div className="flex flex-col gap-1">
+                      {selectedErrors.map((e, i) => (
+                        <div key={i} className="text-[11px] font-mono bg-rose-500/10 border border-rose-500/25 rounded-lg px-2.5 py-1.5 text-rose-200">
+                          {e.status ? `[HTTP ${e.status}] ` : "[JS] "}
+                          {e.detail || e.label || "erro"} · {e.route}
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {selectedTimeline.length > 0 && (
+                  <div>
+                    <div className="text-[10px] font-bold uppercase text-zinc-500 mb-1">
+                      Timeline dos Últimos Eventos ({selectedTimeline.length})
+                    </div>
+                    <div className="max-h-36 overflow-y-auto no-scrollbar flex flex-col gap-1">
+                      {selectedTimeline.slice(-8).map((ev, idx) => (
+                        <div key={idx} className="text-[11px] font-mono text-zinc-400 flex items-center gap-2">
+                          <Clock size={11} className="shrink-0 text-zinc-500" />
+                          <span className="text-zinc-300">[{ev.kind}]</span>
+                          <span className="truncate">{ev.label || ev.detail || ev.route}</span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {/* Triagem da Equipe */}
+              <div className="rounded-xl bg-[#09090B] border border-zinc-800 p-4">
+                <div className="text-[11px] font-bold uppercase tracking-wider text-zinc-400 mb-2">
+                  Triagem da Equipe
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="text-[11px] text-zinc-400 block mb-1">Status</label>
+                    <select
+                      data-testid="feedback-triage-status-select"
+                      value={triageStatus}
+                      onChange={(e) => setTriageStatus(e.target.value as UserFeedbackRow["status"])}
+                      className="w-full rounded-lg bg-[#121215] border border-zinc-700 text-xs text-white px-3 py-2"
+                    >
+                      <option value="novo">Novo</option>
+                      <option value="em_analise">Em análise</option>
+                      <option value="resolvido">Resolvido</option>
+                      <option value="descartado">Descartado</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="text-[11px] text-zinc-400 block mb-1">Notas internas</label>
+                    <textarea
+                      data-testid="feedback-triage-notes-input"
+                      rows={2}
+                      value={triageNotes}
+                      onChange={(e) => setTriageNotes(e.target.value)}
+                      placeholder="Anotações da triagem ou número da correção..."
+                      className="w-full rounded-lg bg-[#121215] border border-zinc-700 text-xs text-white p-2 outline-none resize-none"
+                    />
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            {/* Footer fixo */}
+            <div className="px-5 py-3.5 border-t border-zinc-800 bg-[#0E0E11] flex items-center justify-end gap-2.5 shrink-0">
+              <button
+                type="button"
+                disabled={savingTriage}
+                onClick={() => setSelected(null)}
+                className="px-4 h-10 rounded-xl bg-zinc-900 border border-zinc-700 text-zinc-300 text-xs font-bold cursor-pointer"
+              >
+                Fechar
+              </button>
+              <button
+                type="button"
+                data-testid="feedback-triage-save-btn"
+                disabled={savingTriage}
+                onClick={() => void handleSaveTriage()}
+                className="px-5 h-10 rounded-xl bg-[#00E676] hover:bg-[#00d36b] text-[#09090B] border-0 font-display text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                <CheckCircle2 size={14} />
+                <span>{savingTriage ? "Salvando..." : "Salvar Triagem"}</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
