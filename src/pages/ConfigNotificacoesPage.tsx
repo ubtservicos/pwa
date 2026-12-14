@@ -33,7 +33,7 @@ const ConfigNotificacoesPage = () => {
       label: "Teste de alerta UBT",
     });
     const activeLabels = [
-      prefs.sound ? "Som 3x" : null,
+      prefs.sound ? "Tangará Dançarino" : null,
       prefs.visual ? "Borda neon 3x" : null,
       prefs.vibration ? "Vibração 3x" : null,
     ]
@@ -62,13 +62,13 @@ const ConfigNotificacoesPage = () => {
           </div>
         </div>
 
-        <SectionHeader>Sinais de Alerta (3x)</SectionHeader>
+        <SectionHeader>Sinais de Alerta</SectionHeader>
         <SettingsGroup>
           <div data-testid="notif-toggle-sound">
             <SettingsToggle
               icon={Volume2}
-              label='Sinal sonoro ("UBT... UBT... UBT" 3x)'
-              subtitle="Voz em português falando UBT 3 vezes (com fallback sonoro)"
+              label="Sinal sonoro (Tangará Dançarino)"
+              subtitle="Toca o canto do Tangará Dançarino, pássaro símbolo de Ubatuba, ao receber um novo pedido."
               value={prefs.sound}
               onChange={() => void handleToggle("sound")}
             />

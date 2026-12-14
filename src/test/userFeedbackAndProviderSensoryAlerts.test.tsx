@@ -17,6 +17,7 @@ import {
 import {
   PROVIDER_VIBRATION_PATTERN,
   PROVIDER_VISUAL_ALERT_EVENT,
+  TANGARA_SOUND_PATH,
   resetProviderAlertDedup,
   triggerProviderOrderAlert,
 } from "@/lib/providerOrderAlert";
@@ -342,28 +343,28 @@ describe("v1.46.0 — Feedback com print/inferência automática, Admin Feedback
     });
   });
 
-  it("4. providerOrderAlert respeita os 3 toggles individualmente ('UBT' 3x, borda verde-neon 3x, vibração 3x) e deduplica por orderId", () => {
-    const speakMock = vi.fn();
-    const cancelMock = vi.fn();
+  it("4. providerOrderAlert toca /sounds/tangara-dancarino.mp3 quando sound=true (com fallback se play rejeitar), respeita os 3 toggles e deduplica por orderId", async () => {
+    const pauseMock = vi.fn();
+    const playMock = vi.fn().mockResolvedValue(undefined);
+    const createdSrcs: string[] = [];
     const vibrateMock = vi.fn().mockReturnValue(true);
     const visualListener = vi.fn();
 
-    class FakeUtterance {
-      text: string;
-      lang = "";
-      rate = 1;
-      pitch = 1;
+    class FakeAudio {
+      src: string;
+      preload = "";
       volume = 1;
-      constructor(text: string) {
-        this.text = text;
+      currentTime = 5;
+      pause = pauseMock;
+      play = playMock;
+      constructor(src: string) {
+        this.src = src;
+        createdSrcs.push(src);
       }
     }
 
-    (window as any).SpeechSynthesisUtterance = FakeUtterance;
-    Object.defineProperty(window, "speechSynthesis", {
-      configurable: true,
-      value: { speak: speakMock, cancel: cancelMock },
-    });
+    const origAudio = (globalThis as any).Audio;
+    (globalThis as any).Audio = FakeAudio;
     Object.defineProperty(navigator, "vibrate", {
       configurable: true,
       value: vibrateMock,
@@ -371,49 +372,62 @@ describe("v1.46.0 — Feedback com print/inferência automática, Admin Feedback
 
     window.addEventListener(PROVIDER_VISUAL_ALERT_EVENT, visualListener);
 
-    // Todos os 3 ligados -> dispara som 3x "UBT", visual 1 evento (3 flashes CSS) e vibração 3 pulsos
-    const res1 = triggerProviderOrderAlert({
-      orderId: "ord-1",
-      prefsOverride: { sound: true, visual: true, vibration: true },
-    });
-    expect(res1).toEqual({
-      triggered: true,
-      deduplicated: false,
-      soundFired: true,
-      visualFired: true,
-      vibrationFired: true,
-    });
-    expect(cancelMock).toHaveBeenCalledTimes(1);
-    expect(speakMock).toHaveBeenCalledTimes(3);
-    expect(speakMock.mock.calls.map((c) => c[0].text)).toEqual(["UBT", "UBT", "UBT"]);
-    expect(visualListener).toHaveBeenCalledTimes(1);
-    expect(vibrateMock).toHaveBeenCalledWith([...PROVIDER_VIBRATION_PATTERN]);
+    try {
+      // Todos os 3 ligados -> dispara Tangará Dançarino (/sounds/tangara-dancarino.mp3), visual 3x e vibração 3 pulsos
+      const res1 = triggerProviderOrderAlert({
+        orderId: "ord-1",
+        prefsOverride: { sound: true, visual: true, vibration: true },
+      });
+      expect(res1).toEqual({
+        triggered: true,
+        deduplicated: false,
+        soundFired: true,
+        visualFired: true,
+        vibrationFired: true,
+      });
+      expect(createdSrcs).toEqual([TANGARA_SOUND_PATH]);
+      expect(TANGARA_SOUND_PATH).toBe("/sounds/tangara-dancarino.mp3");
+      expect(pauseMock).toHaveBeenCalledTimes(1);
+      expect(playMock).toHaveBeenCalledTimes(1);
+      expect(visualListener).toHaveBeenCalledTimes(1);
+      expect(vibrateMock).toHaveBeenCalledWith([...PROVIDER_VIBRATION_PATTERN]);
 
-    // Deduplicação estrita para o mesmo orderId
-    const resDup = triggerProviderOrderAlert({
-      orderId: "ord-1",
-      prefsOverride: { sound: true, visual: true, vibration: true },
-    });
-    expect(resDup.deduplicated).toBe(true);
-    expect(speakMock).toHaveBeenCalledTimes(3);
+      // Deduplicação estrita para o mesmo orderId
+      const resDup = triggerProviderOrderAlert({
+        orderId: "ord-1",
+        prefsOverride: { sound: true, visual: true, vibration: true },
+      });
+      expect(resDup.deduplicated).toBe(true);
+      expect(playMock).toHaveBeenCalledTimes(1);
 
-    // Apenas vibração ligada (som e visual desligados)
-    vi.clearAllMocks();
-    const resVibOnly = triggerProviderOrderAlert({
-      orderId: "ord-2",
-      prefsOverride: { sound: false, visual: false, vibration: true },
-    });
-    expect(resVibOnly.soundFired).toBe(false);
-    expect(resVibOnly.visualFired).toBe(false);
-    expect(resVibOnly.vibrationFired).toBe(true);
-    expect(speakMock).not.toHaveBeenCalled();
-    expect(visualListener).not.toHaveBeenCalled();
-    expect(vibrateMock).toHaveBeenCalledTimes(1);
+      // Apenas vibração ligada (som e visual desligados) -> silêncio garantido
+      vi.clearAllMocks();
+      const resVibOnly = triggerProviderOrderAlert({
+        orderId: "ord-2",
+        prefsOverride: { sound: false, visual: false, vibration: true },
+      });
+      expect(resVibOnly.soundFired).toBe(false);
+      expect(resVibOnly.visualFired).toBe(false);
+      expect(resVibOnly.vibrationFired).toBe(true);
+      expect(playMock).not.toHaveBeenCalled();
+      expect(visualListener).not.toHaveBeenCalled();
+      expect(vibrateMock).toHaveBeenCalledTimes(1);
 
-    window.removeEventListener(PROVIDER_VISUAL_ALERT_EVENT, visualListener);
+      // Fallback seguro caso play() rejeite (ex.: bloqueio autoplay) sem lançar erro não tratado
+      playMock.mockRejectedValueOnce(new Error("NotAllowedError"));
+      const resReject = triggerProviderOrderAlert({
+        orderId: "ord-3",
+        prefsOverride: { sound: true, visual: false, vibration: false },
+      });
+      expect(resReject.soundFired).toBe(true);
+      await Promise.resolve();
+    } finally {
+      (globalThis as any).Audio = origAudio;
+      window.removeEventListener(PROVIDER_VISUAL_ALERT_EVENT, visualListener);
+    }
   });
 
-  it("5. ConfigNotificacoesPage exibe os 3 toggles, persiste em localStorage/DB e aciona overlay visual ao clicar em 'Testar alertas agora'", async () => {
+  it("5. ConfigNotificacoesPage exibe 'Sinal sonoro (Tangará Dançarino)', persiste em localStorage/DB e aciona overlay visual ao clicar em 'Testar alertas agora'", async () => {
     const updateSpy = vi.fn();
     mocks.from.mockImplementation((table: string) => {
       if (table === "usuarios") {
@@ -435,7 +449,8 @@ describe("v1.46.0 — Feedback com print/inferência automática, Admin Feedback
       </MemoryRouter>,
     );
 
-    expect(await screen.findByText(/Sinal sonoro/i)).toBeInTheDocument();
+    expect(await screen.findByText(/Sinal sonoro \(Tangará Dançarino\)/i)).toBeInTheDocument();
+    expect(screen.getByText(/pássaro símbolo de Ubatuba/i)).toBeInTheDocument();
     expect(screen.getByText(/Sinal visual/i)).toBeInTheDocument();
     expect(screen.getByText(/Vibração/i)).toBeInTheDocument();
 
@@ -460,7 +475,11 @@ describe("v1.46.0 — Feedback com print/inferência automática, Admin Feedback
     });
   });
 
-  it("6. Auditoria estática: migration 20261214020000 100% DDL pura, SW v71 e todos os 7 painéis do prestador integrados", () => {
+  it("6. Auditoria estática: asset tangara-dancarino.mp3 existe, pré-cacheado no SW v72, migration DDL pura e 7 painéis integrados", () => {
+    const audioPath = path.resolve(process.cwd(), "public/sounds/tangara-dancarino.mp3");
+    expect(fs.existsSync(audioPath)).toBe(true);
+    expect(fs.statSync(audioPath).size).toBeGreaterThan(10_000);
+
     const sql = fs.readFileSync(
       path.resolve(process.cwd(), "supabase/migrations/20261214020000_user_feedbacks_and_provider_alert_prefs.sql"),
       "utf8",
@@ -473,8 +492,9 @@ describe("v1.46.0 — Feedback com print/inferência automática, Admin Feedback
 
     const swSrc = fs.readFileSync(path.resolve(process.cwd(), "public/sw.js"), "utf8");
     const htmlSrc = fs.readFileSync(path.resolve(process.cwd(), "index.html"), "utf8");
-    expect(swSrc).toContain("ubt-v71-prod-20261214");
-    expect(htmlSrc).toContain("sw.js?v=20261214_v71");
+    expect(swSrc).toContain("ubt-v72-prod-20261214");
+    expect(swSrc).toContain("/sounds/tangara-dancarino.mp3");
+    expect(htmlSrc).toContain("sw.js?v=20261214_v72");
 
     const providerFiles = [
       "src/pages/estabelecimento/EstabelecimentoHomePage.tsx",

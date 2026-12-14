@@ -6,12 +6,15 @@ import {
 
 export const PROVIDER_VISUAL_ALERT_EVENT = "ubt:provider-order-visual-alert";
 export const PROVIDER_VIBRATION_PATTERN = [280, 180, 280, 180, 280] as const;
+export const TANGARA_SOUND_PATH = "/sounds/tangara-dancarino.mp3";
 
 const alertedOrderIds = new Set<string>();
 const MAX_TRACKED_ORDER_IDS = 500;
+let tangaraAudioInstance: HTMLAudioElement | null = null;
 
 export function resetProviderAlertDedup() {
   alertedOrderIds.clear();
+  tangaraAudioInstance = null;
 }
 
 export function markOrderIdsAsSeen(ids: Iterable<string>) {
@@ -67,31 +70,53 @@ function playFallbackWebAudioBeeps3x() {
   }
 }
 
-function playSpeechUbt3x(): boolean {
+function getOrCreateTangaraAudio(): HTMLAudioElement | null {
   try {
-    if (
-      typeof window === "undefined" ||
-      typeof window.speechSynthesis === "undefined" ||
-      typeof window.speechSynthesis.speak !== "function" ||
-      typeof SpeechSynthesisUtterance === "undefined"
-    ) {
-      return false;
+    if (typeof window === "undefined" || typeof Audio === "undefined") {
+      return null;
     }
-
-    if (typeof window.speechSynthesis.cancel === "function") {
-      window.speechSynthesis.cancel();
+    if (!tangaraAudioInstance) {
+      const audio = new Audio(TANGARA_SOUND_PATH);
+      audio.preload = "auto";
+      audio.volume = 1.0;
+      tangaraAudioInstance = audio;
     }
+    return tangaraAudioInstance;
+  } catch {
+    return null;
+  }
+}
 
-    for (let i = 0; i < 3; i += 1) {
-      const utterance = new SpeechSynthesisUtterance("UBT");
-      utterance.lang = "pt-BR";
-      utterance.rate = 0.95;
-      utterance.pitch = 1.05;
-      utterance.volume = 1.0;
-      window.speechSynthesis.speak(utterance);
+/**
+ * Reproduz o canto oficial do Tangará Dançarino (`/sounds/tangara-dancarino.mp3`)
+ * reiniciando `currentTime = 0` sem sobrepor execuções simultâneas.
+ * Fallback Web Audio (3 bipes curtos) somente se o navegador bloquear ou falhar.
+ */
+function playTangaraSound(): boolean {
+  const audio = getOrCreateTangaraAudio();
+  if (!audio) {
+    playFallbackWebAudioBeeps3x();
+    return false;
+  }
+
+  try {
+    if (typeof audio.pause === "function") {
+      audio.pause();
+    }
+    try {
+      audio.currentTime = 0;
+    } catch {
+      // alguns browsers antes de metadata pronta podem lançar ao setar currentTime
+    }
+    const playPromise = typeof audio.play === "function" ? audio.play() : null;
+    if (playPromise && typeof (playPromise as Promise<void>).catch === "function") {
+      (playPromise as Promise<void>).catch(() => {
+        playFallbackWebAudioBeeps3x();
+      });
     }
     return true;
   } catch {
+    playFallbackWebAudioBeeps3x();
     return false;
   }
 }
@@ -112,8 +137,8 @@ export interface TriggerProviderOrderAlertResult {
 }
 
 /**
- * Motor sensorial 3x exclusivo para Prestador / Vendedor na chegada de novo pedido:
- * 1) Som: fala "UBT" 3x via Web Speech API (pt-BR), com fallback Web Audio 3 bipes;
+ * Motor sensorial exclusivo para Prestador / Vendedor na chegada de novo pedido:
+ * 1) Som: canto do Tangará Dançarino (`/sounds/tangara-dancarino.mp3`), com fallback Web Audio 3 bipes;
  * 2) Visual: dispara evento global para piscar borda verde-neon 3x ao redor da tela;
  * 3) Vibração: 3 pulsos [280, 180, 280, 180, 280].
  */
@@ -144,10 +169,7 @@ export function triggerProviderOrderAlert(
   let vibrationFired = false;
 
   if (prefs.sound) {
-    const spoke = playSpeechUbt3x();
-    if (!spoke) {
-      playFallbackWebAudioBeeps3x();
-    }
+    playTangaraSound();
     soundFired = true;
   }
 

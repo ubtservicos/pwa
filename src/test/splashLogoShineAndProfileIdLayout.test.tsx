@@ -81,14 +81,14 @@ describe("v1.44.2 — Splash circular branco puro + brilho animado + SEU ID NA U
     expect(perfilSrc).toContain("w-full whitespace-nowrap overflow-x-auto no-scrollbar");
   });
 
-  it("5. index.html, manifest.json, vite.config.ts e sw.js estão alinhados em v71 com boot splash e ícones atualizados", () => {
+  it("5. index.html, manifest.json, vite.config.ts e sw.js estão alinhados em v72 com boot splash e ícones atualizados", () => {
     const htmlSrc = fs.readFileSync(path.resolve(process.cwd(), "index.html"), "utf8");
     const manifestSrc = fs.readFileSync(path.resolve(process.cwd(), "public/manifest.json"), "utf8");
     const viteSrc = fs.readFileSync(path.resolve(process.cwd(), "vite.config.ts"), "utf8");
     const swSrc = fs.readFileSync(path.resolve(process.cwd(), "public/sw.js"), "utf8");
 
-    expect(swSrc).toContain("ubt-v71-prod-20261214");
-    expect(htmlSrc).toContain("sw.js?v=20261214_v71");
+    expect(swSrc).toContain("ubt-v72-prod-20261214");
+    expect(htmlSrc).toContain("sw.js?v=20261214_v72");
     expect(htmlSrc).toContain("ubt-boot-splash");
     expect(htmlSrc).toContain("/ubt-logo-mark.png");
     expect(manifestSrc).toContain("/pwa-512x512.png?v=69");
