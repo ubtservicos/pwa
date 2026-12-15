@@ -67,6 +67,7 @@ interface TransactionRow {
   ubtAmount?: number;
   totalUbtFee?: number;
   entityAmount?: number;
+  entityId?: string | null;
   prizeWorkerAmount?: number;
   prizeConsumerAmount?: number;
   godparentTomadorAmount?: number;
@@ -361,6 +362,7 @@ export default function AdminFinanceiroPage() {
         ubtAmount: ubtAmt,
         totalUbtFee: totalRowUbtFee,
         entityAmount: entityAmt,
+        entityId: p.entity_id ? String(p.entity_id) : null,
         prizeWorkerAmount: prizeWorkerAmt,
         prizeConsumerAmount: prizeConsumerAmt,
         godparentTomadorAmount: godparentTomadorAmt,
@@ -515,6 +517,60 @@ export default function AdminFinanceiroPage() {
       };
     });
   }, [periodFilteredTransactions, financialTotals]);
+
+  // Distribuição real do Fundo Coletivo por Entidade vinculada + parcela oficial "Sem associações vinculadas"
+  const entityDistribution = useMemo(() => {
+    const confirmedPayments = periodFilteredTransactions.filter(
+      (t) => t.type === "entrada" && t.status === "confirmed",
+    );
+    const totalFund = financialTotals.collectiveDonations;
+    const assocById = new Map(realAssociations.map((a) => [String(a.id), a]));
+    const allocatedByAssocId = new Map<string, number>();
+    let unlinkedAmount = 0;
+
+    for (const tx of confirmedPayments) {
+      const val = Number(tx.entityAmount || 0);
+      if (val <= 0) continue;
+      const eid = tx.entityId ? String(tx.entityId) : "";
+      if (eid && assocById.has(eid)) {
+        allocatedByAssocId.set(eid, (allocatedByAssocId.get(eid) || 0) + val);
+      } else {
+        unlinkedAmount += val;
+      }
+    }
+
+    const linkedEntries = Array.from(allocatedByAssocId.entries())
+      .filter(([, amount]) => amount > 0)
+      .sort((a, b) => b[1] - a[1])
+      .map(([assocId, amount], idx) => {
+        const assoc = assocById.get(assocId)!;
+        const displayName = String(assoc.nome || assoc.name || "Associação Ativa").trim();
+        const pct = totalFund > 0 ? (amount / totalFund) * 100 : 0;
+        return {
+          id: assocId,
+          displayName,
+          sigla: buildEntityAcronym(displayName),
+          amount,
+          pct,
+          color: ENTITY_BADGE_PALETTE[idx % ENTITY_BADGE_PALETTE.length],
+        };
+      });
+
+    const linkedPctSum = linkedEntries.reduce((acc, item) => acc + item.pct, 0);
+    const unlinkedPct =
+      totalFund > 0
+        ? Math.max(0, Number((100 - linkedPctSum).toFixed(1)))
+        : linkedEntries.length === 0
+          ? 100
+          : 0;
+
+    return {
+      totalFund,
+      linkedEntries,
+      unlinkedAmount,
+      unlinkedPct,
+    };
+  }, [periodFilteredTransactions, financialTotals.collectiveDonations, realAssociations]);
 
   // Calculations for simulated split
   const simulatedTotals = useMemo(() => {
@@ -1186,80 +1242,120 @@ export default function AdminFinanceiroPage() {
             </p>
           </Card>
 
-          {/* Recipient Entities List — 100% Dados Reais do Banco */}
+          {/* Recipient Entities List — 100% Dados Reais do Banco + Categoria Oficial "Sem associações vinculadas" */}
           <Card style={{ padding: 24 }}>
             <h3 style={{ fontFamily: "Syne", fontSize: 16, fontWeight: 700, color: "var(--admin-text)", margin: 0, marginBottom: 16 }}>
               Repasses Proporcionais por Entidade
             </h3>
 
-            {realAssociations.length === 0 || financialTotals.collectiveDonations <= 0 ? (
-              <div
-                data-testid="impacto-entidades-empty-state"
-                style={{
-                  background: "rgba(255,255,255,0.03)",
-                  border: "1px dashed var(--admin-border)",
-                  borderRadius: 12,
-                  padding: "24px 18px",
-                  textAlign: "center",
-                }}
-              >
-                <Building2 size={28} color="var(--admin-muted)" style={{ margin: "0 auto 10px" }} />
-                <p style={{ fontFamily: "DM Sans", fontSize: 13, fontWeight: 600, color: "var(--admin-text)", margin: 0 }}>
-                  Nenhuma associação/entidade habilitada com repasses registrados neste período.
-                </p>
-                <p style={{ fontFamily: "DM Sans", fontSize: 12, color: "var(--admin-muted)", marginTop: 6, marginBottom: 0 }}>
-                  {realAssociations.length > 0
-                    ? `${realAssociations.length} associação(ões) ativa(s) cadastrada(s) no banco — aguardando transações confirmadas com fundo coletivo no período.`
-                    : "Cadastre e ative associações ou ONGs em Entidades & Associações para visualizar a distribuição real."}
-                </p>
-              </div>
-            ) : (
-              <div data-testid="impacto-entidades-real-list" style={{ display: "flex", flexDirection: "column", gap: 14 }}>
-                {realAssociations.map((assoc, idx) => {
-                  const displayName = String(assoc.nome || assoc.name || "Associação Ativa").trim();
-                  const sigla = buildEntityAcronym(displayName);
-                  const weight = 1 / realAssociations.length;
-                  const color = ENTITY_BADGE_PALETTE[idx % ENTITY_BADGE_PALETTE.length];
-                  const allocatedVal = financialTotals.collectiveDonations * weight;
-                  return (
-                    <div
-                      key={assoc.id}
-                      style={{
-                        background: "var(--admin-bg)",
-                        border: "1px solid var(--admin-border)",
-                        borderRadius: 12,
-                        padding: 14,
-                      }}
-                    >
-                      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: 10 }}>
-                        <div>
-                          <span style={{ fontFamily: "DM Sans", fontSize: 14, fontWeight: 600, color: "var(--admin-text)" }}>
-                            {displayName}
-                          </span>
-                          <div style={{ marginTop: 4 }}>
-                            <Pill bg={color + "16"} color={color} size="sm">
-                              {sigla} · {(weight * 100).toFixed(1)}% ({realAssociations.length} ativa{realAssociations.length > 1 ? "s" : ""})
-                            </Pill>
-                          </div>
-                        </div>
-
-                        <div style={{ textAlign: "right" }}>
-                          <span style={{ fontFamily: "DM Sans", fontSize: 11, color: "var(--admin-muted)" }}>Total Destinado</span>
-                          <div style={{ fontFamily: "Syne", fontSize: 16, fontWeight: 800, color: "var(--admin-text)", marginTop: 2 }}>
-                            {formatBR(allocatedVal)}
-                          </div>
-                        </div>
-                      </div>
-
-                      {/* Share Bar */}
-                      <div style={{ width: "100%", background: "var(--admin-border)", height: 6, borderRadius: 99 }}>
-                        <div style={{ width: `${weight * 100}%`, height: "100%", background: color, borderRadius: 99 }} />
+            <div data-testid="impacto-entidades-real-list" style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+              {entityDistribution.linkedEntries.map((item) => (
+                <div
+                  key={item.id}
+                  data-testid={`impacto-entidade-row-${item.id}`}
+                  style={{
+                    background: "var(--admin-bg)",
+                    border: "1px solid var(--admin-border)",
+                    borderRadius: 12,
+                    padding: 14,
+                  }}
+                >
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: 10 }}>
+                    <div>
+                      <span style={{ fontFamily: "DM Sans", fontSize: 14, fontWeight: 600, color: "var(--admin-text)" }}>
+                        {item.displayName}
+                      </span>
+                      <div style={{ marginTop: 4 }}>
+                        <Pill bg={item.color + "16"} color={item.color} size="sm">
+                          {item.sigla} · {item.pct.toFixed(1)}%
+                        </Pill>
                       </div>
                     </div>
-                  );
-                })}
+
+                    <div style={{ textAlign: "right" }}>
+                      <span style={{ fontFamily: "DM Sans", fontSize: 11, color: "var(--admin-muted)" }}>Total Destinado</span>
+                      <div style={{ fontFamily: "Syne", fontSize: 16, fontWeight: 800, color: "var(--admin-text)", marginTop: 2 }}>
+                        {formatBR(item.amount)}
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Share Bar */}
+                  <div style={{ width: "100%", background: "var(--admin-border)", height: 6, borderRadius: 99 }}>
+                    <div style={{ width: `${Math.min(100, Math.max(0, item.pct))}%`, height: "100%", background: item.color, borderRadius: 99 }} />
+                  </div>
+                </div>
+              ))}
+
+              {/* Linha/Card oficial obrigatória: Sem associações vinculadas */}
+              <div
+                data-testid="impacto-entidades-sem-vinculo"
+                style={{
+                  background: "var(--admin-bg)",
+                  border: "1px solid rgba(148, 163, 184, 0.35)",
+                  borderRadius: 12,
+                  padding: 14,
+                }}
+              >
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: 10 }}>
+                  <div>
+                    <span style={{ fontFamily: "DM Sans", fontSize: 14, fontWeight: 700, color: "var(--admin-text)" }}>
+                      Sem associações vinculadas
+                    </span>
+                    <div style={{ marginTop: 4 }}>
+                      <Pill bg="rgba(148,163,184,0.16)" color="#CBD5E1" size="sm">
+                        SEM VÍNCULO · {entityDistribution.unlinkedPct.toFixed(1)}%
+                      </Pill>
+                    </div>
+                  </div>
+
+                  <div style={{ textAlign: "right" }}>
+                    <span style={{ fontFamily: "DM Sans", fontSize: 11, color: "var(--admin-muted)" }}>
+                      Parcela sem Associação
+                    </span>
+                    <div style={{ fontFamily: "Syne", fontSize: 16, fontWeight: 800, color: "var(--admin-text)", marginTop: 2 }}>
+                      {formatBR(entityDistribution.unlinkedAmount)}
+                    </div>
+                  </div>
+                </div>
+
+                <div style={{ width: "100%", background: "var(--admin-border)", height: 6, borderRadius: 99 }}>
+                  <div
+                    style={{
+                      width: `${Math.min(100, Math.max(0, entityDistribution.unlinkedPct))}%`,
+                      height: "100%",
+                      background: "#94A3B8",
+                      borderRadius: 99,
+                    }}
+                  />
+                </div>
+                <p style={{ fontFamily: "DM Sans", fontSize: 11, color: "var(--admin-muted)", marginTop: 8, marginBottom: 0 }}>
+                  Parcela do fundo coletivo cuja transação ainda não possui associação vinculada.
+                </p>
               </div>
-            )}
+
+              {financialTotals.collectiveDonations <= 0 && (
+                <div
+                  data-testid="impacto-entidades-empty-state"
+                  style={{
+                    background: "rgba(255,255,255,0.03)",
+                    border: "1px dashed var(--admin-border)",
+                    borderRadius: 12,
+                    padding: "16px 14px",
+                    textAlign: "center",
+                  }}
+                >
+                  <p style={{ fontFamily: "DM Sans", fontSize: 12, fontWeight: 600, color: "var(--admin-text)", margin: 0 }}>
+                    Nenhuma associação/entidade habilitada com repasses registrados neste período.
+                  </p>
+                  <p style={{ fontFamily: "DM Sans", fontSize: 11, color: "var(--admin-muted)", marginTop: 4, marginBottom: 0 }}>
+                    {realAssociations.length > 0
+                      ? `${realAssociations.length} associação(ões) ativa(s) cadastrada(s) no banco — aguardando transações confirmadas com fundo coletivo no período.`
+                      : "Cadastre e ative associações ou ONGs em Entidades & Associações para visualizar a distribuição real."}
+                  </p>
+                </div>
+              )}
+            </div>
           </Card>
         </div>
       )}

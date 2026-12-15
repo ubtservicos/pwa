@@ -63,8 +63,8 @@ describe("Nova Home (/), /saiba-mais, Ocultação Temporária de Login Público 
     window.scrollTo = vi.fn();
   });
 
-  it("Nova Home (/) exibe CADASTRE-SE e SAIBA MAIS, oculta FAZER LOGIN por padrão e renderiza #cadastro sem textos de Fundadores", () => {
-    expect(verticalFlags.SHOW_PUBLIC_LOGIN_BUTTON).toBe(false);
+  it("Nova Home (/) exibe CADASTRE-SE, FAZER LOGIN e SAIBA MAIS (Go-Live v1.47.0), oculta 'Já sou cadastrado' e renderiza #cadastro sem textos de Fundadores", () => {
+    expect(verticalFlags.SHOW_PUBLIC_LOGIN_BUTTON).toBe(true);
 
     render(
       <MemoryRouter initialEntries={["/"]}>
@@ -74,13 +74,14 @@ describe("Nova Home (/), /saiba-mais, Ocultação Temporária de Login Público 
 
     const cadastroBtns = screen.getAllByRole("button", { name: /^CADASTRE-SE$/i });
     const saibaMaisBtns = screen.getAllByRole("button", { name: /^SAIBA MAIS$/i });
+    const loginBtns = screen.getAllByRole("button", { name: /FAZER LOGIN/i });
 
     expect(cadastroBtns.length).toBeGreaterThanOrEqual(2);
     expect(saibaMaisBtns.length).toBeGreaterThanOrEqual(2);
+    expect(loginBtns.length).toBeGreaterThanOrEqual(2);
 
-    // Botão público de login oculto temporariamente via SHOW_PUBLIC_LOGIN_BUTTON
-    expect(screen.queryByRole("button", { name: /FAZER LOGIN/i })).not.toBeInTheDocument();
-    expect(screen.queryByRole("link", { name: /Entrar/i })).not.toBeInTheDocument();
+    // Botão legado "Já sou cadastrado" removido no Go-Live v1.47.0
+    expect(screen.queryByRole("button", { name: /Já sou cadastrado/i })).not.toBeInTheDocument();
 
     // Textos de fundadores devem estar completamente ausentes
     expect(screen.queryByText(/QUERO SER UM FUNDADOR/i)).not.toBeInTheDocument();
@@ -99,7 +100,7 @@ describe("Nova Home (/), /saiba-mais, Ocultação Temporária de Login Público 
     expect(navigateMock).toHaveBeenCalledWith("/saiba-mais");
   });
 
-  it("/saiba-mais oculta FAZER LOGIN por padrão, exibe Carros ativo, oculta Capítulo V e respeita flag 'Em breve' em Produção", () => {
+  it("/saiba-mais exibe FAZER LOGIN liberado (Go-Live v1.47.0), exibe Carros ativo, oculta Capítulo V e respeita flag 'Em breve' em Produção", () => {
     vi.spyOn(verticalFlags, "isVerticalEnabled").mockImplementation(
       (v) => v !== "diaristas" && v !== "ambulantes",
     );
@@ -115,8 +116,8 @@ describe("Nova Home (/), /saiba-mais, Ocultação Temporária de Login Público 
     expect(screen.getByText("Todos ganham")).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "O Cadastro" })).toBeInTheDocument();
 
-    // Botão público de login oculto por padrão em /saiba-mais
-    expect(screen.queryByRole("button", { name: /FAZER LOGIN/i })).not.toBeInTheDocument();
+    // Botão público de login liberado em /saiba-mais no Go-Live v1.47.0
+    expect(screen.getAllByRole("button", { name: /FAZER LOGIN/i }).length).toBeGreaterThanOrEqual(2);
 
     // Capítulo V oculto + textos de Fundadores removidos
     expect(screen.queryByText(/Capítulo V/i)).not.toBeInTheDocument();

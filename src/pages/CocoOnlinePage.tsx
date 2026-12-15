@@ -29,6 +29,7 @@ import { logSystem } from "@/services/LoggingService";
 import Toast from "@/components/auth/Toast";
 import { resolveCocoPontoPhotoUrl } from "@/utils/cocoStorage";
 import {
+  filterOfficialCocoAgendaEntries,
   formatAgendaDayShort,
   getModalidadeMeta,
   getSaoPauloWeekdayName,
@@ -297,7 +298,7 @@ const CocoOnlinePage = () => {
         .eq("is_active", true)
         .eq("dia_semana", todayWeekdayName);
       if (!error && Array.isArray(data)) {
-        setTodayOfficialAgenda(data as CocoAgendaEntry[]);
+        setTodayOfficialAgenda(filterOfficialCocoAgendaEntries(data as CocoAgendaEntry[]));
       }
     } catch (err) {
       console.warn("Erro ao carregar rota oficial do dia:", err);

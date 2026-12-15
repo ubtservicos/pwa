@@ -1,5 +1,14 @@
 import { useState } from "react";
-import { ArrowRight, CheckCircle2, Loader2, ShoppingBag, Sparkles, X } from "lucide-react";
+import {
+  ArrowRight,
+  CheckCircle2,
+  HeartHandshake,
+  Loader2,
+  MessageSquareWarning,
+  ShoppingBag,
+  Sparkles,
+  X,
+} from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import { clearActivationStatusCache } from "@/hooks/useActivationStatus";
 
@@ -24,29 +33,42 @@ export function UserWelcomeOnboardModal({
 
   const firstName = String(userName || "").trim().split(" ")[0] || "";
 
-  const handleConfirm = async () => {
-    setSaving(true);
+  const persistLocalFallback = () => {
     try {
-      try {
-        sessionStorage.removeItem("ubt_show_welcome_onboard_modal");
-        if (userId) {
-          localStorage.setItem(`ubt_welcome_seen_${userId}`, "1");
-        }
-        localStorage.setItem("ubt_onboarded_cliente", "true");
-        localStorage.setItem("ubt_tour_completed_cliente", "true");
-        localStorage.setItem("tour_completed", "true");
-      } catch {
-        // ignore storage errors
+      sessionStorage.removeItem("ubt_show_welcome_onboard_modal");
+      if (userId) {
+        localStorage.setItem(`ubt_welcome_seen_${userId}`, "1");
       }
+      localStorage.setItem("ubt_welcome_seen_any", "1");
+      localStorage.setItem("ubt_onboarded_cliente", "true");
+      localStorage.setItem("ubt_tour_completed_cliente", "true");
+      localStorage.setItem("tour_completed", "true");
+    } catch {
+      // ignore storage errors
+    }
+  };
 
-      if (typeof (supabase as any).rpc === "function") {
-        await (supabase as any).rpc("mark_my_welcome_modal_seen").catch(() => {});
+  const handleConfirm = async () => {
+    if (saving) return;
+    setSaving(true);
+    // Persistência local imediata e otimista: garante que nunca reabra em loop mesmo se a rede oscilar
+    persistLocalFallback();
+
+    try {
+      if (typeof (supabase as any)?.rpc === "function") {
+        await (supabase as any).rpc("mark_my_welcome_modal_seen");
       }
-      clearActivationStatusCache();
+    } catch {
+      // Não-bloqueante: fallback local já foi gravado
+    } finally {
+      try {
+        clearActivationStatusCache();
+      } catch {
+        // ignore cache clear errors
+      }
+      setSaving(false);
       onCompleted?.();
       onClose();
-    } finally {
-      setSaving(false);
     }
   };
 
@@ -79,6 +101,7 @@ export function UserWelcomeOnboardModal({
           </div>
           <button
             type="button"
+            data-testid="welcome-onboard-close-btn"
             onClick={() => void handleConfirm()}
             disabled={saving}
             aria-label="Fechar boas-vindas"
@@ -89,11 +112,47 @@ export function UserWelcomeOnboardModal({
         </div>
 
         {/* Corpo rolável */}
-        <div className="flex-1 min-h-0 overflow-y-auto px-5 py-5 space-y-4">
-          <p className="text-sm sm:text-base font-semibold text-zinc-100 leading-relaxed m-0">
-            Bem-vindo à UBT! Você já pode contratar serviços e comprar produtos em toda Ubatuba.
-          </p>
+        <div className="flex-1 min-h-0 overflow-y-auto no-scrollbar px-5 py-4 space-y-3.5">
+          {/* Mensagem acolhedora Go-Live */}
+          <div
+            data-testid="welcome-onboard-golive-message"
+            className="rounded-2xl bg-emerald-500/[0.07] border border-emerald-500/30 p-4 space-y-2.5"
+          >
+            <div className="flex items-center gap-2 text-[#00E676]">
+              <HeartHandshake className="w-4 h-4 shrink-0" />
+              <p className="font-display text-sm font-extrabold text-white m-0">
+                A UBT chegou para valer em Ubatuba!
+              </p>
+            </div>
+            <p className="text-xs sm:text-[13px] text-zinc-200 leading-relaxed m-0">
+              Depois de muitos testes e dedicação, acreditamos que a UBT está pronta para operar ao
+              lado da nossa cidade. Mas nenhum grande projeto cresce sozinho: se em qualquer momento
+              você se deparar com algum erro ou detalhe que possa melhorar, basta tocar no botão{" "}
+              <strong className="text-white">Informar problemas</strong> no topo da tela que vamos
+              resolver o mais rápido possível.
+            </p>
+            <p className="text-xs sm:text-[13px] text-emerald-200 font-semibold leading-relaxed m-0">
+              Quanto mais gente participando, melhor o <strong className="text-white">NOSSO</strong>{" "}
+              app UBT fica — construído por Ubatuba e para Ubatuba!
+            </p>
 
+            {/* Prévia visual fiel (não-clicável) da pílula Informar problemas */}
+            <div
+              data-testid="welcome-onboard-feedback-preview"
+              aria-hidden="true"
+              className="pt-2 border-t border-emerald-500/20 flex flex-col items-center gap-1.5 select-none pointer-events-none"
+            >
+              <span className="text-[10px] font-mono uppercase tracking-wider text-zinc-400">
+                Procure este botão no topo da tela:
+              </span>
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#121215]/95 border border-zinc-700/80 text-[10px] font-bold text-zinc-200 shadow-[0_4px_16px_rgba(0,0,0,0.45)]">
+                <MessageSquareWarning size={12} className="text-[#00E676] shrink-0" />
+                <span className="whitespace-nowrap">Informar problemas</span>
+              </span>
+            </div>
+          </div>
+
+          {/* Orientações Comprar / Vender */}
           <div className="rounded-2xl bg-[#09090B] border border-zinc-800 p-4 space-y-2.5 text-xs text-zinc-300">
             <div className="flex items-start gap-2.5">
               <ShoppingBag className="w-4 h-4 text-[#00E676] shrink-0 mt-0.5" />

@@ -54,7 +54,7 @@ export function translateFriendlySignupError(error: unknown): FriendlySignupErro
     ) {
       return {
         message:
-          "Este e-mail já está cadastrado na UBT Serviços. Clique em 'Já sou cadastrado' para fazer login ou recupere sua senha.",
+          "Este e-mail já está cadastrado na UBT Serviços. Clique em 'Fazer Login' para entrar na sua conta ou recupere sua senha.",
         isDuplicate: true,
         field: "email",
         showLoginShortcut: true,

@@ -25,6 +25,7 @@ export interface PizzaStoreSummary {
   total_avaliacoes?: number;
   grandePriceMin?: number | null;
   grandePriceMax?: number | null;
+  is_teste?: boolean;
 }
 
 export interface PizzaCartItem {

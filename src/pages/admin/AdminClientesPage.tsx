@@ -43,6 +43,15 @@ import {
   UserAssociationMembershipModal,
   type AssociationOption,
 } from "@/components/admin/UserAssociationMembershipModal";
+import {
+  AdminTestFilterBar,
+  AdminTestStatusBadge,
+  AdminToggleIsTestButton,
+} from "@/components/common/TestModeControls";
+import {
+  filterAdminRecordsByTestFlag,
+  type AdminTestRecordFilter,
+} from "@/lib/testModeAccess";
 
 type Tab = "todos" | "tomadores" | "prestadores";
 type PixFilter = "all" | "com_pix" | "sem_pix";
@@ -108,6 +117,8 @@ export default function AdminClientesPage() {
   const [filterPeriod, setFilterPeriod] = useState<string>("all");
   const [filterPix, setFilterPix] = useState<PixFilter>("all");
   const [filterFunnel, setFilterFunnel] = useState<FunnelFilter>("all");
+  const [testFilter, setTestFilter] = useState<AdminTestRecordFilter>("include_test");
+  const [testBusyId, setTestBusyId] = useState<string | null>(null);
   const [sortField, setSortField] = useState<SortField>("createdAt");
   const [sortDir, setSortDir] = useState<SortDir>("desc");
   const [page, setPage] = useState(0);
@@ -403,6 +414,7 @@ export default function AdminClientesPage() {
           blockDurationLabel,
           blockedReason,
           isBlockedActive: isUserBlockedActive({ isBlocked, blockedUntil }),
+          is_teste: Boolean(u.is_teste),
         };
       });
   }, [dbUsers, dbProfiles, mototaxisMap, carrosMap, ambulantesMap, diaristasMap, caminhoesMap, cocoColabsMap, dbWaitlist, mpLinkedMap]);
@@ -415,10 +427,52 @@ export default function AdminClientesPage() {
     return { totalCount, onboardCount, pixCount, mpCount };
   }, [users]);
 
+  const testCounts = useMemo(() => {
+    const testCount = users.filter((u) => Boolean(u.is_teste)).length;
+    return { testCount, realCount: users.length - testCount };
+  }, [users]);
+
+  const handleToggleUserIsTeste = async (u: { id: string; name: string; is_teste?: boolean }) => {
+    if (!isSuperAdmin || testBusyId) return;
+    const nextVal = !Boolean(u.is_teste);
+    setTestBusyId(u.id);
+    try {
+      let updated = false;
+      if (typeof (supabase as any).rpc === "function") {
+        const { error: rpcErr } = await (supabase as any).rpc("admin_set_record_is_teste", {
+          p_target: "usuarios",
+          p_record_id: u.id,
+          p_is_teste: nextVal,
+        });
+        if (!rpcErr) updated = true;
+      }
+      if (!updated) {
+        const { error: updErr } = await (supabase as any)
+          .from("usuarios")
+          .update({ is_teste: nextVal })
+          .eq("id", u.id);
+        if (updErr) throw updErr;
+      }
+      setDbUsers((prev) =>
+        prev.map((row) => (row.id === u.id ? { ...row, is_teste: nextVal } : row)),
+      );
+      toast.show(
+        nextVal
+          ? `"${u.name}" marcado como TESTE.`
+          : `"${u.name}" marcado como REAL.`,
+      );
+    } catch (err: any) {
+      toast.show(err?.message || "Erro ao alternar modo Teste/Real.");
+    } finally {
+      setTestBusyId(null);
+    }
+  };
+
   const filteredAndSorted = useMemo(() => {
     const ql = q.trim().toLowerCase();
     const now = Date.now();
-    const list = users.filter((u) => {
+    const byTestMode = filterAdminRecordsByTestFlag(users, testFilter);
+    const list = byTestMode.filter((u) => {
       const okTab =
         tab === "todos" ||
         (tab === "tomadores" && u.role === "tomador") ||
@@ -476,7 +530,7 @@ export default function AdminClientesPage() {
         }
       }
     });
-  }, [users, tab, q, filterMonth, filterCategory, filterPix, filterFunnel, filterPeriod, sortField, sortDir]);
+  }, [users, testFilter, tab, q, filterMonth, filterCategory, filterPix, filterFunnel, filterPeriod, sortField, sortDir]);
 
   const handleSort = (field: SortField) => {
     if (sortField === field) {
@@ -753,6 +807,16 @@ export default function AdminClientesPage() {
             <option value={50}>50 por página</option>
             <option value={100}>100 por página</option>
           </select>
+
+          <AdminTestFilterBar
+            value={testFilter}
+            onChange={(next) => {
+              setTestFilter(next);
+              setPage(0);
+            }}
+            realCount={testCounts.realCount}
+            testCount={testCounts.testCount}
+          />
         </div>
       </div>
 
@@ -900,6 +964,7 @@ export default function AdminClientesPage() {
                                 {u.name}
                               </div>
                               <div className="flex items-center gap-1.5 flex-wrap mt-0.5">
+                                <AdminTestStatusBadge isTest={Boolean(u.is_teste)} />
                                 {u.hasPix ? (
                                   <span className="text-[10px] font-semibold text-emerald-400 bg-emerald-500/10 border border-emerald-500/25 px-1.5 py-0.5 rounded">
                                     PIX OK
@@ -1106,6 +1171,14 @@ export default function AdminClientesPage() {
                           onClick={(e) => e.stopPropagation()}
                         >
                         <div className="inline-flex items-center justify-end gap-1.5">
+                          {isSuperAdmin && (
+                            <AdminToggleIsTestButton
+                              recordId={u.id}
+                              isTest={Boolean(u.is_teste)}
+                              busy={testBusyId === u.id}
+                              onToggle={() => void handleToggleUserIsTeste(u)}
+                            />
+                          )}
                           <button
                             type="button"
                             title="Visualizar ficha cadastral"

@@ -46,6 +46,15 @@ import {
   UserAssociationMembershipModal,
   type AssociationOption,
 } from "@/components/admin/UserAssociationMembershipModal";
+import {
+  AdminTestFilterBar,
+  AdminTestStatusBadge,
+  AdminToggleIsTestButton,
+} from "@/components/common/TestModeControls";
+import {
+  filterAdminRecordsByTestFlag,
+  type AdminTestRecordFilter,
+} from "@/lib/testModeAccess";
 
 export interface EntidadeItem {
   id: string;
@@ -71,6 +80,7 @@ export interface EntidadeItem {
   blockDurationLabel?: string | null;
   blockedReason?: string | null;
   isBlockedActive: boolean;
+  is_teste?: boolean;
 }
 
 type PixFilter = "all" | "com_pix" | "sem_pix";
@@ -112,6 +122,8 @@ export default function AdminEntidadesPage() {
   const [q, setQ] = useState("");
   const [filterStatus, setFilterStatus] = useState<"all" | "completo" | "incompleto">("all");
   const [filterPix, setFilterPix] = useState<PixFilter>("all");
+  const [testFilter, setTestFilter] = useState<AdminTestRecordFilter>("include_test");
+  const [testBusyId, setTestBusyId] = useState<string | null>(null);
   const [sortField, setSortField] = useState<SortField>("createdAt");
   const [sortDir, setSortDir] = useState<SortDir>("desc");
   const [copiedSlugId, setCopiedSlugId] = useState<string | null>(null);
@@ -270,6 +282,7 @@ export default function AdminEntidadesPage() {
           blockDurationLabel,
           blockedReason,
           isBlockedActive: isUserBlockedActive({ isBlocked, blockedUntil }),
+          is_teste: Boolean(u.is_teste),
         };
       });
 
@@ -341,11 +354,53 @@ export default function AdminEntidadesPage() {
     void fetchEntidades();
   }, []);
 
+  const testCounts = useMemo(() => {
+    const testCount = entidades.filter((e) => Boolean(e.is_teste)).length;
+    return { testCount, realCount: entidades.length - testCount };
+  }, [entidades]);
+
+  const handleToggleEntidadeIsTeste = async (ent: EntidadeItem) => {
+    if (!isSuperAdmin || testBusyId) return;
+    const nextVal = !Boolean(ent.is_teste);
+    setTestBusyId(ent.id);
+    try {
+      let updated = false;
+      if (typeof (supabase as any).rpc === "function") {
+        const { error: rpcErr } = await (supabase as any).rpc("admin_set_record_is_teste", {
+          p_target: "usuarios",
+          p_record_id: ent.id,
+          p_is_teste: nextVal,
+        });
+        if (!rpcErr) updated = true;
+      }
+      if (!updated) {
+        const { error: updErr } = await (supabase as any)
+          .from("usuarios")
+          .update({ is_teste: nextVal })
+          .eq("id", ent.id);
+        if (updErr) throw updErr;
+      }
+      setEntidades((prev) =>
+        prev.map((item) => (item.id === ent.id ? { ...item, is_teste: nextVal } : item)),
+      );
+      toast.show(
+        nextVal
+          ? `"${ent.razaoSocial}" marcada como TESTE.`
+          : `"${ent.razaoSocial}" marcada como REAL.`,
+      );
+    } catch (err: any) {
+      toast.show(err?.message || "Erro ao alternar modo Teste/Real.");
+    } finally {
+      setTestBusyId(null);
+    }
+  };
+
   const filteredAndSorted = useMemo(() => {
     const ql = q.toLowerCase().trim();
     const cleanQ = ql.replace(/\D/g, "");
 
-    const list = entidades.filter((e) => {
+    const byTestMode = filterAdminRecordsByTestFlag(entidades, testFilter);
+    const list = byTestMode.filter((e) => {
       const okCadastro =
         filterStatus === "all" ||
         (filterStatus === "completo" && e.cadastroCompleto) ||
@@ -395,7 +450,7 @@ export default function AdminEntidadesPage() {
         }
       }
     });
-  }, [entidades, q, filterStatus, filterPix, sortField, sortDir]);
+  }, [entidades, testFilter, q, filterStatus, filterPix, sortField, sortDir]);
 
   const handleSort = (field: SortField) => {
     if (sortField === field) {
@@ -585,6 +640,13 @@ export default function AdminEntidadesPage() {
             </button>
           ))}
         </div>
+
+        <AdminTestFilterBar
+          value={testFilter}
+          onChange={setTestFilter}
+          realCount={testCounts.realCount}
+          testCount={testCounts.testCount}
+        />
       </div>
 
       {/* Tabela Desktop (Preto/Cinza + Ordenação Clicável + 5 Ações) */}
@@ -704,6 +766,7 @@ export default function AdminEntidadesPage() {
                               {ent.razaoSocial}
                             </div>
                             <div className="flex items-center gap-1.5 flex-wrap mt-0.5">
+                              <AdminTestStatusBadge isTest={Boolean(ent.is_teste)} />
                               {ent.nomeFantasia && ent.nomeFantasia !== ent.razaoSocial && (
                                 <span className="text-[11px] text-zinc-400 truncate max-w-[120px]">
                                   {ent.nomeFantasia}
@@ -869,6 +932,14 @@ export default function AdminEntidadesPage() {
                         onClick={(e) => e.stopPropagation()}
                       >
                         <div className="inline-flex items-center justify-end gap-1.5">
+                          {isSuperAdmin && (
+                            <AdminToggleIsTestButton
+                              recordId={ent.id}
+                              isTest={Boolean(ent.is_teste)}
+                              busy={testBusyId === ent.id}
+                              onToggle={() => void handleToggleEntidadeIsTeste(ent)}
+                            />
+                          )}
                           <button
                             type="button"
                             title="Visualizar ficha cadastral da entidade"

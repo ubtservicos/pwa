@@ -1341,10 +1341,10 @@ export default function AtualizacaoCadastral() {
 
         <div className="flex items-center gap-3">
           <Link
-            to="/sou-fundador"
+            to="/login"
             className="text-xs text-green hover:underline font-mono font-semibold"
           >
-            Já sou Fundador
+            Entrar
           </Link>
         </div>
       </header>

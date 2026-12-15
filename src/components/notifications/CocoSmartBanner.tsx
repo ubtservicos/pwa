@@ -4,6 +4,7 @@ import { supabase } from "@/lib/supabase";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { useNavigate } from "react-router-dom";
 import {
+  filterOfficialCocoAgendaEntries,
   formatAgendaDayShort,
   getModalidadeMeta,
   getSaoPauloWeekdayName,
@@ -56,13 +57,16 @@ export default function CocoSmartBanner({
         const todayIndex = Math.max(0, DIAS_LIST.indexOf(todayName));
         const tomorrowName = DIAS_LIST[(todayIndex + 1) % 7];
 
-        // 1. Buscar todas as escalas ativas de coleta
-        const { data: allSchedules, error } = await supabase
+        // 1. Buscar exclusivamente escalas oficiais ativas (Controle: 07.2025)
+        const { data: rawSchedules, error } = await supabase
           .from("coco_agenda_bairros")
           .select("*")
           .eq("is_active", true);
 
-        if (error || !allSchedules || allSchedules.length === 0) return;
+        const allSchedules = filterOfficialCocoAgendaEntries(
+          Array.isArray(rawSchedules) ? (rawSchedules as CocoAgendaEntry[]) : [],
+        );
+        if (error || allSchedules.length === 0) return;
 
         // 2. Determinar bairro do usuário priorizando profiles e usuarios
         let userBairro = "";

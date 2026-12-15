@@ -21,6 +21,15 @@ import { supabase } from "@/lib/supabase";
 import { useAccessContext } from "@/hooks/useAccessContext";
 import { useTableSort } from "@/hooks/useTableSort";
 import { SortableTableHeader } from "@/components/admin/SortableTableHeader";
+import {
+  AdminTestFilterBar,
+  AdminTestStatusBadge,
+  AdminToggleIsTestButton,
+} from "@/components/common/TestModeControls";
+import {
+  filterAdminRecordsByTestFlag,
+  type AdminTestRecordFilter,
+} from "@/lib/testModeAccess";
 import { maskCNPJ, maskCPF, maskPhone, isValidCNPJ } from "@/utils/masks";
 
 export interface EstablishmentRow {
@@ -56,6 +65,7 @@ export interface EstablishmentRow {
   status: "pending" | "active" | "inactive" | "suspended";
   codigo_apadrinhamento: string;
   owner_user_id: string | null;
+  is_teste?: boolean | null;
   created_at: string;
   updated_at: string;
 }
@@ -126,6 +136,8 @@ export default function AdminEstabelecimentosPage() {
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState<"all" | EstablishmentRow["status"]>("all");
   const [categoryFilter, setCategoryFilter] = useState<"all" | "adegas" | "pizzas" | "outro">("all");
+  const [testFilter, setTestFilter] = useState<AdminTestRecordFilter>("include_test");
+  const [testBusyId, setTestBusyId] = useState<string | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
   // Modal: Novo Estabelecimento (Super Admin)
@@ -223,10 +235,55 @@ export default function AdminEstabelecimentosPage() {
     return { total, ativos, pendentes, colaboradores: totalCollaborators };
   }, [rows, totalCollaborators]);
 
+  const testCounts = useMemo(() => {
+    const testCount = rows.filter((r) => Boolean(r.is_teste)).length;
+    return { testCount, realCount: rows.length - testCount };
+  }, [rows]);
+
+  const handleToggleIsTeste = useCallback(
+    async (row: EstablishmentRow) => {
+      if (!isSuperAdmin || testBusyId) return;
+      const nextVal = !Boolean(row.is_teste);
+      setTestBusyId(row.id);
+      try {
+        let updated = false;
+        if (typeof (supabase as any).rpc === "function") {
+          const { error: rpcErr } = await (supabase as any).rpc("admin_set_record_is_teste", {
+            p_target: "estabelecimentos",
+            p_record_id: row.id,
+            p_is_teste: nextVal,
+          });
+          if (!rpcErr) updated = true;
+        }
+        if (!updated) {
+          const { error: updErr } = await (supabase as any)
+            .from("estabelecimentos")
+            .update({ is_teste: nextVal })
+            .eq("id", row.id);
+          if (updErr) throw updErr;
+        }
+        setRows((prev) =>
+          prev.map((item) => (item.id === row.id ? { ...item, is_teste: nextVal } : item)),
+        );
+        toast.success(
+          nextVal
+            ? `"${row.nome_fantasia}" marcado como TESTE (oculto para o público em Produção).`
+            : `"${row.nome_fantasia}" marcado como REAL.`,
+        );
+      } catch (err: any) {
+        toast.error(err?.message || "Não foi possível alterar o modo Teste/Real.");
+      } finally {
+        setTestBusyId(null);
+      }
+    },
+    [isSuperAdmin, testBusyId],
+  );
+
   const filtered = useMemo(() => {
     const term = search.trim().toLowerCase();
     const digits = term.replace(/\D/g, "");
-    return rows.filter((r) => {
+    const byTestMode = filterAdminRecordsByTestFlag(rows, testFilter);
+    return byTestMode.filter((r) => {
       if (statusFilter !== "all" && r.status !== statusFilter) return false;
       if (categoryFilter !== "all" && normalizeCategoryFilter(r.categoria_principal) !== categoryFilter) {
         return false;
@@ -243,7 +300,7 @@ export default function AdminEstabelecimentosPage() {
         (digits.length >= 2 && cnpjDigits.includes(digits))
       );
     });
-  }, [rows, search, statusFilter, categoryFilter]);
+  }, [rows, testFilter, search, statusFilter, categoryFilter]);
 
   const estabSortExtractors = useMemo(
     () => ({
@@ -502,45 +559,59 @@ export default function AdminEstabelecimentosPage() {
       </div>
 
       {/* Barra de Busca e Filtros */}
-      <div className="rounded-2xl bg-[#121215] border border-zinc-800/90 p-4 flex flex-col md:flex-row gap-3">
-        <div className="relative flex-1">
-          <Search className="w-4 h-4 text-zinc-500 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-          <input
-            type="text"
-            data-testid="estab-search-input"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="Buscar por Nome Fantasia, Razão Social, CNPJ, Cidade/Bairro ou Responsável Legal..."
-            className="w-full h-10 pl-10 pr-4 rounded-xl bg-[#09090B] border border-zinc-800 focus:border-[#00E676] text-sm text-zinc-100 placeholder-zinc-500 outline-none"
-          />
+      <div className="rounded-2xl bg-[#121215] border border-zinc-800/90 p-4 flex flex-col gap-3">
+        <div className="flex flex-col md:flex-row gap-3">
+          <div className="relative flex-1">
+            <Search className="w-4 h-4 text-zinc-500 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <input
+              type="text"
+              data-testid="estab-search-input"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Buscar por Nome Fantasia, Razão Social, CNPJ, Cidade/Bairro ou Responsável Legal..."
+              className="w-full h-10 pl-10 pr-4 rounded-xl bg-[#09090B] border border-zinc-800 focus:border-[#00E676] text-sm text-zinc-100 placeholder-zinc-500 outline-none"
+            />
+          </div>
+
+          <select
+            aria-label="Filtrar por status"
+            data-testid="estab-status-filter"
+            value={statusFilter}
+            onChange={(e) => setStatusFilter(e.target.value as any)}
+            className="h-10 px-3.5 rounded-xl bg-[#09090B] border border-zinc-800 focus:border-[#00E676] text-xs font-semibold text-zinc-200 outline-none"
+          >
+            <option value="all">Status: Todos</option>
+            <option value="active">Ativo</option>
+            <option value="pending">Pendente</option>
+            <option value="inactive">Inativo</option>
+            <option value="suspended">Suspenso</option>
+          </select>
+
+          <select
+            aria-label="Filtrar por categoria principal"
+            data-testid="estab-category-filter"
+            value={categoryFilter}
+            onChange={(e) => setCategoryFilter(e.target.value as any)}
+            className="h-10 px-3.5 rounded-xl bg-[#09090B] border border-zinc-800 focus:border-[#00E676] text-xs font-semibold text-zinc-200 outline-none"
+          >
+            <option value="all">Categoria: Todas</option>
+            <option value="adegas">Adegas</option>
+            <option value="pizzas">Pizzas</option>
+            <option value="outro">Outro</option>
+          </select>
         </div>
 
-        <select
-          aria-label="Filtrar por status"
-          data-testid="estab-status-filter"
-          value={statusFilter}
-          onChange={(e) => setStatusFilter(e.target.value as any)}
-          className="h-10 px-3.5 rounded-xl bg-[#09090B] border border-zinc-800 focus:border-[#00E676] text-xs font-semibold text-zinc-200 outline-none"
-        >
-          <option value="all">Status: Todos</option>
-          <option value="active">Ativo</option>
-          <option value="pending">Pendente</option>
-          <option value="inactive">Inativo</option>
-          <option value="suspended">Suspenso</option>
-        </select>
-
-        <select
-          aria-label="Filtrar por categoria principal"
-          data-testid="estab-category-filter"
-          value={categoryFilter}
-          onChange={(e) => setCategoryFilter(e.target.value as any)}
-          className="h-10 px-3.5 rounded-xl bg-[#09090B] border border-zinc-800 focus:border-[#00E676] text-xs font-semibold text-zinc-200 outline-none"
-        >
-          <option value="all">Categoria: Todas</option>
-          <option value="adegas">Adegas</option>
-          <option value="pizzas">Pizzas</option>
-          <option value="outro">Outro</option>
-        </select>
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-zinc-800/70">
+          <span className="text-[11px] font-semibold text-zinc-400">
+            Filtro de registros Teste vs Real:
+          </span>
+          <AdminTestFilterBar
+            value={testFilter}
+            onChange={setTestFilter}
+            realCount={testCounts.realCount}
+            testCount={testCounts.testCount}
+          />
+        </div>
       </div>
 
       {/* Tabela */}
@@ -650,8 +721,11 @@ export default function AdminEstabelecimentosPage() {
                           onClick={() => navigate(`/admin/estabelecimentos/${row.id}`)}
                           className="text-left group cursor-pointer bg-transparent border-0 p-0"
                         >
-                          <div className="font-bold text-white group-hover:text-[#00E676] transition-colors">
-                            {row.nome_fantasia}
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <span className="font-bold text-white group-hover:text-[#00E676] transition-colors">
+                              {row.nome_fantasia}
+                            </span>
+                            <AdminTestStatusBadge isTest={Boolean(row.is_teste)} />
                           </div>
                           {row.razao_social && row.razao_social !== row.nome_fantasia && (
                             <div className="text-[11px] text-zinc-400 truncate max-w-[240px]">
@@ -736,6 +810,14 @@ export default function AdminEstabelecimentosPage() {
 
                       <td className="py-3.5 px-4 text-right">
                         <div className="inline-flex items-center gap-1.5">
+                          {isSuperAdmin && (
+                            <AdminToggleIsTestButton
+                              recordId={row.id}
+                              isTest={Boolean(row.is_teste)}
+                              busy={testBusyId === row.id}
+                              onToggle={() => void handleToggleIsTeste(row)}
+                            />
+                          )}
                           <button
                             type="button"
                             data-testid={`estab-open-${row.id}`}

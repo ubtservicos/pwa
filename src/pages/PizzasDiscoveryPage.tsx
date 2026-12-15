@@ -18,6 +18,9 @@ import {
   Truck,
 } from "lucide-react";
 import { supabase } from "@/lib/supabase";
+import { useCurrentUser } from "@/hooks/useCurrentUser";
+import { useFounderTestMode } from "@/lib/testModeAccess";
+import { FounderStorefrontTestToggle, StoreTestBadge } from "@/components/common/TestModeControls";
 import { UBTMap, UBATUBA_CENTER, isValidLatLng } from "@/components/UBTMap";
 import { usePizzaInstructionsModal } from "@/hooks/usePizzaInstructionsModal";
 import { PizzaInstructionsModal } from "@/components/pizza/PizzaInstructionsModal";
@@ -45,6 +48,9 @@ interface PizzaStoreWithDistance extends PizzaStoreSummary {
 
 export default function PizzasDiscoveryPage() {
   const navigate = useNavigate();
+  const currentUser = useCurrentUser();
+  const { canToggleTestMode, toggleEnabled, showTestRecords, toggleShowTestRecords } =
+    useFounderTestMode(currentUser?.email);
   const instructionsModal = usePizzaInstructionsModal();
 
   const [stores, setStores] = useState<PizzaStoreSummary[]>([]);
@@ -87,7 +93,7 @@ export default function PizzasDiscoveryPage() {
       const { data, error } = await supabase
         .from("prestador_pizza")
         .select(
-          "user_id, nome_fantasia, rua, numero, bairro, cidade, latitude, longitude, online, aceita_entrega, aceita_retirada, taxa_entrega, aviso_frete_ativo, horario_funcionamento, tempo_medio_preparo_min, permite_meio_a_meio, tamanhos_ativos, multiplicador_broto, multiplicador_media, multiplicador_familia, avaliacao_media, total_avaliacoes",
+          "user_id, nome_fantasia, rua, numero, bairro, cidade, latitude, longitude, online, aceita_entrega, aceita_retirada, taxa_entrega, aviso_frete_ativo, horario_funcionamento, tempo_medio_preparo_min, permite_meio_a_meio, tamanhos_ativos, multiplicador_broto, multiplicador_media, multiplicador_familia, avaliacao_media, total_avaliacoes, is_teste",
         )
         .eq("kyc_status", "approved")
         .eq("online", true)
@@ -196,6 +202,7 @@ export default function PizzasDiscoveryPage() {
           total_avaliacoes: Number(row.total_avaliacoes || 0),
           grandePriceMin: range ? range.min : null,
           grandePriceMax: range ? range.max : null,
+          is_teste: Boolean(row.is_teste),
         };
       });
 
@@ -213,9 +220,15 @@ export default function PizzasDiscoveryPage() {
     void fetchStores();
   }, [requestUserLocation, fetchStores]);
 
+  const testStoresCount = useMemo(
+    () => stores.filter((s) => Boolean(s.is_teste)).length,
+    [stores],
+  );
+
   const filteredStores = useMemo<PizzaStoreWithDistance[]>(() => {
     const q = searchTerm.trim().toLowerCase();
     return stores
+      .filter((s) => showTestRecords || !s.is_teste)
       .map((s) => {
         const hasCoords = isValidLatLng(s.latitude, s.longitude);
         const distanceKm = hasCoords
@@ -240,7 +253,7 @@ export default function PizzasDiscoveryPage() {
         if (b.distanceKm !== null) return 1;
         return a.nome_fantasia.localeCompare(b.nome_fantasia, "pt-BR");
       });
-  }, [stores, userCoords, onlyDelivery, distanceLimit, searchTerm]);
+  }, [stores, showTestRecords, userCoords, onlyDelivery, distanceLimit, searchTerm]);
 
   const selectedMapStore = useMemo(
     () => filteredStores.find((s) => s.user_id === selectedMapStoreId) || filteredStores[0] || null,
@@ -311,6 +324,14 @@ export default function PizzasDiscoveryPage() {
             </button>
           </div>
         </header>
+
+        <FounderStorefrontTestToggle
+          visible={canToggleTestMode}
+          enabled={toggleEnabled}
+          onToggle={toggleShowTestRecords}
+          label="Modo Teste: Mostrar lojas de teste"
+          testCount={testStoresCount}
+        />
 
         {/* Busca + Lista/Mapa + Somente entrega + Distância */}
         <div className="space-y-3">
@@ -539,6 +560,7 @@ export default function PizzasDiscoveryPage() {
                       <h2 className="text-base font-bold text-white m-0 truncate">
                         {store.nome_fantasia}
                       </h2>
+                      {store.is_teste && <StoreTestBadge />}
                       <span
                         data-testid={`pizza-store-rating-${store.user_id}`}
                         className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-500/15 border border-amber-400/40 text-amber-300 text-[11px] font-extrabold shrink-0"

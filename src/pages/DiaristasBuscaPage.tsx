@@ -17,6 +17,8 @@ import {
 } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
+import { useFounderTestMode } from "@/lib/testModeAccess";
+import { FounderStorefrontTestToggle, StoreTestBadge } from "@/components/common/TestModeControls";
 import { haversineKm, formatDist } from "@/utils/geo";
 import { reverseGeocode } from "@/lib/geoService";
 import DiaristaTrustBadges, { parseDiaristaLocation } from "@/components/diaristas/DiaristaTrustBadges";
@@ -60,11 +62,14 @@ interface DiaristaListing {
   antecedentesVerificado: boolean;
   certificadoPhotoUrl: string | null;
   meiCnpj: string | null;
+  is_teste: boolean;
 }
 
 const DiaristasBuscaPage = () => {
   const navigate = useNavigate();
   const user = useCurrentUser();
+  const { canToggleTestMode, toggleEnabled, showTestRecords, toggleShowTestRecords } =
+    useFounderTestMode(user?.email);
   const [sortMode, setSortMode] = useState<SortMode>("proximidade");
   const [sortMenuOpen, setSortMenuOpen] = useState(false);
   const [busca, setBusca] = useState("");
@@ -182,6 +187,7 @@ const DiaristasBuscaPage = () => {
               antecedentesVerificado: Boolean(d.antecedentes_verificado),
               certificadoPhotoUrl: d.certificado_photo_url || null,
               meiCnpj: d.mei_cnpj || null,
+              is_teste: Boolean(d.is_teste),
             };
           });
         setDiaristas(formatted);
@@ -211,8 +217,14 @@ const DiaristasBuscaPage = () => {
     [busca],
   );
 
+  const testDiaristasCount = useMemo(
+    () => diaristas.filter((d) => d.is_teste).length,
+    [diaristas],
+  );
+
   const filtered = useMemo(() => {
     const base = diaristas.filter((d) => {
+      if (!showTestRecords && d.is_teste) return false;
       if (soMulheres && String(d.sexo || "").toLowerCase() !== "feminino") return false;
       if (soKitProprio && !d.levaKitProprio) return false;
       if (soPets && !d.atendePets) return false;
@@ -234,6 +246,7 @@ const DiaristasBuscaPage = () => {
     });
   }, [
     diaristas,
+    showTestRecords,
     soMulheres,
     soKitProprio,
     soPets,
@@ -346,6 +359,18 @@ const DiaristasBuscaPage = () => {
           )}
         </div>
       </header>
+
+      {canToggleTestMode && (
+        <div className="px-5 mb-2">
+          <FounderStorefrontTestToggle
+            visible={canToggleTestMode}
+            enabled={toggleEnabled}
+            onToggle={toggleShowTestRecords}
+            label="Modo Teste: Mostrar lojas de teste"
+            testCount={testDiaristasCount}
+          />
+        </div>
+      )}
 
       {/* Busca destacada com foco esmeralda */}
       <div className="px-5 mt-1">
@@ -515,9 +540,12 @@ const DiaristasBuscaPage = () => {
                   </div>
                   <div className="flex-1 min-w-0">
                     <div className="flex items-start justify-between gap-2">
-                      <span className="font-display text-base font-bold text-white leading-snug">
-                        {d.nome}
-                      </span>
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        <span className="font-display text-base font-bold text-white leading-snug">
+                          {d.nome}
+                        </span>
+                        {d.is_teste && <StoreTestBadge />}
+                      </div>
                       {String(d.sexo || "").toLowerCase() === "feminino" && (
                         <span className="bg-purple-500/15 border border-purple-500/30 rounded-full px-2 py-0.5 text-[10px] font-semibold text-purple-300 shrink-0">
                           👩 Feminino

@@ -15,7 +15,10 @@ import { Card, PrimaryButton, GhostButton } from "@/components/admin/ui";
 import { useAdminToast } from "@/components/admin/AdminToast";
 import { supabase } from "@/lib/supabase";
 import {
+  filterOfficialCocoAgendaEntries,
   getModalidadeMeta,
+  OFFICIAL_COCO_AGENDA_VERSION,
+  OFFICIAL_COCO_BAIRROS_07_2025,
   resolveEntryFrequencia,
   resolveEntryModalidade,
   resolveEntryTurno,
@@ -55,57 +58,7 @@ export const DIAS_SEMANA = [
   "Domingo",
 ];
 
-export const BAIRROS_OFICIAIS_UBATUBA = [
-  "Acaraú",
-  "Angelim",
-  "Barra da Lagoa",
-  "Barra Seca",
-  "Cachoeira dos Macacos",
-  "Centro",
-  "Coletas pontuais",
-  "Enseada",
-  "Estufa I",
-  "Estufa II",
-  "Ilha dos Pescadores",
-  "Ipiranguinha",
-  "Itaguá",
-  "Jardim Carolina",
-  "Jardim Samambaia",
-  "Lázaro",
-  "Marafunda",
-  "Mato Dentro",
-  "Morro da Moças",
-  "Pão de Açúcar",
-  "Parque dos Ministérios",
-  "Parque Guarani",
-  "Parque Vivamar",
-  "Pedreira Baixa",
-  "Perequê Açu",
-  "Perequê Mirim",
-  "PEV Almada",
-  "PEV Félix",
-  "PEV Praia Dura",
-  "PEV PVSul",
-  "PEV Quilombo Itamambuca",
-  "Praia Grande",
-  "Ressaca",
-  "Saco da Ribeira",
-  "Santa Casa e Escolas",
-  "Santa Rita",
-  "Silop",
-  "Soares Ipiranguinha",
-  "Sumaré (ao lado Samambaia)",
-  "Sumaré (ao lado Silop)",
-  "Sumidouro",
-  "Taquaral",
-  "Tenório",
-  "Toninhas",
-  "Toninhas (Ponto de Coleta)",
-  "Ubatuba Country",
-  "Umuarama",
-  "Usina Velha",
-  "Vermelha do Centro",
-].sort((a, b) => a.localeCompare(b, "pt-BR"));
+export const BAIRROS_OFICIAIS_UBATUBA = OFFICIAL_COCO_BAIRROS_07_2025;
 
 type SortColumn = "bairro" | "dia" | "modalidade" | "frequencia" | "status";
 
@@ -149,7 +102,9 @@ export default function AdminCocoAgenda() {
         .order("ordem_rota", { ascending: true });
 
       if (!error && Array.isArray(data)) {
-        setAgendas(data as AgendaBairro[]);
+        setAgendas(
+          filterOfficialCocoAgendaEntries(data as AgendaBairro[], { includeInactive: true }),
+        );
       } else if (error) {
         toast.show(`Erro ao carregar escalas: ${error.message}`);
       }
@@ -337,7 +292,7 @@ export default function AdminCocoAgenda() {
               ...payload,
               is_active: true,
               ativo: true,
-              versao_controle: "custom",
+              versao_controle: OFFICIAL_COCO_AGENDA_VERSION,
             } as any,
           ])
           .select("id")

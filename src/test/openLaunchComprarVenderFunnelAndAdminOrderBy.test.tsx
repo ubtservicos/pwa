@@ -251,7 +251,7 @@ describe("v1.40.0 — Abertura Geral Ubatuba (Comprar/Vender, Zero Wishlist, Fun
       expect(screen.getByTestId("user-welcome-onboard-modal")).toBeInTheDocument();
     });
     expect(screen.getByTestId("user-welcome-onboard-modal")).toHaveTextContent(
-      "Bem-vindo à UBT! Você já pode contratar serviços e comprar produtos em toda Ubatuba.",
+      "A UBT chegou para valer em Ubatuba!",
     );
 
     fireEvent.click(screen.getByTestId("welcome-onboard-cta"));

@@ -20,6 +20,7 @@ export interface AdegaStoreSummary {
   total_avaliacoes?: number;
   priceMin?: number | null;
   priceMax?: number | null;
+  is_teste?: boolean;
 }
 
 export interface AdegaCartItem {

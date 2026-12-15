@@ -1,4 +1,5 @@
 import { supabase } from "@/lib/supabase";
+import { OFFICIAL_COCO_BAIRROS_07_2025 } from "@/lib/cocoAgendaMatcher";
 
 export const COCO_PONTOS_BUCKET = "coco-pontos";
 
@@ -69,33 +70,5 @@ export function stripHtmlToParagraphs(raw?: string | null): string[] {
     .filter(Boolean);
 }
 
-export const BAIRROS_UBATUBA_COCO: string[] = [
-  "Centro",
-  "Itaguá",
-  "Perequê-Açu",
-  "Praia Grande",
-  "Tenório",
-  "Toninhas",
-  "Estufa I",
-  "Estufa II",
-  "Ipiranguinha",
-  "Jardim Carolina",
-  "Mato Dentro",
-  "Marafunda",
-  "Barra da Lagoa",
-  "Silop",
-  "Sumaré",
-  "Taquaral",
-  "Horto Florestal",
-  "Sertão da Quina",
-  "Maranduba",
-  "Lagoinha",
-  "Praia Dura",
-  "Lázaro",
-  "Saco da Ribeira",
-  "Enseada",
-  "Félix",
-  "Itamambuca",
-  "Ubatumirim",
-  "Picinguaba",
-];
+/** Lista oficial de localidades da Côco & Cia (Controle 07.2025 — fonte única). */
+export const BAIRROS_UBATUBA_COCO: string[] = [...OFFICIAL_COCO_BAIRROS_07_2025];

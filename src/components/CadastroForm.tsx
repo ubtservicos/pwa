@@ -1636,7 +1636,7 @@ export function CadastroForm({
                     onClick={() => navigate("/login")}
                     className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#00E676] hover:bg-[#00d36b] text-[#09090B] font-display font-extrabold text-[11px] uppercase tracking-wider cursor-pointer border-0"
                   >
-                    <span>Já sou cadastrado · Ir para Login →</span>
+                    <span>Ir para Login →</span>
                   </button>
                 )}
               </div>

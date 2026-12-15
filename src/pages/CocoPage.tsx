@@ -42,6 +42,7 @@ import { CocoCollectionWizardModal } from "@/components/coco/CocoCollectionWizar
 import { GpsAddressNumberModal } from "@/components/shared/GpsAddressNumberModal";
 import { uploadCocoPontoPhoto, resolveCocoPontoPhotoUrl, stripHtmlToParagraphs } from "@/utils/cocoStorage";
 import {
+  filterOfficialCocoAgendaEntries,
   formatAgendaDayShort,
   getModalidadeMeta,
   getSaoPauloWeekdayName,
@@ -221,11 +222,12 @@ const CocoPage = () => {
         }
 
         if (agendaData) {
-          setAgendaBairros(agendaData);
-          if (agendaData.length > 0) {
-            const uniqueAgendaBairros = new Set(agendaData.map((a: any) => a.bairro_nome).filter(Boolean));
-            setBairrosCount((prev) => Math.max(prev, uniqueAgendaBairros.size));
-          }
+          const officialAgenda = filterOfficialCocoAgendaEntries(agendaData as CocoAgendaEntry[]);
+          setAgendaBairros(officialAgenda);
+          const uniqueAgendaBairros = new Set(
+            officialAgenda.map((a) => a.bairro_nome).filter(Boolean),
+          );
+          setBairrosCount(uniqueAgendaBairros.size);
         }
 
         if (cfgData) {
@@ -330,16 +332,6 @@ const CocoPage = () => {
         pixKey: c.pix_key
       }));
       setCaminhoes(mapped);
-
-      const uniqueBairros = new Set<string>();
-      data.forEach(c => {
-        if (c.areas_atendidas) {
-          c.areas_atendidas.forEach((a: string) => uniqueBairros.add(a));
-        }
-      });
-      if (uniqueBairros.size > 0) {
-        setBairrosCount((prev) => Math.max(prev, uniqueBairros.size));
-      }
     }
   };
 

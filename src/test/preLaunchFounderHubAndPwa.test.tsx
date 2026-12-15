@@ -113,9 +113,9 @@ describe("Modo Pré-Lançamento (v1.17.0) — Home Pública, /sou-fundador em 3 
     vi.restoreAllMocks();
   });
 
-  it("1. Home pública preserva SHOW_PUBLIC_LOGIN_BUTTON = false, PRE_LAUNCH_MODE = false (v1.40.0) e exibe botão 'Já sou cadastrado' levando para /login", async () => {
+  it("1. Home pública libera SHOW_PUBLIC_LOGIN_BUTTON = true, PRE_LAUNCH_MODE = false (v1.47.0 Go-Live), oculta 'Já sou cadastrado' e leva FAZER LOGIN para /login", async () => {
     vi.spyOn(pwaStandalone, "isStandalonePwa").mockReturnValue(false);
-    expect(SHOW_PUBLIC_LOGIN_BUTTON).toBe(false);
+    expect(SHOW_PUBLIC_LOGIN_BUTTON).toBe(true);
     expect(PRE_LAUNCH_MODE).toBe(false);
 
     render(
@@ -127,11 +127,11 @@ describe("Modo Pré-Lançamento (v1.17.0) — Home Pública, /sou-fundador em 3 
       </MemoryRouter>,
     );
 
-    expect(screen.queryByRole("button", { name: /Fazer Login/i })).not.toBeInTheDocument();
-    const alreadyBtn = screen.getByTestId("home-already-registered-btn");
-    expect(alreadyBtn).toHaveTextContent("Já sou cadastrado");
+    expect(screen.queryByRole("button", { name: /Já sou cadastrado/i })).not.toBeInTheDocument();
+    const loginBtn = screen.getByTestId("home-login-btn");
+    expect(loginBtn).toHaveTextContent(/FAZER LOGIN/i);
 
-    fireEvent.click(alreadyBtn);
+    fireEvent.click(loginBtn);
     await waitFor(() => {
       expect(screen.getByText("Tela de Login UBT")).toBeInTheDocument();
     });

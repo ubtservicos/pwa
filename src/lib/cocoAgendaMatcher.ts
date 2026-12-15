@@ -7,6 +7,84 @@ export type CocoAgendaModalidade =
 export type CocoAgendaTurno = "manha" | "tarde";
 export type CocoAgendaFrequencia = "semanal" | "quinzenal";
 
+/** Versão oficial vigente da planilha Excel da Côco & Cia (`public.coco_agenda_bairros`). */
+export const OFFICIAL_COCO_AGENDA_VERSION = "07.2025";
+
+/** Lista canônica das localidades oficiais da planilha Controle 07.2025 (sem agendas legadas). */
+export const OFFICIAL_COCO_BAIRROS_07_2025: string[] = [
+  "Acaraú",
+  "Angelim",
+  "Barra da Lagoa",
+  "Barra Seca",
+  "Cachoeira dos Macacos",
+  "Centro",
+  "Coletas pontuais",
+  "Enseada",
+  "Estufa I",
+  "Estufa II",
+  "Ilha dos Pescadores",
+  "Ipiranguinha",
+  "Itaguá",
+  "Jardim Carolina",
+  "Jardim Samambaia",
+  "Lázaro",
+  "Marafunda",
+  "Mato Dentro",
+  "Morro da Moças",
+  "Pão de Açúcar",
+  "Parque dos Ministérios",
+  "Parque Guarani",
+  "Parque Vivamar",
+  "Pedreira Baixa",
+  "Perequê Açu",
+  "Perequê Mirim",
+  "PEV Almada",
+  "PEV Félix",
+  "PEV Praia Dura",
+  "PEV PVSul",
+  "PEV Quilombo Itamambuca",
+  "Praia Grande",
+  "Ressaca",
+  "Saco da Ribeira",
+  "Santa Casa e Escolas",
+  "Santa Rita",
+  "Silop",
+  "Soares Ipiranguinha",
+  "Sumaré (ao lado Samambaia)",
+  "Sumaré (ao lado Silop)",
+  "Sumidouro",
+  "Taquaral",
+  "Tenório",
+  "Toninhas",
+  "Toninhas (Ponto de Coleta)",
+  "Ubatuba Country",
+  "Umuarama",
+  "Usina Velha",
+  "Vermelha do Centro",
+].sort((a, b) => a.localeCompare(b, "pt-BR"));
+
+/**
+ * Filtra exclusivamente registros pertencentes à agenda oficial vigente (`Controle: 07.2025`),
+ * descartando qualquer registro legado/antigo de outras versões.
+ */
+export function filterOfficialCocoAgendaEntries<
+  T extends {
+    versao_controle?: string | null;
+    is_active?: boolean | null;
+    ativo?: boolean | null;
+  },
+>(entries: T[], opts?: { includeInactive?: boolean }): T[] {
+  const includeInactive = Boolean(opts?.includeInactive);
+  return (entries || []).filter((entry) => {
+    if (!includeInactive && (entry.is_active === false || entry.ativo === false)) {
+      return false;
+    }
+    const rawVersion = String(entry.versao_controle ?? "").trim();
+    if (!rawVersion) return true;
+    return rawVersion === OFFICIAL_COCO_AGENDA_VERSION;
+  });
+}
+
 export interface CocoAgendaEntry {
   id: string;
   bairro_nome: string;

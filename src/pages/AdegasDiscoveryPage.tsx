@@ -17,6 +17,9 @@ import {
   Wine,
 } from "lucide-react";
 import { supabase } from "@/lib/supabase";
+import { useCurrentUser } from "@/hooks/useCurrentUser";
+import { useFounderTestMode } from "@/lib/testModeAccess";
+import { FounderStorefrontTestToggle, StoreTestBadge } from "@/components/common/TestModeControls";
 import { UBTMap, UBATUBA_CENTER, isValidLatLng } from "@/components/UBTMap";
 import { formatBrl, resolveEffectiveAdegaPrice } from "@/lib/adegasCatalog";
 import {
@@ -42,6 +45,9 @@ interface AdegaWithDistance extends AdegaStoreSummary {
 
 export default function AdegasDiscoveryPage() {
   const navigate = useNavigate();
+  const currentUser = useCurrentUser();
+  const { canToggleTestMode, toggleEnabled, showTestRecords, toggleShowTestRecords } =
+    useFounderTestMode(currentUser?.email);
 
   const [stores, setStores] = useState<AdegaStoreSummary[]>([]);
   const [loading, setLoading] = useState(true);
@@ -83,7 +89,7 @@ export default function AdegasDiscoveryPage() {
       const { data, error } = await supabase
         .from("prestador_adega")
         .select(
-          "user_id, nome_fantasia, rua, numero, bairro, cidade, latitude, longitude, online, aceita_entrega, aceita_retirada, taxa_entrega, aviso_frete_ativo, horario_funcionamento, tempo_medio_preparo_min, avaliacao_media, total_avaliacoes",
+          "user_id, nome_fantasia, rua, numero, bairro, cidade, latitude, longitude, online, aceita_entrega, aceita_retirada, taxa_entrega, aviso_frete_ativo, horario_funcionamento, tempo_medio_preparo_min, avaliacao_media, total_avaliacoes, is_teste",
         )
         .eq("kyc_status", "approved")
         .eq("online", true)
@@ -157,6 +163,7 @@ export default function AdegasDiscoveryPage() {
           total_avaliacoes: Number(row.total_avaliacoes || 0),
           priceMin: range ? range.min : null,
           priceMax: range ? range.max : null,
+          is_teste: Boolean(row.is_teste),
         };
       });
 
@@ -174,9 +181,15 @@ export default function AdegasDiscoveryPage() {
     void fetchStores();
   }, [requestUserLocation, fetchStores]);
 
+  const testStoresCount = useMemo(
+    () => stores.filter((s) => Boolean(s.is_teste)).length,
+    [stores],
+  );
+
   const filteredStores = useMemo<AdegaWithDistance[]>(() => {
     const q = searchTerm.trim().toLowerCase();
     return stores
+      .filter((s) => showTestRecords || !s.is_teste)
       .map((s) => {
         const hasCoords = isValidLatLng(s.latitude, s.longitude);
         const distanceKm = hasCoords
@@ -203,7 +216,7 @@ export default function AdegasDiscoveryPage() {
         if (b.distanceKm !== null) return 1;
         return a.nome_fantasia.localeCompare(b.nome_fantasia, "pt-BR");
       });
-  }, [stores, userCoords, onlyDelivery, distanceLimit, searchTerm]);
+  }, [stores, showTestRecords, userCoords, onlyDelivery, distanceLimit, searchTerm]);
 
   const selectedMapStore = useMemo(
     () => filteredStores.find((s) => s.user_id === selectedMapStoreId) || filteredStores[0] || null,
@@ -262,6 +275,14 @@ export default function AdegasDiscoveryPage() {
             <RefreshCw size={16} className={loading ? "animate-spin text-[#00E676]" : ""} />
           </button>
         </header>
+
+        <FounderStorefrontTestToggle
+          visible={canToggleTestMode}
+          enabled={toggleEnabled}
+          onToggle={toggleShowTestRecords}
+          label="Modo Teste: Mostrar lojas de teste"
+          testCount={testStoresCount}
+        />
 
         {/* Barra de busca + Toggle Lista / Mapa */}
         <div className="space-y-3">
@@ -504,6 +525,7 @@ export default function AdegasDiscoveryPage() {
                       <h2 className="text-base font-bold text-white m-0 truncate">
                         {store.nome_fantasia}
                       </h2>
+                      {store.is_teste && <StoreTestBadge />}
                       <span
                         data-testid={`adega-store-rating-${store.user_id}`}
                         className="px-2 py-0.5 rounded-full bg-amber-500/15 border border-amber-400/35 text-[11px] font-extrabold text-amber-300 inline-flex items-center gap-1 shrink-0"

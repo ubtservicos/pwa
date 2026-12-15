@@ -117,6 +117,7 @@ const AppHome = () => {
   );
   const [showOnboarding, setShowOnboarding] = useState(false);
   const [showWelcomeOnboardModal, setShowWelcomeOnboardModal] = useState(false);
+  const [welcomeDismissedLocally, setWelcomeDismissedLocally] = useState(false);
   const [showGodparentPixModal, setShowGodparentPixModal] = useState(false);
   const [godparentPixDismissed, setGodparentPixDismissed] = useState(false);
   const [activeOrders, setActiveOrders] = useState<ActiveOrder[]>([]);
@@ -135,7 +136,7 @@ const AppHome = () => {
 
   // Step 1 do Funil (Onboard): Modal de Boas-Vindas no 1º acesso pós-cadastro
   useEffect(() => {
-    if (user.isLoading) return;
+    if (user.isLoading || welcomeDismissedLocally) return;
     const params = new URLSearchParams(location.search || "");
     const forcedByQuery = params.get("boas-vindas") === "1";
     const forcedBySession =
@@ -144,7 +145,7 @@ const AppHome = () => {
     const effectiveUid = activationStatus?.user_id || user.uid;
     const locallySeen = effectiveUid
       ? localStorage.getItem(`ubt_welcome_seen_${effectiveUid}`) === "1"
-      : false;
+      : localStorage.getItem("ubt_welcome_seen_any") === "1";
     const dbUnseen = Boolean(activationStatus?.user_id && !welcomeModalSeenAt && !locallySeen);
 
     if (forcedByQuery || forcedBySession || dbUnseen) {
@@ -157,6 +158,7 @@ const AppHome = () => {
     location.search,
     activationStatus?.user_id,
     welcomeModalSeenAt,
+    welcomeDismissedLocally,
   ]);
 
   // Step 2 do Funil (Chave-Pix): Gatilho 1 — 1º recebimento de % de apadrinhamento sem Chave-Pix
@@ -895,8 +897,12 @@ const AppHome = () => {
         isOpen={showWelcomeOnboardModal}
         userId={activationStatus?.user_id || user.uid}
         userName={user.name}
-        onClose={() => setShowWelcomeOnboardModal(false)}
+        onClose={() => {
+          setWelcomeDismissedLocally(true);
+          setShowWelcomeOnboardModal(false);
+        }}
         onCompleted={() => {
+          setWelcomeDismissedLocally(true);
           void refreshActivation();
         }}
       />

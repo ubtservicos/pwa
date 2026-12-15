@@ -101,13 +101,13 @@ export function normalizeVerticalKey(raw: string): VerticalKey {
 }
 
 /**
- * Controle temporário de exibição do botão público de login ("FAZER LOGIN" / "Entrar")
- * nas páginas públicas (`/`, `/saiba-mais`, navbar pública).
- * A rota `/login` (e `/admin/login`) permanece 100% desobstruída via link direto.
- * Para reativar em 1 linha: definir `VITE_ENABLE_PUBLIC_LOGIN_BUTTON=true` na Vercel.
+ * Exibição do botão público de login ("FAZER LOGIN" / "Entrar") nas páginas públicas
+ * (`/`, `/saiba-mais`, navbar pública).
+ * - `true` (v1.47.0 — Go-Live Oficial Ubatuba): login público liberado por padrão.
+ * - Pode ser desativado via `VITE_ENABLE_PUBLIC_LOGIN_BUTTON=false` se necessário.
  */
 export const SHOW_PUBLIC_LOGIN_BUTTON =
-  import.meta.env.VITE_ENABLE_PUBLIC_LOGIN_BUTTON === "true";
+  import.meta.env.VITE_ENABLE_PUBLIC_LOGIN_BUTTON !== "false";
 
 /**
  * Modo Pré-Lançamento da Plataforma UBT Serviços.

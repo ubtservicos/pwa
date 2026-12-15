@@ -160,21 +160,13 @@ export default function Index() {
           {SHOW_PUBLIC_LOGIN_BUTTON && (
             <button
               type="button"
+              data-testid="nav-login-btn"
               onClick={() => navigate("/login")}
-              className="hidden md:inline-block px-5 py-2.5 rounded-full bg-white/5 hover:bg-white/10 border border-white/10 hover:border-white/20 text-white/90 hover:text-white font-display font-semibold text-xs uppercase tracking-wider transition-all cursor-pointer"
+              className="hidden md:inline-flex items-center gap-1.5 px-5 py-2.5 rounded-full bg-white/5 hover:bg-white/10 border border-white/15 hover:border-[#00E676]/50 text-white/95 hover:text-[#00E676] font-display font-semibold text-xs uppercase tracking-wider transition-all cursor-pointer"
             >
               Fazer Login
             </button>
           )}
-
-          <button
-            type="button"
-            onClick={() => navigate("/login")}
-            data-testid="nav-already-registered-btn"
-            className="hidden md:inline-flex items-center gap-1.5 px-5 py-2.5 rounded-full bg-white/5 hover:bg-white/10 border border-white/15 hover:border-[#00E676]/50 text-white/95 hover:text-[#00E676] font-display font-semibold text-xs uppercase tracking-wider transition-all cursor-pointer"
-          >
-            Já sou cadastrado
-          </button>
 
           <button
             type="button"
@@ -257,26 +249,16 @@ export default function Index() {
           {SHOW_PUBLIC_LOGIN_BUTTON && (
             <button
               type="button"
+              data-testid="mobile-login-btn"
               onClick={() => {
                 setIsMobileMenuOpen(false);
                 navigate("/login");
               }}
-              className="px-8 py-3 rounded-full bg-white/5 border border-white/15 text-white font-display font-bold text-xs uppercase tracking-wider cursor-pointer"
+              className="px-8 py-3 rounded-full bg-white/5 border border-[#00E676]/40 text-white font-display font-bold text-xs uppercase tracking-wider cursor-pointer"
             >
               Fazer Login
             </button>
           )}
-
-          <button
-            type="button"
-            onClick={() => {
-              setIsMobileMenuOpen(false);
-              navigate("/login");
-            }}
-            className="px-8 py-3 rounded-full bg-white/5 border border-[#00E676]/40 text-white font-display font-bold text-xs uppercase tracking-wider cursor-pointer"
-          >
-            Já sou cadastrado
-          </button>
 
           <button
             type="button"
@@ -337,23 +319,14 @@ export default function Index() {
             {SHOW_PUBLIC_LOGIN_BUTTON && (
               <button
                 type="button"
+                data-testid="home-login-btn"
                 onClick={() => navigate("/login")}
-                className="w-full py-3.5 rounded-2xl bg-white/5 hover:bg-white/10 text-white/95 hover:text-white border border-white/15 font-['Poppins'] font-bold text-xs sm:text-sm tracking-wider uppercase transition-all flex items-center justify-center gap-2.5 active:scale-95 shadow-sm cursor-pointer"
+                className="w-full py-3.5 rounded-2xl bg-white/5 hover:bg-white/10 text-white/95 hover:text-[#00E676] border border-white/20 hover:border-[#00E676]/50 font-['Poppins'] font-bold text-xs sm:text-sm tracking-wider uppercase transition-all flex items-center justify-center gap-2.5 active:scale-95 shadow-sm cursor-pointer"
               >
                 <LogIn className="w-4 h-4 text-[#00E676]" />
                 <span>FAZER LOGIN</span>
               </button>
             )}
-
-            <button
-              type="button"
-              onClick={() => navigate("/login")}
-              data-testid="home-already-registered-btn"
-              className="w-full py-3.5 rounded-2xl bg-white/5 hover:bg-white/10 text-white/95 hover:text-[#00E676] border border-white/20 hover:border-[#00E676]/50 font-['Poppins'] font-bold text-xs sm:text-sm tracking-wider uppercase transition-all flex items-center justify-center gap-2.5 active:scale-95 shadow-sm cursor-pointer"
-            >
-              <LogIn className="w-4 h-4 text-[#00E676]" />
-              <span>Já sou cadastrado</span>
-            </button>
 
             <button
               type="button"

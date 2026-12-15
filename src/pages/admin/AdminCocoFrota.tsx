@@ -27,28 +27,10 @@ import DualListboxColaboradores, {
   type DualListboxColaboradorOption,
 } from "@/components/admin/DualListboxColaboradores";
 import { supabase } from "@/lib/supabase";
+import { OFFICIAL_COCO_BAIRROS_07_2025 } from "@/lib/cocoAgendaMatcher";
 import { useNavigate } from "react-router-dom";
 
-const BAIRROS_UBATUBA = [
-  "Centro",
-  "Itaguá",
-  "Praia Grande",
-  "Toninhas",
-  "Enseada",
-  "Perequê-Açu",
-  "Maranduba",
-  "Ubatumirim",
-  "Estufa I",
-  "Estufa II",
-  "Ipiranguinha",
-  "Taquaral",
-  "Itamambuca",
-  "Praia do Félix",
-  "Praia do Lázaro",
-  "Lagoinha",
-  "Saco da Ribeira",
-  "Sertão da Quina",
-];
+const BAIRROS_UBATUBA = OFFICIAL_COCO_BAIRROS_07_2025;
 
 interface CaminhaoFrota {
   id: string;
