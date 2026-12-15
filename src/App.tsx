@@ -152,6 +152,7 @@ import AdminCocoFrota from "./pages/admin/AdminCocoFrota.tsx";
 import AdminCocoMapa from "./pages/admin/AdminCocoMapa.tsx";
 import AdminCocoAgenda from "./pages/admin/AdminCocoAgenda.tsx";
 import AdminCocoManuais from "./pages/admin/AdminCocoManuais.tsx";
+import AdminCocoMateriaisColetasPage from "./pages/admin/AdminCocoMateriaisColetasPage.tsx";
 import AdminCocoCaptacao from "./pages/admin/AdminCocoCaptacao.tsx";
 import AdminCocoColaboradores from "./pages/admin/AdminCocoColaboradores.tsx";
 import CocoPage from "./pages/CocoPage.tsx";
@@ -375,6 +376,7 @@ const App = () => (
               <Route path="/admin/coco/mapa-operacional" element={adminGuard(<AdminCocoMapa />, ["cocoecia-colaborador", "cocoecia", "cocoecia-dirigentes", "operator", "admin", "super_admin", "superadmin"])} />
               <Route path="/admin/coco/agenda" element={adminGuard(<AdminCocoAgenda />, ["cocoecia-colaborador", "cocoecia", "cocoecia-dirigentes", "operator", "admin", "super_admin", "superadmin"])} />
               <Route path="/admin/coco/manuais" element={adminGuard(<AdminCocoManuais />, ["cocoecia-colaborador", "cocoecia", "cocoecia-dirigentes", "operator", "admin", "super_admin", "superadmin"])} />
+              <Route path="/admin/coco/materiais-coletas" element={adminGuard(<AdminCocoMateriaisColetasPage />, ["cocoecia-colaborador", "cocoecia", "cocoecia-dirigentes", "operator", "admin", "super_admin", "superadmin"])} />
               <Route path="/admin/coco/captacao" element={adminGuard(<AdminCocoCaptacao />, ["cocoecia", "cocoecia-dirigentes", "admin", "super_admin", "superadmin"])} />
               <Route path="/admin/coco/frota" element={adminGuard(<AdminCocoFrota />, ["cocoecia-colaborador", "cocoecia", "cocoecia-dirigentes", "operator", "admin", "super_admin", "superadmin"])} />
               <Route path="/admin/coco/prestadores" element={<Navigate to="/admin/coco/colaboradores" replace />} />

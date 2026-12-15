@@ -47,6 +47,7 @@ import {
   PawPrint,
   Store,
   MessageSquareWarning,
+  Package,
 } from "lucide-react";
 import { AdminToastProvider } from "@/components/admin/AdminToast";
 import { AdminVerticalActivationToggle } from "@/components/admin/AdminVerticalActivationToggle";
@@ -72,6 +73,7 @@ export const COCO_NAV_ITEMS = [
   { icon: MapPin, label: "Mapa Operacional", path: "/admin/coco/mapa-operacional" },
   { icon: Calendar, label: "Escala de Bairros", path: "/admin/coco/agenda" },
   { icon: BookOpen, label: "Dicas & Manuais", path: "/admin/coco/manuais" },
+  { icon: Package, label: "Materiais e Coletas", path: "/admin/coco/materiais-coletas" },
   { icon: QrCode, label: "Captação & Afiliados", path: "/admin/coco/captacao" },
   { icon: Truck, label: "Gestão de Frota", path: "/admin/coco/frota" },
   { icon: Users, label: "Equipe", path: "/admin/coco/colaboradores" },

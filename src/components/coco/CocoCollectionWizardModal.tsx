@@ -16,6 +16,13 @@ import {
 } from "lucide-react";
 import { MATERIAIS_COCO, getMaterial } from "@/mocks/cocoMateriais";
 import {
+  DEFAULT_COCO_OPTIONS_BY_GROUP,
+  resolveCocoMaterialVisual,
+  resolveCocoOptionLabel,
+  type CocoOptionItem,
+  type CocoOptionsByGroup,
+} from "@/lib/cocoOptionsCatalog";
+import {
   formatAgendaDayShort,
   getModalidadeMeta,
   getTurnoDisplay,
@@ -94,6 +101,8 @@ export interface CocoCollectionWizardModalProps {
   submitting: boolean;
   errorMessage?: string | null;
   onSubmit: () => void;
+  optionsByGroup?: CocoOptionsByGroup;
+  allCatalogOptions?: CocoOptionItem[];
 }
 
 export function CocoCollectionWizardModal({
@@ -128,8 +137,16 @@ export function CocoCollectionWizardModal({
   submitting,
   errorMessage,
   onSubmit,
+  optionsByGroup,
+  allCatalogOptions,
 }: CocoCollectionWizardModalProps) {
   const [step, setStep] = useState<number>(1);
+
+  const effectiveGroups = optionsByGroup ?? DEFAULT_COCO_OPTIONS_BY_GROUP;
+  const materialItems = effectiveGroups.material;
+  const quantidadeItems = effectiveGroups.quantidade;
+  const localColetaItems = effectiveGroups.local_coleta;
+  const embalagemItems = effectiveGroups.embalagem;
 
   useEffect(() => {
     if (isOpen) {
@@ -159,8 +176,13 @@ export function CocoCollectionWizardModal({
   const currentStepMeta = STEPS[step - 1];
 
   const embalagemLabelById = (id: string) => {
-    const found = EMBALAGEM_OPTIONS.find((e) => e.id === id);
-    return found ? `${found.emoji} ${found.label}` : id;
+    const foundDyn = embalagemItems.find((e) => e.codigo === id);
+    if (foundDyn) {
+      return foundDyn.icone ? `${foundDyn.icone} ${foundDyn.label}` : foundDyn.label;
+    }
+    const foundLegacy = EMBALAGEM_OPTIONS.find((e) => e.id === id);
+    if (foundLegacy) return `${foundLegacy.emoji} ${foundLegacy.label}`;
+    return resolveCocoOptionLabel("embalagem", id, allCatalogOptions);
   };
 
   const modalContent = (
@@ -253,12 +275,13 @@ export function CocoCollectionWizardModal({
               </div>
 
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                {MATERIAIS_COCO.map((m) => {
-                  const sel = materiaisSel.includes(m.id);
-                  const dica = dicasMateriais[m.id];
+                {materialItems.map((item) => {
+                  const visual = resolveCocoMaterialVisual(item.codigo, allCatalogOptions);
+                  const sel = materiaisSel.includes(item.codigo);
+                  const dica = dicasMateriais[item.codigo];
                   return (
                     <div
-                      key={m.id}
+                      key={item.codigo}
                       className={`relative rounded-2xl border transition-all ${
                         sel
                           ? "bg-[#00E676]/15 border-[#00E676] shadow-[0_0_12px_rgba(0,230,118,0.18)]"
@@ -267,35 +290,35 @@ export function CocoCollectionWizardModal({
                     >
                       <button
                         type="button"
-                        data-testid={`coco-material-opt-${m.id}`}
-                        onClick={() => onToggleMaterial(m.id)}
+                        data-testid={`coco-material-opt-${item.codigo}`}
+                        onClick={() => onToggleMaterial(item.codigo)}
                         className="w-full py-3 px-2 bg-transparent border-0 flex flex-col items-center gap-1.5 cursor-pointer"
                       >
-                        <span className="text-2xl leading-none">{m.emoji}</span>
+                        <span className="text-2xl leading-none">{item.icone || visual.emoji}</span>
                         <span
                           className={`text-[11px] font-bold text-center leading-tight ${
                             sel ? "text-[#00E676]" : "text-zinc-200"
                           }`}
                         >
-                          {m.nome.split("/")[0].trim()}
+                          {item.label.split("/")[0].trim()}
                         </span>
                       </button>
 
                       {/* Info icon (i) preserved */}
                       <button
                         type="button"
-                        aria-label={`Dicas de descarte para ${m.nome}`}
+                        aria-label={`Dicas de descarte para ${item.label}`}
                         onClick={(e) => {
                           e.stopPropagation();
                           onOpenMaterialDica({
-                            id: m.id,
-                            nome: m.nome,
-                            emoji: m.emoji,
-                            cor: m.cor,
-                            titulo: dica?.titulo || `Manual de Descarte: ${m.nome}`,
+                            id: item.codigo,
+                            nome: item.label,
+                            emoji: item.icone || visual.emoji,
+                            cor: visual.cor,
+                            titulo: dica?.titulo || `Manual de Descarte: ${item.label}`,
                             html:
                               dica?.conteudo_html ||
-                              "<p>Separe o material limpo e seco para os caminhões da Coleta Seletiva.</p>",
+                              `<p>${item.descricao || "Separe o material limpo e seco para os caminhões da Coleta Seletiva."}</p>`,
                           });
                         }}
                         className="absolute top-1.5 right-1.5 w-5 h-5 rounded-full bg-zinc-800/90 text-zinc-300 hover:text-white text-[10px] font-bold flex items-center justify-center border-0 cursor-pointer"
@@ -329,14 +352,14 @@ export function CocoCollectionWizardModal({
               </div>
 
               <div className="grid grid-cols-2 gap-2.5">
-                {QUANTIDADE_OPTIONS.map((item) => {
-                  const sel = quantidadesSel.includes(item.id);
+                {quantidadeItems.map((item) => {
+                  const sel = quantidadesSel.includes(item.codigo);
                   return (
                     <button
-                      key={item.id}
+                      key={item.codigo}
                       type="button"
-                      data-testid={`coco-qty-opt-${item.id}`}
-                      onClick={() => onToggleQuantidade(item.id)}
+                      data-testid={`coco-qty-opt-${item.codigo}`}
+                      onClick={() => onToggleQuantidade(item.codigo)}
                       className={`p-3 rounded-2xl border text-left transition-all cursor-pointer flex flex-col gap-1 ${
                         sel
                           ? "bg-[#00E676]/15 border-[#00E676] text-[#00E676]"
@@ -344,12 +367,17 @@ export function CocoCollectionWizardModal({
                       }`}
                     >
                       <div className="flex items-center justify-between gap-1">
-                        <span className="text-xs font-extrabold">{item.label}</span>
+                        <span className="text-xs font-extrabold">
+                          {item.icone ? `${item.icone} ` : ""}
+                          {item.label}
+                        </span>
                         {sel && <Check className="w-3.5 h-3.5 shrink-0" />}
                       </div>
-                      <span className={`text-[11px] ${sel ? "text-emerald-300" : "text-zinc-500"}`}>
-                        {item.desc}
-                      </span>
+                      {item.descricao && (
+                        <span className={`text-[11px] ${sel ? "text-emerald-300" : "text-zinc-500"}`}>
+                          {item.descricao}
+                        </span>
+                      )}
                     </button>
                   );
                 })}
@@ -378,24 +406,29 @@ export function CocoCollectionWizardModal({
               </p>
 
               <div className="grid grid-cols-2 gap-2.5">
-                {LOCAL_COLETA_OPTIONS.map((item) => {
-                  const sel = localColeta === item.id;
+                {localColetaItems.map((item) => {
+                  const sel = localColeta === item.codigo;
                   return (
                     <button
-                      key={item.id}
+                      key={item.codigo}
                       type="button"
-                      data-testid={`coco-local-opt-${item.id}`}
-                      onClick={() => onChangeLocalColeta(sel ? "" : item.id)}
+                      data-testid={`coco-local-opt-${item.codigo}`}
+                      onClick={() => onChangeLocalColeta(sel ? "" : item.codigo)}
                       className={`p-3 rounded-2xl border text-left transition-all cursor-pointer flex flex-col gap-1 ${
                         sel
                           ? "bg-[#00E676]/15 border-[#00E676] text-[#00E676]"
                           : "bg-[#09090B] border-zinc-800 text-zinc-100 hover:border-zinc-700"
                       }`}
                     >
-                      <span className="text-xs font-extrabold leading-snug">{item.label}</span>
-                      <span className={`text-[11px] ${sel ? "text-emerald-300" : "text-zinc-500"}`}>
-                        {item.desc}
+                      <span className="text-xs font-extrabold leading-snug">
+                        {item.icone ? `${item.icone} ` : ""}
+                        {item.label}
                       </span>
+                      {item.descricao && (
+                        <span className={`text-[11px] ${sel ? "text-emerald-300" : "text-zinc-500"}`}>
+                          {item.descricao}
+                        </span>
+                      )}
                     </button>
                   );
                 })}
@@ -468,14 +501,14 @@ export function CocoCollectionWizardModal({
               )}
 
               <div className="grid grid-cols-2 gap-2">
-                {EMBALAGEM_OPTIONS.map((p) => {
-                  const sel = embalagensSel.includes(p.id);
+                {embalagemItems.map((p) => {
+                  const sel = embalagensSel.includes(p.codigo);
                   return (
                     <button
-                      key={p.id}
+                      key={p.codigo}
                       type="button"
-                      data-testid={`coco-embalagem-opt-${p.id}`}
-                      onClick={() => onToggleEmbalagem(p.id)}
+                      data-testid={`coco-embalagem-opt-${p.codigo}`}
+                      onClick={() => onToggleEmbalagem(p.codigo)}
                       className={`p-3 rounded-2xl border flex items-center justify-between gap-2 text-xs font-bold cursor-pointer transition-all ${
                         sel
                           ? "bg-[#00E676]/15 border-[#00E676] text-[#00E676]"
@@ -483,7 +516,7 @@ export function CocoCollectionWizardModal({
                       }`}
                     >
                       <span className="inline-flex items-center gap-1.5">
-                        <span>{p.emoji}</span>
+                        {p.icone && <span>{p.icone}</span>}
                         <span>{p.label}</span>
                       </span>
                       {sel && <Check className="w-3.5 h-3.5 shrink-0" />}
@@ -716,7 +749,13 @@ export function CocoCollectionWizardModal({
                   <span className="text-zinc-400">
                     <strong className="text-zinc-200">Materiais:</strong>{" "}
                     {materiaisSel.length > 0
-                      ? materiaisSel.map((id) => getMaterial(id).nome.split("/")[0].trim()).join(", ")
+                      ? materiaisSel
+                          .map((id) =>
+                            resolveCocoOptionLabel("material", id, allCatalogOptions)
+                              .split("/")[0]
+                              .trim(),
+                          )
+                          .join(", ")
                       : "Misto (padrão)"}
                   </span>
                   <button
@@ -730,7 +769,14 @@ export function CocoCollectionWizardModal({
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-zinc-400">
                     <strong className="text-zinc-200">Quantidade:</strong>{" "}
-                    {[...quantidadesSel, quantidadeExtra.trim()].filter(Boolean).join(", ") || "Não informada"}
+                    {[
+                      ...quantidadesSel.map((id) =>
+                        resolveCocoOptionLabel("quantidade", id, allCatalogOptions),
+                      ),
+                      quantidadeExtra.trim(),
+                    ]
+                      .filter(Boolean)
+                      .join(", ") || "Não informada"}
                   </span>
                   <button
                     type="button"
@@ -743,7 +789,14 @@ export function CocoCollectionWizardModal({
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-zinc-400">
                     <strong className="text-zinc-200">Local:</strong>{" "}
-                    {[localColeta, localObservacao.trim()].filter(Boolean).join(" — ") || "Não informado"}
+                    {[
+                      localColeta
+                        ? resolveCocoOptionLabel("local_coleta", localColeta, allCatalogOptions)
+                        : "",
+                      localObservacao.trim(),
+                    ]
+                      .filter(Boolean)
+                      .join(" — ") || "Não informado"}
                   </span>
                   <button
                     type="button"

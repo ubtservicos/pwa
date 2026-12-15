@@ -115,7 +115,7 @@ describe("v1.44.1 — Alinhamento de Copy: 'Seu link UBT' + explicacao de compra
 
     const swSrc = fs.readFileSync(path.resolve(process.cwd(), "public/sw.js"), "utf8");
     const htmlSrc = fs.readFileSync(path.resolve(process.cwd(), "index.html"), "utf8");
-    expect(swSrc).toContain("ubt-v78-prod-20261215");
-    expect(htmlSrc).toContain("sw.js?v=20261215_v78");
+    expect(swSrc).toContain("ubt-v79-prod-20261215");
+    expect(htmlSrc).toContain("sw.js?v=20261215_v79");
   });
 });

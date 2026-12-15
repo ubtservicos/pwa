@@ -55,6 +55,8 @@ import {
   type CocoAgendaLocationGroup,
 } from "@/lib/cocoAgendaMatcher";
 import { canReportCocoNotCollected } from "@/lib/cocoGpsInference";
+import { useCocoColetaOptions } from "@/hooks/useCocoColetaOptions";
+import { formatCocoMaterialsWithCatalog, resolveCocoMaterialVisual } from "@/lib/cocoOptionsCatalog";
 
 
 type Tab = "informar" | "acompanhar" | "contribuir";
@@ -106,6 +108,7 @@ const MapFallback = ({ pontos }: { pontos: PontoColeta[] }) => (
 const CocoPage = () => {
   const navigate = useNavigate();
   const user = useCurrentUser();
+  const { optionsByGroup: cocoOptionsByGroup, allOptions: cocoAllOptions } = useCocoColetaOptions();
   const [activeTab, setActiveTab] = useState<Tab>("informar");
   const [endereco, setEndereco] = useState("");
   const [coordenadas, setCoordenadas] = useState<{ lat: number; lng: number } | null>(null);
@@ -549,10 +552,11 @@ const CocoPage = () => {
       [...quantidadesSel, quantidadeExtra.trim()].filter(Boolean).join(", ") || null;
     const serializedLocal =
       [localColeta, localObservacao.trim()].filter(Boolean).join(" — ") || null;
+    const serializedEmbalagem = embalagensSel.length > 0 ? embalagensSel.join(", ") : null;
 
     setSubmittingPonto(true);
     try {
-      let finalFotoUrl: string | null = embalagensSel.length > 0 ? embalagensSel.join(", ") : null;
+      let finalFotoUrl: string | null = serializedEmbalagem;
       if (fotoFile) {
         setUploadingPhoto(true);
         try {
@@ -571,6 +575,7 @@ const CocoPage = () => {
           address: endereco,
           material: serializedMaterial,
           foto_url: finalFotoUrl,
+          embalagem: serializedEmbalagem,
           quantidade_estimada: serializedQuantidade,
           local_armazenamento: serializedLocal,
           horario_previsto: horarioPrevisto,
@@ -713,7 +718,8 @@ const CocoPage = () => {
                 </span>
                 <p className="text-sm font-semibold text-white truncate mt-0.5">{selectedPonto.address}</p>
                 <p className="text-xs text-zinc-400 mt-0.5">
-                  {getMaterial(selectedPonto.material).emoji} {formatMaterialsLabel(selectedPonto.material)}
+                  {resolveCocoMaterialVisual(selectedPonto.material.split(",")[0], cocoAllOptions).emoji}{" "}
+                  {formatCocoMaterialsWithCatalog(selectedPonto.material, cocoAllOptions)}
                   {selectedPonto.horarioPrevisto ? ` · ${selectedPonto.horarioPrevisto}` : ""}
                 </p>
                 {selectedPontoPhotoUrl && (
@@ -2092,6 +2098,8 @@ const CocoPage = () => {
         submitting={submittingPonto}
         errorMessage={pontoErrorMsg}
         onSubmit={() => void confirmarPonto()}
+        optionsByGroup={cocoOptionsByGroup}
+        allCatalogOptions={cocoAllOptions}
       />
 
       {/* Modal Dark Gamer/Bet: Confirmar "NÃO HOUVE COLETA" após as 18h (zero window.confirm) */}

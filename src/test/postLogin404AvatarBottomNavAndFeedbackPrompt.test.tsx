@@ -382,7 +382,7 @@ describe("v1.48.1 — Fix 404 & Loop /login↔/admin, Avatar Header, Seu link no
     });
   });
 
-  it("6. Contrato estático: Avatar em AppHome aponta para /app/config/perfil, App.tsx redireciona /app/perfil, e SW está em v78", () => {
+  it("6. Contrato estático: Avatar em AppHome aponta para /app/config/perfil, App.tsx redireciona /app/perfil, e SW está em v79", () => {
     const appHomeSrc = readFileSync(resolve(process.cwd(), "src/pages/AppHome.tsx"), "utf-8");
     expect(appHomeSrc).not.toContain('navigate("/app/perfil")');
     expect(appHomeSrc).toContain('navigate("/app/config/perfil")');
@@ -393,8 +393,8 @@ describe("v1.48.1 — Fix 404 & Loop /login↔/admin, Avatar Header, Seu link no
 
     const swSrc = readFileSync(resolve(process.cwd(), "public/sw.js"), "utf-8");
     const htmlSrc = readFileSync(resolve(process.cwd(), "index.html"), "utf-8");
-    expect(swSrc).toContain("ubt-v78-prod-20261215");
-    expect(htmlSrc).toContain("sw.js?v=20261215_v78");
+    expect(swSrc).toContain("ubt-v79-prod-20261215");
+    expect(htmlSrc).toContain("sw.js?v=20261215_v79");
   });
 
   it("7. v1.48.2 — AdminFeedbacksPage: headers compactos whitespace-nowrap, filtro multi-select ON/OFF (2 tipos simultâneos) e botão 'Responder via WhatsApp'", async () => {

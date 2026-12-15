@@ -14,6 +14,8 @@ import {
   X,
 } from "lucide-react";
 import { getMaterial, getMaterialsList } from "@/mocks/cocoMateriais";
+import { useCocoColetaOptions } from "@/hooks/useCocoColetaOptions";
+import { resolveCocoMaterialVisual } from "@/lib/cocoOptionsCatalog";
 import { CaminhaoMarker, ColetaMarker } from "@/lib/mapIcons";
 import { formatDist, haversineKm } from "@/utils/geo";
 import { COCO_GPS_INFERENCE_RADIUS_M, getSaoPauloDateParts } from "@/lib/cocoGpsInference";
@@ -88,6 +90,25 @@ const CocoOnlinePage = () => {
   const user = useCurrentUser();
   const { context: accessCtx } = useAccessContext();
   const { toast: toastState, showToast } = useSimpleToast();
+  const { allOptions: cocoCatalogOptions } = useCocoColetaOptions();
+
+  const resolvePointMaterials = (raw?: string | null) => {
+    const parts = String(raw || "")
+      .split(",")
+      .map((p) => p.trim())
+      .filter(Boolean);
+    if (parts.length === 0) return getMaterialsList("misto");
+    const seen = new Set<string>();
+    const list: Array<{ id: string; nome: string; emoji: string; cor: string }> = [];
+    for (const part of parts) {
+      const vis = resolveCocoMaterialVisual(part, cocoCatalogOptions);
+      if (!seen.has(vis.codigo)) {
+        seen.add(vis.codigo);
+        list.push({ id: vis.codigo, nome: vis.label, emoji: vis.emoji, cor: vis.cor });
+      }
+    }
+    return list.length > 0 ? list : getMaterialsList(raw);
+  };
 
   const [activeCaminhaoId, setActiveCaminhaoId] = useState<string>(() => {
     try {
@@ -1118,7 +1139,7 @@ const CocoOnlinePage = () => {
               data-testid={`coco-selected-materials-${selectedPonto.id}`}
               style={{ display: "flex", flexWrap: "wrap", gap: 6, marginTop: 10 }}
             >
-              {getMaterialsList(selectedPonto.material).map((mat) => (
+              {resolvePointMaterials(selectedPonto.material).map((mat) => (
                 <span
                   key={mat.id}
                   data-testid={`coco-selected-material-badge-${mat.id}`}
@@ -1291,7 +1312,7 @@ const CocoOnlinePage = () => {
           ) : (
             <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
               {sortedPontos.map((p) => {
-                const materialsList = getMaterialsList(p.material);
+                const materialsList = resolvePointMaterials(p.material);
                 const primaryMat = materialsList[0] || getMaterial(p.material);
                 const dist = haversineKm(myLocation.lat, myLocation.lng, p.lat, p.lng);
                 const isInferred = p.status === "coletado" && Boolean(p.coletaInferida);
