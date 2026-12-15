@@ -12,6 +12,7 @@ import {
   ExternalLink,
   HelpCircle,
   Lightbulb,
+  MessageCircle,
   MessageSquareWarning,
   MonitorSmartphone,
   RefreshCw,
@@ -101,6 +102,40 @@ const formatDateTimeBR = (iso?: string | null) => {
   });
 };
 
+export function normalizeBrazilWhatsAppPhone(raw?: string | null): string {
+  const digits = String(raw || "").replace(/\D/g, "");
+  if (digits.length < 10) return "";
+  if (digits.startsWith("55") && (digits.length === 12 || digits.length === 13)) {
+    return digits;
+  }
+  return `55${digits}`;
+}
+
+export function buildFeedbackWhatsAppReplyMessage(
+  tipo: UserFeedbackRow["tipo"],
+  userName?: string | null,
+): string {
+  const firstName = String(userName || "").trim().split(/\s+/)[0] || "cliente";
+  if (tipo === "sugestao") {
+    return `Olá, ${firstName}! Tudo bem? Aqui é da equipe UBT Serviços 🌴 Muito obrigado pela sugestão que você enviou pelo app! Adoramos ouvir quem usa a UBT no dia a dia.`;
+  }
+  if (tipo === "duvida") {
+    return `Olá, ${firstName}! Tudo bem? Aqui é da equipe UBT Serviços 🌴 Recebemos a sua dúvida pelo app e estamos por aqui para te ajudar!`;
+  }
+  return `Olá, ${firstName}! Tudo bem? Aqui é da equipe UBT Serviços 🌴 Recebemos o problema que você informou pelo app e já estamos cuidando disso para resolver o mais rápido possível. Podemos confirmar um detalhe com você?`;
+}
+
+export function buildFeedbackWhatsAppUrl(
+  phoneRaw: string | null | undefined,
+  tipo: UserFeedbackRow["tipo"],
+  userName?: string | null,
+): string | null {
+  const normalized = normalizeBrazilWhatsAppPhone(phoneRaw);
+  if (!normalized) return null;
+  const msg = buildFeedbackWhatsAppReplyMessage(tipo, userName);
+  return `https://wa.me/${normalized}?text=${encodeURIComponent(msg)}`;
+}
+
 export default function AdminFeedbacksPage() {
   const navigate = useNavigate();
   const toast = useAdminToast();
@@ -110,12 +145,14 @@ export default function AdminFeedbacksPage() {
 
   const [rows, setRows] = useState<UserFeedbackRow[]>([]);
   const [loading, setLoading] = useState(true);
-  const [filterTipo, setFilterTipo] = useState<"todos" | UserFeedbackRow["tipo"]>("todos");
+  const [selectedTipos, setSelectedTipos] = useState<UserFeedbackRow["tipo"][]>([]);
   const [filterStatus, setFilterStatus] = useState<"todos" | UserFeedbackRow["status"]>("todos");
   const [searchQuery, setSearchQuery] = useState("");
 
   // Modal de Detalhes e Triagem
   const [selected, setSelected] = useState<UserFeedbackRow | null>(null);
+  const [selectedUserPhone, setSelectedUserPhone] = useState<string | null>(null);
+  const [loadingUserPhone, setLoadingUserPhone] = useState(false);
   const [signedScreenshotUrl, setSignedScreenshotUrl] = useState<string | null>(null);
   const [loadingScreenshot, setLoadingScreenshot] = useState(false);
   const [triageStatus, setTriageStatus] = useState<UserFeedbackRow["status"]>("novo");
@@ -152,10 +189,53 @@ export default function AdminFeedbacksPage() {
     setTriageStatus(row.status);
     setTriageNotes(row.admin_notes || "");
     setSignedScreenshotUrl(null);
+    setSelectedUserPhone(null);
     setShowFullUserAgent(false);
     setShowPromptPreview(false);
     setPromptCopied(false);
 
+    // 1) Busca segura do telefone do remetente em public.usuarios.telefone (fallback profiles.phone)
+    if (row.user_id || row.user_email) {
+      setLoadingUserPhone(true);
+      void (async () => {
+        try {
+          let foundPhone: string | null = null;
+          if (row.user_id && typeof (supabase as any)?.from === "function") {
+            const { data: uRow } = await (supabase as any)
+              .from("usuarios")
+              .select("telefone")
+              .eq("id", row.user_id)
+              .maybeSingle();
+            if (uRow?.telefone) foundPhone = String(uRow.telefone);
+          }
+          if (!foundPhone && row.user_email && typeof (supabase as any)?.from === "function") {
+            const { data: uByEmail } = await (supabase as any)
+              .from("usuarios")
+              .select("telefone")
+              .eq("email", row.user_email)
+              .maybeSingle();
+            if (uByEmail?.telefone) foundPhone = String(uByEmail.telefone);
+          }
+          if (!foundPhone && row.user_id && typeof (supabase as any)?.from === "function") {
+            const { data: pRow } = await (supabase as any)
+              .from("profiles")
+              .select("phone")
+              .eq("id", row.user_id)
+              .maybeSingle();
+            if (pRow?.phone) foundPhone = String(pRow.phone);
+          }
+          setSelectedUserPhone(foundPhone);
+        } catch {
+          setSelectedUserPhone(null);
+        } finally {
+          setLoadingUserPhone(false);
+        }
+      })();
+    } else {
+      setLoadingUserPhone(false);
+    }
+
+    // 2) Link assinado do print automático
     if (!row.screenshot_path || !supabase?.storage?.from) return;
     setLoadingScreenshot(true);
     try {
@@ -217,10 +297,18 @@ export default function AdminFeedbacksPage() {
     return { total: rows.length, erros, sugestoes, duvidas, novos };
   }, [rows]);
 
+  const toggleTipoFilter = (tipo: UserFeedbackRow["tipo"]) => {
+    setSelectedTipos((prev) =>
+      prev.includes(tipo) ? prev.filter((item) => item !== tipo) : [...prev, tipo],
+    );
+  };
+
   const filteredRows = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return rows.filter((r) => {
-      if (filterTipo !== "todos" && r.tipo !== filterTipo) return false;
+      if (selectedTipos.length > 0 && selectedTipos.length < 3 && !selectedTipos.includes(r.tipo)) {
+        return false;
+      }
       if (filterStatus !== "todos" && r.status !== filterStatus) return false;
       if (!q) return true;
       const haystack = [
@@ -237,7 +325,7 @@ export default function AdminFeedbacksPage() {
         .toLowerCase();
       return haystack.includes(q);
     });
-  }, [rows, filterTipo, filterStatus, searchQuery]);
+  }, [rows, selectedTipos, filterStatus, searchQuery]);
 
   const sortExtractors = useMemo(
     () => ({
@@ -264,6 +352,13 @@ export default function AdminFeedbacksPage() {
   const selectedPromptText = useMemo(
     () => (selected ? buildErrorDiagnosisPrompt(selected) : ""),
     [selected],
+  );
+  const selectedWhatsAppReplyUrl = useMemo(
+    () =>
+      selected
+        ? buildFeedbackWhatsAppUrl(selectedUserPhone, selected.tipo, selected.user_name)
+        : null,
+    [selected, selectedUserPhone],
   );
 
   const handleCopyDiagnosisPrompt = async () => {
@@ -389,31 +484,52 @@ export default function AdminFeedbacksPage() {
           <div className="flex flex-wrap items-center gap-2">
             {(
               [
-                { id: "todos", label: "Todos os tipos" },
-                { id: "erro", label: "Informar erro" },
-                { id: "sugestao", label: "Sugestão" },
-                { id: "duvida", label: "Tenho uma dúvida" },
+                { id: "erro", label: "Informar erro", activeColor: "#FB7185", activeBg: "rgba(244,63,94,0.18)" },
+                { id: "sugestao", label: "Sugestão", activeColor: "#FBBF24", activeBg: "rgba(251,191,36,0.18)" },
+                { id: "duvida", label: "Tenho uma dúvida", activeColor: "#38BDF8", activeBg: "rgba(56,189,248,0.18)" },
               ] as const
-            ).map((btn) => (
+            ).map((btn) => {
+              const isOn = selectedTipos.includes(btn.id);
+              return (
+                <button
+                  key={btn.id}
+                  type="button"
+                  aria-pressed={isOn}
+                  data-testid={`filter-tipo-${btn.id}`}
+                  onClick={() => toggleTipoFilter(btn.id)}
+                  className="inline-flex items-center gap-1.5 transition-all"
+                  style={{
+                    padding: "7px 12px",
+                    borderRadius: 999,
+                    fontSize: 12,
+                    fontWeight: 700,
+                    cursor: "pointer",
+                    border: isOn ? `1px solid ${btn.activeColor}` : "1px solid var(--admin-border)",
+                    background: isOn ? btn.activeBg : "var(--admin-bg)",
+                    color: isOn ? btn.activeColor : "var(--admin-subtle)",
+                  }}
+                >
+                  <span
+                    className="w-1.5 h-1.5 rounded-full shrink-0"
+                    style={{
+                      background: isOn ? btn.activeColor : "rgba(161,161,170,0.35)",
+                    }}
+                  />
+                  <span>{btn.label}</span>
+                </button>
+              );
+            })}
+
+            {selectedTipos.length > 0 && (
               <button
-                key={btn.id}
                 type="button"
-                data-testid={`filter-tipo-${btn.id}`}
-                onClick={() => setFilterTipo(btn.id)}
-                style={{
-                  padding: "7px 12px",
-                  borderRadius: 999,
-                  fontSize: 12,
-                  fontWeight: 700,
-                  cursor: "pointer",
-                  border: filterTipo === btn.id ? "1px solid #00E676" : "1px solid var(--admin-border)",
-                  background: filterTipo === btn.id ? "rgba(0,230,118,0.16)" : "var(--admin-bg)",
-                  color: filterTipo === btn.id ? "#00E676" : "var(--admin-subtle)",
-                }}
+                data-testid="filter-tipo-clear"
+                onClick={() => setSelectedTipos([])}
+                className="text-[11px] font-semibold text-zinc-400 hover:text-white bg-transparent border-0 px-2 py-1 cursor-pointer"
               >
-                {btn.label}
+                Limpar
               </button>
-            ))}
+            )}
           </div>
 
           <div style={{ display: "flex", flexWrap: "wrap", gap: 10, alignItems: "center" }}>
@@ -468,13 +584,63 @@ export default function AdminFeedbacksPage() {
           <table style={{ width: "100%", borderCollapse: "collapse", minWidth: 880 }}>
             <thead>
               <tr style={{ background: "var(--admin-bg)", borderBottom: "1px solid var(--admin-border)" }}>
-                <SortableTableHeader label="Data/Hora" sortKey="created_at" sortConfig={sortConfig} onToggle={toggleSort} />
-                <SortableTableHeader label="Tipo" sortKey="tipo" sortConfig={sortConfig} onToggle={toggleSort} />
-                <SortableTableHeader label="Usuário" sortKey="usuario" sortConfig={sortConfig} onToggle={toggleSort} />
-                <SortableTableHeader label="Vertical / Rota" sortKey="rota" sortConfig={sortConfig} onToggle={toggleSort} />
-                <SortableTableHeader label="Ação Inferida" sortKey="inferred_action" sortConfig={sortConfig} onToggle={toggleSort} />
-                <SortableTableHeader label="Status" sortKey="status" sortConfig={sortConfig} onToggle={toggleSort} />
-                <SortableTableHeader label="Print" sortKey="print" sortConfig={sortConfig} onToggle={toggleSort} align="center" />
+                <SortableTableHeader
+                  label="Data/Hora"
+                  sortKey="created_at"
+                  activeKey={sortConfig.key}
+                  direction={sortConfig.direction}
+                  onSort={toggleSort}
+                  className="px-3.5 py-2.5 text-[11px] font-semibold uppercase tracking-wider text-zinc-400 whitespace-nowrap"
+                />
+                <SortableTableHeader
+                  label="Tipo"
+                  sortKey="tipo"
+                  activeKey={sortConfig.key}
+                  direction={sortConfig.direction}
+                  onSort={toggleSort}
+                  className="px-3.5 py-2.5 text-[11px] font-semibold uppercase tracking-wider text-zinc-400 whitespace-nowrap"
+                />
+                <SortableTableHeader
+                  label="Usuário"
+                  sortKey="usuario"
+                  activeKey={sortConfig.key}
+                  direction={sortConfig.direction}
+                  onSort={toggleSort}
+                  className="px-3.5 py-2.5 text-[11px] font-semibold uppercase tracking-wider text-zinc-400 whitespace-nowrap"
+                />
+                <SortableTableHeader
+                  label="Vertical / Rota"
+                  sortKey="rota"
+                  activeKey={sortConfig.key}
+                  direction={sortConfig.direction}
+                  onSort={toggleSort}
+                  className="px-3.5 py-2.5 text-[11px] font-semibold uppercase tracking-wider text-zinc-400 whitespace-nowrap"
+                />
+                <SortableTableHeader
+                  label="Ação Inferida"
+                  sortKey="inferred_action"
+                  activeKey={sortConfig.key}
+                  direction={sortConfig.direction}
+                  onSort={toggleSort}
+                  className="px-3.5 py-2.5 text-[11px] font-semibold uppercase tracking-wider text-zinc-400 whitespace-nowrap"
+                />
+                <SortableTableHeader
+                  label="Status"
+                  sortKey="status"
+                  activeKey={sortConfig.key}
+                  direction={sortConfig.direction}
+                  onSort={toggleSort}
+                  className="px-3.5 py-2.5 text-[11px] font-semibold uppercase tracking-wider text-zinc-400 whitespace-nowrap"
+                />
+                <SortableTableHeader
+                  label="Print"
+                  sortKey="print"
+                  activeKey={sortConfig.key}
+                  direction={sortConfig.direction}
+                  onSort={toggleSort}
+                  align="center"
+                  className="px-3.5 py-2.5 text-[11px] font-semibold uppercase tracking-wider text-zinc-400 whitespace-nowrap"
+                />
               </tr>
             </thead>
             <tbody>
@@ -636,19 +802,53 @@ export default function AdminFeedbacksPage() {
                     <strong>{selected.user_name || "Usuário UBT"}</strong>
                     <span className="text-zinc-500">({selected.user_email || "sem e-mail"})</span>
                   </div>
-                  {selected.user_id && (
+                  <div className="flex items-center gap-2 flex-wrap">
                     <button
                       type="button"
+                      data-testid="feedback-reply-whatsapp-btn"
+                      data-whatsapp-url={selectedWhatsAppReplyUrl || ""}
+                      disabled={!selectedWhatsAppReplyUrl || loadingUserPhone}
+                      title={
+                        loadingUserPhone
+                          ? "Buscando WhatsApp cadastrado..."
+                          : selectedWhatsAppReplyUrl
+                            ? "Responder ao usuário no WhatsApp"
+                            : "Sem WhatsApp cadastrado"
+                      }
                       onClick={() => {
-                        setSelected(null);
-                        navigate(`/admin/clientes/${selected.user_id}`);
+                        if (!selectedWhatsAppReplyUrl) return;
+                        window.open(selectedWhatsAppReplyUrl, "_blank", "noopener,noreferrer");
                       }}
-                      className="inline-flex items-center gap-1 text-[11px] font-bold text-[#00E676] bg-transparent border-0 cursor-pointer"
+                      className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[11px] font-bold border transition-colors ${
+                        selectedWhatsAppReplyUrl && !loadingUserPhone
+                          ? "bg-[#25D366]/15 hover:bg-[#25D366]/25 border-[#25D366]/45 text-[#25D366] cursor-pointer"
+                          : "bg-zinc-900 border-zinc-800 text-zinc-500 cursor-not-allowed opacity-70"
+                      }`}
                     >
-                      <span>Ver perfil do cliente</span>
-                      <ExternalLink size={12} />
+                      <MessageCircle size={13} />
+                      <span>
+                        {loadingUserPhone
+                          ? "Buscando WhatsApp..."
+                          : selectedWhatsAppReplyUrl
+                            ? "Responder via WhatsApp"
+                            : "Sem WhatsApp cadastrado"}
+                      </span>
                     </button>
-                  )}
+
+                    {selected.user_id && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSelected(null);
+                          navigate(`/admin/clientes/${selected.user_id}`);
+                        }}
+                        className="inline-flex items-center gap-1 text-[11px] font-bold text-[#00E676] bg-transparent border-0 cursor-pointer"
+                      >
+                        <span>Ver perfil do cliente</span>
+                        <ExternalLink size={12} />
+                      </button>
+                    )}
+                  </div>
                 </div>
                 <div className="text-[11px] font-bold uppercase tracking-wider text-zinc-500 mb-1">
                   Depoimento do Usuário

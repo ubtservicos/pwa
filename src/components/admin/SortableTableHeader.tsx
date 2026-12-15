@@ -42,7 +42,7 @@ export function SortableTableHeader<K extends string = string>({
         type="button"
         data-testid={testId ?? `sort-header-${sortKey}`}
         onClick={() => onSort(sortKey)}
-        className={`inline-flex items-center gap-1.5 bg-transparent border-0 p-0 cursor-pointer uppercase tracking-wider font-inherit text-inherit transition-colors ${justifyClass} ${
+        className={`inline-flex items-center gap-1.5 whitespace-nowrap bg-transparent border-0 p-0 cursor-pointer uppercase tracking-wider font-inherit text-inherit transition-colors ${justifyClass} ${
           isActive ? "text-[#00E676]" : "hover:text-zinc-200"
         }`}
         style={{

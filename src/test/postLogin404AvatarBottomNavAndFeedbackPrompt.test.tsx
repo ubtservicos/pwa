@@ -5,6 +5,7 @@ import { readFileSync } from "fs";
 import { resolve } from "path";
 
 const mockFeedbackRows = vi.fn();
+const mockUsuarioPhoneLookup = vi.fn();
 const mockGetSession = vi.fn();
 const mockToastShow = vi.fn();
 
@@ -29,6 +30,15 @@ vi.mock("@/lib/supabase", () => ({
           }),
           update: () => ({
             eq: () => Promise.resolve({ error: null }),
+          }),
+        };
+      }
+      if (table === "usuarios") {
+        return {
+          select: () => ({
+            eq: (_col: string, val: string) => ({
+              maybeSingle: () => mockUsuarioPhoneLookup(val),
+            }),
           }),
         };
       }
@@ -86,7 +96,11 @@ import {
 } from "@/lib/accessControl";
 import BottomNav from "@/components/app/BottomNav";
 import NotFound from "@/pages/NotFound";
-import AdminFeedbacksPage from "@/pages/admin/AdminFeedbacksPage";
+import AdminFeedbacksPage, {
+  buildFeedbackWhatsAppReplyMessage,
+  buildFeedbackWhatsAppUrl,
+  normalizeBrazilWhatsAppPhone,
+} from "@/pages/admin/AdminFeedbacksPage";
 import {
   clearFeedbackTrackedEvents,
   getFeedbackTrackedEvents,
@@ -124,6 +138,7 @@ describe("v1.48.1 — Fix 404 & Loop /login↔/admin, Avatar Header, Seu link no
     vi.clearAllMocks();
     clearFeedbackTrackedEvents();
     mockGetSession.mockResolvedValue({ data: { session: { user: { id: "u-1" } } } });
+    mockUsuarioPhoneLookup.mockResolvedValue({ data: null, error: null });
   });
 
   it("1. Elimina loop /login↔/admin para conta PJ sem membership (caso real tropicalgroovesongs@gmail.com) e sanitiza rotas", () => {
@@ -367,7 +382,7 @@ describe("v1.48.1 — Fix 404 & Loop /login↔/admin, Avatar Header, Seu link no
     });
   });
 
-  it("6. Contrato estático: Avatar em AppHome aponta para /app/config/perfil, App.tsx redireciona /app/perfil, e SW está em v77", () => {
+  it("6. Contrato estático: Avatar em AppHome aponta para /app/config/perfil, App.tsx redireciona /app/perfil, e SW está em v78", () => {
     const appHomeSrc = readFileSync(resolve(process.cwd(), "src/pages/AppHome.tsx"), "utf-8");
     expect(appHomeSrc).not.toContain('navigate("/app/perfil")');
     expect(appHomeSrc).toContain('navigate("/app/config/perfil")');
@@ -378,7 +393,122 @@ describe("v1.48.1 — Fix 404 & Loop /login↔/admin, Avatar Header, Seu link no
 
     const swSrc = readFileSync(resolve(process.cwd(), "public/sw.js"), "utf-8");
     const htmlSrc = readFileSync(resolve(process.cwd(), "index.html"), "utf-8");
-    expect(swSrc).toContain("ubt-v77-prod-20261215");
-    expect(htmlSrc).toContain("sw.js?v=20261215_v77");
+    expect(swSrc).toContain("ubt-v78-prod-20261215");
+    expect(htmlSrc).toContain("sw.js?v=20261215_v78");
+  });
+
+  it("7. v1.48.2 — AdminFeedbacksPage: headers compactos whitespace-nowrap, filtro multi-select ON/OFF (2 tipos simultâneos) e botão 'Responder via WhatsApp'", async () => {
+    expect(normalizeBrazilWhatsAppPhone("(12) 99165-3478")).toBe("5512991653478");
+    expect(normalizeBrazilWhatsAppPhone("5512991653478")).toBe("5512991653478");
+    expect(normalizeBrazilWhatsAppPhone("123")).toBe("");
+
+    expect(buildFeedbackWhatsAppReplyMessage("erro", "Maria Silva")).toContain("Olá, Maria!");
+    expect(buildFeedbackWhatsAppReplyMessage("erro", "Maria Silva")).toContain("problema que você informou");
+    expect(buildFeedbackWhatsAppReplyMessage("sugestao", "João Souza")).toContain("sugestão que você enviou");
+    expect(buildFeedbackWhatsAppReplyMessage("duvida", "Ana Costa")).toContain("sua dúvida pelo app");
+
+    const waUrl = buildFeedbackWhatsAppUrl("(12) 99165-3478", "erro", "Maria Silva");
+    expect(waUrl).toMatch(/^https:\/\/wa\.me\/5512991653478\?text=/);
+    expect(buildFeedbackWhatsAppUrl(null, "erro", "Maria Silva")).toBeNull();
+
+    const makeRow = (id: string, tipo: "erro" | "sugestao" | "duvida", userId: string | null, name: string) => ({
+      id,
+      user_id: userId,
+      user_name: name,
+      user_email: `${id}@ubt.com.br`,
+      user_role_mode: "comprar",
+      tipo,
+      status: "novo" as const,
+      mensagem: `Mensagem ${tipo}`,
+      inferred_action: `Ação ${tipo}`,
+      route_path: "/app/home",
+      vertical: "geral",
+      screenshot_path: null,
+      admin_notes: null,
+      resolved_at: null,
+      resolved_by: null,
+      created_at: "2026-12-15T15:00:00.000Z",
+      updated_at: "2026-12-15T15:00:00.000Z",
+      technical_context: { app_version: "v1.48.2", sw_version: "v78", timeline: [] },
+    });
+
+    mockFeedbackRows.mockResolvedValueOnce({
+      data: [
+        makeRow("fb-erro", "erro", "u-com-fone", "Maria Silva"),
+        makeRow("fb-sug", "sugestao", "u-sem-fone", "Carlos SemFone"),
+        makeRow("fb-duv", "duvida", "u-com-fone", "Ana Costa"),
+      ],
+      error: null,
+    });
+
+    mockUsuarioPhoneLookup.mockImplementation((val: string) => {
+      if (val === "u-com-fone") {
+        return Promise.resolve({ data: { telefone: "(12) 99165-3478" }, error: null });
+      }
+      return Promise.resolve({ data: { telefone: null }, error: null });
+    });
+
+    render(
+      <MemoryRouter initialEntries={["/admin/feedbacks"]}>
+        <AdminFeedbacksPage />
+      </MemoryRouter>,
+    );
+
+    await screen.findByTestId("feedback-row-fb-erro");
+
+    // 1) Cabeçalhos compactos e sem quebra de linha
+    const rotaHeaderBtn = screen.getByTestId("sort-header-rota");
+    const rotaTh = rotaHeaderBtn.closest("th");
+    expect(rotaTh?.className).toContain("text-[11px]");
+    expect(rotaTh?.className).toContain("whitespace-nowrap");
+    expect(rotaHeaderBtn.className).toContain("whitespace-nowrap");
+
+    // 2) Filtro multi-select ON/OFF (sem botão "Todos os tipos")
+    expect(screen.queryByTestId("filter-tipo-todos")).not.toBeInTheDocument();
+    expect(screen.getByTestId("feedback-row-fb-erro")).toBeInTheDocument();
+    expect(screen.getByTestId("feedback-row-fb-sug")).toBeInTheDocument();
+    expect(screen.getByTestId("feedback-row-fb-duv")).toBeInTheDocument();
+
+    // Liga "Informar erro" + "Tenho uma dúvida" simultaneamente -> oculta "Sugestão"
+    fireEvent.click(screen.getByTestId("filter-tipo-erro"));
+    fireEvent.click(screen.getByTestId("filter-tipo-duvida"));
+    expect(screen.getByTestId("filter-tipo-erro")).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByTestId("filter-tipo-duvida")).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByTestId("feedback-row-fb-erro")).toBeInTheDocument();
+    expect(screen.getByTestId("feedback-row-fb-duv")).toBeInTheDocument();
+    expect(screen.queryByTestId("feedback-row-fb-sug")).not.toBeInTheDocument();
+
+    // Limpar volta a exibir todos
+    fireEvent.click(screen.getByTestId("filter-tipo-clear"));
+    expect(screen.getByTestId("feedback-row-fb-sug")).toBeInTheDocument();
+
+    // 3) Modal de usuário COM telefone -> botão "Responder via WhatsApp" habilitado com URL wa.me/55...
+    const openSpy = vi.spyOn(window, "open").mockImplementation(() => null);
+    fireEvent.click(screen.getByTestId("feedback-row-fb-erro"));
+
+    await waitFor(() => {
+      const waBtn = screen.getByTestId("feedback-reply-whatsapp-btn");
+      expect(waBtn).not.toBeDisabled();
+      expect(waBtn).toHaveTextContent("Responder via WhatsApp");
+      expect(waBtn.getAttribute("data-whatsapp-url")).toContain("https://wa.me/5512991653478?text=");
+    });
+
+    fireEvent.click(screen.getByTestId("feedback-reply-whatsapp-btn"));
+    expect(openSpy).toHaveBeenCalledWith(
+      expect.stringContaining("https://wa.me/5512991653478?text="),
+      "_blank",
+      "noopener,noreferrer",
+    );
+    openSpy.mockRestore();
+
+    // Fecha e abre modal de usuário SEM telefone -> botão desabilitado "Sem WhatsApp cadastrado"
+    fireEvent.click(screen.getByLabelText("Fechar detalhes do feedback"));
+    fireEvent.click(screen.getByTestId("feedback-row-fb-sug"));
+
+    await waitFor(() => {
+      const waBtn = screen.getByTestId("feedback-reply-whatsapp-btn");
+      expect(waBtn).toBeDisabled();
+      expect(waBtn).toHaveTextContent("Sem WhatsApp cadastrado");
+    });
   });
 });

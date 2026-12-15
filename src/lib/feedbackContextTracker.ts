@@ -91,8 +91,8 @@ export interface HighEntropyDeviceHints {
   touchPoints?: number;
 }
 
-export const FEEDBACK_APP_VERSION = "v1.48.1";
-export const FEEDBACK_SW_VERSION = "v77";
+export const FEEDBACK_APP_VERSION = "v1.48.2";
+export const FEEDBACK_SW_VERSION = "v78";
 const MAX_EVENTS = 25;
 
 const eventBuffer: FeedbackTrackedEvent[] = [];
