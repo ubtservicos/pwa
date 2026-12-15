@@ -43,6 +43,7 @@ import Login from "./pages/Login.tsx";
 import Cadastro from "./pages/Cadastro.tsx";
 import OnboardingPage from "./pages/OnboardingPage.tsx";
 import RecuperarSenha from "./pages/RecuperarSenha.tsx";
+import RedefinirSenhaPage from "./pages/RedefinirSenhaPage.tsx";
 import SouFundadorPage from "./pages/SouFundadorPage.tsx";
 import AtualizacaoCadastral from "./pages/AtualizacaoCadastral.tsx";
 import AppHome from "./pages/AppHome.tsx";
@@ -234,6 +235,7 @@ const App = () => (
               <Route path="/cadastro" element={<Cadastro />} />
               <Route path="/onboarding" element={<OnboardingPage />} />
               <Route path="/recuperar-senha" element={<RecuperarSenha />} />
+              <Route path="/redefinir-senha" element={<RedefinirSenhaPage />} />
               <Route path="/sou-fundador" element={<Navigate to="/app/home" replace />} />
               <Route path="/wishlist" element={<Navigate to="/app/home" replace />} />
               <Route path="/waitlist" element={<Navigate to="/app/home" replace />} />

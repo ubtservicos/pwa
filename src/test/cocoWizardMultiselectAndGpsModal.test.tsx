@@ -385,12 +385,12 @@ describe("v1.19.1 — Coco 5-step clickable modal, multiselect, standardized tab
     // Verifica auto-update PWA no sw.js e index.html
     const swSrc = fs.readFileSync(path.resolve(process.cwd(), "public/sw.js"), "utf8");
     const indexHtmlSrc = fs.readFileSync(path.resolve(process.cwd(), "index.html"), "utf8");
-    expect(swSrc).toContain("ubt-v75-prod-20261215");
+    expect(swSrc).toContain("ubt-v76-prod-20261215");
     expect(swSrc).toContain("skipWaiting");
     expect(swSrc).toContain("clients.claim");
     expect(swSrc).toContain("caches.delete");
     expect(indexHtmlSrc).toContain("controllerchange");
     expect(indexHtmlSrc).toContain("updateViaCache: 'none'");
-    expect(indexHtmlSrc).toContain("sw.js?v=20261215_v75");
+    expect(indexHtmlSrc).toContain("sw.js?v=20261215_v76");
   });
 });

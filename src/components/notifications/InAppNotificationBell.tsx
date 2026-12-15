@@ -1,7 +1,14 @@
 import React, { useState, useEffect, useRef } from "react";
-import { Bell, Check, Trash2, X, Sparkles, ExternalLink, Calendar, AlertCircle } from "lucide-react";
+import { useNavigate } from "react-router-dom";
+import { Bell, Trash2, X, Sparkles, ExternalLink, Link2, ArrowRight, CheckCircle2 } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
+import {
+  fetchSeuLinkUbtTipDismissed,
+  loadLocalSeuLinkUbtTipDismissed,
+  persistSeuLinkUbtTipDismissed,
+  SEU_LINK_UBT_TIP_DISMISS_LABEL,
+} from "@/lib/notificationPreferences";
 
 export interface InAppNotification {
   id: string;
@@ -35,9 +42,13 @@ export async function sendInAppNotification(
 
 export default function InAppNotificationBell() {
   const user = useCurrentUser();
+  const navigate = useNavigate();
   const [notifications, setNotifications] = useState<InAppNotification[]>([]);
   const [isOpen, setIsOpen] = useState(false);
-  const [loading, setLoading] = useState(false);
+  const [seuLinkTipDismissed, setSeuLinkTipDismissed] = useState<boolean>(() =>
+    loadLocalSeuLinkUbtTipDismissed(user.uid)
+  );
+  const [dismissingTip, setDismissingTip] = useState(false);
   const dropdownRef = useRef<HTMLDivElement>(null);
 
   const fetchNotifications = async () => {
@@ -59,8 +70,21 @@ export default function InAppNotificationBell() {
   };
 
   useEffect(() => {
-    if (!user.uid) return;
-    fetchNotifications();
+    if (!user.uid) {
+      setSeuLinkTipDismissed(true);
+      return;
+    }
+
+    setSeuLinkTipDismissed(loadLocalSeuLinkUbtTipDismissed(user.uid));
+
+    let active = true;
+    const hydrateTipPref = async () => {
+      const dismissed = await fetchSeuLinkUbtTipDismissed(user.uid);
+      if (active) setSeuLinkTipDismissed(dismissed);
+    };
+
+    void hydrateTipPref();
+    void fetchNotifications();
 
     // Realtime subscription for instant bell updates
     const channel = supabase
@@ -74,12 +98,13 @@ export default function InAppNotificationBell() {
           filter: `user_id=eq.${user.uid}`,
         },
         () => {
-          fetchNotifications();
+          void fetchNotifications();
         }
       )
       .subscribe();
 
     return () => {
+      active = false;
       supabase.removeChannel(channel);
     };
   }, [user.uid]);
@@ -99,10 +124,12 @@ export default function InAppNotificationBell() {
     };
   }, [isOpen]);
 
-  const unreadCount = notifications.filter((n) => !n.read_status).length;
+  const showSeuLinkTip = Boolean(user.uid) && !seuLinkTipDismissed;
+  const dbUnreadCount = notifications.filter((n) => !n.read_status).length;
+  const totalBadgeCount = dbUnreadCount + (showSeuLinkTip ? 1 : 0);
 
   const markAllAsRead = async () => {
-    if (!user.uid || unreadCount === 0) return;
+    if (!user.uid || dbUnreadCount === 0) return;
     try {
       await supabase
         .from("in_app_notifications")
@@ -141,44 +168,86 @@ export default function InAppNotificationBell() {
     }
   };
 
+  const handleOpenSeuLinkTip = () => {
+    setIsOpen(false);
+    navigate("/app/config/perfil#seu-link-ubt");
+  };
+
+  const handleDismissSeuLinkTip = async (e: React.MouseEvent) => {
+    e.stopPropagation();
+    if (!user.uid || dismissingTip) return;
+    setDismissingTip(true);
+    setSeuLinkTipDismissed(true);
+    try {
+      await persistSeuLinkUbtTipDismissed(user.uid);
+    } finally {
+      setDismissingTip(false);
+    }
+  };
+
+  const handleNotificationClick = (n: InAppNotification) => {
+    void markAsRead(n.id);
+    if (!n.link) return;
+    setIsOpen(false);
+    if (n.link.startsWith("/")) {
+      navigate(n.link);
+    } else {
+      window.location.href = n.link;
+    }
+  };
+
   return (
     <div className="relative" ref={dropdownRef}>
       {/* Bell Button */}
       <button
         type="button"
-        onClick={() => {
-          setIsOpen(!isOpen);
-          if (!isOpen && unreadCount > 0) {
-            markAllAsRead();
-          }
-        }}
+        data-testid="in-app-notification-bell-btn"
+        onClick={() => setIsOpen((prev) => !prev)}
         aria-label="Central de Notificações"
         className="relative p-2.5 rounded-full bg-white/10 hover:bg-white/15 active:scale-95 text-white transition-all flex items-center justify-center cursor-pointer border border-white/10"
       >
-        <Bell size={20} className={unreadCount > 0 ? "text-[#0DB87E] animate-bounce" : "text-white/80"} />
-        
-        {unreadCount > 0 && (
-          <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 bg-[#E84040] text-white text-[10px] font-black rounded-full flex items-center justify-center shadow-md animate-pulse">
-            {unreadCount > 9 ? "9+" : unreadCount}
+        <Bell size={20} className={totalBadgeCount > 0 ? "text-[#0DB87E] animate-bounce" : "text-white/80"} />
+
+        {totalBadgeCount > 0 && (
+          <span
+            data-testid="in-app-notification-badge"
+            className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 bg-[#E84040] text-white text-[10px] font-black rounded-full flex items-center justify-center shadow-md animate-pulse"
+          >
+            {totalBadgeCount > 9 ? "9+" : totalBadgeCount}
           </span>
         )}
       </button>
 
-      {/* Dropdown Menu */}
+      {/* Mobile Backdrop */}
       {isOpen && (
-        <div className="absolute right-0 top-12 w-[340px] sm:w-[380px] max-h-[460px] bg-[#0E1528] border border-white/15 rounded-2xl shadow-2xl shadow-black/80 z-[99999] overflow-hidden flex flex-col animate-in fade-in zoom-in-95 duration-200">
-          
+        <div
+          data-testid="in-app-notifications-backdrop"
+          className="fixed inset-0 z-[79] bg-black/40 sm:hidden"
+          onClick={() => setIsOpen(false)}
+          aria-hidden="true"
+        />
+      )}
+
+      {/* Responsive Dropdown / Viewport Panel */}
+      {isOpen && (
+        <div
+          data-testid="in-app-notifications-panel"
+          className="fixed left-3 right-3 top-[72px] z-[80] mx-auto max-w-md max-h-[75dvh] sm:absolute sm:left-auto sm:right-0 sm:top-full sm:mt-2 sm:w-[380px] sm:max-w-[calc(100vw-24px)] sm:max-h-[480px] bg-[#0E1528] border border-white/15 rounded-2xl shadow-2xl shadow-black/80 overflow-hidden flex flex-col animate-in fade-in zoom-in-95 duration-200"
+        >
           {/* Header */}
-          <div className="px-4 py-3.5 border-b border-white/10 flex items-center justify-between bg-white/[0.03]">
-            <div className="flex items-center gap-2">
-              <Bell size={16} className="text-[#0DB87E]" />
-              <span className="font-display font-bold text-sm text-white">Notificações In-App</span>
+          <div className="shrink-0 px-4 py-3.5 border-b border-white/10 flex items-center justify-between gap-2 bg-white/[0.03]">
+            <div className="flex items-center gap-2 min-w-0">
+              <Bell size={16} className="text-[#0DB87E] shrink-0" />
+              <span className="font-display font-bold text-sm text-white truncate">
+                Notificações In-App
+              </span>
             </div>
-            
-            <div className="flex items-center gap-2">
-              {unreadCount > 0 && (
+
+            <div className="flex items-center gap-2 shrink-0">
+              {dbUnreadCount > 0 && (
                 <button
                   type="button"
+                  data-testid="in-app-mark-all-read-btn"
                   onClick={markAllAsRead}
                   className="text-[11px] font-sans font-medium text-[#0DB87E] hover:underline cursor-pointer"
                 >
@@ -187,8 +256,9 @@ export default function InAppNotificationBell() {
               )}
               <button
                 type="button"
+                aria-label="Fechar notificações"
                 onClick={() => setIsOpen(false)}
-                className="p-1 rounded-md text-white/40 hover:text-white hover:bg-white/10 transition-colors"
+                className="p-1 rounded-md text-white/40 hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
               >
                 <X size={16} />
               </button>
@@ -196,21 +266,81 @@ export default function InAppNotificationBell() {
           </div>
 
           {/* List */}
-          <div className="overflow-y-auto flex-1 p-2 space-y-2 max-h-[380px]">
-            {notifications.length === 0 ? (
-              <div className="py-10 text-center text-white/40 font-sans text-xs flex flex-col items-center">
-                <Sparkles size={24} className="text-white/20 mb-2" />
-                <p>Nenhuma notificação no momento.</p>
-                <p className="text-[11px] text-white/30 mt-1">Avisos de coleta e novidades aparecerão aqui!</p>
+          <div className="overflow-y-auto flex-1 p-2.5 space-y-2.5 no-scrollbar">
+            {/* Notificação fixa educativa — Seu link UBT */}
+            {showSeuLinkTip && (
+              <div
+                data-testid="pinned-seu-link-ubt-notification"
+                role="button"
+                tabIndex={0}
+                onClick={handleOpenSeuLinkTip}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" || e.key === " ") {
+                    e.preventDefault();
+                    handleOpenSeuLinkTip();
+                  }
+                }}
+                className="p-3.5 rounded-xl border border-emerald-400/40 bg-gradient-to-br from-emerald-500/15 via-[#0E1528] to-emerald-500/5 text-white transition-all hover:border-emerald-400/70 cursor-pointer space-y-2.5"
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <span className="w-7 h-7 rounded-lg bg-emerald-500/20 border border-emerald-400/35 flex items-center justify-center shrink-0">
+                      <Link2 size={14} className="text-[#00E676]" />
+                    </span>
+                    <div className="min-w-0">
+                      <span className="inline-block text-[10px] font-bold uppercase tracking-wider text-[#00E676]">
+                        Dica fixa da UBT
+                      </span>
+                      <h4 className="font-display font-bold text-[13px] text-white leading-tight break-words">
+                        Conheça o Seu link UBT
+                      </h4>
+                    </div>
+                  </div>
+                  <ArrowRight size={15} className="text-[#00E676] shrink-0 mt-1" />
+                </div>
+
+                <p className="font-sans text-xs text-zinc-200 leading-relaxed break-words">
+                  Este é o seu link pessoal na UBT: quem entrar por ele garante a você um percentual sobre o valor das compras e/ou vendas na plataforma. Personalize seu nome/ID e compartilhe em{" "}
+                  <strong className="text-emerald-300">Config &gt; Perfil</strong>.
+                </p>
+
+                <div className="flex items-center justify-between text-[11px] font-semibold text-[#00E676]">
+                  <span>Abrir em Config &gt; Perfil</span>
+                  <ExternalLink size={12} className="shrink-0" />
+                </div>
+
+                <div className="pt-2 border-t border-white/10">
+                  <button
+                    type="button"
+                    data-testid="dismiss-seu-link-ubt-tip-btn"
+                    disabled={dismissingTip}
+                    onClick={handleDismissSeuLinkTip}
+                    className="w-full py-2 px-3 rounded-lg bg-white/[0.06] hover:bg-white/[0.12] border border-white/15 text-[11px] font-semibold text-zinc-200 hover:text-white transition-colors flex items-center justify-center gap-1.5 text-center leading-snug break-words cursor-pointer"
+                  >
+                    <CheckCircle2 size={13} className="text-emerald-400 shrink-0" />
+                    <span>{SEU_LINK_UBT_TIP_DISMISS_LABEL}</span>
+                  </button>
+                </div>
               </div>
+            )}
+
+            {notifications.length === 0 ? (
+              !showSeuLinkTip ? (
+                <div className="py-10 text-center text-white/40 font-sans text-xs flex flex-col items-center">
+                  <Sparkles size={24} className="text-white/20 mb-2" />
+                  <p>Nenhuma notificação no momento.</p>
+                  <p className="text-[11px] text-white/30 mt-1">Avisos de coleta e novidades aparecerão aqui!</p>
+                </div>
+              ) : (
+                <div className="py-3 text-center text-white/40 font-sans text-[11px]">
+                  Outros avisos e novidades da UBT aparecerão aqui.
+                </div>
+              )
             ) : (
               notifications.map((n) => (
                 <div
                   key={n.id}
-                  onClick={() => {
-                    markAsRead(n.id);
-                    if (n.link) window.location.href = n.link;
-                  }}
+                  onClick={() => handleNotificationClick(n)}
                   className={`p-3 rounded-xl border transition-all cursor-pointer relative group ${
                     !n.read_status
                       ? "bg-[#0DB87E]/10 border-[#0DB87E]/30 text-white"
@@ -218,24 +348,24 @@ export default function InAppNotificationBell() {
                   }`}
                 >
                   <div className="flex items-start justify-between gap-2">
-                    <div className="flex items-center gap-1.5 font-display font-bold text-xs text-white">
+                    <div className="flex items-center gap-1.5 font-display font-bold text-xs text-white min-w-0 break-words">
                       {!n.read_status && (
                         <span className="w-2 h-2 rounded-full bg-[#0DB87E] shrink-0" />
                       )}
-                      <span>{n.title}</span>
+                      <span className="break-words">{n.title}</span>
                     </div>
 
                     <button
                       type="button"
                       onClick={(e) => deleteNotification(n.id, e)}
-                      className="opacity-0 group-hover:opacity-100 p-1 text-white/40 hover:text-red-400 transition-opacity"
+                      className="opacity-70 sm:opacity-0 sm:group-hover:opacity-100 p-1 text-white/40 hover:text-red-400 transition-opacity shrink-0"
                       title="Excluir"
                     >
                       <Trash2 size={13} />
                     </button>
                   </div>
 
-                  <p className="font-sans text-xs text-white/70 mt-1 leading-relaxed">
+                  <p className="font-sans text-xs text-white/70 mt-1 leading-relaxed break-words">
                     {n.message}
                   </p>
 
@@ -258,7 +388,6 @@ export default function InAppNotificationBell() {
               ))
             )}
           </div>
-
         </div>
       )}
     </div>

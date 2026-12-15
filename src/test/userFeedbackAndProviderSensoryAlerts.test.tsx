@@ -492,9 +492,9 @@ describe("v1.46.0 — Feedback com print/inferência automática, Admin Feedback
 
     const swSrc = fs.readFileSync(path.resolve(process.cwd(), "public/sw.js"), "utf8");
     const htmlSrc = fs.readFileSync(path.resolve(process.cwd(), "index.html"), "utf8");
-    expect(swSrc).toContain("ubt-v75-prod-20261215");
+    expect(swSrc).toContain("ubt-v76-prod-20261215");
     expect(swSrc).toContain("/sounds/tangara-dancarino.mp3");
-    expect(htmlSrc).toContain("sw.js?v=20261215_v75");
+    expect(htmlSrc).toContain("sw.js?v=20261215_v76");
 
     const providerFiles = [
       "src/pages/estabelecimento/EstabelecimentoHomePage.tsx",

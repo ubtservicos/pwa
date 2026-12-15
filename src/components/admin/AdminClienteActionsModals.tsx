@@ -7,9 +7,11 @@ import {
   Eye,
   EyeOff,
   History,
+  KeyRound,
   Loader2,
   Lock,
   MessageCircle,
+  RefreshCw,
   Send,
   ShieldCheck,
   Trash2,
@@ -45,6 +47,7 @@ export type WhatsAppTemplateKey =
   | "abrir_mercadopago"
   | "cadastrar_pix"
   | "aniversario"
+  | "redefinir_senha"
   | "livre";
 
 export function isUserBlockedActive(target: {
@@ -128,8 +131,13 @@ export const WHATSAPP_TEMPLATE_OPTIONS: Array<{
     description: "Parabéns especial em nome da equipe UBT",
   },
   {
+    key: "redefinir_senha",
+    label: "5. Redefinir senha",
+    description: "Link seguro de redefinição de senha validado por e-mail",
+  },
+  {
     key: "livre",
-    label: "5. Mensagem livre",
+    label: "6. Mensagem livre",
     description: "Escreva uma mensagem personalizada",
   },
 ];
@@ -168,11 +176,31 @@ export const WHATSAPP_ENTIDADE_TEMPLATE_OPTIONS: Array<{
     description: "Mensagem comemorativa parabenizando a entidade/responsável",
   },
   {
+    key: "redefinir_senha",
+    label: "5. Redefinir senha",
+    description: "Link seguro de redefinição de senha validado por e-mail",
+  },
+  {
     key: "livre",
-    label: "5. Mensagem livre",
+    label: "6. Mensagem livre",
     description: "Escreva uma mensagem personalizada",
   },
 ];
+
+export function buildPasswordResetWhatsAppMessage(
+  clientName: string,
+  resetUrl: string,
+  entityType: "cliente" | "entidade" = "cliente",
+): string {
+  const firstName =
+    String(clientName || (entityType === "entidade" ? "Entidade" : "Cliente"))
+      .trim()
+      .split(/\s+/)[0] || "Cliente";
+  const displayName = String(clientName || "Entidade").trim();
+  const greeting = entityType === "entidade" ? `Olá, equipe ${displayName}!` : `Olá, ${firstName}!`;
+
+  return `${greeting} Aqui é da equipe de suporte da UBT Serviços 🔐\n\nConforme solicitado, geramos um link seguro para você redefinir a senha da sua conta:\n${resetUrl}\n\n• Validade: 24 horas (uso único).\n• Por segurança, ao abrir o link será necessário confirmar o e-mail cadastrado na sua conta.\n\nSe não foi você quem solicitou, basta ignorar esta mensagem.`;
+}
 
 export function buildWhatsAppTemplate(
   key: WhatsAppTemplateKey,
@@ -621,6 +649,9 @@ export function WhatsAppClientModal({
 }) {
   const [templateKey, setTemplateKey] = useState<WhatsAppTemplateKey>("completar_cadastro");
   const [messageText, setMessageText] = useState("");
+  const [generatingResetLink, setGeneratingResetLink] = useState(false);
+  const [generatedResetUrl, setGeneratedResetUrl] = useState<string | null>(null);
+  const [resetLinkError, setResetLinkError] = useState<string | null>(null);
 
   const entityType = client?.entityType || "cliente";
   const templateOptions =
@@ -629,6 +660,9 @@ export function WhatsAppClientModal({
   useEffect(() => {
     if (client) {
       setTemplateKey("completar_cadastro");
+      setGeneratedResetUrl(null);
+      setResetLinkError(null);
+      setGeneratingResetLink(false);
       setMessageText(
         buildWhatsAppTemplate("completar_cadastro", client.name, client.id, client.entityType || "cliente"),
       );
@@ -639,13 +673,81 @@ export function WhatsAppClientModal({
 
   if (!client) return null;
 
+  const generateResetPasswordLink = async () => {
+    if (!client?.id || generatingResetLink) return;
+    setGeneratingResetLink(true);
+    setResetLinkError(null);
+    setGeneratedResetUrl(null);
+    try {
+      const origin =
+        typeof window !== "undefined" && window.location?.origin
+          ? window.location.origin
+          : getAppOrigin();
+      const { data, error } = await supabase.functions.invoke("password-reset-link", {
+        body: {
+          action: "create",
+          user_id: client.id,
+          origin,
+        },
+      });
+
+      if (error || !data?.ok || !data?.reset_url) {
+        let serverError =
+          (data && typeof data.error === "string" && data.error) ||
+          error?.message ||
+          "Não foi possível gerar o link seguro de redefinição de senha.";
+        try {
+          const ctx = (error as { context?: { json?: () => Promise<{ error?: string }> } })?.context;
+          if (ctx && typeof ctx.json === "function") {
+            const parsed = await ctx.json();
+            if (parsed?.error) serverError = parsed.error;
+          }
+        } catch {
+          // mantem mensagem padrao
+        }
+        setResetLinkError(serverError);
+        setMessageText("");
+        return;
+      }
+
+      const resetUrl = String(data.reset_url);
+      setGeneratedResetUrl(resetUrl);
+      setMessageText(buildPasswordResetWhatsAppMessage(client.name, resetUrl, entityType));
+    } catch (err: unknown) {
+      const msg =
+        err instanceof Error && err.message
+          ? err.message
+          : "Erro de conexão ao gerar o link de redefinição.";
+      setResetLinkError(msg);
+      setMessageText("");
+    } finally {
+      setGeneratingResetLink(false);
+    }
+  };
+
   const handleSelectTemplate = (key: WhatsAppTemplateKey) => {
     setTemplateKey(key);
+    setResetLinkError(null);
+    if (key === "redefinir_senha") {
+      if (generatedResetUrl) {
+        setMessageText(buildPasswordResetWhatsAppMessage(client.name, generatedResetUrl, entityType));
+      } else {
+        setMessageText("");
+        void generateResetPasswordLink();
+      }
+      return;
+    }
     setMessageText(buildWhatsAppTemplate(key, client.name, client.id, entityType));
   };
 
+  const canSendWhatsApp =
+    Boolean(normalizedPhone) &&
+    Boolean(messageText.trim()) &&
+    !generatingResetLink &&
+    (templateKey !== "redefinir_senha" || Boolean(generatedResetUrl));
+
   const handleOpenWhatsApp = () => {
-    if (!normalizedPhone || !messageText.trim()) return;
+    if (!canSendWhatsApp) return;
     const url = `https://wa.me/${normalizedPhone}?text=${encodeURIComponent(messageText.trim())}`;
     window.open(url, "_blank", "noopener,noreferrer");
     onClose();
@@ -661,7 +763,7 @@ export function WhatsAppClientModal({
         className="w-full max-w-lg max-h-[90dvh] flex flex-col rounded-2xl border border-zinc-800 bg-[#121215] shadow-2xl overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="px-6 py-4 flex items-center justify-between border-b border-zinc-800 bg-[#09090B]">
+        <div className="shrink-0 px-6 py-4 flex items-center justify-between border-b border-zinc-800 bg-[#09090B]">
           <div className="flex items-center gap-2.5">
             <div className="w-9 h-9 rounded-xl bg-emerald-500/15 border border-emerald-500/35 flex items-center justify-center">
               <MessageCircle size={18} className="text-emerald-400" />
@@ -685,7 +787,7 @@ export function WhatsAppClientModal({
           </button>
         </div>
 
-        <div className="p-6 space-y-4">
+        <div className="p-6 space-y-4 overflow-y-auto no-scrollbar">
           {!normalizedPhone && (
             <div className="p-3.5 rounded-xl bg-amber-500/10 border border-amber-500/35 text-amber-300 text-xs leading-relaxed">
               ⚠️ Este cliente não possui um número de telefone/WhatsApp válido cadastrado. Cadastre o telefone do cliente antes de disparar mensagens.
@@ -703,10 +805,9 @@ export function WhatsAppClientModal({
                   <button
                     key={opt.key}
                     type="button"
+                    data-testid={`whatsapp-template-${opt.key}`}
                     onClick={() => handleSelectTemplate(opt.key)}
                     className={`p-2.5 rounded-xl text-left transition-all border ${
-                      opt.key === "livre" ? "sm:col-span-2" : ""
-                    } ${
                       selected
                         ? "bg-emerald-500/15 border-emerald-500 text-zinc-100"
                         : "bg-[#09090B] border-zinc-800 text-zinc-300 hover:border-zinc-700"
@@ -720,16 +821,57 @@ export function WhatsAppClientModal({
             </div>
           </div>
 
+          {templateKey === "redefinir_senha" && (
+            <div
+              data-testid="whatsapp-password-reset-status"
+              className="p-3 rounded-xl bg-[#09090B] border border-zinc-800 flex flex-wrap items-center justify-between gap-2"
+            >
+              <div className="flex items-center gap-2 text-xs min-w-0">
+                {generatingResetLink ? (
+                  <>
+                    <Loader2 size={14} className="text-emerald-400 animate-spin shrink-0" />
+                    <span className="text-zinc-300">Gerando link seguro (validade 24h)...</span>
+                  </>
+                ) : resetLinkError ? (
+                  <span className="text-red-400 break-words">{resetLinkError}</span>
+                ) : (
+                  <>
+                    <KeyRound size={14} className="text-emerald-400 shrink-0" />
+                    <span className="text-emerald-300 font-medium">
+                      Link seguro gerado (validado por e-mail · expira em 24h)
+                    </span>
+                  </>
+                )}
+              </div>
+              <button
+                type="button"
+                data-testid="whatsapp-regenerate-reset-link-btn"
+                disabled={generatingResetLink}
+                onClick={() => void generateResetPasswordLink()}
+                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[11px] font-semibold bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-zinc-200 disabled:opacity-50 cursor-pointer shrink-0"
+              >
+                <RefreshCw size={12} className={generatingResetLink ? "animate-spin" : ""} />
+                <span>Gerar novo link</span>
+              </button>
+            </div>
+          )}
+
           <div>
             <label className="block text-[11px] font-semibold uppercase tracking-wider text-zinc-400 mb-1.5">
               Texto da Mensagem (editável antes de enviar)
             </label>
             <textarea
+              data-testid="whatsapp-message-textarea"
               rows={5}
               value={messageText}
               onChange={(e) => setMessageText(e.target.value)}
-              placeholder="Escreva sua mensagem..."
-              className="w-full rounded-xl p-3 text-sm text-zinc-100 bg-[#09090B] border border-zinc-800 outline-none resize-y leading-relaxed focus:border-zinc-600"
+              disabled={generatingResetLink}
+              placeholder={
+                generatingResetLink
+                  ? "Gerando link seguro de redefinição..."
+                  : "Escreva sua mensagem..."
+              }
+              className="w-full rounded-xl p-3 text-sm text-zinc-100 bg-[#09090B] border border-zinc-800 outline-none resize-y leading-relaxed focus:border-zinc-600 disabled:opacity-60"
             />
           </div>
 
@@ -743,7 +885,8 @@ export function WhatsAppClientModal({
             </button>
             <button
               type="button"
-              disabled={!normalizedPhone || !messageText.trim()}
+              data-testid="whatsapp-open-btn"
+              disabled={!canSendWhatsApp}
               onClick={handleOpenWhatsApp}
               className="h-10 px-5 rounded-xl text-sm font-bold text-zinc-950 bg-emerald-400 hover:bg-emerald-300 disabled:opacity-40 flex items-center gap-2 transition-colors"
             >

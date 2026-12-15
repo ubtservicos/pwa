@@ -1,5 +1,5 @@
 import React, { useRef, useState, useEffect } from "react";
-import { useNavigate } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 import {
   User,
   Phone,
@@ -312,6 +312,30 @@ const ConfigPerfilPage = () => {
   const [saving, setSaving] = useState(false);
 
   const { toast, showToast } = useSimpleToast();
+  const location = useLocation();
+  const seuLinkSectionRef = useRef<HTMLDivElement>(null);
+  const [highlightSeuLink, setHighlightSeuLink] = useState(false);
+
+  useEffect(() => {
+    if (location.hash !== "#seu-link-ubt") return;
+    const scrollTimer = window.setTimeout(() => {
+      const target =
+        seuLinkSectionRef.current || document.getElementById("seu-link-ubt");
+      if (target && typeof target.scrollIntoView === "function") {
+        target.scrollIntoView({ behavior: "smooth", block: "start" });
+      }
+      setHighlightSeuLink(true);
+    }, 90);
+
+    const clearTimer = window.setTimeout(() => {
+      setHighlightSeuLink(false);
+    }, 2600);
+
+    return () => {
+      window.clearTimeout(scrollTimer);
+      window.clearTimeout(clearTimer);
+    };
+  }, [location.hash]);
 
   const sanitizeSlugInput = (raw: string) =>
     raw
@@ -801,6 +825,17 @@ const ConfigPerfilPage = () => {
           </div>
         </div>
 
+        {/* Seção ancorada: SEU ID NA UBT + Seu link UBT (#seu-link-ubt) */}
+        <div
+          id="seu-link-ubt"
+          ref={seuLinkSectionRef}
+          data-testid="config-perfil-seu-link-anchor"
+          className={`scroll-mt-20 mt-6 rounded-2xl transition-all duration-500 ${
+            highlightSeuLink
+              ? "ring-2 ring-emerald-400/80 shadow-[0_0_28px_rgba(16,185,129,0.3)] p-1.5 -m-1.5"
+              : ""
+          }`}
+        >
         {/* Card SEU ID NA UBT (Genérico e Editável) */}
         <div
           data-testid="profile-ubt-id-card"
@@ -809,7 +844,6 @@ const ConfigPerfilPage = () => {
             border: "1px solid rgba(16,185,129,0.35)",
             borderRadius: 16,
             padding: 18,
-            marginTop: 24,
             display: "flex",
             flexDirection: "column",
             gap: 12,
@@ -1199,6 +1233,7 @@ const ConfigPerfilPage = () => {
               </button>
             </div>
           )}
+        </div>
         </div>
 
         <PixKeyQuickModal
