@@ -31,6 +31,7 @@ import { ActivationNextStepCard } from "@/components/ActivationNextStepCard";
 import { AreaSwitcherDropdown } from "@/components/AreaSwitcherDropdown";
 import { useAccessContext } from "@/hooks/useAccessContext";
 import {
+  hasEffectiveAdminDestination,
   resolveAdminDestination,
   resolveEstablishmentAppHomeRoute,
 } from "@/lib/accessControl";
@@ -138,8 +139,11 @@ const AppHome = () => {
       navigate(estabHome, { replace: true });
       return;
     }
-    if (accessCtx?.is_cnpj) {
-      navigate(resolveAdminDestination(accessCtx), { replace: true });
+    if (accessCtx?.is_cnpj && hasEffectiveAdminDestination(accessCtx)) {
+      const dest = resolveAdminDestination(accessCtx);
+      if (dest && dest !== "/app/home") {
+        navigate(dest, { replace: true });
+      }
     }
   }, [accessCtx, navigate]);
 
@@ -514,9 +518,12 @@ const AppHome = () => {
           <AreaSwitcherDropdown desktopOnly />
           <InAppNotificationBell />
 
-          <div
-            className="w-10 h-10 rounded-full flex items-center justify-center cursor-pointer"
-            onClick={() => navigate("/app/perfil")}
+          <button
+            type="button"
+            data-testid="app-home-header-avatar"
+            aria-label="Abrir perfil"
+            className="w-10 h-10 rounded-full flex items-center justify-center cursor-pointer border-0"
+            onClick={() => navigate("/app/config/perfil")}
             style={{ background: "rgba(13,184,126,0.15)" }}
           >
             <span
@@ -525,7 +532,7 @@ const AppHome = () => {
             >
               {initials}
             </span>
-          </div>
+          </button>
         </div>
       </header>
 

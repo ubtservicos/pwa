@@ -14,10 +14,12 @@ import { trackEvent } from "@/services/AnalyticsService";
 import { logSystem } from "@/services/LoggingService";
 import { clearAccessContextCache, fetchAccessContext } from "@/hooks/useAccessContext";
 import {
+  hasEffectiveAdminDestination,
   isCocoCollectorOnlyAccount,
   isEntregadorOnlyAccount,
   resolveAdminDestination,
   resolvePostLoginDestination,
+  sanitizePostAuthRoute,
   type AccessContextData,
 } from "@/lib/accessControl";
 import { PRE_LAUNCH_MODE } from "@/config/verticalFlags";
@@ -54,7 +56,10 @@ const Login = () => {
       if (activeAdminAssocs.length === 0 && staffEstabs.length > 0) {
         return `/app/estabelecimento/${staffEstabs[0].estabelecimento_id}/home`;
       }
-      return resolveAdminDestination(accessCtx);
+      if (hasEffectiveAdminDestination(accessCtx)) {
+        return sanitizePostAuthRoute(resolveAdminDestination(accessCtx), accessCtx, "/app/home");
+      }
+      return "/app/home";
     }
 
     const bypassPreLaunch = canBypassPreLaunchAppLock({

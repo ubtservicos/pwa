@@ -63,6 +63,9 @@ export function GlobalFeedbackTrigger() {
         routePath: fullRoute,
         roleMode,
         screenshotNote: shot.note,
+        authenticated: isAuthenticated,
+        userRole: accessCtx?.global_role || "usuario",
+        isCnpj: Boolean(accessCtx?.is_cnpj),
       });
 
       setScreenshot(shot);

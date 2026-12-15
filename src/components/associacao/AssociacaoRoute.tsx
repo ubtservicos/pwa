@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { Navigate } from "react-router-dom";
 import { fetchAccessContext } from "@/hooks/useAccessContext";
-import { resolveAdminDestination } from "@/lib/accessControl";
+import { hasEffectiveAdminDestination, resolveAdminDestination } from "@/lib/accessControl";
 
 /**
  * Redireciona todas as rotas legadas `/app/associacao/*` e `/admin/associacao/dashboard`
@@ -19,7 +19,7 @@ export const LegacyAssociacaoRedirect = () => {
         setTarget("/login");
         return;
       }
-      if (ctx.has_admin_access || ctx.is_cnpj) {
+      if (hasEffectiveAdminDestination(ctx)) {
         setTarget(resolveAdminDestination(ctx));
         return;
       }

@@ -5,6 +5,7 @@ import { fetchAccessContext } from "@/hooks/useAccessContext";
 import {
   PRE_LAUNCH_MODE,
   getActiveEstablishmentMembership,
+  hasEffectiveAdminDestination,
   isCocoCollectorAccount,
   isEntregadorOnlyAccount,
   resolveAdminDestination,
@@ -110,11 +111,17 @@ export default function LgpdGuard({ children }: LgpdGuardProps) {
 
         if (accessCtx?.is_cnpj && !isAllowedInEstabApp) {
           const estabHome = resolveEstablishmentAppHomeRoute(accessCtx);
-          if (active) {
-            setChecking(false);
-            navigate(estabHome || resolveAdminDestination(accessCtx), { replace: true });
+          const adminDest = hasEffectiveAdminDestination(accessCtx)
+            ? resolveAdminDestination(accessCtx)
+            : null;
+          const pjRedirect = estabHome || (adminDest && adminDest !== "/app/home" ? adminDest : null);
+          if (pjRedirect && pjRedirect !== location.pathname) {
+            if (active) {
+              setChecking(false);
+              navigate(pjRedirect, { replace: true });
+            }
+            return;
           }
-          return;
         }
 
         if (!isAllowedInEstabApp && !instantEmailBypass) {

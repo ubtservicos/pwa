@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { NavLink, useLocation, useNavigate } from "react-router-dom";
-import { Home, BarChart2, Settings, ShieldCheck, Building2, Store, X } from "lucide-react";
+import { Home, BarChart2, Share2, Settings, ShieldCheck, Building2, Store, X } from "lucide-react";
 import { useAccessContext } from "@/hooks/useAccessContext";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import {
@@ -16,10 +16,9 @@ import {
   isPreLaunchAllowedEmail,
 } from "@/lib/preLaunchAccess";
 
-const items = [
+const navItemsBeforeLink = [
   { to: "/app/prestador/home", label: "Início", Icon: Home },
   { to: "/app/gerenciar", label: "Gerenciar", Icon: BarChart2 },
-  { to: "/app/config", label: "Config", Icon: Settings },
 ];
 
 const BottomNavLight = ({
@@ -71,38 +70,76 @@ const BottomNavLight = ({
     }
   };
 
+  const isSeuLinkActive =
+    loc.pathname === "/app/config/perfil" && loc.hash === "#seu-link-ubt";
+
   return (
     <>
       <nav
         data-testid="bottom-nav-light"
-        className="fixed bottom-0 left-0 right-0 h-16 flex items-center justify-around bg-zinc-900 border-t border-zinc-800 z-[1500]"
+        className="fixed bottom-0 left-0 right-0 h-16 flex items-center justify-around px-1 bg-zinc-900 border-t border-zinc-800 z-[1500]"
         style={{ zIndex: 1500 }}
       >
-        {items.map(({ to, label, Icon }) => (
+        {navItemsBeforeLink.map(({ to, label, Icon }) => (
           <NavLink
             key={to}
             to={to}
             end
             className={({ isActive }) =>
-              `flex flex-col items-center justify-center gap-1 flex-1 h-full transition-colors ${
+              `flex flex-col items-center justify-center gap-1 flex-1 min-w-0 px-1 h-full transition-colors ${
                 isActive ? "text-[#0DB87E]" : "text-zinc-500"
               }`
             }
           >
-            <Icon size={22} strokeWidth={2} />
-            <span className="font-sans text-[10px] font-medium">{label}</span>
+            <Icon size={20} strokeWidth={2} />
+            <span className="font-sans text-[10px] font-medium whitespace-nowrap leading-none">
+              {label}
+            </span>
           </NavLink>
         ))}
+
+        <button
+          type="button"
+          onClick={() => navigate("/app/config/perfil#seu-link-ubt")}
+          aria-label="Seu link UBT"
+          aria-current={isSeuLinkActive ? "page" : undefined}
+          data-testid="bottom-nav-seu-link-tab"
+          className={`flex flex-col items-center justify-center gap-1 flex-1 min-w-0 px-1 h-full bg-transparent border-0 cursor-pointer transition-colors ${
+            isSeuLinkActive ? "text-[#0DB87E]" : "text-zinc-500"
+          }`}
+        >
+          <Share2 size={20} strokeWidth={2} />
+          <span className="font-sans text-[10px] font-medium whitespace-nowrap leading-none">
+            Seu link
+          </span>
+        </button>
+
+        <NavLink
+          to="/app/config"
+          end
+          className={({ isActive }) =>
+            `flex flex-col items-center justify-center gap-1 flex-1 min-w-0 px-1 h-full transition-colors ${
+              isActive && !isSeuLinkActive ? "text-[#0DB87E]" : "text-zinc-500"
+            }`
+          }
+        >
+          <Settings size={20} strokeWidth={2} />
+          <span className="font-sans text-[10px] font-medium whitespace-nowrap leading-none">
+            Config
+          </span>
+        </NavLink>
 
         {showAdminTab && (
           <button
             type="button"
             onClick={handleAdminClick}
             data-testid="bottom-nav-admin-tab"
-            className="flex flex-col items-center justify-center gap-1 flex-1 h-full bg-transparent border-0 cursor-pointer text-[#00E676]"
+            className="flex flex-col items-center justify-center gap-1 flex-1 min-w-0 px-1 h-full bg-transparent border-0 cursor-pointer text-[#00E676]"
           >
-            <ShieldCheck size={22} strokeWidth={2} />
-            <span className="font-sans text-[10px] font-semibold">Admin</span>
+            <ShieldCheck size={20} strokeWidth={2} />
+            <span className="font-sans text-[10px] font-semibold whitespace-nowrap leading-none">
+              Admin
+            </span>
           </button>
         )}
       </nav>

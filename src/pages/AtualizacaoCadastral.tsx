@@ -1300,8 +1300,18 @@ export default function AtualizacaoCadastral() {
         duration: 4500,
       });
 
-      // Redireciona de volta à rota de origem (?returnTo=...) ou para a página do Fundador
-      const destination = safeReturnTo || "/sou-fundador";
+      // Redireciona de volta à rota de origem (?returnTo=...) sanitizada ou para a Home do App
+      const cleanReturnTo =
+        safeReturnTo &&
+        safeReturnTo.startsWith("/") &&
+        !safeReturnTo.startsWith("//") &&
+        !safeReturnTo.startsWith("/admin") &&
+        !safeReturnTo.startsWith("/app/admin")
+          ? safeReturnTo === "/app/perfil" || safeReturnTo === "/perfil"
+            ? "/app/config/perfil"
+            : safeReturnTo
+          : null;
+      const destination = cleanReturnTo || "/app/home";
       setTimeout(() => {
         navigate(destination, { replace: true });
       }, 1200);

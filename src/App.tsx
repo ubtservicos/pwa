@@ -308,6 +308,8 @@ const App = () => (
                 <Route path="/app/prestador/diaristas/servico/:id" element={<VerticalRouteGuard vertical="diaristas" redirectTo="/app/home"><ProviderActivationGate verticalName="Diaristas" returnTo="/app/prestador/diaristas/agenda"><DiaristaGerenciarPage /></ProviderActivationGate></VerticalRouteGuard>} />
                 <Route path="/app/config" element={<ConfigIndexPage />} />
                 <Route path="/app/config/perfil" element={<ConfigPerfilPage />} />
+                <Route path="/app/perfil" element={<Navigate to="/app/config/perfil" replace />} />
+                <Route path="/perfil" element={<Navigate to="/app/config/perfil" replace />} />
                 <Route path="/app/config/financeiro" element={<ConfigFinanceiroPage />} />
                 <Route path="/app/config/privacidade" element={<ConfigPrivacidadePage />} />
                 <Route path="/app/config/servicos" element={<ConfigServicosPage />} />

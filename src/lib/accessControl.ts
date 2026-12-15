@@ -419,6 +419,17 @@ export function resolveEstablishmentMobileAdminRoute(
   return `/app/estabelecimento/${matched.estabelecimento_id}/home`;
 }
 
+export function hasEffectiveAdminDestination(
+  ctx: AccessContextData | null | undefined,
+): boolean {
+  if (!ctx || !ctx.user_id) return false;
+  if (isPreLaunchAllowedEmail(ctx.email)) return true;
+  if (ctx.global_role !== "usuario") return true;
+  if ((ctx.memberships || []).some((m) => m.role !== "prestador")) return true;
+  if (getActiveEstablishmentMemberships(ctx).length > 0) return true;
+  return false;
+}
+
 export function resolveAdminDestination(ctx: AccessContextData): string {
   if (ctx.global_role !== "usuario") {
     return resolveGlobalAdminHomeRoute(ctx.global_role);
@@ -434,14 +445,68 @@ export function resolveAdminDestination(ctx: AccessContextData): string {
   if (estabMemberships.length > 1) {
     return "/admin/estabelecimentos";
   }
-  return "/admin";
+  if (isPreLaunchAllowedEmail(ctx.email)) {
+    return "/admin";
+  }
+  // Nunca envia conta sem vínculo/role administrativo para /admin (evita loop /login <-> /admin)
+  return "/app/home";
+}
+
+/**
+ * Sanitizador definitivo de rotas pós-login e pós-cadastro (v1.48.1):
+ * - Rejeita URLs externas/protocol-relative;
+ * - Normaliza rota legada `/app/perfil` para `/app/config/perfil`;
+ * - Descarta `/admin*` ou `/app/admin*` quando o usuário não tem permissão na rota;
+ * - Evita devolução para `/login` em sessões autenticadas.
+ */
+export function sanitizePostAuthRoute(
+  rawTarget: string | null | undefined,
+  ctx?: AccessContextData | null,
+  fallback = "/app/home",
+): string {
+  const safeFallback = fallback && fallback.startsWith("/") && !fallback.startsWith("//")
+    ? fallback
+    : "/app/home";
+
+  if (!rawTarget || typeof rawTarget !== "string") return safeFallback;
+  const trimmed = rawTarget.trim();
+  if (!trimmed.startsWith("/") || trimmed.startsWith("//")) return safeFallback;
+
+  const [pathAndQuery, hashPart] = trimmed.split("#");
+  const [rawPathname, queryPart] = pathAndQuery.split("?");
+  const normalizedPathname =
+    rawPathname === "/app/perfil" || rawPathname === "/perfil"
+      ? "/app/config/perfil"
+      : rawPathname;
+
+  if (normalizedPathname === "/login") {
+    return safeFallback;
+  }
+
+  const isAdminPath =
+    normalizedPathname === "/admin" ||
+    normalizedPathname.startsWith("/admin/") ||
+    normalizedPathname.startsWith("/app/admin/");
+
+  if (isAdminPath) {
+    if (!ctx) return safeFallback;
+    if (!canSeeAdminItem(ctx, normalizedPathname)) {
+      return hasEffectiveAdminDestination(ctx)
+        ? resolveAdminDestination(ctx)
+        : safeFallback;
+    }
+  }
+
+  const rebuilt = `${normalizedPathname}${queryPart ? `?${queryPart}` : ""}${hashPart ? `#${hashPart}` : ""}`;
+  return rebuilt;
 }
 
 /**
  * Regra fechada pós-login:
- * - PJ (CNPJ): SEMPRE vai direto para sua área Admin (nunca /sou-fundador nem /app/home)
- * - PF (CPF) com PRE_LAUNCH_MODE = true: cai em /sou-fundador (hub pré-lançamento; admins alternam via AreaSwitcherDropdown)
- * - PF (CPF) com PRE_LAUNCH_MODE = false: cai em /app/home (acessa Admin via aba mobile ou droplist desktop)
+ * - Equipe interna de Estabelecimento -> `/app/estabelecimento/:id/home`
+ * - PJ (CNPJ) com vínculo administrativo/associação ativo -> área Admin correspondente
+ * - PJ (CNPJ) recém-cadastrado ainda sem vínculo/role administrativo -> `/app/home` (nunca loop `/login <-> /admin`)
+ * - PF (CPF) com PRE_LAUNCH_MODE = true -> `/sou-fundador`; com PRE_LAUNCH_MODE = false -> `/app/home`
  */
 export function resolvePostLoginDestination(
   ctx: AccessContextData,
@@ -452,7 +517,10 @@ export function resolvePostLoginDestination(
     return estabHome;
   }
   if (ctx.is_cnpj) {
-    return resolveAdminDestination(ctx);
+    if (hasEffectiveAdminDestination(ctx)) {
+      return resolveAdminDestination(ctx);
+    }
+    return "/app/home";
   }
   // Coletor PF da Côco & Cia (coleta_seletiva:prestador) vai direto para a Central de Coletas
   if (isCocoCollectorOnlyAccount(ctx)) {

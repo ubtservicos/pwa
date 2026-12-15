@@ -4,6 +4,7 @@ import { supabase } from "@/lib/supabase";
 import { fetchAccessContext } from "@/hooks/useAccessContext";
 import {
   canSeeAdminItem,
+  hasEffectiveAdminDestination,
   normalizeAssociationCategory,
   resolveAdminDestination,
   resolveEstablishmentAppHomeRoute,
@@ -113,12 +114,13 @@ export const AdminRoute = ({
           setIsAuthorized(true);
         } else {
           setIsAuthorized(false);
-          if (ctx.has_admin_access) {
-            setRedirectPath(resolveAdminDestination(ctx));
-          } else if (!ctx.is_cnpj) {
-            setRedirectPath("/app/home");
+          if (hasEffectiveAdminDestination(ctx)) {
+            const adminDest = resolveAdminDestination(ctx);
+            setRedirectPath(adminDest !== location.pathname ? adminDest : "/app/home");
           } else {
-            setRedirectPath("/login");
+            // Usuário autenticado sem permissão administrativa (inclusive PJ recém-cadastrado)
+            // nunca deve voltar para /login (evita loop infinito /login <-> /admin)
+            setRedirectPath("/app/home");
           }
         }
       } catch (err) {

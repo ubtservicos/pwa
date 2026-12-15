@@ -3,16 +3,22 @@ import { useNavigate } from "react-router-dom";
 import {
   Bug,
   Camera,
+  Check,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
+  ClipboardCopy,
   Clock,
   ExternalLink,
   HelpCircle,
   Lightbulb,
   MessageSquareWarning,
+  MonitorSmartphone,
   RefreshCw,
   Search,
   Sparkles,
   User,
+  Wifi,
   X,
 } from "lucide-react";
 import { Card, Pill } from "@/components/admin/ui";
@@ -21,6 +27,11 @@ import { useTableSort } from "@/hooks/useTableSort";
 import { SortableTableHeader } from "@/components/admin/SortableTableHeader";
 import { supabase } from "@/lib/supabase";
 import { useAccessContext } from "@/hooks/useAccessContext";
+import {
+  buildErrorDiagnosisPrompt,
+  formatEventTimeBR,
+  normalizeFeedbackDiagnostics,
+} from "@/lib/feedbackPromptBuilder";
 
 export interface UserFeedbackRow {
   id: string;
@@ -110,6 +121,9 @@ export default function AdminFeedbacksPage() {
   const [triageStatus, setTriageStatus] = useState<UserFeedbackRow["status"]>("novo");
   const [triageNotes, setTriageNotes] = useState("");
   const [savingTriage, setSavingTriage] = useState(false);
+  const [showFullUserAgent, setShowFullUserAgent] = useState(false);
+  const [showPromptPreview, setShowPromptPreview] = useState(false);
+  const [promptCopied, setPromptCopied] = useState(false);
 
   const fetchFeedbacks = useCallback(async () => {
     setLoading(true);
@@ -138,6 +152,9 @@ export default function AdminFeedbacksPage() {
     setTriageStatus(row.status);
     setTriageNotes(row.admin_notes || "");
     setSignedScreenshotUrl(null);
+    setShowFullUserAgent(false);
+    setShowPromptPreview(false);
+    setPromptCopied(false);
 
     if (!row.screenshot_path || !supabase?.storage?.from) return;
     setLoadingScreenshot(true);
@@ -240,12 +257,37 @@ export default function AdminFeedbacksPage() {
     direction: "desc",
   });
 
-  const selectedTimeline: any[] = Array.isArray(selected?.technical_context?.timeline)
-    ? selected.technical_context.timeline
-    : [];
-  const selectedErrors: any[] = Array.isArray(selected?.technical_context?.recent_errors)
-    ? selected.technical_context.recent_errors
-    : [];
+  const selectedDiagnostics = useMemo(
+    () => (selected ? normalizeFeedbackDiagnostics(selected) : null),
+    [selected],
+  );
+  const selectedPromptText = useMemo(
+    () => (selected ? buildErrorDiagnosisPrompt(selected) : ""),
+    [selected],
+  );
+
+  const handleCopyDiagnosisPrompt = async () => {
+    if (!selectedPromptText) return;
+    try {
+      if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(selectedPromptText);
+      } else {
+        const ta = document.createElement("textarea");
+        ta.value = selectedPromptText;
+        ta.style.position = "fixed";
+        ta.style.opacity = "0";
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand("copy");
+        document.body.removeChild(ta);
+      }
+      setPromptCopied(true);
+      toast.show("Prompt de diagnóstico copiado! Cole no chat para gerar o fix.", "success");
+      window.setTimeout(() => setPromptCopied(false), 2600);
+    } catch {
+      toast.show("Não foi possível copiar automaticamente. Abra a prévia e copie manualmente.", "error");
+    }
+  };
 
   return (
     <div style={{ maxWidth: 1280, margin: "0 auto", padding: "24px 20px 64px" }}>
@@ -654,54 +696,264 @@ export default function AdminFeedbacksPage() {
                 )}
               </div>
 
-              {/* Diagnóstico Técnico Completo */}
-              <div className="rounded-xl bg-[#09090B] border border-zinc-800 p-4">
-                <div className="text-[11px] font-bold uppercase tracking-wider text-zinc-400 mb-2">
-                  Diagnóstico Técnico
-                </div>
-                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 text-[11px] text-zinc-300 font-mono mb-3">
-                  <div>App: {selected.technical_context?.app_version || "—"}</div>
-                  <div>SW: {selected.technical_context?.sw_version || "—"}</div>
-                  <div>Viewport: {selected.technical_context?.viewport || "—"}</div>
-                  <div>Rede: {selected.technical_context?.online === false ? "Offline" : "Online"}</div>
-                  <div>GPS: {selected.technical_context?.gps_permission || "—"}</div>
-                  <div className="col-span-2 sm:col-span-1 truncate" title={selected.technical_context?.user_agent || ""}>
-                    Dispositivo: {selected.technical_context?.user_agent || "—"}
-                  </div>
-                </div>
-
-                {selectedErrors.length > 0 && (
-                  <div className="mb-3">
-                    <div className="text-[10px] font-bold uppercase text-rose-400 mb-1">
-                      Erros JS / API Recentes ({selectedErrors.length})
+              {/* Diagnóstico Técnico Completo (v1.48.1 — zero truncamento) */}
+              {selectedDiagnostics && (
+                <div
+                  data-testid="feedback-detail-diagnostics"
+                  className="rounded-xl bg-[#09090B] border border-zinc-800 p-4 space-y-4"
+                >
+                  <div className="flex items-center justify-between gap-2 flex-wrap">
+                    <div className="text-[11px] font-bold uppercase tracking-wider text-zinc-300 inline-flex items-center gap-1.5">
+                      <MonitorSmartphone size={14} className="text-[#00E676]" />
+                      <span>Diagnóstico Técnico Completo</span>
                     </div>
-                    <div className="flex flex-col gap-1">
-                      {selectedErrors.map((e, i) => (
-                        <div key={i} className="text-[11px] font-mono bg-rose-500/10 border border-rose-500/25 rounded-lg px-2.5 py-1.5 text-rose-200">
-                          {e.status ? `[HTTP ${e.status}] ` : "[JS] "}
-                          {e.detail || e.label || "erro"} · {e.route}
+                    <span className="text-[11px] font-mono px-2 py-0.5 rounded-full bg-zinc-900 border border-zinc-700 text-zinc-300">
+                      {selectedDiagnostics.environment} · App {selectedDiagnostics.appVersion} · SW{" "}
+                      {selectedDiagnostics.swVersion}
+                    </span>
+                  </div>
+
+                  {/* Grade estruturada sem truncamento */}
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
+                    {/* Sistema & Aparelho */}
+                    <div className="rounded-lg bg-[#121215] border border-zinc-800/90 p-3 space-y-1.5">
+                      <div className="text-[10px] font-bold uppercase tracking-wider text-[#00E676]">
+                        Sistema & Aparelho
+                      </div>
+                      <div className="text-zinc-200 break-words">
+                        <span className="text-zinc-500">SO: </span>
+                        <strong data-testid="diag-os">{selectedDiagnostics.osLabel}</strong>
+                      </div>
+                      <div className="text-zinc-200 break-words">
+                        <span className="text-zinc-500">Aparelho: </span>
+                        <span data-testid="diag-device">
+                          {selectedDiagnostics.deviceModel} ({selectedDiagnostics.deviceType})
+                        </span>
+                      </div>
+                      <div className="text-zinc-200 break-words">
+                        <span className="text-zinc-500">Navegador: </span>
+                        <span data-testid="diag-browser">{selectedDiagnostics.browserLabel}</span>
+                      </div>
+                      <div className="text-zinc-200 break-words">
+                        <span className="text-zinc-500">Execução: </span>
+                        <span data-testid="diag-run-mode">{selectedDiagnostics.runModeLabel}</span>
+                      </div>
+                    </div>
+
+                    {/* Tela & Rede */}
+                    <div className="rounded-lg bg-[#121215] border border-zinc-800/90 p-3 space-y-1.5">
+                      <div className="text-[10px] font-bold uppercase tracking-wider text-sky-400 inline-flex items-center gap-1">
+                        <Wifi size={11} />
+                        <span>Tela & Rede</span>
+                      </div>
+                      <div className="text-zinc-200 break-words font-mono text-[11px]">
+                        <span className="text-zinc-500 font-sans">Viewport / Tela: </span>
+                        {selectedDiagnostics.viewport} · {selectedDiagnostics.screenResolution} (DPR{" "}
+                        {selectedDiagnostics.pixelRatio})
+                      </div>
+                      <div className="text-zinc-200 break-words">
+                        <span className="text-zinc-500">Orientação: </span>
+                        {selectedDiagnostics.orientation}
+                      </div>
+                      <div className="text-zinc-200 break-words">
+                        <span className="text-zinc-500">Rede: </span>
+                        {selectedDiagnostics.networkLabel}
+                      </div>
+                      <div className="text-zinc-200 break-words">
+                        <span className="text-zinc-500">GPS / Locale: </span>
+                        {selectedDiagnostics.gpsPermission} · {selectedDiagnostics.localeLabel}
+                      </div>
+                    </div>
+
+                    {/* Rota & Sessão */}
+                    <div className="sm:col-span-2 rounded-lg bg-[#121215] border border-zinc-800/90 p-3 space-y-1.5">
+                      <div className="text-[10px] font-bold uppercase tracking-wider text-amber-400">
+                        Rota & Sessão
+                      </div>
+                      <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs">
+                        <div className="break-all">
+                          <span className="text-zinc-500">Rota atual: </span>
+                          <span
+                            data-testid="diag-current-route"
+                            className={`font-mono font-bold ${
+                              selectedDiagnostics.is404Page ? "text-rose-400" : "text-zinc-100"
+                            }`}
+                          >
+                            {selectedDiagnostics.currentRoute}
+                            {selectedDiagnostics.is404Page ? " [404]" : ""}
+                          </span>
                         </div>
-                      ))}
+                        <div className="break-all">
+                          <span className="text-zinc-500">Rota anterior: </span>
+                          <span className="font-mono text-zinc-200">
+                            {selectedDiagnostics.previousRoute}
+                          </span>
+                        </div>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-zinc-300">
+                        <span>
+                          <span className="text-zinc-500">Conta: </span>
+                          {selectedDiagnostics.accountTypeLabel}
+                        </span>
+                        <span>
+                          <span className="text-zinc-500">Role: </span>
+                          <span className="font-mono">{selectedDiagnostics.userRole}</span>
+                        </span>
+                        <span>
+                          <span className="text-zinc-500">Modo: </span>
+                          <span className="font-mono">{selectedDiagnostics.roleMode}</span>
+                        </span>
+                      </div>
                     </div>
                   </div>
-                )}
 
-                {selectedTimeline.length > 0 && (
+                  {/* Erros Capturados (JS / HTTP / 404) */}
+                  {selectedDiagnostics.errors.length > 0 && (
+                    <div data-testid="diag-errors-section">
+                      <div className="text-[10px] font-bold uppercase text-rose-400 mb-1.5">
+                        Erros Capturados · JS / HTTP / 404 ({selectedDiagnostics.errors.length})
+                      </div>
+                      <div className="flex flex-col gap-1.5">
+                        {selectedDiagnostics.errors.map((e, i) => {
+                          const is404 =
+                            e.status === 404 || String(e.detail || "").includes("[404]");
+                          const tag = is404
+                            ? "[404]"
+                            : e.status
+                              ? `[HTTP ${e.status}]`
+                              : "[JS]";
+                          return (
+                            <div
+                              key={i}
+                              className="text-[11px] font-mono bg-rose-500/10 border border-rose-500/30 rounded-lg px-2.5 py-1.5 text-rose-200 break-words"
+                            >
+                              <span className="text-rose-400 mr-1.5">{formatEventTimeBR(e.at)}</span>
+                              <span className="font-bold text-rose-300 mr-1.5">{tag}</span>
+                              <span>{e.detail || e.label || "erro"}</span>
+                              <span className="text-rose-300/80"> · {e.route}</span>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Timeline Completa (todos os eventos, sem cortar o final) */}
+                  {selectedDiagnostics.timeline.length > 0 && (
+                    <div data-testid="diag-timeline-section">
+                      <div className="text-[10px] font-bold uppercase text-zinc-400 mb-1.5">
+                        Timeline Completa de Eventos ({selectedDiagnostics.timeline.length})
+                      </div>
+                      <div className="max-h-56 overflow-y-auto no-scrollbar flex flex-col gap-1 pr-1">
+                        {selectedDiagnostics.timeline.map((ev, idx) => {
+                          const is404 =
+                            ev.status === 404 || String(ev.detail || "").includes("[404]");
+                          const isErr = ev.kind === "error" || ev.kind === "network_error" || is404;
+                          const badgeText = is404
+                            ? "[404]"
+                            : ev.kind === "network_error"
+                              ? `[http ${ev.status || "err"}]`
+                              : ev.kind === "error"
+                                ? "[err]"
+                                : `[${ev.kind}]`;
+                          return (
+                            <div
+                              key={idx}
+                              className={`text-[11px] font-mono rounded-md px-2 py-1 flex items-start gap-2 break-words ${
+                                isErr
+                                  ? "bg-rose-500/10 border border-rose-500/25 text-rose-200"
+                                  : "text-zinc-300 bg-white/[0.02]"
+                              }`}
+                            >
+                              <Clock size={11} className="shrink-0 text-zinc-500 mt-0.5" />
+                              <span className="text-zinc-500 shrink-0">
+                                {formatEventTimeBR(ev.at)}
+                              </span>
+                              <span
+                                className={`font-bold shrink-0 ${
+                                  isErr ? "text-rose-400" : "text-emerald-400"
+                                }`}
+                              >
+                                {badgeText}
+                              </span>
+                              <span className="break-words min-w-0">
+                                {ev.label || ev.detail || ev.route}
+                                {ev.detail && ev.label && ev.detail !== ev.label
+                                  ? ` (${ev.detail})`
+                                  : ""}
+                              </span>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+
+                  {/* User-Agent completo expansível */}
+                  <div className="pt-1 border-t border-zinc-800/80">
+                    <button
+                      type="button"
+                      onClick={() => setShowFullUserAgent((prev) => !prev)}
+                      className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-zinc-400 hover:text-zinc-200 bg-transparent border-0 cursor-pointer p-0"
+                    >
+                      {showFullUserAgent ? <ChevronUp size={13} /> : <ChevronDown size={13} />}
+                      <span>
+                        {showFullUserAgent ? "Ocultar User-Agent completo" : "Ver User-Agent completo"}
+                      </span>
+                    </button>
+                    {showFullUserAgent && (
+                      <div className="mt-2 p-2.5 rounded-lg bg-[#121215] border border-zinc-800 font-mono text-[10px] text-zinc-400 break-all leading-relaxed">
+                        {selectedDiagnostics.userAgentFull}
+                      </div>
+                    )}
+                  </div>
+                </div>
+              )}
+
+              {/* Prompt de Diagnóstico do Erro (Pronto para Copiar) */}
+              <div
+                data-testid="feedback-prompt-generator-card"
+                className="rounded-xl bg-gradient-to-br from-emerald-500/10 via-[#09090B] to-amber-500/5 border border-emerald-500/35 p-4 space-y-3"
+              >
+                <div className="flex items-center justify-between gap-2 flex-wrap">
                   <div>
-                    <div className="text-[10px] font-bold uppercase text-zinc-500 mb-1">
-                      Timeline dos Últimos Eventos ({selectedTimeline.length})
+                    <div className="text-[11px] font-bold uppercase tracking-wider text-[#00E676]">
+                      Prompt de Diagnóstico do Erro (Pronto para Copiar)
                     </div>
-                    <div className="max-h-36 overflow-y-auto no-scrollbar flex flex-col gap-1">
-                      {selectedTimeline.slice(-8).map((ev, idx) => (
-                        <div key={idx} className="text-[11px] font-mono text-zinc-400 flex items-center gap-2">
-                          <Clock size={11} className="shrink-0 text-zinc-500" />
-                          <span className="text-zinc-300">[{ev.kind}]</span>
-                          <span className="truncate">{ev.label || ev.detail || ev.route}</span>
-                        </div>
-                      ))}
-                    </div>
+                    <p className="text-[11px] text-zinc-400 m-0 mt-0.5">
+                      Gera o dossiê completo em Markdown para colar no chat e obter o fix cirúrgico.
+                    </p>
                   </div>
-                )}
+                  <button
+                    type="button"
+                    data-testid="copy-error-prompt-btn"
+                    onClick={() => void handleCopyDiagnosisPrompt()}
+                    className="h-9 px-3.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-zinc-950 font-display text-xs font-extrabold inline-flex items-center gap-1.5 border-0 cursor-pointer transition-colors shrink-0"
+                  >
+                    {promptCopied ? <Check size={14} /> : <ClipboardCopy size={14} />}
+                    <span>{promptCopied ? "✓ Prompt copiado!" : "Copiar Prompt do Erro"}</span>
+                  </button>
+                </div>
+
+                <div>
+                  <button
+                    type="button"
+                    data-testid="toggle-prompt-preview-btn"
+                    onClick={() => setShowPromptPreview((prev) => !prev)}
+                    className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-zinc-300 hover:text-white bg-transparent border-0 cursor-pointer p-0"
+                  >
+                    {showPromptPreview ? <ChevronUp size={13} /> : <ChevronDown size={13} />}
+                    <span>{showPromptPreview ? "Ocultar prévia do prompt" : "Ver prévia do prompt gerado"}</span>
+                  </button>
+                  {showPromptPreview && (
+                    <pre
+                      data-testid="feedback-prompt-preview"
+                      className="mt-2 p-3 rounded-lg bg-[#09090B] border border-zinc-800 text-[11px] font-mono text-zinc-300 whitespace-pre-wrap break-words max-h-56 overflow-y-auto no-scrollbar m-0 leading-relaxed"
+                    >
+                      {selectedPromptText}
+                    </pre>
+                  )}
+                </div>
               </div>
 
               {/* Triagem da Equipe */}
