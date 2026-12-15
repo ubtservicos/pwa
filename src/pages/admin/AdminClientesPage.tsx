@@ -100,7 +100,6 @@ export default function AdminClientesPage() {
   const [membershipsByUser, setMembershipsByUser] = useState<Map<string, AssociationMembership[]>>(new Map());
   const [assocModalTarget, setAssocModalTarget] = useState<{ id: string; name: string } | null>(null);
   const [dbProfiles, setDbProfiles] = useState<any[]>([]);
-  const [dbWaitlist, setDbWaitlist] = useState<any[]>([]);
   const [mototaxisMap, setMototaxisMap] = useState<Map<string, any>>(new Map());
   const [carrosMap, setCarrosMap] = useState<Map<string, any>>(new Map());
   const [ambulantesMap, setAmbulantesMap] = useState<Map<string, any>>(new Map());
@@ -188,19 +187,15 @@ export default function AdminClientesPage() {
           diaristasRes,
           caminhoesRes,
           cocoColabsRes,
-          waitlistRes,
           mpAccountsRes,
         ] = await Promise.allSettled([
           supabase.from("profiles").select("*"),
           supabase.from("prestador_mototaxi").select("user_id, kyc_status, modalidade, plate, is_online"),
-          supabase.from("prestador_carro").select("user_id, kyc_status, modalidade, plate, model, is_online"),
+          supabase.from("prestador_carro").select("user_id, kyc_status, modalidade, plate, brand_model, is_online"),
           supabase.from("prestador_ambulante").select("user_id, nome_comercial, kyc_status, praia_referencia, delivery_fee, possui_alvara, alvara_verificado, is_online"),
           supabase.from("diarista_perfis").select("user_id, kyc_status, valor_por_m2, bairros_atendimento, rating, total_servicos, is_online"),
           supabase.from("coco_caminhoes").select("prestador_id, plate, status_aprovacao, is_online"),
           supabase.from("coco_colaboradores").select("user_id, perfil, status_aprovacao, is_ativo"),
-          supabase
-            .from("waitlist")
-            .select("id, email, telefone, user_id, cadastro_completo, status, referral_code, referral_slug, slug, padrinho_id, tipo_pessoa, tipo_cadastro, cnpj, chave_pix, pix_chave, tipo_chave_pix, data_nascimento"),
           supabase
             .from("marketplace_accounts")
             .select("user_id, status"),
@@ -248,10 +243,6 @@ export default function AdminClientesPage() {
         }
         setCocoColabsMap(ccMap);
 
-        if (waitlistRes.status === "fulfilled" && waitlistRes.value.data) {
-          setDbWaitlist(waitlistRes.value.data);
-        }
-
         const mpMap = new Map<string, boolean>();
         if (mpAccountsRes.status === "fulfilled" && Array.isArray(mpAccountsRes.value?.data)) {
           mpAccountsRes.value.data.forEach((acc: any) => {
@@ -277,19 +268,6 @@ export default function AdminClientesPage() {
 
     const profMap = new Map<string, any>();
     dbProfiles.forEach((p) => profMap.set(p.id, p));
-
-    const wlEmailMap = new Map<string, any>();
-    const wlUserIdMap = new Map<string, any>();
-    dbWaitlist.forEach((w) => {
-      const wlIsPj =
-        String(w.tipo_pessoa || "").trim().toUpperCase() === "PJ" ||
-        String(w.tipo_cadastro || "").trim().toLowerCase() === "pj" ||
-        Boolean(String(w.cnpj || "").replace(/\D/g, ""));
-      if (wlIsPj) return;
-      if (w.email) wlEmailMap.set(String(w.email).toLowerCase().trim(), w);
-      if (w.user_id) wlUserIdMap.set(w.user_id, w);
-      if (w.id) wlUserIdMap.set(w.id, w);
-    });
 
     return dbUsers
       .filter((u: any) => !isEntidadePJ(u))
@@ -331,35 +309,21 @@ export default function AdminClientesPage() {
         const rawCpf = u.cpf || prof?.cpf || null;
         const cpf = rawCpf ? maskCPF(rawCpf) : "Não informado";
 
-        const userEmailClean = String(u.email || prof?.email || "").toLowerCase().trim();
-        const matchedWl =
-          wlUserIdMap.get(u.id) ||
-          (userEmailClean ? wlEmailMap.get(userEmailClean) : null);
-
         const isCadastroCompleto =
-          u.cadastro_completo === true ||
-          u.metadata?.cadastro_completo === true ||
-          matchedWl?.cadastro_completo === true;
+          u.cadastro_completo === true || u.metadata?.cadastro_completo === true;
         const isPendente =
-          u.status === "pendente_aprovacao" ||
-          u.status === "pending" ||
-          matchedWl?.status === "pendente_aprovacao" ||
-          matchedWl?.status === "pending";
+          u.status === "pendente_aprovacao" || u.status === "pending";
 
         const rawSlug =
-          u.referral_code ||
-          matchedWl?.referral_code ||
-          matchedWl?.slug ||
-          u.metadata?.referral_code ||
-          "";
+          u.referral_code || u.metadata?.referral_code || "";
         const referralSlug = String(rawSlug || generateReferralSlug(name, u.cpf || u.id) || "").trim();
 
         const dataNascimento =
-          u.metadata?.data_nascimento || matchedWl?.data_nascimento || prof?.data_nascimento || null;
+          u.data_nascimento || u.metadata?.data_nascimento || prof?.data_nascimento || null;
         const birthMonth = getBirthMonth(u.id, dataNascimento);
 
         const chavePix = String(
-          u.chave_pix || prof?.pix_key || matchedWl?.chave_pix || matchedWl?.pix_chave || "",
+          u.chave_pix || prof?.pix_key || "",
         ).trim();
 
         const hasOnboard = Boolean(
@@ -417,7 +381,7 @@ export default function AdminClientesPage() {
           is_teste: Boolean(u.is_teste),
         };
       });
-  }, [dbUsers, dbProfiles, mototaxisMap, carrosMap, ambulantesMap, diaristasMap, caminhoesMap, cocoColabsMap, dbWaitlist, mpLinkedMap]);
+  }, [dbUsers, dbProfiles, mototaxisMap, carrosMap, ambulantesMap, diaristasMap, caminhoesMap, cocoColabsMap, mpLinkedMap]);
 
   const funnelKpis = useMemo(() => {
     const totalCount = users.length;

@@ -231,8 +231,8 @@ export default function AdminClienteDetailPage() {
           mpAccountRes,
         ] = await Promise.allSettled([
           supabase.from("profiles").select("*").eq("id", id).maybeSingle(),
-          supabase.from("prestador_mototaxi").select("kyc_status, modalidade, plate, model, is_online").eq("user_id", id).maybeSingle(),
-          supabase.from("prestador_carro").select("kyc_status, modalidade, plate, model, is_online, cor, ano, portas, ar_condicionado, cnh_categoria, possui_ear, alvara_municipal, vehicle_subtype").eq("user_id", id).maybeSingle(),
+          supabase.from("prestador_mototaxi").select("kyc_status, modalidade, plate, brand_model, is_online").eq("user_id", id).maybeSingle(),
+          supabase.from("prestador_carro").select("kyc_status, modalidade, plate, brand_model, is_online, cor, ano, portas, ar_condicionado, cnh_categoria, possui_ear, alvara_municipal, vehicle_subtype").eq("user_id", id).maybeSingle(),
           supabase.from("prestador_ambulante").select("nome_comercial, kyc_status, praia_referencia, ponto_referencia, delivery_fee, modalidades, possui_alvara, alvara_verificado, alvara_numero, possui_vigilancia_sanitaria, tipo_estrutura, is_online").eq("user_id", id).maybeSingle(),
           supabase.from("diarista_perfis").select("nome, kyc_status, valor_por_m2, valor_minimo, bairros_atendimento, endereco, rating, total_servicos, is_online, anos_experiencia, leva_kit_proprio, atende_pets, antecedentes_verificado, mei_cnpj").eq("user_id", id).maybeSingle(),
           supabase.from("coco_caminhoes").select("plate, status_aprovacao").eq("prestador_id", id).maybeSingle(),
@@ -1367,7 +1367,7 @@ export default function AdminClienteDetailPage() {
                     </div>
                     <div className="text-xs text-zinc-300 flex flex-wrap gap-x-3 gap-y-1">
                       <span>Placa: <strong className="font-mono text-zinc-100">{mototaxi.plate || "—"}</strong></span>
-                      {mototaxi.model && <span>Modelo: <strong>{mototaxi.model}</strong></span>}
+                      {(mototaxi.brand_model || mototaxi.model) && <span>Modelo: <strong>{mototaxi.brand_model || mototaxi.model}</strong></span>}
                       <span>Modalidade: <strong className="capitalize">{mototaxi.modalidade || "ambos"}</strong></span>
                     </div>
                   </div>
@@ -1390,7 +1390,7 @@ export default function AdminClienteDetailPage() {
                     </div>
                     <div className="text-xs text-zinc-300 flex flex-wrap gap-x-3 gap-y-1">
                       <span>Placa: <strong className="font-mono text-zinc-100">{carro.plate || "—"}</strong></span>
-                      <span>Modelo: <strong>{carro.model || "—"}</strong></span>
+                      <span>Modelo: <strong>{carro.brand_model || carro.model || "—"}</strong></span>
                       <span>Modalidade: <strong className="capitalize">{carro.modalidade || "ambos"}</strong></span>
                       {carro.cor && <span>Cor: <strong>{carro.cor}</strong></span>}
                       {carro.ano && <span>Ano: <strong>{carro.ano}</strong></span>}

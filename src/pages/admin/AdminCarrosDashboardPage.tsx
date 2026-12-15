@@ -41,11 +41,12 @@ interface CarroRideRow {
 interface PrestadorCarroRow {
   user_id: string;
   plate: string | null;
-  model: string | null;
+  brand_model?: string | null;
+  model?: string | null;
   modalidade: string | null;
   kyc_status: string | null;
   is_online: boolean | null;
-  rating: number | null;
+  rating?: number | null;
   cor?: string | null;
   ano?: number | null;
   portas?: number | null;
@@ -173,7 +174,7 @@ export default function AdminCarrosDashboardPage() {
             supabase
               .from("prestador_carro")
               .select(
-                "user_id, plate, model, modalidade, kyc_status, is_online, rating, cor, ano, portas, ar_condicionado, vehicle_subtype, created_at",
+                "user_id, plate, brand_model, modalidade, kyc_status, is_online, cor, ano, portas, ar_condicionado, vehicle_subtype, created_at",
               )
               .order("created_at", { ascending: false }),
             supabase
@@ -413,7 +414,7 @@ export default function AdminCarrosDashboardPage() {
   const driverSortExtractors = useMemo(
     () => ({
       name: (d: any) => d.name || "",
-      model: (d: any) => d.model || "",
+      model: (d: any) => d.brand_model || d.model || "",
       modalidade: (d: any) => d.modalidade || d.categoria_veiculo || "",
       kyc: (d: any) => d.kyc_status || "",
       online: (d: any) => (d.onlineNow ? 1 : 0),
@@ -718,7 +719,7 @@ export default function AdminCarrosDashboardPage() {
                     </td>
                     <td className="py-3 px-4">
                       <div className="text-zinc-200 font-medium">
-                        {drv.model || "Modelo não informado"}{" "}
+                        {drv.brand_model || drv.model || "Modelo não informado"}{" "}
                         {drv.plate && (
                           <span className="font-mono text-xs px-1.5 py-0.5 rounded bg-zinc-900 border border-zinc-700 text-zinc-200 ml-1">
                             {drv.plate}

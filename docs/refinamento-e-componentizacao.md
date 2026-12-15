@@ -2218,3 +2218,13 @@ Na **Fase 3**, o motor financeiro e o webhook de liquidação consultarão `publ
   - Hook dedicado via `await supabase.rpc(...)` dentro de `try / catch` (zero `.rpc(...).catch(`), sincronizado com o estado do Modo Teste do fundador, atualização no mount, `visibilitychange` e polling suave a cada 45s;
   - Rodapé discreto em 1 linha (`whitespace-nowrap`, `min-h-[16px]` sem layout shift) em cada card de vertical ativa (`{count} online` com ponto verde quando `> 0` e `0 online` em tom neutro quando `=== 0`, com contraste adaptado nos cards invertidos `#00E676`); verticais `"Em breve"` não exibem contador.
 - **Testes, SW `v74` & Docs:** nova suíte [homeCategoryOnlineCounters.test.tsx](file:///c:/Users/MacInBox/Documents/profissional/ubt/pwa/src/test/homeCategoryOnlineCounters.test.tsx); SW **`v74`** (`ubt-v74-prod-20261215` / `/sw.js?v=20261215_v74`); `00-spec-geral-plataforma-ubt.md` sincronizado.
+
+
+---
+
+### v1.47.2 — Hotfix Cirúrgico dos Erros `HTTP 400` no Console de `/admin/clientes` (`v1.47.2-admin-clientes-400-queries-fix`)
+- **Diagnóstico & Correção via Schema Real (`information_schema.columns` em HML e Produção — ZERO migration SQL):**
+  - **[AdminClientesPage.tsx](file:///c:/Users/MacInBox/Documents/profissional/ubt/pwa/src/pages/admin/AdminClientesPage.tsx):** substituída a coluna inexistente `model` por **`brand_model`** na consulta de `prestador_carro` e **removida integralmente** a consulta legada à tabela `waitlist` (que requisitava `data_nascimento` — inexistente em HML e Produção — além de `slug`/`pix_chave` ausentes em HML, após a aposentadoria da Wishlist na `v1.40.0`);
+  - **[AdminClienteDetailPage.tsx](file:///c:/Users/MacInBox/Documents/profissional/ubt/pwa/src/pages/admin/AdminClienteDetailPage.tsx):** substituída a coluna inexistente `model` por **`brand_model`** nas consultas de `prestador_mototaxi` e `prestador_carro`;
+  - **[AdminCarrosDashboardPage.tsx](file:///c:/Users/MacInBox/Documents/profissional/ubt/pwa/src/pages/admin/AdminCarrosDashboardPage.tsx):** substituída `model` por **`brand_model`** e removida a coluna inexistente `rating` na consulta de `prestador_carro`.
+- **Testes, SW `v75` & Release Dual-Ambiente (HML + PROD):** nova suíte de regressão [adminClientes400QueriesFix.test.tsx](file:///c:/Users/MacInBox/Documents/profissional/ubt/pwa/src/test/adminClientes400QueriesFix.test.tsx); SW **`v75`** (`ubt-v75-prod-20261215` / `/sw.js?v=20261215_v75`); promovido `main → prod` via fast-forward com integridade fiscal preservada em Produção.
