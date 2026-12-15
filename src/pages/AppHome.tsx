@@ -36,6 +36,10 @@ import {
 } from "@/lib/accessControl";
 import { isVerticalEnabled, sortVerticalItems, type VerticalKey } from "@/config/verticalFlags";
 import { useVerticalFlags } from "@/hooks/useVerticalFlags";
+import {
+  getOnlineCountForVertical,
+  useHomeOnlineProviderCounts,
+} from "@/hooks/useHomeOnlineProviderCounts";
 
 interface ServiceItem {
   label: string;
@@ -43,6 +47,7 @@ interface ServiceItem {
   to?: string;
   available: boolean;
   socialImpact?: boolean;
+  vertical?: VerticalKey;
 }
 
 const ALL_SERVICES: Array<ServiceItem & { vertical?: VerticalKey }> = [
@@ -83,6 +88,7 @@ export const getVisibleServices = (
         to: enabled ? s.to : undefined,
         available: enabled,
         socialImpact: Boolean(s.socialImpact),
+        vertical: verticalKey,
       };
     }),
   );
@@ -103,6 +109,9 @@ const AppHome = () => {
   const user = useCurrentUser();
   const { context: accessCtx } = useAccessContext();
   const { isVerticalActive, hasFlagOverride } = useVerticalFlags();
+  const { counts: onlineProviderCounts, loaded: onlineCountsLoaded } = useHomeOnlineProviderCounts(
+    accessCtx?.email || user?.email,
+  );
   const {
     status: activationStatus,
     hasPixKey,
@@ -580,13 +589,16 @@ const AppHome = () => {
           O que você precisa?
         </p>
         <div className="mt-4 grid grid-cols-3 gap-3" data-testid="app-home-services-grid">
-          {services.map(({ label, Icon, to, available, socialImpact }) => {
+          {services.map(({ label, Icon, to, available, socialImpact, vertical }) => {
             const cardSlug = label
               .toLowerCase()
               .normalize("NFD")
               .replace(/[\u0300-\u036f]/g, "")
               .replace(/[^a-z0-9]+/g, "-")
               .replace(/(^-|-$)/g, "");
+            const onlineCount = available
+              ? getOnlineCountForVertical(onlineProviderCounts, vertical)
+              : null;
             return (
               <button
                 key={label}
@@ -606,7 +618,7 @@ const AppHome = () => {
                 style={{
                   background: socialImpact ? "#00E676" : "rgba(255,255,255,0.06)",
                   border: socialImpact ? "1px solid #00E676" : "1px solid rgba(255,255,255,0.08)",
-                  padding: "16px 10px",
+                  padding: "16px 10px 12px",
                   opacity: available ? 1 : socialImpact ? 0.88 : 0.4,
                   cursor: available ? "pointer" : "not-allowed",
                 }}
@@ -639,6 +651,49 @@ const AppHome = () => {
                 >
                   {label}
                 </span>
+                {available && (
+                  <span
+                    data-testid={`app-service-online-count-${cardSlug}`}
+                    data-online-state={
+                      !onlineCountsLoaded || onlineCount === null
+                        ? "loading"
+                        : onlineCount > 0
+                          ? "active"
+                          : "zero"
+                    }
+                    className="mt-auto pt-1 min-h-[16px] flex items-center justify-center gap-1 whitespace-nowrap"
+                  >
+                    {onlineCountsLoaded && onlineCount !== null ? (
+                      <>
+                        <span
+                          aria-hidden="true"
+                          className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+                            onlineCount > 0
+                              ? socialImpact
+                                ? "bg-[#09090B]"
+                                : "bg-emerald-400"
+                              : socialImpact
+                                ? "bg-[#09090B]/40"
+                                : "bg-zinc-600"
+                          }`}
+                        />
+                        <span
+                          className={`text-[11px] leading-none whitespace-nowrap ${
+                            onlineCount > 0
+                              ? socialImpact
+                                ? "font-semibold text-[#09090B]"
+                                : "font-medium text-emerald-300/90"
+                              : socialImpact
+                                ? "font-medium text-[#09090B]/65"
+                                : "font-normal text-zinc-500"
+                          }`}
+                        >
+                          {onlineCount} online
+                        </span>
+                      </>
+                    ) : null}
+                  </span>
+                )}
               </button>
             );
           })}

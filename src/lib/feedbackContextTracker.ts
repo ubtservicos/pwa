@@ -25,8 +25,8 @@ export interface FeedbackTechnicalContext {
   recent_errors: FeedbackTrackedEvent[];
 }
 
-export const FEEDBACK_APP_VERSION = "v1.47.0";
-export const FEEDBACK_SW_VERSION = "v73";
+export const FEEDBACK_APP_VERSION = "v1.47.1";
+export const FEEDBACK_SW_VERSION = "v74";
 const MAX_EVENTS = 20;
 
 const eventBuffer: FeedbackTrackedEvent[] = [];
