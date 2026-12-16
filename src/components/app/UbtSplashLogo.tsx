@@ -1,4 +1,5 @@
 import React from "react";
+import { isHomologacaoEnv, type HmlEnvCheckOverrides } from "@/lib/hmlOnlyGate";
 
 export interface UbtSplashLogoProps {
   /** Diâmetro do círculo branco puro em pixels (padrão: 136px) */
@@ -67,24 +68,49 @@ export interface UbtSplashScreenProps {
   subtitle?: string;
   testId?: string;
   size?: number;
+  /** Override exclusivo para testes automatizados */
+  envOverride?: HmlEnvCheckOverrides;
 }
 
 /**
- * Tela de abertura / carregamento alinhada ao background_color do manifest PWA (#0B1B3E),
- * garantindo transição contínua entre o splash nativo do celular e o boot do React.
+ * Tela de abertura / carregamento alinhada ao background_color do manifest PWA:
+ * - Em Produção: fundo `#0B1B3E`, círculo `#FFFFFF` puro + brilho, zero badge extra.
+ * - Em Homologação (`xqujubbqcfqxkfczbidq`): anel âmbar-laranja (`ring-4 ring-amber-500/90`)
+ *   e selo de alto contraste `HOMOLOGAÇÃO` + `Ambiente de Testes` logo abaixo do logotipo.
  */
 export function UbtSplashScreen({
   subtitle = "Carregando UBT Serviços...",
   testId = "ubt-splash-screen",
   size = 140,
+  envOverride,
 }: UbtSplashScreenProps) {
+  const isHml = isHomologacaoEnv(envOverride);
+
   return (
     <div
       data-testid={testId}
       className="min-h-[100svh] w-full flex flex-col items-center justify-center gap-5 px-6 text-white"
       style={{ backgroundColor: "#0B1B3E" }}
     >
-      <UbtSplashLogo size={size} />
+      <UbtSplashLogo
+        size={size}
+        className={isHml ? "ring-4 ring-amber-500/90" : ""}
+      />
+
+      {isHml && (
+        <div
+          data-testid="ubt-splash-hml-badge"
+          className="flex flex-col items-center gap-1.5 text-center"
+        >
+          <span className="inline-block px-5 py-1.5 rounded-full bg-[#F59E0B] text-[#09090B] font-display text-sm sm:text-base font-extrabold tracking-[0.2em] uppercase shadow-lg">
+            HOMOLOGAÇÃO
+          </span>
+          <span className="text-xs font-medium text-amber-200/80 tracking-wide">
+            Ambiente de Testes
+          </span>
+        </div>
+      )}
+
       {subtitle ? (
         <p className="text-xs sm:text-sm font-medium text-white/75 tracking-wide text-center m-0">
           {subtitle}

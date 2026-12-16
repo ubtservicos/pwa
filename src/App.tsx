@@ -10,6 +10,7 @@ import { VerticalFlagsProvider } from "@/hooks/useVerticalFlags";
 import VerticalRouteGuard from "@/components/VerticalRouteGuard";
 import GlobalBottomNav from "@/components/app/GlobalBottomNav";
 import { GlobalFeedbackTrigger } from "@/components/feedback/GlobalFeedbackTrigger";
+import { HmlPersonaSwitcherHost } from "@/components/hml/HmlPersonaSwitcherHost";
 import { ProviderOrderAlertOverlay } from "@/components/ProviderOrderAlertOverlay";
 import { useNetworkStatus } from "@/hooks/useNetworkStatus";
 
@@ -435,6 +436,7 @@ const App = () => (
             </Routes>
             <GlobalBottomNav />
             <GlobalFeedbackTrigger />
+            <HmlPersonaSwitcherHost />
             <ProviderOrderAlertOverlay />
           </AmbulantePedidoProvider>
         </RideProvider>

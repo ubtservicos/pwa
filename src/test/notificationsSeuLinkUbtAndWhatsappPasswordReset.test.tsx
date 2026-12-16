@@ -402,7 +402,7 @@ describe("v1.48.0 — Notificações Mobile + Seu link UBT fixo + WhatsApp Redef
 
     const swSrc = readFileSync(resolve(process.cwd(), "public/sw.js"), "utf-8");
     const htmlSrc = readFileSync(resolve(process.cwd(), "index.html"), "utf-8");
-    expect(swSrc).toContain("ubt-v79-prod-20261215");
-    expect(htmlSrc).toContain("sw.js?v=20261215_v79");
+    expect(swSrc).toContain("ubt-v80-prod-20261216");
+    expect(htmlSrc).toContain("sw.js?v=20261216_v80");
   });
 });

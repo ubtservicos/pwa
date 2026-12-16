@@ -67,6 +67,10 @@ import {
   type AdminGroupId,
 } from "@/lib/accessControl";
 import { AreaSwitcherDropdown } from "@/components/AreaSwitcherDropdown";
+import {
+  isHmlFounderSwitcherEnabled,
+  openHmlPersonaSwitcherModal,
+} from "@/lib/hmlOnlyGate";
 
 export const COCO_NAV_ITEMS = [
   { icon: BarChart3, label: "Indicadores (Dashboard)", path: "/admin/coco" },
@@ -763,6 +767,18 @@ const TopBar = ({
 
       <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
         <AreaSwitcherDropdown accessContext={context} />
+        {isHmlFounderSwitcherEnabled(context?.email) && (
+          <button
+            type="button"
+            data-testid="admin-header-hml-switcher-btn"
+            onClick={() => openHmlPersonaSwitcherModal()}
+            title="Trocar Usuário de Teste (HML)"
+            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-amber-500/15 hover:bg-amber-500/25 border border-amber-400/60 text-amber-300 text-[11px] font-bold cursor-pointer transition-colors"
+          >
+            <span>🧪</span>
+            <span className="hidden sm:inline">Personas HML</span>
+          </button>
+        )}
         <span className="hidden sm:inline" style={{ fontFamily: "DM Sans", fontSize: 13, color: "#71717A" }}>
           {now.toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" })}
         </span>

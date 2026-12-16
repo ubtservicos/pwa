@@ -41,6 +41,12 @@ import {
   getOnlineCountForVertical,
   useHomeOnlineProviderCounts,
 } from "@/hooks/useHomeOnlineProviderCounts";
+import {
+  HML_FOUNDER_EMAIL,
+  isHmlFounderSwitcherEnabled,
+  openHmlPersonaSwitcherModal,
+} from "@/lib/hmlOnlyGate";
+import { findHmlPersonaByEmail } from "@/lib/hmlPersonasRegistry";
 
 interface ServiceItem {
   label: string;
@@ -518,21 +524,61 @@ const AppHome = () => {
           <AreaSwitcherDropdown desktopOnly />
           <InAppNotificationBell />
 
-          <button
-            type="button"
-            data-testid="app-home-header-avatar"
-            aria-label="Abrir perfil"
-            className="w-10 h-10 rounded-full flex items-center justify-center cursor-pointer border-0"
-            onClick={() => navigate("/app/config/perfil")}
-            style={{ background: "rgba(13,184,126,0.15)" }}
-          >
-            <span
-              className="font-display text-[14px] font-bold"
-              style={{ color: "#0DB87E" }}
-            >
-              {initials}
-            </span>
-          </button>
+          {(() => {
+            const effectiveHeaderEmail = accessCtx?.email || user?.email || null;
+            const hmlSwitcherOn = isHmlFounderSwitcherEnabled(effectiveHeaderEmail);
+            const isSwitchedPersona =
+              hmlSwitcherOn &&
+              Boolean(effectiveHeaderEmail) &&
+              effectiveHeaderEmail!.trim().toLowerCase() !== HML_FOUNDER_EMAIL;
+            const switchedPersona = isSwitchedPersona
+              ? findHmlPersonaByEmail(effectiveHeaderEmail)
+              : undefined;
+
+            return (
+              <div className="flex items-center gap-2">
+                {isSwitchedPersona && (
+                  <button
+                    type="button"
+                    data-testid="app-home-hml-persona-pill"
+                    onClick={() => openHmlPersonaSwitcherModal()}
+                    className="hidden sm:inline-flex items-center gap-1 px-2 py-1 rounded-full bg-amber-500/15 border border-amber-400/50 text-[10px] font-bold text-amber-300 cursor-pointer"
+                  >
+                    <span>🧪</span>
+                    <span className="max-w-[110px] truncate">
+                      {switchedPersona ? `#${switchedPersona.order} ${switchedPersona.vertical}` : "HML"}
+                    </span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  data-testid="app-home-header-avatar"
+                  aria-label={hmlSwitcherOn ? "Trocar Usuário de Teste (HML) ou abrir Perfil" : "Abrir perfil"}
+                  title={hmlSwitcherOn ? "Trocar Usuário de Teste (HML)" : "Configurações > Perfil"}
+                  className={`w-10 h-10 rounded-full flex items-center justify-center cursor-pointer border-0 transition-all ${
+                    hmlSwitcherOn
+                      ? "ring-2 ring-amber-400 shadow-[0_0_12px_rgba(245,158,11,0.4)]"
+                      : ""
+                  }`}
+                  onClick={() => {
+                    if (hmlSwitcherOn) {
+                      openHmlPersonaSwitcherModal();
+                    } else {
+                      navigate("/app/config/perfil");
+                    }
+                  }}
+                  style={{ background: "rgba(13,184,126,0.15)" }}
+                >
+                  <span
+                    className="font-display text-[14px] font-bold"
+                    style={{ color: "#0DB87E" }}
+                  >
+                    {initials}
+                  </span>
+                </button>
+              </div>
+            );
+          })()}
         </div>
       </header>
 
