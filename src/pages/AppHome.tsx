@@ -138,6 +138,28 @@ const AppHome = () => {
   const [godparentPixDismissed, setGodparentPixDismissed] = useState(false);
   const [activeOrders, setActiveOrders] = useState<ActiveOrder[]>([]);
   const [loadingOrders, setLoadingOrders] = useState(true);
+  const [sessionEmail, setSessionEmail] = useState<string | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    if (typeof supabase?.auth?.getSession === "function") {
+      void Promise.resolve(supabase.auth.getSession())
+        .then((res) => {
+          if (active) setSessionEmail(res?.data?.session?.user?.email ?? null);
+        })
+        .catch(() => undefined);
+    }
+    const sub =
+      typeof supabase?.auth?.onAuthStateChange === "function"
+        ? supabase.auth.onAuthStateChange((_evt, session) => {
+            if (active) setSessionEmail(session?.user?.email ?? null);
+          })
+        : null;
+    return () => {
+      active = false;
+      sub?.data?.subscription?.unsubscribe?.();
+    };
+  }, []);
 
   useEffect(() => {
     const estabHome = resolveEstablishmentAppHomeRoute(accessCtx);
@@ -525,7 +547,7 @@ const AppHome = () => {
           <InAppNotificationBell />
 
           {(() => {
-            const effectiveHeaderEmail = accessCtx?.email || user?.email || null;
+            const effectiveHeaderEmail = accessCtx?.email || user?.email || sessionEmail || null;
             const hmlSwitcherOn = isHmlFounderSwitcherEnabled(effectiveHeaderEmail);
             const isSwitchedPersona =
               hmlSwitcherOn &&
@@ -541,7 +563,11 @@ const AppHome = () => {
                   <button
                     type="button"
                     data-testid="app-home-hml-persona-pill"
-                    onClick={() => openHmlPersonaSwitcherModal()}
+                    onClick={(e) => {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      openHmlPersonaSwitcherModal();
+                    }}
                     className="hidden sm:inline-flex items-center gap-1 px-2 py-1 rounded-full bg-amber-500/15 border border-amber-400/50 text-[10px] font-bold text-amber-300 cursor-pointer"
                   >
                     <span>🧪</span>
@@ -560,7 +586,9 @@ const AppHome = () => {
                       ? "ring-2 ring-amber-400 shadow-[0_0_12px_rgba(245,158,11,0.4)]"
                       : ""
                   }`}
-                  onClick={() => {
+                  onClick={(e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
                     if (hmlSwitcherOn) {
                       openHmlPersonaSwitcherModal();
                     } else {

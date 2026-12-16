@@ -45,6 +45,10 @@ import {
 } from "@/components/financeiro/MercadoPagoConnectBox";
 
 import { useTheme } from "@/hooks/useTheme";
+import {
+  isHmlFounderSwitcherEnabled,
+  openHmlPersonaSwitcherModal,
+} from "@/lib/hmlOnlyGate";
 
 const PrestadorHome = () => {
   const navigate = useNavigate();
@@ -68,6 +72,28 @@ const PrestadorHome = () => {
     category: KycCategoryKey;
     label: string;
   } | null>(null);
+  const [sessionEmail, setSessionEmail] = useState<string | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    if (typeof supabase?.auth?.getSession === "function") {
+      void Promise.resolve(supabase.auth.getSession())
+        .then((res) => {
+          if (active) setSessionEmail(res?.data?.session?.user?.email ?? null);
+        })
+        .catch(() => undefined);
+    }
+    const sub =
+      typeof supabase?.auth?.onAuthStateChange === "function"
+        ? supabase.auth.onAuthStateChange((_evt, session) => {
+            if (active) setSessionEmail(session?.user?.email ?? null);
+          })
+        : null;
+    return () => {
+      active = false;
+      sub?.data?.subscription?.unsubscribe?.();
+    };
+  }, []);
 
   // Retomada automática do Wizard KYC após callback OAuth do Mercado Pago
   useEffect(() => {
@@ -724,14 +750,40 @@ const PrestadorHome = () => {
         </div>
         <div className="flex items-center gap-3">
           <AreaSwitcherDropdown desktopOnly />
-          <div
-            className="w-11 h-11 rounded-full flex items-center justify-center"
-            style={{ background: "rgba(13,184,126,0.15)", border: "2px solid #0DB87E" }}
-          >
-            <span className="font-display text-[14px] font-bold" style={{ color: "#0DB87E" }}>
-              {initials}
-            </span>
-          </div>
+          {(() => {
+            const effectiveHeaderEmail = accessCtx?.email || user?.email || sessionEmail || null;
+            const hmlSwitcherOn = isHmlFounderSwitcherEnabled(effectiveHeaderEmail);
+            return (
+              <button
+                type="button"
+                data-testid="prestador-home-header-avatar"
+                aria-label={hmlSwitcherOn ? "Trocar Usuário de Teste (HML) ou abrir Perfil" : "Abrir perfil"}
+                title={hmlSwitcherOn ? "Trocar Usuário de Teste (HML)" : "Configurações > Perfil"}
+                onClick={(e) => {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  if (hmlSwitcherOn) {
+                    openHmlPersonaSwitcherModal();
+                  } else {
+                    navigate("/app/config/perfil");
+                  }
+                }}
+                className={`w-11 h-11 rounded-full flex items-center justify-center cursor-pointer transition-all ${
+                  hmlSwitcherOn
+                    ? "ring-2 ring-amber-400 shadow-[0_0_12px_rgba(245,158,11,0.4)] border-0"
+                    : ""
+                }`}
+                style={{
+                  background: "rgba(13,184,126,0.15)",
+                  ...(hmlSwitcherOn ? {} : { border: "2px solid #0DB87E" }),
+                }}
+              >
+                <span className="font-display text-[14px] font-bold" style={{ color: "#0DB87E" }}>
+                  {initials}
+                </span>
+              </button>
+            );
+          })()}
         </div>
       </header>
 

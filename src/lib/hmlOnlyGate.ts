@@ -30,13 +30,10 @@ export interface HmlEnvCheckOverrides {
 
 function getRuntimeSupabaseUrl(overrideUrl?: string | null): string {
   if (typeof overrideUrl === "string") return overrideUrl.trim();
-  try {
-    const fromVite = (import.meta as any)?.env?.VITE_SUPABASE_URL;
-    if (typeof fromVite === "string" && fromVite.trim()) return fromVite.trim();
-  } catch {
-    // ignore
-  }
-  return "";
+  // Acesso estático direto (SEM optional chaining `?.` e SEM cast `as any`) para
+  // garantir substituição literal pelo Vite no build de produção da Vercel.
+  const fromVite = import.meta.env.VITE_SUPABASE_URL;
+  return typeof fromVite === "string" ? fromVite.trim() : "";
 }
 
 function getRuntimeHostname(overrideHostname?: string | null): string {
@@ -63,7 +60,10 @@ export function isHomologacaoEnv(overrides?: HmlEnvCheckOverrides): boolean {
   if (!supabaseUrl || supabaseUrl.includes(PROD_PROJECT_REF)) {
     return false;
   }
-  if (hostname && PROD_HOSTNAMES.has(hostname)) {
+  if (
+    hostname &&
+    (PROD_HOSTNAMES.has(hostname) || hostname.endsWith(".ubtservicos.com.br"))
+  ) {
     return false;
   }
 
@@ -78,6 +78,10 @@ export function getStoredFounderSwitchToken(): string | null {
   } catch {
     return null;
   }
+}
+
+export function hasActiveFounderSwitchToken(): boolean {
+  return Boolean(getStoredFounderSwitchToken());
 }
 
 export function setStoredFounderSwitchToken(token: string | null): void {
