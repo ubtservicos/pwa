@@ -3311,129 +3311,170 @@ async function handleSimulateHmlDeliveryPixApproval(
     }, 200);
   }
 
-  const nowIso = new Date().toISOString();
-  const simPaymentId = String(order.mp_payment_id || `hml_sim_pix_${orderId.slice(0, 8)}_${Date.now()}`);
+  let step = "lookup_existing_split";
+  try {
+    const nowIso = new Date().toISOString();
+    const simPaymentId = String(order.mp_payment_id || `hml_sim_pix_${orderId.slice(0, 8)}_${Date.now()}`);
+    const resolvedDeliveryPin =
+      (order.delivery_pin && String(order.delivery_pin).trim()) ||
+      String(Math.floor(1000 + Math.random() * 9000));
 
-  // Promove pagamentos_split pendente existente ou cria registro aprovado para alimentar o ledger real
-  const { data: existingSplit } = await adminClient()
-    .from("pagamentos_split")
-    .select("id, transaction_id, taxa_ubt_pct_aplicada, application_fee")
-    .eq("service_type", serviceType)
-    .eq("service_id", orderId)
-    .order("created_at", { ascending: false })
-    .limit(1)
-    .maybeSingle();
-
-  let splitRowId: string | null = existingSplit?.id ? String(existingSplit.id) : null;
-  let splitTxId: string | null = existingSplit?.transaction_id ? String(existingSplit.transaction_id) : null;
-  let ubtPctApplied = Number(existingSplit?.taxa_ubt_pct_aplicada || 0);
-  let ubtFeeApplied = Number(existingSplit?.application_fee || 0);
-
-  if (splitRowId) {
-    await adminClient()
+    // Promove pagamentos_split pendente existente ou cria registro aprovado com colunas reais do schema
+    const { data: existingSplit } = await adminClient()
       .from("pagamentos_split")
-      .update({
-        status: "approved",
-        payment_method: "pix",
-        gateway_payment_id: simPaymentId,
-        gateway_status: "approved",
-        gateway_status_detail: "hml_simulated_pix_accredited",
-        updated_at: nowIso,
-      })
-      .eq("id", splitRowId);
-  } else {
-    const subtotalProdutos = roundCents(Math.max(0, Number(order.subtotal || order.total || 0)));
-    const taxaEntrega = roundCents(Math.max(0, Number(order.taxa_entrega || 0)));
-    const platformSettings = await fetchPlatformFinancialSettings();
-    const split = await computeSplitAmounts(
-      subtotalProdutos,
-      0,
-      platformSettings.ubtTotalFeePercent,
-      taxaEntrega,
-    );
-    const txId = `hml-sim-pix-${orderId.slice(0, 8)}-${Date.now()}`;
-    const { data: insertedSplit } = await adminClient()
-      .from("pagamentos_split")
-      .insert({
-        transaction_id: txId,
-        service_type: serviceType,
-        service_id: orderId,
-        tomador_id: order.tomador_id,
-        prestador_id: order.prestador_id,
-        payment_method: "pix",
-        payment_route: "platform_fallback",
-        environment: "sandbox",
-        base_amount: split.base_amount,
-        subtotal_produtos: split.subtotal_produtos,
-        taxa_entrega: split.taxa_entrega,
-        taxa_ubt_pct_aplicada: split.taxa_ubt_pct_aplicada,
-        fee_pct: 0,
-        fee_amount: 0,
-        card_fee_amount: 0,
-        card_fee_percent_applied: 0,
-        charged_amount: split.total_amount,
-        total_amount: split.total_amount,
-        prestador_amount: split.prestador_amount,
-        ubt_amount: split.ubt_amount,
-        comunidade_amount: split.comunidade_amount,
-        premio_trabalhador: split.premio_trabalhador,
-        premio_consumidor: split.premio_consumidor,
-        padrinho_tomador_amount: split.padrinho_tomador_amount,
-        padrinho_prestador_amount: split.padrinho_prestador_amount,
-        padrinho_amount: split.padrinho_amount,
-        application_fee: split.application_fee,
-        gateway_payment_id: simPaymentId,
-        gateway_status: "approved",
-        gateway_status_detail: "hml_simulated_pix_accredited",
-        status: "approved",
-        updated_at: nowIso,
-      })
-      .select("id, transaction_id")
+      .select("id, transaction_id, taxa_ubt_pct_aplicada, application_fee_amount")
+      .eq("service_type", serviceType)
+      .eq("service_id", orderId)
+      .order("created_at", { ascending: false })
+      .limit(1)
       .maybeSingle();
 
-    splitRowId = insertedSplit?.id ? String(insertedSplit.id) : null;
-    splitTxId = insertedSplit?.transaction_id ? String(insertedSplit.transaction_id) : txId;
-    ubtPctApplied = split.taxa_ubt_pct_aplicada;
-    ubtFeeApplied = split.application_fee;
-  }
+    let splitRowId: string | null = existingSplit?.id ? String(existingSplit.id) : null;
+    let splitTxId: string | null = existingSplit?.transaction_id ? String(existingSplit.transaction_id) : null;
+    let ubtPctApplied = Number(existingSplit?.taxa_ubt_pct_aplicada || 0);
+    let ubtFeeApplied = Number(existingSplit?.application_fee_amount || 0);
 
-  await populateSplitLedgerSafe({
-    pagamentoId: splitRowId,
-    transactionId: splitTxId,
-  });
+    if (splitRowId) {
+      step = "update_existing_split";
+      const { error: updSplitErr } = await adminClient()
+        .from("pagamentos_split")
+        .update({
+          status: "approved",
+          payment_method: "pix",
+          gateway_payment_id: simPaymentId,
+          gateway_status: "approved",
+          gateway_status_detail: "hml_simulated_pix_accredited",
+          updated_at: nowIso,
+        })
+        .eq("id", splitRowId);
+      if (updSplitErr) {
+        throw new HttpError(503, "split_simulation_failed", `Falha ao atualizar split simulado: ${updSplitErr.message}`);
+      }
+    } else {
+      step = "compute_and_insert_split";
+      const taxaEntrega = roundMoney(Math.max(0, Number(order.taxa_entrega || 0)));
+      const subtotalRaw = roundMoney(Math.max(0, Number(order.subtotal || 0)));
+      const totalPedido = roundMoney(Math.max(0, Number(order.total || (subtotalRaw + taxaEntrega))));
+      const platformSettings = await fetchPlatformFinancialSettings();
+      const { config } = await fetchSplitConfig(platformSettings);
+      const split = calculateSplitAmounts(
+        totalPedido,
+        config,
+        0,
+        0,
+        platformSettings.ubtTotalFeePercent,
+        taxaEntrega,
+      );
+      const txId = `hml-sim-pix-${serviceType}-${orderId.slice(0, 8)}-${Date.now()}`;
+      const { data: insertedSplit, error: insSplitErr } = await adminClient()
+        .from("pagamentos_split")
+        .insert({
+          transaction_id: txId,
+          idempotency_key: txId,
+          service_type: serviceType,
+          service_id: orderId,
+          tomador_id: order.tomador_id,
+          provider_id: order.prestador_id,
+          payment_method: "pix",
+          payment_route: "platform_fallback",
+          environment: "sandbox",
+          base_amount: split.base_amount,
+          subtotal_produtos: split.subtotal_produtos,
+          taxa_entrega: split.taxa_entrega,
+          taxa_ubt_pct_aplicada: split.taxa_ubt_pct_aplicada,
+          payment_method_fee_pct: 0,
+          payment_method_fee_amount: 0,
+          card_fee_amount: 0,
+          card_fee_percent_applied: 0,
+          charged_amount: split.total_amount,
+          total_amount: split.total_amount,
+          provider_amount: split.prestador_amount,
+          ubt_amount: split.ubt_amount,
+          entity_amount: split.comunidade_amount,
+          prize_worker_amount: split.premio_trabalhador,
+          prize_consumer_amount: split.premio_consumidor,
+          godparent_tomador_amount: split.padrinho_tomador_amount,
+          godparent_prestador_amount: split.padrinho_prestador_amount,
+          godparent_amount: split.padrinho_amount,
+          application_fee_amount: split.application_fee,
+          platform_collected_amount: split.total_amount,
+          provider_payout_status: "pending",
+          provider_payout_amount: split.prestador_amount,
+          refunded_amount: 0,
+          gateway_payment_id: simPaymentId,
+          gateway_status: "approved",
+          gateway_status_detail: "hml_simulated_pix_accredited",
+          status: "approved",
+          updated_at: nowIso,
+        })
+        .select("id, transaction_id")
+        .maybeSingle();
 
-  const nextStatus = order.status === "pending" ? "confirmed" : order.status;
-  await adminClient()
-    .from(tableName)
-    .update({
+      if (insSplitErr) {
+        throw new HttpError(503, "split_simulation_failed", `Falha ao registrar split simulado: ${insSplitErr.message}`);
+      }
+      splitRowId = insertedSplit?.id ? String(insertedSplit.id) : null;
+      splitTxId = insertedSplit?.transaction_id ? String(insertedSplit.transaction_id) : txId;
+      ubtPctApplied = split.taxa_ubt_pct_aplicada;
+      ubtFeeApplied = split.application_fee;
+    }
+
+    step = "populate_split_ledger";
+    await populateSplitLedgerSafe({
+      pagamentoId: splitRowId,
+      transactionId: splitTxId,
+    });
+
+    step = "update_order_paid";
+    const nextStatus = order.status === "pending" ? "confirmed" : order.status;
+    const { error: updOrderErr } = await adminClient()
+      .from(tableName)
+      .update({
+        payment_status: "paid",
+        payment_method: "pix",
+        status: nextStatus,
+        mp_payment_id: simPaymentId,
+        delivery_pin: resolvedDeliveryPin,
+        ...(ubtPctApplied > 0 ? { taxa_ubt_pct_aplicada: ubtPctApplied } : {}),
+        ...(ubtFeeApplied > 0 ? { taxa_ubt_valor: ubtFeeApplied } : {}),
+        updated_at: nowIso,
+      })
+      .eq("id", orderId);
+
+    if (updOrderErr) {
+      throw new HttpError(503, "order_update_failed", `Falha ao atualizar status pago do pedido: ${updOrderErr.message}`);
+    }
+
+    step = "log_audit";
+    await logAuditEvent("hml_simulated_pix_approval", "approved", {
+      service_type: serviceType,
+      service_id: orderId,
+      payment_id: simPaymentId,
+      simulated_by: userId,
+      nfse_ambiente: nfseAmbiente,
+    });
+
+    return json(req, {
+      ok: true,
+      success: true,
+      simulated: true,
+      environment: "homologacao",
       payment_status: "paid",
-      payment_method: "pix",
       status: nextStatus,
-      mp_payment_id: simPaymentId,
-      ...(ubtPctApplied > 0 ? { taxa_ubt_pct_aplicada: ubtPctApplied } : {}),
-      ...(ubtFeeApplied > 0 ? { taxa_ubt_valor: ubtFeeApplied } : {}),
-      updated_at: nowIso,
-    })
-    .eq("id", orderId);
-
-  await logAuditEvent("hml_simulated_pix_approval", "approved", {
-    service_type: serviceType,
-    service_id: orderId,
-    payment_id: simPaymentId,
-    simulated_by: userId,
-    nfse_ambiente: nfseAmbiente,
-  });
-
-  return json(req, {
-    ok: true,
-    success: true,
-    simulated: true,
-    environment: "homologacao",
-    payment_status: "paid",
-    status: nextStatus,
-    payment_id: simPaymentId,
-    delivery_pin: order.delivery_pin ?? null,
-  }, 200);
+      payment_id: simPaymentId,
+      delivery_pin: resolvedDeliveryPin,
+    }, 200);
+  } catch (err) {
+    if (err instanceof HttpError) throw err;
+    const safeDetail = err instanceof Error ? err.message : String(err);
+    console.error(`[payment-gateway] hml_sim_delivery failed at step=${step}:`, safeDetail);
+    throw new HttpError(
+      500,
+      "hml_sim_pix_internal_error",
+      `Erro na simulação PIX (HML · ${step}): ${safeDetail}`,
+      { error_step: step, detail: safeDetail },
+    );
+  }
 }
 
 async function dispatchNfseForDiaristaBookingSafe(agendamentoId: string): Promise<void> {

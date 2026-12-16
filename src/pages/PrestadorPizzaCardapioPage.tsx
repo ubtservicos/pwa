@@ -3,12 +3,15 @@ import { useNavigate } from "react-router-dom";
 import {
   AlertTriangle,
   ArrowLeft,
+  ChevronDown,
+  ChevronUp,
   Copy,
   CupSoda,
   Download,
   Edit3,
   Eye,
   Loader2,
+  Package,
   Pizza,
   Plus,
   RotateCcw,
@@ -64,6 +67,7 @@ interface StoreBebidaRow {
   id: string;
   prestador_id: string;
   nome: string;
+  descricao?: string | null;
   volume: string | null;
   categoria: string | null;
   nacionalidade?: string | null;
@@ -131,15 +135,23 @@ type UnifiedMenuCardItem =
     };
 
 function buildEmptyStructuredDraft(kind: StructuredPizzaItemKind): StructuredPizzaDraft {
+  const allSizesTrue: Record<PizzaTamanhoKey, boolean> = {
+    broto: true,
+    media: true,
+    grande: true,
+    familia: true,
+  };
   if (kind === "borda") {
     return {
       kind: "borda",
       nome: "",
       promocao: "Vazio",
       categoria_sabor: "Queijo",
+      categorias_sabor: ["Queijo"],
       ingredientes: [],
       descricao: "",
       permite_meio_a_meio: false,
+      tamanhos_disponiveis: allSizesTrue,
       precos_tamanhos: { broto: "", media: "", grande: "", familia: "" },
       preco: "12,00",
       volume: "",
@@ -153,13 +165,33 @@ function buildEmptyStructuredDraft(kind: StructuredPizzaItemKind): StructuredPiz
       nome: "",
       promocao: "Vazio",
       categoria_sabor: "Queijo",
+      categorias_sabor: ["Queijo"],
       ingredientes: [],
       descricao: "",
       permite_meio_a_meio: false,
+      tamanhos_disponiveis: allSizesTrue,
       precos_tamanhos: { broto: "", media: "", grande: "", familia: "" },
       preco: "14,00",
       volume: "2L",
       bebida_categoria: "Refrigerante",
+      nacionalidade: "",
+    };
+  }
+  if (kind === "outros") {
+    return {
+      kind: "outros",
+      nome: "",
+      promocao: "Vazio",
+      categoria_sabor: "Queijo",
+      categorias_sabor: ["Queijo"],
+      ingredientes: [],
+      descricao: "",
+      permite_meio_a_meio: false,
+      tamanhos_disponiveis: allSizesTrue,
+      precos_tamanhos: { broto: "", media: "", grande: "", familia: "" },
+      preco: "5,00",
+      volume: "",
+      bebida_categoria: "Outros",
       nacionalidade: "",
     };
   }
@@ -168,9 +200,11 @@ function buildEmptyStructuredDraft(kind: StructuredPizzaItemKind): StructuredPiz
     nome: "",
     promocao: "Vazio",
     categoria_sabor: "Queijo",
+    categorias_sabor: ["Queijo"],
     ingredientes: [],
     descricao: "",
     permite_meio_a_meio: true,
+    tamanhos_disponiveis: allSizesTrue,
     precos_tamanhos: {
       broto: "42,00",
       media: "55,00",
@@ -222,10 +256,11 @@ export default function PrestadorPizzaCardapioPage({
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
 
-  // Filtros multi-select ON/OFF + Modo de exibição + Busca
+  // Filtros multi-select ON/OFF + Modo de exibição + Accordion + Busca
   const [selectedTypes, setSelectedTypes] = useState<MenuTypeFilterKey[]>([]);
   const [selectedIngredients, setSelectedIngredients] = useState<string[]>([]);
   const [displayMode, setDisplayMode] = useState<CardDisplayMode>("completo");
+  const [expandedCardUids, setExpandedCardUids] = useState<Record<string, boolean>>({});
   const [search, setSearch] = useState("");
   const [busyUid, setBusyUid] = useState<string | null>(null);
 
@@ -526,6 +561,7 @@ export default function PrestadorPizzaCardapioPage({
     if (!canEditPricesAndItems) return;
     const cfg = configs.find((c) => c.item_id === row.item.id);
     const allSizes = buildAllSizePrices(row.effectivePreco, cfg?.precos_tamanhos, sizeMultipliers);
+    const availSet = new Set(row.effectiveTamanhosDisponiveis);
     setEditingResolved(mode === "edit" ? row : null);
     setEditingBorda(null);
     setEditingBebida(null);
@@ -535,9 +571,16 @@ export default function PrestadorPizzaCardapioPage({
       nome: mode === "duplicate" ? `${row.effectiveNome} (Cópia)` : row.effectiveNome,
       promocao: resolvePromoOptionFromRow(row),
       categoria_sabor: row.effectiveCategoriaSabor,
+      categorias_sabor: [...row.effectiveCategoriasSabor],
       ingredientes: [...row.effectiveIngredientesTags],
       descricao: row.effectiveDescricao,
       permite_meio_a_meio: row.effectivePermiteMeioAMeio,
+      tamanhos_disponiveis: {
+        broto: availSet.has("broto"),
+        media: availSet.has("media"),
+        grande: availSet.has("grande"),
+        familia: availSet.has("familia"),
+      },
       precos_tamanhos: {
         broto: allSizes.broto.toFixed(2).replace(".", ","),
         media: allSizes.media.toFixed(2).replace(".", ","),
@@ -570,15 +613,18 @@ export default function PrestadorPizzaCardapioPage({
 
   const openEditOrDuplicateBebida = (d: StoreBebidaRow, mode: "edit" | "duplicate") => {
     if (!canEditPricesAndItems) return;
+    const normCat = normalizeBebidaCategory(d.categoria);
+    const isOutros = normCat === "Outros";
     setEditingResolved(null);
     setEditingBorda(null);
     setEditingBebida(mode === "edit" ? d : null);
     setEditorMode(mode);
     setEditorInitialDraft({
-      ...buildEmptyStructuredDraft("bebida"),
+      ...buildEmptyStructuredDraft(isOutros ? "outros" : "bebida"),
       nome: mode === "duplicate" ? `${d.nome} (Cópia)` : d.nome,
+      descricao: d.descricao || "",
       volume: d.volume || "",
-      bebida_categoria: normalizeBebidaCategory(d.categoria),
+      bebida_categoria: normCat,
       nacionalidade: d.nacionalidade || "",
       preco: Number(d.preco || 0).toFixed(2).replace(".", ","),
     });
@@ -634,18 +680,21 @@ export default function PrestadorPizzaCardapioPage({
         return;
       }
 
-      // 2) BEBIDA
-      if (draft.kind === "bebida") {
+      // 2) BEBIDA ou OUTROS
+      if (draft.kind === "bebida" || draft.kind === "outros") {
         const precoNum = parseBrlNumber(draft.preco);
+        const isOutrosKind = draft.kind === "outros";
+        const resolvedCat = isOutrosKind ? "Outros" : draft.bebida_categoria || "Refrigerante";
         const natValue =
-          draft.bebida_categoria === "Vinhos" ? draft.nacionalidade.trim() || null : null;
+          !isOutrosKind && resolvedCat === "Vinhos" ? draft.nacionalidade.trim() || null : null;
         if (editorMode === "edit" && editingBebida) {
           const { error } = await supabase
             .from("prestador_pizza_bebidas")
             .update({
               nome: draft.nome.trim(),
-              volume: draft.volume.trim() || null,
-              categoria: draft.bebida_categoria || "Refrigerante",
+              descricao: isOutrosKind ? draft.descricao.trim() || null : editingBebida.descricao ?? null,
+              volume: isOutrosKind ? editingBebida.volume ?? null : draft.volume.trim() || null,
+              categoria: resolvedCat,
               nacionalidade: natValue,
               preco: precoNum,
               updated_at: new Date().toISOString(),
@@ -657,8 +706,9 @@ export default function PrestadorPizzaCardapioPage({
           const { error } = await supabase.from("prestador_pizza_bebidas").insert({
             prestador_id: targetOwnerUid,
             nome: draft.nome.trim(),
-            volume: draft.volume.trim() || null,
-            categoria: draft.bebida_categoria || "Refrigerante",
+            descricao: isOutrosKind ? draft.descricao.trim() || null : null,
+            volume: isOutrosKind ? null : draft.volume.trim() || null,
+            categoria: resolvedCat,
             nacionalidade: natValue,
             preco: precoNum,
             ativo: true,
@@ -670,15 +720,23 @@ export default function PrestadorPizzaCardapioPage({
         setEditorOpen(false);
         setFeedback(
           editorMode === "duplicate"
-            ? "Bebida duplicada como novo item ✓"
-            : "Bebida salva no cardápio ✓",
+            ? `${isOutrosKind ? "Item" : "Bebida"} duplicado como novo item ✓`
+            : `${isOutrosKind ? "Item salvo em Outros" : "Bebida salva no cardápio"} ✓`,
         );
         await loadMenu();
         return;
       }
 
       // 3) SABOR
-      const legacy = mapSaborCategoriaToLegacyFields(draft.categoria_sabor);
+      const primaryCat = draft.categorias_sabor?.[0] || draft.categoria_sabor;
+      const allSelectedCats =
+        draft.categorias_sabor && draft.categorias_sabor.length > 0
+          ? draft.categorias_sabor
+          : [primaryCat];
+      const availableSizes = PIZZA_TAMANHOS.map((t) => t.key).filter((k) =>
+        Boolean(draft.tamanhos_disponiveis?.[k]),
+      );
+      const legacy = mapSaborCategoriaToLegacyFields(primaryCat);
       const isPromo = draft.promocao !== "Vazio";
       const grupoCardapio = isPromo ? draft.promocao : legacy.grupo_padrao;
       const baseGrande =
@@ -695,8 +753,10 @@ export default function PrestadorPizzaCardapioPage({
           descricao_custom: draft.descricao.trim(),
           preco_venda: baseGrande,
           precos_tamanhos: computedSizes,
+          tamanhos_disponiveis: availableSizes,
           grupo_cardapio: grupoCardapio,
-          categoria_sabor: draft.categoria_sabor,
+          categoria_sabor: primaryCat,
+          categorias_sabor: allSelectedCats,
           permite_meio_a_meio: draft.permite_meio_a_meio,
           ingredientes_tags: draft.ingredientes,
           em_promocao: isPromo,
@@ -739,8 +799,10 @@ export default function PrestadorPizzaCardapioPage({
                 descricao_custom: draft.descricao.trim(),
                 preco_venda: baseGrande,
                 precos_tamanhos: computedSizes,
+                tamanhos_disponiveis: availableSizes,
                 grupo_cardapio: grupoCardapio,
-                categoria_sabor: draft.categoria_sabor,
+                categoria_sabor: primaryCat,
+                categorias_sabor: allSelectedCats,
                 permite_meio_a_meio: draft.permite_meio_a_meio,
                 ingredientes_tags: draft.ingredientes,
                 em_promocao: isPromo,
@@ -784,7 +846,7 @@ export default function PrestadorPizzaCardapioPage({
           .eq("id", deleteTarget.id);
         if (error) throw error;
         setStoreBordas((prev) => prev.filter((b) => b.id !== deleteTarget.id));
-      } else if (deleteTarget.kind === "bebida") {
+      } else if (deleteTarget.kind === "bebida" || deleteTarget.kind === "outros") {
         const { error } = await supabase
           .from("prestador_pizza_bebidas")
           .delete()
@@ -1011,38 +1073,47 @@ export default function PrestadorPizzaCardapioPage({
           </div>
         )}
 
-        {/* 1. 3 BOTÕES DE CRIAÇÃO POR TIPO (Grid 3 colunas em mobile) */}
+        {/* 1. 4 BOTÕES DE CRIAÇÃO POR TIPO (font-sans limpa, peso médio/semibold, grid 2x2 mobile / 4 col desktop) */}
         {canEditPricesAndItems && (
           <div
             data-testid="pizza-create-buttons-grid"
-            className="grid grid-cols-3 gap-2"
+            className="grid grid-cols-2 sm:grid-cols-4 gap-2"
           >
             <button
               type="button"
               data-testid="pizza-add-sabor-btn"
               onClick={() => openCreateModal("sabor")}
-              className="h-11 rounded-xl bg-[#00E676] hover:bg-[#00c853] text-[#09090B] font-display text-xs font-extrabold border-0 flex items-center justify-center gap-1.5 cursor-pointer shadow-[0_6px_20px_rgba(0,230,118,0.22)]"
+              className="h-10 rounded-xl bg-[#00E676] hover:bg-[#00c853] text-[#09090B] font-sans text-xs font-semibold border-0 flex items-center justify-center gap-1.5 cursor-pointer shadow-[0_4px_14px_rgba(0,230,118,0.2)]"
             >
-              <Plus size={15} />
+              <Plus size={14} />
               <span>Sabor</span>
             </button>
             <button
               type="button"
               data-testid="pizza-add-borda-btn"
               onClick={() => openCreateModal("borda")}
-              className="h-11 rounded-xl bg-amber-400 hover:bg-amber-300 text-zinc-950 font-display text-xs font-extrabold border-0 flex items-center justify-center gap-1.5 cursor-pointer shadow-[0_6px_20px_rgba(245,158,11,0.2)]"
+              className="h-10 rounded-xl bg-amber-400 hover:bg-amber-300 text-zinc-950 font-sans text-xs font-semibold border-0 flex items-center justify-center gap-1.5 cursor-pointer shadow-[0_4px_14px_rgba(245,158,11,0.18)]"
             >
-              <Plus size={15} />
+              <Plus size={14} />
               <span>Borda</span>
             </button>
             <button
               type="button"
               data-testid="pizza-add-bebida-btn"
               onClick={() => openCreateModal("bebida")}
-              className="h-11 rounded-xl bg-sky-400 hover:bg-sky-300 text-zinc-950 font-display text-xs font-extrabold border-0 flex items-center justify-center gap-1.5 cursor-pointer shadow-[0_6px_20px_rgba(56,189,248,0.2)]"
+              className="h-10 rounded-xl bg-sky-400 hover:bg-sky-300 text-zinc-950 font-sans text-xs font-semibold border-0 flex items-center justify-center gap-1.5 cursor-pointer shadow-[0_4px_14px_rgba(56,189,248,0.18)]"
             >
-              <Plus size={15} />
+              <Plus size={14} />
               <span>Bebidas</span>
+            </button>
+            <button
+              type="button"
+              data-testid="pizza-add-outros-btn"
+              onClick={() => openCreateModal("outros")}
+              className="h-10 rounded-xl bg-violet-400 hover:bg-violet-300 text-zinc-950 font-sans text-xs font-semibold border-0 flex items-center justify-center gap-1.5 cursor-pointer shadow-[0_4px_14px_rgba(167,139,250,0.18)]"
+            >
+              <Plus size={14} />
+              <span>Outros</span>
             </button>
           </div>
         )}
@@ -1109,12 +1180,15 @@ export default function PrestadorPizzaCardapioPage({
           })}
         </div>
 
-        {/* 4. BOTÃO "MOSTRAR" (SELETOR DE DENSIDADE DOS CARDS: COMPLETO / RESUMIDO / SIMPLES) */}
+        {/* 4. BOTÃO "MOSTRAR" (SELETOR DE DENSIDADE EM font-sans LIMPA + PESO REDUZIDO) */}
         <div
           data-testid="pizza-display-mode-selector"
-          className="rounded-xl bg-[#121215] border border-zinc-800 p-2 flex items-center justify-between gap-2"
+          className="rounded-xl bg-[#121215] border border-zinc-800 p-2 flex items-center justify-between gap-2 font-sans"
         >
-          <span className="text-[11px] font-bold text-zinc-400 inline-flex items-center gap-1.5 pl-1 shrink-0">
+          <span
+            data-testid="pizza-display-mode-label"
+            className="font-sans text-xs font-medium text-zinc-300 inline-flex items-center gap-1.5 pl-1 shrink-0"
+          >
             <Eye size={13} className="text-[#00E676]" />
             <span>Mostrar</span>
           </span>
@@ -1127,10 +1201,13 @@ export default function PrestadorPizzaCardapioPage({
                   type="button"
                   data-testid={`pizza-display-mode-${opt.key}`}
                   aria-pressed={active}
-                  onClick={() => setDisplayMode(opt.key)}
-                  className={`h-7 px-2.5 rounded-lg text-[11px] font-bold whitespace-nowrap border transition-all cursor-pointer shrink-0 ${
+                  onClick={() => {
+                    setDisplayMode(opt.key);
+                    setExpandedCardUids({});
+                  }}
+                  className={`h-7 px-2.5 rounded-lg font-sans text-[11px] font-medium whitespace-nowrap border transition-all cursor-pointer shrink-0 ${
                     active
-                      ? "bg-[#00E676] text-[#09090B] border-[#00E676]"
+                      ? "bg-[#00E676] text-[#09090B] border-[#00E676] font-semibold"
                       : "bg-[#09090B] text-zinc-400 border-zinc-800 hover:text-white"
                   }`}
                 >
@@ -1216,6 +1293,11 @@ export default function PrestadorPizzaCardapioPage({
               const isSabor = entry.type === "sabores";
               const isBorda = entry.type === "bordas";
               const isBebida = entry.type === "bebidas" || entry.type === "outros";
+              const isCompactMode = displayMode !== "completo";
+              const isExpanded = !isCompactMode || Boolean(expandedCardUids[entry.uid]);
+              const showBadges = displayMode !== "simples" || isExpanded;
+              const showDetails = isExpanded;
+              const showFullActions = isExpanded;
 
               return (
                 <article
@@ -1227,18 +1309,18 @@ export default function PrestadorPizzaCardapioPage({
                       : "border-zinc-800/60 opacity-65"
                   }`}
                 >
-                  {/* Conteúdo à esquerda conforme o modo de exibição */}
+                  {/* Conteúdo à esquerda conforme o modo de exibição / accordion */}
                   <div className="flex-1 min-w-0 flex flex-col justify-between gap-2">
                     <div className="space-y-1.5">
                       <h3
                         data-testid={`pizza-card-title-${entry.uid}`}
-                        className="font-display text-sm font-extrabold text-white m-0 leading-snug break-words"
+                        className="font-sans text-sm font-semibold text-white m-0 leading-snug break-words"
                       >
                         {entry.name}
                       </h3>
 
-                      {/* Labels / Badges (Completo e Resumido; oculto em Simples) */}
-                      {displayMode !== "simples" && (
+                      {/* Labels / Badges (Completo, Resumido ou quando expandido via accordion) */}
+                      {showBadges && (
                         <div
                           data-testid={`pizza-card-badges-${entry.uid}`}
                           className="flex flex-wrap items-center gap-1"
@@ -1246,39 +1328,54 @@ export default function PrestadorPizzaCardapioPage({
                           {isSabor && (
                             <>
                               {entry.row.effectiveEmPromocao && (
-                                <span className="px-1.5 py-0.5 rounded bg-amber-400/20 border border-amber-400/50 text-amber-300 text-[10px] font-extrabold">
+                                <span className="px-1.5 py-0.5 rounded bg-amber-400/20 border border-amber-400/50 text-amber-300 text-[10px] font-bold">
                                   🔥 {entry.row.effectivePromoBadge || entry.row.effectiveGrupoCardapio}
                                 </span>
                               )}
-                              <span className="px-1.5 py-0.5 rounded bg-[#00E676]/15 border border-[#00E676]/35 text-[#00E676] text-[10px] font-bold">
-                                {entry.row.effectiveCategoriaSabor}
-                              </span>
+                              {entry.row.effectiveCategoriasSabor.map((cat) => (
+                                <span
+                                  key={cat}
+                                  className="px-1.5 py-0.5 rounded bg-[#00E676]/15 border border-[#00E676]/35 text-[#00E676] text-[10px] font-semibold"
+                                >
+                                  {cat}
+                                </span>
+                              ))}
                               {entry.row.effectivePermiteMeioAMeio && (
-                                <span className="px-1.5 py-0.5 rounded bg-sky-500/15 border border-sky-400/35 text-sky-300 text-[10px] font-bold">
+                                <span className="px-1.5 py-0.5 rounded bg-sky-500/15 border border-sky-400/35 text-sky-300 text-[10px] font-semibold">
                                   ½ Meio a meio
                                 </span>
                               )}
                             </>
                           )}
                           {isBorda && (
-                            <span className="px-1.5 py-0.5 rounded bg-amber-400/15 border border-amber-400/35 text-amber-300 text-[10px] font-bold inline-flex items-center gap-1">
+                            <span className="px-1.5 py-0.5 rounded bg-amber-400/15 border border-amber-400/35 text-amber-300 text-[10px] font-semibold inline-flex items-center gap-1">
                               <Sparkles size={10} />
                               Borda
                             </span>
                           )}
                           {isBebida && (
                             <>
-                              <span className="px-1.5 py-0.5 rounded bg-sky-500/15 border border-sky-400/35 text-sky-300 text-[10px] font-bold inline-flex items-center gap-1">
-                                <CupSoda size={10} />
+                              <span
+                                className={`px-1.5 py-0.5 rounded border text-[10px] font-semibold inline-flex items-center gap-1 ${
+                                  entry.type === "outros"
+                                    ? "bg-violet-500/15 border-violet-400/35 text-violet-300"
+                                    : "bg-sky-500/15 border-sky-400/35 text-sky-300"
+                                }`}
+                              >
+                                {entry.type === "outros" ? (
+                                  <Package size={10} />
+                                ) : (
+                                  <CupSoda size={10} />
+                                )}
                                 {normalizeBebidaCategory(entry.row.categoria)}
                               </span>
                               {entry.row.volume && (
-                                <span className="px-1.5 py-0.5 rounded bg-zinc-800 text-zinc-300 text-[10px] font-mono font-bold">
+                                <span className="px-1.5 py-0.5 rounded bg-zinc-800 text-zinc-300 text-[10px] font-mono font-semibold">
                                   {entry.row.volume}
                                 </span>
                               )}
                               {entry.row.nacionalidade && (
-                                <span className="px-1.5 py-0.5 rounded bg-purple-500/20 border border-purple-400/40 text-purple-200 text-[10px] font-bold">
+                                <span className="px-1.5 py-0.5 rounded bg-purple-500/20 border border-purple-400/40 text-purple-200 text-[10px] font-semibold">
                                   🍷 {entry.row.nacionalidade}
                                 </span>
                               )}
@@ -1287,8 +1384,8 @@ export default function PrestadorPizzaCardapioPage({
                         </div>
                       )}
 
-                      {/* Descrição + Valores (SOMENTE em Card completo) */}
-                      {displayMode === "completo" && (
+                      {/* Descrição + Valores (Card completo ou quando expandido via accordion) */}
+                      {showDetails && (
                         <div
                           data-testid={`pizza-card-details-${entry.uid}`}
                           className="space-y-1.5 pt-0.5"
@@ -1300,11 +1397,13 @@ export default function PrestadorPizzaCardapioPage({
                                   {entry.row.effectiveDescricao}
                                 </p>
                               )}
-                              <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 pt-1">
-                                {PIZZA_TAMANHOS.map((sz) => (
+                              <div className="flex flex-wrap gap-1.5 pt-1">
+                                {PIZZA_TAMANHOS.filter((sz) =>
+                                  entry.row.effectiveTamanhosDisponiveis.includes(sz.key),
+                                ).map((sz) => (
                                   <div
                                     key={sz.key}
-                                    className="rounded-lg bg-[#09090B] border border-zinc-800/90 px-2 py-1"
+                                    className="flex-1 min-w-[70px] rounded-lg bg-[#09090B] border border-zinc-800/90 px-2 py-1"
                                   >
                                     <span className="text-[9px] text-zinc-500 block">
                                       {sz.label}
@@ -1331,110 +1430,145 @@ export default function PrestadorPizzaCardapioPage({
                                   {entry.row.descricao}
                                 </p>
                               )}
-                              <p className="font-mono text-xs font-extrabold text-[#00E676] m-0">
+                              <p className="font-mono text-xs font-bold text-[#00E676] m-0">
                                 {formatBrl(entry.row.preco)}
                               </p>
                             </>
                           )}
 
                           {isBebida && (
-                            <p className="font-mono text-xs font-extrabold text-[#00E676] m-0">
-                              {formatBrl(entry.row.preco)}
-                            </p>
+                            <>
+                              {entry.row.descricao && (
+                                <p className="text-[11px] text-zinc-400 m-0 leading-relaxed">
+                                  {entry.row.descricao}
+                                </p>
+                              )}
+                              <p className="font-mono text-xs font-bold text-[#00E676] m-0">
+                                {formatBrl(entry.row.preco)}
+                              </p>
+                            </>
                           )}
                         </div>
                       )}
                     </div>
                   </div>
 
-                  {/* Coluna vertical fixa à direita com as 4 ações: ON/OFF, Editar, Duplicar, Excluir */}
-                  {(canToggleStock || canEditPricesAndItems) && (
-                  <div
-                    data-testid={`pizza-card-actions-${entry.uid}`}
-                    className="w-[92px] shrink-0 flex flex-col gap-1.5 justify-center border-l border-zinc-800/80 pl-2.5"
-                  >
-                    {/* a) ON / OFF explícito */}
-                    {canToggleStock && (
-                    <button
-                      type="button"
-                      data-testid={`pizza-item-toggle-${entry.uid}`}
-                      disabled={isBusy}
-                      onClick={() => void handleToggleItem(entry)}
-                      className={`w-full h-7 rounded-lg text-[10px] font-mono font-extrabold border flex items-center justify-center gap-1 cursor-pointer transition-all disabled:opacity-50 ${
-                        entry.active
-                          ? "bg-[#00E676]/20 border-[#00E676] text-[#00E676]"
-                          : "bg-zinc-900 border-zinc-700 text-zinc-400"
-                      }`}
+                  {/* Coluna vertical à direita:
+                      - Card completo: ON/OFF + Editar + Duplicar + Excluir
+                      - Card resumido / simples: APENAS ON/OFF + botão accordion (expandir revela Editar/Duplicar/Excluir inline) */}
+                  {(canToggleStock || canEditPricesAndItems || isCompactMode) && (
+                    <div
+                      data-testid={`pizza-card-actions-${entry.uid}`}
+                      className="w-[92px] shrink-0 flex flex-col gap-1.5 justify-center border-l border-zinc-800/80 pl-2.5"
                     >
-                      {isBusy ? (
-                        <Loader2 size={11} className="animate-spin" />
-                      ) : (
-                        <>
-                          <span
-                            className={`w-1.5 h-1.5 rounded-full ${
-                              entry.active ? "bg-[#00E676]" : "bg-zinc-500"
-                            }`}
-                          />
-                          <span>{entry.active ? "ON" : "OFF"}</span>
-                        </>
+                      {/* a) ON / OFF explícito */}
+                      {canToggleStock && (
+                        <button
+                          type="button"
+                          data-testid={`pizza-item-toggle-${entry.uid}`}
+                          disabled={isBusy}
+                          onClick={() => void handleToggleItem(entry)}
+                          className={`w-full h-7 rounded-lg text-[10px] font-mono font-bold border flex items-center justify-center gap-1 cursor-pointer transition-all disabled:opacity-50 ${
+                            entry.active
+                              ? "bg-[#00E676]/20 border-[#00E676] text-[#00E676]"
+                              : "bg-zinc-900 border-zinc-700 text-zinc-400"
+                          }`}
+                        >
+                          {isBusy ? (
+                            <Loader2 size={11} className="animate-spin" />
+                          ) : (
+                            <>
+                              <span
+                                className={`w-1.5 h-1.5 rounded-full ${
+                                  entry.active ? "bg-[#00E676]" : "bg-zinc-500"
+                                }`}
+                              />
+                              <span>{entry.active ? "ON" : "OFF"}</span>
+                            </>
+                          )}
+                        </button>
                       )}
-                    </button>
-                    )}
 
-                    {/* b) Editar */}
-                    {canEditPricesAndItems && (
-                      <button
-                        type="button"
-                        data-testid={`pizza-item-edit-${entry.uid}`}
-                        onClick={() => {
-                          if (isSabor) openEditOrDuplicateFlavor(entry.row, "edit");
-                          else if (isBorda) openEditOrDuplicateBorda(entry.row, "edit");
-                          else openEditOrDuplicateBebida(entry.row, "edit");
-                        }}
-                        className="w-full h-7 rounded-lg bg-[#09090B] hover:bg-zinc-800 border border-zinc-700 text-zinc-200 text-[10px] font-bold flex items-center justify-center gap-1 cursor-pointer"
-                      >
-                        <Edit3 size={11} />
-                        <span>Editar</span>
-                      </button>
-                    )}
+                      {/* Ícone de expandir card (accordion) nos modos Card resumido e Card simples */}
+                      {isCompactMode && (
+                        <button
+                          type="button"
+                          data-testid={`pizza-card-expand-${entry.uid}`}
+                          aria-expanded={isExpanded}
+                          aria-label={isExpanded ? "Recolher card" : "Expandir card"}
+                          onClick={() =>
+                            setExpandedCardUids((prev) => ({
+                              ...prev,
+                              [entry.uid]: !prev[entry.uid],
+                            }))
+                          }
+                          className="w-full h-7 rounded-lg bg-[#09090B] hover:bg-zinc-800 border border-zinc-700 text-zinc-300 text-[10px] font-sans font-medium flex items-center justify-center gap-1 cursor-pointer"
+                        >
+                          {isExpanded ? <ChevronUp size={13} /> : <ChevronDown size={13} />}
+                          <span>{isExpanded ? "Fechar" : "Abrir"}</span>
+                        </button>
+                      )}
 
-                    {/* c) Duplicar */}
-                    {canEditPricesAndItems && (
-                      <button
-                        type="button"
-                        data-testid={`pizza-item-duplicate-${entry.uid}`}
-                        onClick={() => {
-                          if (isSabor) openEditOrDuplicateFlavor(entry.row, "duplicate");
-                          else if (isBorda) openEditOrDuplicateBorda(entry.row, "duplicate");
-                          else openEditOrDuplicateBebida(entry.row, "duplicate");
-                        }}
-                        className="w-full h-7 rounded-lg bg-[#09090B] hover:bg-zinc-800 border border-zinc-700 text-zinc-300 text-[10px] font-bold flex items-center justify-center gap-1 cursor-pointer"
-                      >
-                        <Copy size={11} />
-                        <span>Duplicar</span>
-                      </button>
-                    )}
+                      {/* b) Editar (visível no Card completo ou quando expandido) */}
+                      {showFullActions && canEditPricesAndItems && (
+                        <button
+                          type="button"
+                          data-testid={`pizza-item-edit-${entry.uid}`}
+                          onClick={() => {
+                            if (isSabor) openEditOrDuplicateFlavor(entry.row, "edit");
+                            else if (isBorda) openEditOrDuplicateBorda(entry.row, "edit");
+                            else openEditOrDuplicateBebida(entry.row, "edit");
+                          }}
+                          className="w-full h-7 rounded-lg bg-[#09090B] hover:bg-zinc-800 border border-zinc-700 text-zinc-200 text-[10px] font-sans font-medium flex items-center justify-center gap-1 cursor-pointer"
+                        >
+                          <Edit3 size={11} />
+                          <span>Editar</span>
+                        </button>
+                      )}
 
-                    {/* d) Excluir */}
-                    {canEditPricesAndItems && (
-                      <button
-                        type="button"
-                        data-testid={`pizza-item-delete-${entry.uid}`}
-                        onClick={() =>
-                          setDeleteTarget({
-                            kind: isSabor ? "sabor" : isBorda ? "borda" : "bebida",
-                            id: isSabor ? entry.row.item.id : entry.row.id,
-                            nome: entry.name,
-                            resolved: isSabor ? entry.row : undefined,
-                          })
-                        }
-                        className="w-full h-7 rounded-lg bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/35 text-rose-300 text-[10px] font-bold flex items-center justify-center gap-1 cursor-pointer"
-                      >
-                        <Trash2 size={11} />
-                        <span>Excluir</span>
-                      </button>
-                    )}
-                  </div>
+                      {/* c) Duplicar */}
+                      {showFullActions && canEditPricesAndItems && (
+                        <button
+                          type="button"
+                          data-testid={`pizza-item-duplicate-${entry.uid}`}
+                          onClick={() => {
+                            if (isSabor) openEditOrDuplicateFlavor(entry.row, "duplicate");
+                            else if (isBorda) openEditOrDuplicateBorda(entry.row, "duplicate");
+                            else openEditOrDuplicateBebida(entry.row, "duplicate");
+                          }}
+                          className="w-full h-7 rounded-lg bg-[#09090B] hover:bg-zinc-800 border border-zinc-700 text-zinc-300 text-[10px] font-sans font-medium flex items-center justify-center gap-1 cursor-pointer"
+                        >
+                          <Copy size={11} />
+                          <span>Duplicar</span>
+                        </button>
+                      )}
+
+                      {/* d) Excluir */}
+                      {showFullActions && canEditPricesAndItems && (
+                        <button
+                          type="button"
+                          data-testid={`pizza-item-delete-${entry.uid}`}
+                          onClick={() =>
+                            setDeleteTarget({
+                              kind: isSabor
+                                ? "sabor"
+                                : isBorda
+                                  ? "borda"
+                                  : entry.type === "outros"
+                                    ? "outros"
+                                    : "bebida",
+                              id: isSabor ? entry.row.item.id : entry.row.id,
+                              nome: entry.name,
+                              resolved: isSabor ? entry.row : undefined,
+                            })
+                          }
+                          className="w-full h-7 rounded-lg bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/35 text-rose-300 text-[10px] font-sans font-medium flex items-center justify-center gap-1 cursor-pointer"
+                        >
+                          <Trash2 size={11} />
+                          <span>Excluir</span>
+                        </button>
+                      )}
+                    </div>
                   )}
                 </article>
               );

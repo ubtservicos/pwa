@@ -5,6 +5,7 @@ import {
   Flame,
   Globe2,
   Loader2,
+  Package,
   Pizza,
   Plus,
   RefreshCw,
@@ -26,7 +27,7 @@ import {
   type PizzaTamanhoKey,
 } from "@/lib/pizzasCatalog";
 
-export type StructuredPizzaItemKind = "sabor" | "borda" | "bebida";
+export type StructuredPizzaItemKind = "sabor" | "borda" | "bebida" | "outros";
 export type StructuredPizzaModalMode = "create" | "edit" | "duplicate";
 
 export interface StructuredPizzaDraft {
@@ -35,11 +36,13 @@ export interface StructuredPizzaDraft {
   // Sabor
   promocao: PizzaPromoOption;
   categoria_sabor: PizzaSaborCategoria;
+  categorias_sabor: PizzaSaborCategoria[];
   ingredientes: string[];
   descricao: string;
   permite_meio_a_meio: boolean;
+  tamanhos_disponiveis: Record<PizzaTamanhoKey, boolean>;
   precos_tamanhos: Record<PizzaTamanhoKey, string>;
-  // Borda & Bebida
+  // Borda, Bebida & Outros
   preco: string;
   // Bebida
   volume: string;
@@ -153,12 +156,19 @@ function normalizeDraftSnapshot(d: StructuredPizzaDraft): string {
     nome: d.nome.trim(),
     promocao: d.promocao,
     categoria_sabor: d.categoria_sabor,
+    categorias_sabor: [...(d.categorias_sabor || [d.categoria_sabor])].sort(),
     ingredientes: [...d.ingredientes]
       .map((i) => i.trim().toLowerCase())
       .filter(Boolean)
       .sort(),
     descricao: d.descricao.trim(),
     permite_meio_a_meio: Boolean(d.permite_meio_a_meio),
+    tamanhos_disponiveis: {
+      broto: Boolean(d.tamanhos_disponiveis?.broto),
+      media: Boolean(d.tamanhos_disponiveis?.media),
+      grande: Boolean(d.tamanhos_disponiveis?.grande),
+      familia: Boolean(d.tamanhos_disponiveis?.familia),
+    },
     precos_tamanhos: {
       broto: d.precos_tamanhos.broto.trim(),
       media: d.precos_tamanhos.media.trim(),
@@ -263,24 +273,29 @@ export function PizzaStructuredItemModal({
     return normalizeDraftSnapshot(draft) !== initialSnapshotRef.current;
   }, [draft]);
 
+  const enabledSizesList = useMemo<PizzaTamanhoKey[]>(() => {
+    if (draft.kind !== "sabor") return [];
+    return PIZZA_TAMANHOS.map((t) => t.key).filter((k) => Boolean(draft.tamanhos_disponiveis?.[k]));
+  }, [draft.kind, draft.tamanhos_disponiveis]);
+
   const computedSizePrices = useMemo<PizzaSizePricesMap>(() => {
     if (draft.kind !== "sabor") return {};
-    return {
-      broto: parseBrlNumber(draft.precos_tamanhos.broto),
-      media: parseBrlNumber(draft.precos_tamanhos.media),
-      grande: parseBrlNumber(draft.precos_tamanhos.grande),
-      familia: parseBrlNumber(draft.precos_tamanhos.familia),
-    };
-  }, [draft.kind, draft.precos_tamanhos]);
+    const out: PizzaSizePricesMap = {};
+    for (const key of enabledSizesList) {
+      out[key] = parseBrlNumber(draft.precos_tamanhos[key]);
+    }
+    return out;
+  }, [draft.kind, draft.precos_tamanhos, enabledSizesList]);
 
   const isValid = useMemo(() => {
     if (!draft.nome.trim()) return false;
     if (draft.kind === "sabor") {
-      const anyPositive = Object.values(computedSizePrices).some((v) => Number(v || 0) > 0);
-      return anyPositive;
+      if (enabledSizesList.length === 0) return false;
+      if ((draft.categorias_sabor || []).length === 0) return false;
+      return enabledSizesList.every((k) => Number(computedSizePrices[k] || 0) > 0);
     }
     return parseBrlNumber(draft.preco) >= 0;
-  }, [draft.nome, draft.kind, draft.preco, computedSizePrices]);
+  }, [draft.nome, draft.kind, draft.preco, draft.categorias_sabor, enabledSizesList, computedSizePrices]);
 
   // Regra obrigatória: Salvar inicia DISABLED e habilita SOMENTE após alteração efetiva + formulário válido
   const canSave = isDirty && isValid && !saving;
@@ -337,7 +352,27 @@ export function PizzaStructuredItemModal({
   const modalVerb =
     mode === "create" ? "Criar" : mode === "duplicate" ? "Duplicar" : "Editar";
   const kindLabel =
-    draft.kind === "sabor" ? "Sabor" : draft.kind === "borda" ? "Borda" : "Bebida";
+    draft.kind === "sabor"
+      ? "Sabor"
+      : draft.kind === "borda"
+        ? "Borda"
+        : draft.kind === "outros"
+          ? "Outros"
+          : "Bebida";
+
+  const toggleFlavorCategory = (cat: PizzaSaborCategoria) => {
+    setDraft((prev) => {
+      const current = prev.categorias_sabor?.length ? prev.categorias_sabor : [prev.categoria_sabor];
+      const exists = current.includes(cat);
+      if (exists && current.length <= 1) return prev; // exige pelo menos 1 categoria
+      const next = exists ? current.filter((c) => c !== cat) : [...current, cat];
+      return {
+        ...prev,
+        categorias_sabor: next,
+        categoria_sabor: next[0] || "Queijo",
+      };
+    });
+  };
 
   const isWineSelected = draft.bebida_categoria === "Vinhos";
 
@@ -362,6 +397,8 @@ export function PizzaStructuredItemModal({
                 <Pizza size={12} />
               ) : draft.kind === "borda" ? (
                 <Sparkles size={12} />
+              ) : draft.kind === "outros" ? (
+                <Package size={12} />
               ) : (
                 <CupSoda size={12} />
               )}
@@ -450,33 +487,37 @@ export function PizzaStructuredItemModal({
                 </div>
               </section>
 
-              {/* Box 2 — Categoria */}
+              {/* Box 2 — Categorias (Multi-Select ON/OFF) */}
               <section
                 data-testid="pizza-editor-box-categoria"
                 className="rounded-xl bg-[#09090B] border border-zinc-800 p-3.5 space-y-2.5"
               >
                 <div className="flex items-center justify-between">
                   <span className="text-[11px] font-bold uppercase tracking-wider text-zinc-300">
-                    2. Categoria
+                    2. Categorias
                   </span>
-                  <span className="text-[10px] text-zinc-500">Seleção exclusiva</span>
+                  <span className="text-[10px] text-zinc-500">
+                    Múltipla escolha ({(draft.categorias_sabor || []).length} ativa(s))
+                  </span>
                 </div>
                 <div className="flex flex-wrap gap-1.5">
                   {PIZZA_SABOR_CATEGORIAS.map((cat) => {
-                    const active = draft.categoria_sabor === cat;
+                    const active = (draft.categorias_sabor || [draft.categoria_sabor]).includes(cat);
                     return (
                       <button
                         key={cat}
                         type="button"
+                        aria-pressed={active}
                         data-testid={`pizza-editor-categoria-${cat}`}
-                        onClick={() => setDraft((prev) => ({ ...prev, categoria_sabor: cat }))}
-                        className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition-all cursor-pointer ${
+                        onClick={() => toggleFlavorCategory(cat)}
+                        className={`px-3 py-1.5 rounded-xl text-xs font-semibold border transition-all inline-flex items-center gap-1 cursor-pointer ${
                           active
                             ? "bg-[#00E676] text-[#09090B] border-[#00E676]"
                             : "bg-[#121215] text-zinc-300 border-zinc-800 hover:border-zinc-600"
                         }`}
                       >
-                        {cat}
+                        {active && <Check size={11} />}
+                        <span>{cat}</span>
                       </button>
                     );
                   })}
@@ -619,45 +660,91 @@ export function PizzaStructuredItemModal({
                 </label>
               </section>
 
-              {/* Box 6 — Valores (4 Tamanhos) */}
+              {/* Box 6 — Valores (Checkbox por Tamanho + R$ Condicional) */}
               <section
                 data-testid="pizza-editor-box-valores"
                 className="rounded-xl bg-[#09090B] border border-zinc-800 p-3.5 space-y-2.5"
               >
-                <span className="text-[11px] font-bold uppercase tracking-wider text-zinc-300 block">
-                  6. Valores (4 Tamanhos)
-                </span>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[11px] font-bold uppercase tracking-wider text-zinc-300">
+                    6. Tamanhos &amp; Valores
+                  </span>
+                  <span className="text-[10px] text-zinc-500">
+                    {enabledSizesList.length} de 4 disponíveis
+                  </span>
+                </div>
+                {enabledSizesList.length === 0 && (
+                  <p
+                    data-testid="pizza-editor-no-size-warning"
+                    className="text-[11px] text-rose-300 m-0"
+                  >
+                    Marque pelo menos 1 tamanho disponível para salvar este sabor.
+                  </p>
+                )}
                 <div className="grid grid-cols-2 gap-2.5">
-                  {PIZZA_TAMANHOS.map((sz) => (
-                    <div key={sz.key} className="space-y-1">
-                      <label className="text-[11px] font-semibold text-zinc-400 block">
-                        {sz.label}{" "}
-                        <span className="text-[10px] text-zinc-500">({sz.fatias} fat.)</span>
-                      </label>
-                      <div className="relative">
-                        <span className="absolute left-3 top-2.5 text-xs font-mono text-zinc-500">
-                          R$
-                        </span>
-                        <input
-                          type="text"
-                          inputMode="decimal"
-                          data-testid={`pizza-editor-preco-${sz.key}`}
-                          value={draft.precos_tamanhos[sz.key]}
-                          onChange={(e) =>
-                            setDraft((prev) => ({
-                              ...prev,
-                              precos_tamanhos: {
-                                ...prev.precos_tamanhos,
-                                [sz.key]: e.target.value,
-                              },
-                            }))
-                          }
-                          placeholder="0,00"
-                          className="w-full h-9 pl-9 pr-3 rounded-xl bg-[#121215] border border-zinc-800 focus:border-[#00E676] font-mono text-xs font-bold text-white outline-none"
-                        />
+                  {PIZZA_TAMANHOS.map((sz) => {
+                    const isSizeEnabled = Boolean(draft.tamanhos_disponiveis?.[sz.key]);
+                    return (
+                      <div
+                        key={sz.key}
+                        className={`rounded-xl border p-2.5 space-y-2 transition-colors ${
+                          isSizeEnabled
+                            ? "bg-[#121215] border-zinc-700"
+                            : "bg-[#121215]/40 border-zinc-800/70 opacity-65"
+                        }`}
+                      >
+                        <label className="flex items-center justify-between gap-2 cursor-pointer select-none">
+                          <span className="text-[11px] font-semibold text-zinc-200">
+                            {sz.label}{" "}
+                            <span className="text-[10px] text-zinc-500">({sz.fatias}f)</span>
+                          </span>
+                          <input
+                            type="checkbox"
+                            data-testid={`pizza-editor-size-check-${sz.key}`}
+                            checked={isSizeEnabled}
+                            onChange={(e) =>
+                              setDraft((prev) => ({
+                                ...prev,
+                                tamanhos_disponiveis: {
+                                  ...prev.tamanhos_disponiveis,
+                                  [sz.key]: e.target.checked,
+                                },
+                              }))
+                            }
+                            className="w-4 h-4 accent-[#00E676] cursor-pointer shrink-0"
+                          />
+                        </label>
+                        {isSizeEnabled ? (
+                          <div className="relative">
+                            <span className="absolute left-2.5 top-2 text-[11px] font-mono text-zinc-500">
+                              R$
+                            </span>
+                            <input
+                              type="text"
+                              inputMode="decimal"
+                              data-testid={`pizza-editor-preco-${sz.key}`}
+                              value={draft.precos_tamanhos[sz.key]}
+                              onChange={(e) =>
+                                setDraft((prev) => ({
+                                  ...prev,
+                                  precos_tamanhos: {
+                                    ...prev.precos_tamanhos,
+                                    [sz.key]: e.target.value,
+                                  },
+                                }))
+                              }
+                              placeholder="0,00"
+                              className="w-full h-8 pl-8 pr-2.5 rounded-lg bg-[#09090B] border border-zinc-700 focus:border-[#00E676] font-mono text-xs font-bold text-white outline-none"
+                            />
+                          </div>
+                        ) : (
+                          <p className="text-[10px] text-zinc-500 m-0 py-1.5 text-center">
+                            Não ofertado
+                          </p>
+                        )}
                       </div>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               </section>
 
@@ -684,9 +771,14 @@ export function PizzaStructuredItemModal({
                             🔥 {draft.promocao}
                           </span>
                         )}
-                        <span className="px-1.5 py-0.5 rounded bg-[#00E676]/15 border border-[#00E676]/40 text-[#00E676] text-[10px] font-bold">
-                          {draft.categoria_sabor}
-                        </span>
+                        {(draft.categorias_sabor || [draft.categoria_sabor]).map((cat) => (
+                          <span
+                            key={cat}
+                            className="px-1.5 py-0.5 rounded bg-[#00E676]/15 border border-[#00E676]/40 text-[#00E676] text-[10px] font-bold"
+                          >
+                            {cat}
+                          </span>
+                        ))}
                         {draft.permite_meio_a_meio && (
                           <span className="px-1.5 py-0.5 rounded bg-sky-500/15 border border-sky-400/40 text-sky-300 text-[10px] font-bold">
                             ½ Meio a meio
@@ -695,7 +787,13 @@ export function PizzaStructuredItemModal({
                       </div>
                     </div>
                     <span className="font-mono text-xs font-extrabold text-[#00E676] shrink-0">
-                      {formatBrl(computedSizePrices.grande || computedSizePrices.media || 0)}
+                      {formatBrl(
+                        computedSizePrices.grande ||
+                          computedSizePrices.media ||
+                          computedSizePrices.familia ||
+                          computedSizePrices.broto ||
+                          0,
+                      )}
                     </span>
                   </div>
                   {draft.descricao.trim() && (
@@ -703,9 +801,12 @@ export function PizzaStructuredItemModal({
                       {draft.descricao.trim()}
                     </p>
                   )}
-                  <div className="grid grid-cols-4 gap-1 pt-1 border-t border-zinc-800/80">
-                    {PIZZA_TAMANHOS.map((sz) => (
-                      <div key={sz.key} className="text-center">
+                  <div className="flex flex-wrap gap-1.5 pt-1 border-t border-zinc-800/80">
+                    {PIZZA_TAMANHOS.filter((sz) => enabledSizesList.includes(sz.key)).map((sz) => (
+                      <div
+                        key={sz.key}
+                        className="flex-1 min-w-[68px] text-center rounded-lg bg-[#09090B] py-1 px-1.5"
+                      >
                         <span className="text-[9px] text-zinc-500 block">{sz.label}</span>
                         <span className="font-mono text-[10px] font-bold text-zinc-200">
                           {formatBrl(computedSizePrices[sz.key])}
@@ -1121,6 +1222,100 @@ export function PizzaStructuredItemModal({
                     <p className="text-sm font-extrabold text-white m-0 truncate">
                       {draft.nome.trim() || "Nome da Bebida"}
                     </p>
+                  </div>
+                  <span className="font-mono text-sm font-extrabold text-[#00E676] shrink-0">
+                    {formatBrl(parseBrlNumber(draft.preco))}
+                  </span>
+                </div>
+              </section>
+            </>
+          )}
+
+          {/* ===================== EDITOR 3D: OUTROS ===================== */}
+          {draft.kind === "outros" && (
+            <>
+              {/* Box 1 — Nome + Descrição curta opcional */}
+              <section
+                data-testid="pizza-editor-box-outros-dados"
+                className="rounded-xl bg-[#09090B] border border-zinc-800 p-3.5 space-y-3"
+              >
+                <span className="text-[11px] font-bold uppercase tracking-wider text-zinc-300 block">
+                  1. Dados do Item
+                </span>
+                <div className="space-y-1">
+                  <label className="text-[11px] font-semibold text-zinc-400 block">Nome *</label>
+                  <input
+                    type="text"
+                    data-testid="pizza-editor-nome-input"
+                    value={draft.nome}
+                    onChange={(e) => setDraft((prev) => ({ ...prev, nome: e.target.value }))}
+                    placeholder="Ex.: Bombom Sonho de Valsa, Copos descartáveis..."
+                    className="w-full h-10 px-3 rounded-xl bg-[#121215] border border-zinc-700 focus:border-[#00E676] text-sm font-semibold text-white outline-none"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <label className="text-[11px] font-semibold text-zinc-400 block">
+                    Descrição curta (opcional)
+                  </label>
+                  <textarea
+                    rows={2}
+                    data-testid="pizza-editor-descricao-input"
+                    value={draft.descricao}
+                    onChange={(e) => setDraft((prev) => ({ ...prev, descricao: e.target.value }))}
+                    placeholder="Ex.: Unidade, pacote com 10 unidades..."
+                    className="w-full p-2.5 rounded-xl bg-[#121215] border border-zinc-800 focus:border-[#00E676] text-xs text-white placeholder:text-zinc-500 outline-none resize-none"
+                  />
+                </div>
+              </section>
+
+              {/* Box 2 — Valor */}
+              <section
+                data-testid="pizza-editor-box-valor"
+                className="rounded-xl bg-[#09090B] border border-zinc-800 p-3.5 space-y-2"
+              >
+                <label className="text-[11px] font-bold uppercase tracking-wider text-zinc-300 block">
+                  2. Valor (R$)
+                </label>
+                <div className="relative">
+                  <span className="absolute left-3 top-2.5 text-xs font-mono text-zinc-500">
+                    R$
+                  </span>
+                  <input
+                    type="text"
+                    inputMode="decimal"
+                    data-testid="pizza-editor-preco-unico"
+                    value={draft.preco}
+                    onChange={(e) => setDraft((prev) => ({ ...prev, preco: e.target.value }))}
+                    placeholder="5,00"
+                    className="w-full h-10 pl-9 pr-3 rounded-xl bg-[#121215] border border-zinc-800 focus:border-[#00E676] font-mono text-sm font-bold text-white outline-none"
+                  />
+                </div>
+              </section>
+
+              {/* Box 3 — Pré-visualização */}
+              <section
+                data-testid="pizza-editor-box-preview"
+                className="rounded-xl bg-[#09090B] border border-zinc-800 p-3.5 space-y-2"
+              >
+                <span className="text-[11px] font-bold uppercase tracking-wider text-zinc-400 block">
+                  3. Pré-visualização no App
+                </span>
+                <div
+                  data-testid="pizza-live-preview-card"
+                  className="rounded-xl bg-[#121215] border border-zinc-700/80 p-3 flex items-center justify-between gap-3"
+                >
+                  <div className="min-w-0">
+                    <span className="inline-block px-1.5 py-0.5 rounded bg-violet-500/15 border border-violet-400/40 text-violet-300 text-[9px] font-bold uppercase mb-1">
+                      Outros
+                    </span>
+                    <p className="text-sm font-bold text-white m-0 truncate">
+                      {draft.nome.trim() || "Nome do Item"}
+                    </p>
+                    {draft.descricao.trim() && (
+                      <p className="text-[11px] text-zinc-400 m-0 mt-0.5 line-clamp-2">
+                        {draft.descricao.trim()}
+                      </p>
+                    )}
                   </div>
                   <span className="font-mono text-sm font-extrabold text-[#00E676] shrink-0">
                     {formatBrl(parseBrlNumber(draft.preco))}

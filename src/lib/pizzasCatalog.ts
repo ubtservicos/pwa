@@ -232,10 +232,12 @@ export interface PizzaCardapioConfigRow {
   descricao_custom?: string | null;
   preco_venda: number;
   precos_tamanhos?: PizzaSizePricesMap | null;
+  tamanhos_disponiveis?: PizzaTamanhoKey[] | null;
   ativo: boolean;
   em_estoque: boolean;
   grupo_cardapio?: string | null;
   categoria_sabor?: string | null;
+  categorias_sabor?: string[] | null;
   permite_meio_a_meio?: boolean | null;
   em_promocao?: boolean;
   promo_badge?: string | null;
@@ -251,10 +253,12 @@ export interface ResolvedPizzaProviderItem {
   effectiveDescricao: string;
   effectivePreco: number;
   effectivePrecosTamanhos: Record<PizzaTamanhoKey, number>;
+  effectiveTamanhosDisponiveis: PizzaTamanhoKey[];
   effectiveAtivo: boolean;
   effectiveEmEstoque: boolean;
   effectiveGrupoCardapio: string;
   effectiveCategoriaSabor: PizzaSaborCategoria;
+  effectiveCategoriasSabor: PizzaSaborCategoria[];
   effectivePermiteMeioAMeio: boolean;
   effectiveIngredientesTags: string[];
   effectiveEmPromocao: boolean;
@@ -480,6 +484,21 @@ export function mergePizzaProviderMenu(
       (PIZZA_SABOR_CATEGORIAS as readonly string[]).includes(cfg.categoria_sabor)
         ? (cfg.categoria_sabor as PizzaSaborCategoria)
         : mapIngredientePrincipalToSaborCategoria(item.ingrediente_principal, item.secao);
+    const rawCats = Array.isArray(cfg?.categorias_sabor)
+      ? cfg.categorias_sabor.filter((c): c is PizzaSaborCategoria =>
+          (PIZZA_SABOR_CATEGORIAS as readonly string[]).includes(String(c)),
+        )
+      : [];
+    const effectiveCategoriasSabor: PizzaSaborCategoria[] =
+      rawCats.length > 0 ? Array.from(new Set(rawCats)) : [effectiveCategoriaSabor];
+    const allSizeKeys: PizzaTamanhoKey[] = ["broto", "media", "grande", "familia"];
+    const rawAvailableSizes = Array.isArray(cfg?.tamanhos_disponiveis)
+      ? cfg.tamanhos_disponiveis.filter((k): k is PizzaTamanhoKey =>
+          allSizeKeys.includes(k as PizzaTamanhoKey),
+        )
+      : [];
+    const effectiveTamanhosDisponiveis: PizzaTamanhoKey[] =
+      rawAvailableSizes.length > 0 ? rawAvailableSizes : allSizeKeys;
     const effectivePermiteMeioAMeio =
       typeof cfg?.permite_meio_a_meio === "boolean"
         ? cfg.permite_meio_a_meio
@@ -500,10 +519,12 @@ export function mergePizzaProviderMenu(
           : item.descricao || "",
       effectivePreco,
       effectivePrecosTamanhos: buildAllSizePrices(effectivePreco, rawSizes),
+      effectiveTamanhosDisponiveis,
       effectiveAtivo: cfg ? Boolean(cfg.ativo) : Boolean(item.ativo_padrao),
       effectiveEmEstoque: cfg ? Boolean(cfg.em_estoque) : true,
       effectiveGrupoCardapio,
-      effectiveCategoriaSabor,
+      effectiveCategoriaSabor: effectiveCategoriasSabor[0] || effectiveCategoriaSabor,
+      effectiveCategoriasSabor,
       effectivePermiteMeioAMeio,
       effectiveIngredientesTags,
       effectiveEmPromocao,

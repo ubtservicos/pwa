@@ -203,10 +203,18 @@ describe("v1.51.0 — Redesign UX do Cardápio da Pizzaria & Editores Estruturad
       </MemoryRouter>,
     );
 
-    // 3 botões de criação e ausência do botão único antigo e do CONCLUIR fixo
-    expect(await screen.findByTestId("pizza-add-sabor-btn")).toHaveTextContent("Sabor");
-    expect(screen.getByTestId("pizza-add-borda-btn")).toHaveTextContent("Borda");
-    expect(screen.getByTestId("pizza-add-bebida-btn")).toHaveTextContent("Bebidas");
+    // 4 botões de criação em font-sans limpa + ausência do botão único antigo e do CONCLUIR fixo
+    const saborBtn = await screen.findByTestId("pizza-add-sabor-btn");
+    const bordaBtn = screen.getByTestId("pizza-add-borda-btn");
+    const bebidaBtn = screen.getByTestId("pizza-add-bebida-btn");
+    const outrosBtn = screen.getByTestId("pizza-add-outros-btn");
+    expect(saborBtn).toHaveTextContent("Sabor");
+    expect(bordaBtn).toHaveTextContent("Borda");
+    expect(bebidaBtn).toHaveTextContent("Bebidas");
+    expect(outrosBtn).toHaveTextContent("Outros");
+    expect(saborBtn.className).toContain("font-sans");
+    expect(saborBtn.className).not.toContain("font-display");
+    expect(screen.getByTestId("pizza-display-mode-label").className).toContain("font-sans");
     expect(screen.queryByTestId("pizza-add-own-item-btn")).toBeNull();
     expect(screen.queryByTestId("pizza-cardapio-concluir-btn")).toBeNull();
 
@@ -239,13 +247,25 @@ describe("v1.51.0 — Redesign UX do Cardápio da Pizzaria & Editores Estruturad
     expect(screen.queryByTestId("pizza-menu-card-sabor:sabor-brigadeiro")).toBeNull();
     fireEvent.click(calabresaChip);
 
-    // Seletor Mostrar: Completo -> Resumido -> Simples
+    // Seletor Mostrar: Completo -> Resumido (accordion) -> Simples (accordion)
     expect(screen.getByTestId("pizza-card-details-sabor:sabor-calabresa")).toBeInTheDocument();
     expect(screen.getByTestId("pizza-card-badges-sabor:sabor-calabresa")).toBeInTheDocument();
+    expect(screen.getByTestId("pizza-item-edit-sabor:sabor-calabresa")).toBeInTheDocument();
 
     fireEvent.click(screen.getByTestId("pizza-display-mode-resumido"));
     expect(screen.queryByTestId("pizza-card-details-sabor:sabor-calabresa")).toBeNull();
     expect(screen.getByTestId("pizza-card-badges-sabor:sabor-calabresa")).toBeInTheDocument();
+    // Em Resumido recolhido: apenas ON/OFF + botão accordion (Editar/Duplicar/Excluir ocultos)
+    expect(screen.getByTestId("pizza-item-toggle-sabor:sabor-calabresa")).toHaveTextContent("ON");
+    expect(screen.getByTestId("pizza-card-expand-sabor:sabor-calabresa")).toBeInTheDocument();
+    expect(screen.queryByTestId("pizza-item-edit-sabor:sabor-calabresa")).toBeNull();
+    expect(screen.queryByTestId("pizza-item-duplicate-sabor:sabor-calabresa")).toBeNull();
+    expect(screen.queryByTestId("pizza-item-delete-sabor:sabor-calabresa")).toBeNull();
+
+    // Expandir accordion inline revela detalhes + Editar/Duplicar/Excluir
+    fireEvent.click(screen.getByTestId("pizza-card-expand-sabor:sabor-calabresa"));
+    expect(screen.getByTestId("pizza-card-details-sabor:sabor-calabresa")).toBeInTheDocument();
+    expect(screen.getByTestId("pizza-item-edit-sabor:sabor-calabresa")).toBeInTheDocument();
 
     fireEvent.click(screen.getByTestId("pizza-display-mode-simples"));
     expect(screen.queryByTestId("pizza-card-details-sabor:sabor-calabresa")).toBeNull();
@@ -253,6 +273,16 @@ describe("v1.51.0 — Redesign UX do Cardápio da Pizzaria & Editores Estruturad
     expect(screen.getByTestId("pizza-card-title-sabor:sabor-calabresa")).toHaveTextContent(
       "Calabresa",
     );
+    expect(screen.getByTestId("pizza-item-toggle-sabor:sabor-calabresa")).toHaveTextContent("ON");
+    expect(screen.getByTestId("pizza-card-expand-sabor:sabor-calabresa")).toBeInTheDocument();
+    expect(screen.queryByTestId("pizza-item-edit-sabor:sabor-calabresa")).toBeNull();
+
+    // Expandir em Card simples revela tudo inline
+    fireEvent.click(screen.getByTestId("pizza-card-expand-sabor:sabor-calabresa"));
+    expect(screen.getByTestId("pizza-card-details-sabor:sabor-calabresa")).toBeInTheDocument();
+    expect(screen.getByTestId("pizza-item-edit-sabor:sabor-calabresa")).toBeInTheDocument();
+    expect(screen.getByTestId("pizza-item-duplicate-sabor:sabor-calabresa")).toBeInTheDocument();
+    expect(screen.getByTestId("pizza-item-delete-sabor:sabor-calabresa")).toBeInTheDocument();
 
     // Ordem no DOM: Mostrar -> Busca -> Lista de Cards
     const displayEl = screen.getByTestId("pizza-display-mode-selector");
@@ -265,17 +295,9 @@ describe("v1.51.0 — Redesign UX do Cardápio da Pizzaria & Editores Estruturad
       searchEl.compareDocumentPosition(listEl) & Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
 
-    // Coluna vertical de ações no card com ON/OFF explícito, Editar, Duplicar, Excluir
+    // Coluna vertical de ações no card
     const actionsCol = screen.getByTestId("pizza-card-actions-sabor:sabor-calabresa");
     expect(actionsCol.className).toContain("flex-col");
-    expect(screen.getByTestId("pizza-item-toggle-sabor:sabor-calabresa")).toHaveTextContent("ON");
-    expect(screen.getByTestId("pizza-item-edit-sabor:sabor-calabresa")).toHaveTextContent("Editar");
-    expect(screen.getByTestId("pizza-item-duplicate-sabor:sabor-calabresa")).toHaveTextContent(
-      "Duplicar",
-    );
-    expect(screen.getByTestId("pizza-item-delete-sabor:sabor-calabresa")).toHaveTextContent(
-      "Excluir",
-    );
   });
 
   it("2. Editor Sabor (7 boxes): Promoção 1/2/Vazio, 7 categorias, ingredientes A→Z + custom, descrição editável sem sobrescrever, Meio a Meio, 4 valores, preview e Salvar disabled até alterar", async () => {
@@ -465,7 +487,7 @@ describe("v1.51.0 — Redesign UX do Cardápio da Pizzaria & Editores Estruturad
       expect(bordaDeleted).toBe(true);
     });
 
-    // Contratos estáticos: zero window.confirm / window.alert + SW v82
+    // Contratos estáticos: zero window.confirm / window.alert + payment-gateway sem computeSplitAmounts/roundCents + SW v84
     const pageSrc = readFileSync(
       resolve(process.cwd(), "src/pages/PrestadorPizzaCardapioPage.tsx"),
       "utf-8",
@@ -473,11 +495,90 @@ describe("v1.51.0 — Redesign UX do Cardápio da Pizzaria & Editores Estruturad
     expect(pageSrc).not.toContain("window.confirm");
     expect(pageSrc).not.toContain("window.alert");
 
+    const pgSrc = readFileSync(
+      resolve(process.cwd(), "supabase/functions/payment-gateway/index.ts"),
+      "utf-8",
+    );
+    expect(pgSrc).not.toContain("computeSplitAmounts(");
+    expect(pgSrc).not.toContain("roundCents(");
+    expect(pgSrc).toContain("hml_sim_pix_internal_error");
+
     const swSrc = readFileSync(resolve(process.cwd(), "public/sw.js"), "utf-8");
     const htmlSrc = readFileSync(resolve(process.cwd(), "index.html"), "utf-8");
-    expect(swSrc).toContain("ubt-v83-prod-20261216");
-    expect(htmlSrc).toContain("sw.js?v=20261216_v83");
-    expect(FEEDBACK_APP_VERSION).toBe("v1.51.1");
-    expect(FEEDBACK_SW_VERSION).toBe("v83");
+    expect(swSrc).toContain("ubt-v84-prod-20261216");
+    expect(htmlSrc).toContain("sw.js?v=20261216_v84");
+    expect(FEEDBACK_APP_VERSION).toBe("v1.51.2");
+    expect(FEEDBACK_SW_VERSION).toBe("v84");
+  });
+
+  it("5. v1.51.2: Editor Sabor permite múltiplas categorias simultâneas + checkboxes individuais por tamanho (bloqueando Salvar com 0 tamanhos) e Editor + Outros salva em prestador_pizza_bebidas", async () => {
+    const configUpserts: any[] = [];
+    const bebidaInserts: any[] = [];
+    setupDefaultMocks({
+      onConfigUpsert: (p) => configUpserts.push(p),
+      onBebidaInsert: (p) => bebidaInserts.push(p),
+    });
+
+    render(
+      <MemoryRouter>
+        <PrestadorPizzaCardapioPage />
+      </MemoryRouter>,
+    );
+
+    // A) Editor Sabor: múltiplas categorias + checkboxes de tamanho
+    fireEvent.click(await screen.findByTestId("pizza-item-edit-sabor:sabor-calabresa"));
+    fireEvent.click(screen.getByTestId("pizza-editor-categoria-Queijo"));
+    fireEvent.click(screen.getByTestId("pizza-editor-categoria-Vegetais"));
+    const preview = screen.getByTestId("pizza-live-preview-card");
+    expect(preview.textContent).toContain("Carne & Embutidos");
+    expect(preview.textContent).toContain("Queijo");
+    expect(preview.textContent).toContain("Vegetais");
+
+    // Desmarcar todos os 4 tamanhos -> aviso + Salvar disabled
+    fireEvent.click(screen.getByTestId("pizza-editor-size-check-broto"));
+    expect(screen.queryByTestId("pizza-editor-preco-broto")).toBeNull();
+    fireEvent.click(screen.getByTestId("pizza-editor-size-check-media"));
+    fireEvent.click(screen.getByTestId("pizza-editor-size-check-grande"));
+    fireEvent.click(screen.getByTestId("pizza-editor-size-check-familia"));
+    expect(screen.getByTestId("pizza-editor-no-size-warning")).toBeInTheDocument();
+    expect(screen.getByTestId("pizza-editor-save-btn")).toBeDisabled();
+
+    // Remarcar apenas Grande -> Salvar habilita e persiste tamanhos_disponiveis=['grande'] + categorias_sabor múltiplas
+    fireEvent.click(screen.getByTestId("pizza-editor-size-check-grande"));
+    expect(screen.getByTestId("pizza-editor-save-btn")).not.toBeDisabled();
+    fireEvent.click(screen.getByTestId("pizza-editor-save-btn"));
+
+    await waitFor(() => {
+      expect(configUpserts.length).toBeGreaterThanOrEqual(1);
+    });
+    expect(configUpserts[0].tamanhos_disponiveis).toEqual(["grande"]);
+    expect(configUpserts[0].categorias_sabor).toEqual(
+      expect.arrayContaining(["Carne & Embutidos", "Queijo", "Vegetais"]),
+    );
+
+    // B) Editor + Outros (3 boxes)
+    fireEvent.click(screen.getByTestId("pizza-add-outros-btn"));
+    expect(screen.getByTestId("pizza-editor-box-outros-dados")).toBeInTheDocument();
+    expect(screen.getByTestId("pizza-editor-save-btn")).toBeDisabled();
+    fireEvent.change(screen.getByTestId("pizza-editor-nome-input"), {
+      target: { value: "Bombom Sonho de Valsa" },
+    });
+    fireEvent.change(screen.getByTestId("pizza-editor-descricao-input"), {
+      target: { value: "Unidade" },
+    });
+    fireEvent.change(screen.getByTestId("pizza-editor-preco-unico"), {
+      target: { value: "4,50" },
+    });
+    fireEvent.click(screen.getByTestId("pizza-editor-save-btn"));
+
+    await waitFor(() => {
+      expect(bebidaInserts.length).toBe(1);
+    });
+    expect(bebidaInserts[0]).toMatchObject({
+      nome: "Bombom Sonho de Valsa",
+      descricao: "Unidade",
+      categoria: "Outros",
+      preco: 4.5,
+    });
   });
 });
