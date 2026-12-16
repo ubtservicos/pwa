@@ -358,8 +358,7 @@ describe("v1.29.0 — Release 1 Vertical Pizzas: Regras Meio a Meio, Filtros, Se
       "utf8",
     );
     expect(cardapioSrc).not.toContain("window.confirm");
-    expect(cardapioSrc).toContain("z-[1600]");
-    expect(screen.getByTestId("pizza-cardapio-concluir-btn")).toBeTruthy();
+    expect(screen.queryByTestId("pizza-cardapio-concluir-btn")).toBeNull();
   });
 
   it("4. PrestadorPizzaOnlinePage exibe Entrega/Retirada, regras Meio a Meio, pedido ativo Meio a Meio e botão Chamar Mototaxista UBT para Entrega", async () => {

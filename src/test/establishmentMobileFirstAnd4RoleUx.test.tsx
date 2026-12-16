@@ -614,13 +614,13 @@ describe("v1.36.2 — App Mobile-First de Estabelecimento, BottomNav 4 Abas e Ma
       </MemoryRouter>,
     );
     expect(await screen.findByText("Mussarela Especial")).toBeInTheDocument();
-    expect(screen.getByTestId("pizza-toggle-pizza-item-1")).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /Novo Sabor/i })).toBeNull();
-    expect(screen.queryByRole("button", { name: /Resetar/i })).toBeNull();
-    expect(screen.queryByTestId("pizza-price-input-pizza-item-1")).toBeNull();
+    expect(screen.getByTestId("pizza-item-toggle-sabor:pizza-item-1")).toBeInTheDocument();
+    expect(screen.queryByTestId("pizza-add-sabor-btn")).toBeNull();
+    expect(screen.queryByTestId("pizza-reset-menu-btn")).toBeNull();
+    expect(screen.queryByTestId("pizza-item-edit-sabor:pizza-item-1")).toBeNull();
     colabMenu.unmount();
 
-    // C) prestador em Cardápio de Pizzas -> read_only (sem toggle de estoque, sem Novo Sabor, sem Resetar)
+    // C) prestador em Cardápio de Pizzas -> read_only (sem toggle de estoque, sem + Sabor, sem Resetar)
     render(
       <MemoryRouter initialEntries={["/app/estabelecimento/estab-pizza-1/cardapio"]}>
         <Routes>
@@ -632,9 +632,9 @@ describe("v1.36.2 — App Mobile-First de Estabelecimento, BottomNav 4 Abas e Ma
       </MemoryRouter>,
     );
     expect(await screen.findByText("Mussarela Especial")).toBeInTheDocument();
-    expect(screen.queryByTestId("pizza-toggle-pizza-item-1")).toBeNull();
-    expect(screen.queryByRole("button", { name: /Novo Sabor/i })).toBeNull();
-    expect(screen.queryByRole("button", { name: /Resetar/i })).toBeNull();
+    expect(screen.queryByTestId("pizza-item-toggle-sabor:pizza-item-1")).toBeNull();
+    expect(screen.queryByTestId("pizza-add-sabor-btn")).toBeNull();
+    expect(screen.queryByTestId("pizza-reset-menu-btn")).toBeNull();
   });
 
   it("5. (v1.36.3) LgpdGuard elimina o loop /app/estabelecimento/:id/home <-> /app/pendente mesmo com usuarios.status='pending' e estabelecimentos.status='pending', exibe banner discreto + abas sem truncate e remove 'Visitante' de /app/pendente", async () => {

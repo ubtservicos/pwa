@@ -119,6 +119,111 @@ export interface PizzaCatalogItem {
 
 export type PizzaSizePricesMap = Partial<Record<PizzaTamanhoKey, number>>;
 
+export const PIZZA_SABOR_CATEGORIAS = [
+  "Queijo",
+  "Carne & Embutidos",
+  "Frango",
+  "Frutos do Mar",
+  "Vegetariana/Vegana",
+  "Vegetais",
+  "Doce",
+] as const;
+
+export type PizzaSaborCategoria = (typeof PIZZA_SABOR_CATEGORIAS)[number];
+
+export const PIZZA_PROMO_OPTIONS = ["Promoção 1", "Promoção 2", "Vazio"] as const;
+export type PizzaPromoOption = (typeof PIZZA_PROMO_OPTIONS)[number];
+
+export const PIZZA_BEBIDA_CATEGORIAS = [
+  "Refrigerante",
+  "Suco",
+  "Água",
+  "Cerveja",
+  "Vinhos",
+  "Outros",
+] as const;
+export type PizzaBebidaCategoria = (typeof PIZZA_BEBIDA_CATEGORIAS)[number];
+
+export const PIZZA_VINHO_NACIONALIDADES = [
+  "Brasil",
+  "Chile",
+  "Argentina",
+  "Itália",
+  "França",
+  "Portugal",
+  "Espanha",
+] as const;
+
+export function mapIngredientePrincipalToSaborCategoria(
+  ing?: PizzaIngredientePrincipalKey | null,
+  secao?: PizzaSecaoKey | null,
+): PizzaSaborCategoria {
+  if (secao === "doces" || ing === "doces") return "Doce";
+  if (secao === "vegetarianas") return "Vegetariana/Vegana";
+  switch (ing) {
+    case "queijos":
+      return "Queijo";
+    case "carnes_embutidos":
+      return "Carne & Embutidos";
+    case "frango":
+      return "Frango";
+    case "frutos_do_mar":
+      return "Frutos do Mar";
+    case "vegetais":
+      return "Vegetais";
+    default:
+      return "Queijo";
+  }
+}
+
+export function mapSaborCategoriaToLegacyFields(cat: PizzaSaborCategoria): {
+  secao: PizzaSecaoKey;
+  ingrediente_principal: PizzaIngredientePrincipalKey;
+  grupo_padrao: string;
+} {
+  switch (cat) {
+    case "Doce":
+      return { secao: "doces", ingrediente_principal: "doces", grupo_padrao: "Doces" };
+    case "Frutos do Mar":
+      return {
+        secao: "especiais",
+        ingrediente_principal: "frutos_do_mar",
+        grupo_padrao: "Frutos do Mar",
+      };
+    case "Vegetariana/Vegana":
+      return {
+        secao: "vegetarianas",
+        ingrediente_principal: "vegetais",
+        grupo_padrao: "Tradicionais",
+      };
+    case "Vegetais":
+      return {
+        secao: "vegetarianas",
+        ingrediente_principal: "vegetais",
+        grupo_padrao: "Tradicionais",
+      };
+    case "Frango":
+      return {
+        secao: "tradicionais",
+        ingrediente_principal: "frango",
+        grupo_padrao: "Tradicionais",
+      };
+    case "Carne & Embutidos":
+      return {
+        secao: "tradicionais",
+        ingrediente_principal: "carnes_embutidos",
+        grupo_padrao: "Tradicionais",
+      };
+    case "Queijo":
+    default:
+      return {
+        secao: "tradicionais",
+        ingrediente_principal: "queijos",
+        grupo_padrao: "Tradicionais",
+      };
+  }
+}
+
 export interface PizzaCardapioConfigRow {
   id?: string;
   prestador_id: string;
@@ -130,6 +235,8 @@ export interface PizzaCardapioConfigRow {
   ativo: boolean;
   em_estoque: boolean;
   grupo_cardapio?: string | null;
+  categoria_sabor?: string | null;
+  permite_meio_a_meio?: boolean | null;
   em_promocao?: boolean;
   promo_badge?: string | null;
   ingredientes_tags?: string[] | null;
@@ -147,6 +254,9 @@ export interface ResolvedPizzaProviderItem {
   effectiveAtivo: boolean;
   effectiveEmEstoque: boolean;
   effectiveGrupoCardapio: string;
+  effectiveCategoriaSabor: PizzaSaborCategoria;
+  effectivePermiteMeioAMeio: boolean;
+  effectiveIngredientesTags: string[];
   effectiveEmPromocao: boolean;
   effectivePromoBadge: string | null;
   effectiveFotoUrl: string | null;
@@ -365,6 +475,21 @@ export function mergePizzaProviderMenu(
     const effectiveEmPromocao = Boolean(
       cfg?.em_promocao || isPromoGrupoCardapio(effectiveGrupoCardapio),
     );
+    const effectiveCategoriaSabor: PizzaSaborCategoria =
+      cfg?.categoria_sabor &&
+      (PIZZA_SABOR_CATEGORIAS as readonly string[]).includes(cfg.categoria_sabor)
+        ? (cfg.categoria_sabor as PizzaSaborCategoria)
+        : mapIngredientePrincipalToSaborCategoria(item.ingrediente_principal, item.secao);
+    const effectivePermiteMeioAMeio =
+      typeof cfg?.permite_meio_a_meio === "boolean"
+        ? cfg.permite_meio_a_meio
+        : Boolean(item.permite_meio_a_meio);
+    const effectiveIngredientesTags =
+      Array.isArray(cfg?.ingredientes_tags) && cfg.ingredientes_tags.length > 0
+        ? cfg.ingredientes_tags
+        : Array.isArray(item.ingredientes_tags)
+          ? item.ingredientes_tags
+          : [];
     return {
       item,
       isCustomOwn: Boolean(item.prestador_id),
@@ -378,6 +503,9 @@ export function mergePizzaProviderMenu(
       effectiveAtivo: cfg ? Boolean(cfg.ativo) : Boolean(item.ativo_padrao),
       effectiveEmEstoque: cfg ? Boolean(cfg.em_estoque) : true,
       effectiveGrupoCardapio,
+      effectiveCategoriaSabor,
+      effectivePermiteMeioAMeio,
+      effectiveIngredientesTags,
       effectiveEmPromocao,
       effectivePromoBadge: cfg?.promo_badge || (effectiveEmPromocao ? effectiveGrupoCardapio : null),
       effectiveFotoUrl: cfg?.foto_url || null,

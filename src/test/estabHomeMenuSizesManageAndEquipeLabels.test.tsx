@@ -348,18 +348,19 @@ describe("v1.36.4 — Home Header/Tabs, Cardápio Auto-Provisionado + Preços po
       p_estabelecimento_id: "estab-v1364-1",
     });
 
-    // Abas Sabores / Bordas / Bebidas visíveis
-    expect(screen.getByTestId("pizza-group-tab-sabores")).toHaveTextContent("Sabores");
-    expect(screen.getByTestId("pizza-group-tab-bordas")).toHaveTextContent("Bordas");
-    expect(screen.getByTestId("pizza-group-tab-bebidas")).toHaveTextContent("Bebidas");
+    // Chips Sabores / Bordas / Bebidas / Outros visíveis
+    expect(screen.getByTestId("pizza-type-chip-sabores")).toHaveTextContent("Sabores");
+    expect(screen.getByTestId("pizza-type-chip-bordas")).toHaveTextContent("Bordas");
+    expect(screen.getByTestId("pizza-type-chip-bebidas")).toHaveTextContent("Bebidas");
+    expect(screen.getByTestId("pizza-type-chip-outros")).toHaveTextContent("Outros");
 
-    // Grade com todos os 4 tamanhos no card do sabor
-    expect(screen.getByTestId("pizza-size-prices-item-sabor-1")).toBeInTheDocument();
-    const brotoInput = screen.getByTestId("pizza-size-price-input-item-sabor-1-broto") as HTMLInputElement;
-    const grandeInput = screen.getByTestId("pizza-price-input-item-sabor-1") as HTMLInputElement;
+    // Editar sabor no Editor Estruturado v1.51.0 com 4 tamanhos
+    fireEvent.click(screen.getByTestId("pizza-item-edit-sabor:item-sabor-1"));
+    const brotoInput = screen.getByTestId("pizza-editor-preco-broto") as HTMLInputElement;
+    const grandeInput = screen.getByTestId("pizza-editor-preco-grande") as HTMLInputElement;
     fireEvent.change(brotoInput, { target: { value: "35,00" } });
     fireEvent.change(grandeInput, { target: { value: "62,00" } });
-    fireEvent.click(screen.getByTestId("pizza-price-save-item-sabor-1"));
+    fireEvent.click(screen.getByTestId("pizza-editor-save-btn"));
 
     await waitFor(() => {
       expect(mockUpsert).toHaveBeenCalledWith(

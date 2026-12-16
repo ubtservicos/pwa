@@ -327,17 +327,15 @@ describe("v1.43.0 — Guided Menu Wizard, Anti-Duplication Taxonomy, Live Previe
       </MemoryRouter>,
     );
 
-    // 1) Criar sabor próprio em Promoção 2 via Wizard 3 steps
-    fireEvent.click(await screen.findByTestId("pizza-add-own-item-btn"));
-    expect(await screen.findByTestId("pizza-item-modal")).toBeTruthy();
-    fireEvent.click(screen.getByTestId("pizza-wizard-grupo-chip-Promoção 2"));
-    fireEvent.click(screen.getByTestId("pizza-wizard-step-tab-2"));
-    fireEvent.change(screen.getByTestId("pizza-own-nome-input"), { target: { value: "Promoção da Casa" } });
-    fireEvent.click(screen.getByTestId("pizza-wizard-tag-catupiry"));
-    fireEvent.click(screen.getByTestId("pizza-wizard-step-tab-3"));
-    fireEvent.change(screen.getByTestId("pizza-own-preco-input"), { target: { value: "59.90" } });
+    // 1) Criar sabor próprio em Promoção 2 via Editor Estruturado v1.51.0
+    fireEvent.click(await screen.findByTestId("pizza-add-sabor-btn"));
+    expect(await screen.findByTestId("pizza-structured-modal")).toBeTruthy();
+    fireEvent.click(screen.getByTestId("pizza-editor-promo-Promoção 2"));
+    fireEvent.change(screen.getByTestId("pizza-editor-nome-input"), { target: { value: "Promoção da Casa" } });
+    fireEvent.click(screen.getByTestId("pizza-editor-ing-chip-Catupiry"));
+    fireEvent.change(screen.getByTestId("pizza-editor-preco-grande"), { target: { value: "59,90" } });
     expect(screen.getByTestId("pizza-live-preview-card").textContent).toContain("Promoção da Casa");
-    fireEvent.click(screen.getByTestId("pizza-own-save-btn"));
+    fireEvent.click(screen.getByTestId("pizza-editor-save-btn"));
 
     await waitFor(() => {
       expect(configUpserts.length).toBeGreaterThanOrEqual(1);
@@ -352,8 +350,8 @@ describe("v1.43.0 — Guided Menu Wizard, Anti-Duplication Taxonomy, Live Previe
     });
     expect(configUpserts[0].precos_tamanhos?.grande).toBe(59.9);
 
-    // 2) Aba Bordas vazia -> botão Importar padrão UBT grava em prestador_pizza_bordas
-    fireEvent.click(screen.getByTestId("pizza-group-tab-bordas"));
+    // 2) Chip Bordas vazio -> botão Importar padrão UBT grava em prestador_pizza_bordas
+    fireEvent.click(screen.getByTestId("pizza-type-chip-bordas"));
     const importBordasBtn = await screen.findByTestId("pizza-import-default-bordas-btn");
     fireEvent.click(importBordasBtn);
     await waitFor(() => {
@@ -366,8 +364,8 @@ describe("v1.43.0 — Guided Menu Wizard, Anti-Duplication Taxonomy, Live Previe
       ativo: true,
     });
 
-    // 3) Aba Bebidas vazia -> botão Importar padrão UBT grava em prestador_pizza_bebidas
-    fireEvent.click(screen.getByTestId("pizza-group-tab-bebidas"));
+    // 3) Chip Bebidas vazio -> botão Importar padrão UBT grava em prestador_pizza_bebidas
+    fireEvent.click(screen.getByTestId("pizza-type-chip-bebidas"));
     const importBebidasBtn = await screen.findByTestId("pizza-import-default-bebidas-btn");
     fireEvent.click(importBebidasBtn);
     await waitFor(() => {
