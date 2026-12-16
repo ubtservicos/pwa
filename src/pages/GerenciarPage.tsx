@@ -279,11 +279,11 @@ const GerenciarPage = () => {
           supabase
             .from('pizza_pedidos')
             .select('*')
-            .or(`prestador_id.eq.${user.uid},tomador_id.eq.${user.uid}`),
+            .or(`prestador_id.eq.${user.uid},tomador_id.eq.${user.uid},entregador_user_id.eq.${user.uid}`),
           supabase
             .from('adega_pedidos')
             .select('*')
-            .or(`prestador_id.eq.${user.uid},tomador_id.eq.${user.uid}`),
+            .or(`prestador_id.eq.${user.uid},tomador_id.eq.${user.uid},entregador_user_id.eq.${user.uid}`),
         ]);
 
         // Ledger financeiro enriquecido por JOIN seguro no banco (inclui Pizzas e Adegas).
@@ -409,13 +409,42 @@ const GerenciarPage = () => {
             });
         }
 
-        // Pedidos de Pizzas (fallback seguro caso não estejam ainda no retorno do ledger RPC)
+        // Pedidos de Pizzas (Tomador, Loja e Entregador Delivery)
         if (pizzaOrders && !errPizzaOrders) {
           pizzaOrders
-            .filter((p: any) => !paidServiceIds.has(p.id) && p.status !== 'cancelled')
+            .filter((p: any) => p.status !== 'cancelled')
             .forEach((p: any) => {
-              const isPaidOrder = String(p.payment_status || '').toLowerCase() === 'paid';
               const shortId = p.id ? `#${String(p.id).slice(0, 8).toUpperCase()}` : "";
+              const isDriverOfOrder =
+                p.entregador_user_id === user.uid &&
+                p.prestador_id !== user.uid &&
+                p.tomador_id !== user.uid;
+
+              if (isDriverOfOrder) {
+                const st = String(p.status || '').toLowerCase();
+                const assignSt = String(p.entregador_assignment_status || '').toLowerCase();
+                const isDelivered =
+                  st === 'completed' || st === 'delivered' || assignSt === 'delivered';
+                const freteAmount = Number(p.entregador_frete_valor ?? p.taxa_entrega ?? 0);
+                if (isDelivered && freteAmount > 0) {
+                  list.push({
+                    id: `delivery-pizza-${p.id}`,
+                    type: 'entrada',
+                    date: p.updated_at || p.created_at,
+                    description: shortId ? `Entrega Pizzas · Pedido ${shortId}` : 'Entrega Pizzas',
+                    amount: freteAmount,
+                    status: 'confirmed',
+                    serviceId: p.id,
+                    serviceType: 'pizza',
+                    destination: p.endereco_entrega || undefined,
+                    paymentMethod: p.payment_method || 'frete',
+                  });
+                }
+                return;
+              }
+
+              if (paidServiceIds.has(p.id)) return;
+              const isPaidOrder = String(p.payment_status || '').toLowerCase() === 'paid';
               list.push({
                 id: p.id,
                 type: p.tomador_id === user.uid ? 'saida' : 'entrada',
@@ -431,13 +460,42 @@ const GerenciarPage = () => {
             });
         }
 
-        // Pedidos de Adegas (fallback seguro caso não estejam ainda no retorno do ledger RPC)
+        // Pedidos de Adegas (Tomador, Loja e Entregador Delivery)
         if (adegaOrders && !errAdegaOrders) {
           adegaOrders
-            .filter((a: any) => !paidServiceIds.has(a.id) && a.status !== 'cancelled')
+            .filter((a: any) => a.status !== 'cancelled')
             .forEach((a: any) => {
-              const isPaidOrder = String(a.payment_status || '').toLowerCase() === 'paid';
               const shortId = a.id ? `#${String(a.id).slice(0, 8).toUpperCase()}` : "";
+              const isDriverOfOrder =
+                a.entregador_user_id === user.uid &&
+                a.prestador_id !== user.uid &&
+                a.tomador_id !== user.uid;
+
+              if (isDriverOfOrder) {
+                const st = String(a.status || '').toLowerCase();
+                const assignSt = String(a.entregador_assignment_status || '').toLowerCase();
+                const isDelivered =
+                  st === 'completed' || st === 'delivered' || assignSt === 'delivered';
+                const freteAmount = Number(a.entregador_frete_valor ?? a.taxa_entrega ?? 0);
+                if (isDelivered && freteAmount > 0) {
+                  list.push({
+                    id: `delivery-adega-${a.id}`,
+                    type: 'entrada',
+                    date: a.updated_at || a.created_at,
+                    description: shortId ? `Entrega Adegas · Pedido ${shortId}` : 'Entrega Adegas',
+                    amount: freteAmount,
+                    status: 'confirmed',
+                    serviceId: a.id,
+                    serviceType: 'adega',
+                    destination: a.endereco_entrega || undefined,
+                    paymentMethod: a.payment_method || 'frete',
+                  });
+                }
+                return;
+              }
+
+              if (paidServiceIds.has(a.id)) return;
+              const isPaidOrder = String(a.payment_status || '').toLowerCase() === 'paid';
               list.push({
                 id: a.id,
                 type: a.tomador_id === user.uid ? 'saida' : 'entrada',
@@ -541,9 +599,9 @@ const GerenciarPage = () => {
     >
       {/* Header */}
       <div
+        className="pt-12 pt-[calc(3rem+env(safe-area-inset-top))] px-6"
         style={{
           flexShrink: 0,
-          padding: "20px 24px 0",
           background: t.bg,
           zIndex: 10,
         }}

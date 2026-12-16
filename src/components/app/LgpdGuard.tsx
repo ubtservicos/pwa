@@ -126,7 +126,10 @@ export default function LgpdGuard({ children }: LgpdGuardProps) {
 
         if (!isAllowedInEstabApp && !instantEmailBypass) {
           const estabHome = resolveEstablishmentAppHomeRoute(accessCtx);
-          if (estabHome && !location.pathname.startsWith("/app/estabelecimento/")) {
+          const isAllowedSharedEstabRoute =
+            location.pathname.startsWith("/app/estabelecimento/") ||
+            location.pathname === "/app/config/notificacoes";
+          if (estabHome && !isAllowedSharedEstabRoute) {
             if (active) {
               setChecking(false);
               navigate(estabHome, { replace: true });

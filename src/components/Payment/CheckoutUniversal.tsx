@@ -6,6 +6,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { Check, CreditCard, Plus, Trash2, Wallet } from "lucide-react";
+import { toast } from "sonner";
 import { supabase } from "@/lib/supabase";
 import { formatBRL } from "@/utils/ride";
 import { calculateCheckoutBreakdown, formatFeePercentBR } from "@/lib/checkoutPricing";
@@ -265,8 +266,31 @@ export default function CheckoutUniversal({
   onSuccess,
   onError,
 }: CheckoutUniversalProps) {
+  const [currentUserId, setCurrentUserId] = useState<string>("");
   const { creditCardFeePercent: hookCardFeePercent } = useCheckoutFeeConfig();
   const [serverCardFeePercent, setServerCardFeePercent] = useState<number | null>(null);
+  const errorBannerRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    if (typeof supabase?.auth?.getSession === "function") {
+      void Promise.resolve(supabase.auth.getSession())
+        .then((res) => {
+          if (active) setCurrentUserId(res?.data?.session?.user?.id || "");
+        })
+        .catch(() => undefined);
+    }
+    const sub =
+      typeof supabase?.auth?.onAuthStateChange === "function"
+        ? supabase.auth.onAuthStateChange((_evt, session) => {
+            if (active) setCurrentUserId(session?.user?.id || "");
+          })
+        : null;
+    return () => {
+      active = false;
+      sub?.data?.subscription?.unsubscribe?.();
+    };
+  }, []);
   const [resolvedEnv, setResolvedEnv] = useState<"sandbox" | "production">(() => checkoutEnvironment());
   const [cardHolder, setCardHolder] = useState(() =>
     checkoutEnvironment() === "sandbox" ? "APRO" : "",
@@ -373,7 +397,7 @@ export default function CheckoutUniversal({
       setSdkReady(false);
       mpRef.current = null;
     };
-  }, [providerId]);
+  }, [providerId, currentUserId]);
 
   // 2. Mount PCI Fields whenever SDK is ready and user is in "new" card mode
   useEffect(() => {
@@ -609,6 +633,10 @@ export default function CheckoutUniversal({
       const message = checkoutErrorMessage(caught);
       console.error("[CheckoutUniversal] Falha na tentativa", { payment_attempt_id: paymentAttemptId, message });
       setError(message);
+      toast.error(message);
+      window.setTimeout(() => {
+        errorBannerRef.current?.scrollIntoView?.({ behavior: "smooth", block: "center" });
+      }, 60);
       onError(message);
     } finally {
       inFlightRef.current = false;
@@ -823,7 +851,11 @@ export default function CheckoutUniversal({
       )}
 
       {error && (
-        <div className="p-3 rounded-xl bg-red-500/15 border border-red-500/40 text-red-300 text-xs font-medium flex items-center justify-between gap-2">
+        <div
+          ref={errorBannerRef}
+          data-testid="checkout-card-error-banner"
+          className="p-3 rounded-xl bg-red-500/15 border border-red-500/40 text-red-300 text-xs font-medium flex items-center justify-between gap-2"
+        >
           <span>⚠️ {error}</span>
           <button type="button" onClick={() => setError(null)} className="text-red-400 hover:text-white text-xs px-1">
             ✕

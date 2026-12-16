@@ -273,6 +273,7 @@ export default function PrestadorPizzaCardapioPage({
     media: number;
     familia: number;
   }>({ broto: 0.65, media: 0.85, familia: 1.25 });
+  const [storeTamanhosAtivos, setStoreTamanhosAtivos] = useState<PizzaTamanhoKey[] | null>(null);
 
   // Editor estruturado unificado (Criar / Editar / Duplicar)
   const [editorOpen, setEditorOpen] = useState(false);
@@ -361,6 +362,14 @@ export default function PrestadorPizzaCardapioPage({
       setStoreBebidas(loadedBebidas);
 
       const storeRow = storeCfgRes?.data as any;
+      if (Array.isArray(storeRow?.tamanhos_ativos) && storeRow.tamanhos_ativos.length > 0) {
+        const cleaned = (storeRow.tamanhos_ativos as PizzaTamanhoKey[]).filter((k) =>
+          (["broto", "media", "grande", "familia"] as PizzaTamanhoKey[]).includes(k),
+        );
+        setStoreTamanhosAtivos(cleaned.length > 0 ? cleaned : ["broto", "grande"]);
+      } else {
+        setStoreTamanhosAtivos(null);
+      }
       setSizeMultipliers({
         broto: Number(storeRow?.multiplicador_broto || 0.65),
         media: Number(storeRow?.multiplicador_media || 0.85),
@@ -1402,21 +1411,31 @@ export default function PrestadorPizzaCardapioPage({
                                 </p>
                               )}
                               <div className="flex flex-wrap gap-1.5 pt-1">
-                                {PIZZA_TAMANHOS.filter((sz) =>
-                                  entry.row.effectiveTamanhosDisponiveis.includes(sz.key),
-                                ).map((sz) => (
-                                  <div
-                                    key={sz.key}
-                                    className="flex-1 min-w-[70px] rounded-lg bg-[#09090B] border border-zinc-800/90 px-2 py-1"
-                                  >
-                                    <span className="text-[9px] text-zinc-500 block">
-                                      {sz.label}
-                                    </span>
-                                    <span className="font-mono text-[11px] font-bold text-[#00E676]">
-                                      {formatBrl(entry.row.effectivePrecosTamanhos[sz.key])}
-                                    </span>
-                                  </div>
-                                ))}
+                                {(() => {
+                                  const effectiveSizes = entry.row.effectiveTamanhosDisponiveis;
+                                  const visibleKeys =
+                                    storeTamanhosAtivos && storeTamanhosAtivos.length > 0
+                                      ? effectiveSizes.filter((k) => storeTamanhosAtivos.includes(k))
+                                      : effectiveSizes;
+                                  const finalKeys =
+                                    visibleKeys.length > 0 ? visibleKeys : effectiveSizes;
+                                  return PIZZA_TAMANHOS.filter((sz) =>
+                                    finalKeys.includes(sz.key),
+                                  ).map((sz) => (
+                                    <div
+                                      key={sz.key}
+                                      data-testid={`pizza-card-size-${entry.row.item.id}-${sz.key}`}
+                                      className="flex-1 min-w-[70px] rounded-lg bg-[#09090B] border border-zinc-800/90 px-2 py-1"
+                                    >
+                                      <span className="text-[9px] text-zinc-500 block">
+                                        {sz.label}
+                                      </span>
+                                      <span className="font-mono text-[11px] font-bold text-[#00E676]">
+                                        {formatBrl(entry.row.effectivePrecosTamanhos[sz.key])}
+                                      </span>
+                                    </div>
+                                  ));
+                                })()}
                               </div>
                               <p
                                 data-testid={`pizza-suggested-price-${entry.row.item.id}`}

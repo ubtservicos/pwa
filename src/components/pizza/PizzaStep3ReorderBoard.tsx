@@ -95,7 +95,19 @@ export function PizzaStep3ReorderBoard({
   const [justSwappedSlotKey, setJustSwappedSlotKey] = useState<string | null>(null);
 
   const pendingPointerRef = useRef<PendingPointerStart | null>(null);
+  const pointerGhostRef = useRef<ActivePointerGhost | null>(null);
+  const dragOverSlotKeyRef = useRef<string | null>(null);
   const suppressNextClickRef = useRef(false);
+
+  const updatePointerGhost = (next: ActivePointerGhost | null) => {
+    pointerGhostRef.current = next;
+    setPointerGhost(next);
+  };
+
+  const updateDragOverSlotKey = (next: string | null) => {
+    dragOverSlotKeyRef.current = next;
+    setDragOverSlotKey(next);
+  };
 
   const optimization = useMemo(() => optimizeHalfAndHalfPizzas(pizzas), [pizzas]);
 
@@ -127,8 +139,8 @@ export function PizzaStep3ReorderBoard({
     setUndoSnapshot(pizzas);
     setSelectedSource(null);
     setHtml5DragSource(null);
-    setPointerGhost(null);
-    setDragOverSlotKey(null);
+    updatePointerGhost(null);
+    updateDragOverSlotKey(null);
     const targetKey = `${target.cartItemId}:${target.halfIndex}`;
     setJustSwappedSlotKey(targetKey);
     window.setTimeout(() => setJustSwappedSlotKey(null), 900);
@@ -203,14 +215,18 @@ export function PizzaStep3ReorderBoard({
     if (!pending || pending.pointerId !== e.pointerId) return;
 
     const dist = Math.hypot(e.clientX - pending.startX, e.clientY - pending.startY);
-    if (!pointerGhost && dist < DRAG_THRESHOLD_PX) return;
+    if (!pointerGhostRef.current && dist < DRAG_THRESHOLD_PX) return;
 
-    if (!pointerGhost) {
+    if (e.cancelable) {
+      e.preventDefault();
+    }
+
+    if (!pointerGhostRef.current) {
       setSelectedSource(null);
       suppressNextClickRef.current = true;
     }
 
-    setPointerGhost({
+    updatePointerGhost({
       source: pending.source,
       sourceSlotKey: pending.sourceSlotKey,
       name: pending.name,
@@ -227,7 +243,7 @@ export function PizzaStep3ReorderBoard({
       pending.size,
       pending.sourceSlotKey,
     );
-    setDragOverSlotKey(hoveredKey);
+    updateDragOverSlotKey(hoveredKey);
   };
 
   const handleSlotPointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
@@ -243,15 +259,15 @@ export function PizzaStep3ReorderBoard({
       // ignore
     }
 
-    const wasDragging = Boolean(pointerGhost);
+    const wasDragging = Boolean(pointerGhostRef.current);
     if (!wasDragging) return;
 
     const targetKey =
       findSlotUnderPoint(e.clientX, e.clientY, pending.size, pending.sourceSlotKey) ||
-      dragOverSlotKey;
+      dragOverSlotKeyRef.current;
 
-    setPointerGhost(null);
-    setDragOverSlotKey(null);
+    updatePointerGhost(null);
+    updateDragOverSlotKey(null);
 
     window.setTimeout(() => {
       suppressNextClickRef.current = false;
@@ -269,8 +285,8 @@ export function PizzaStep3ReorderBoard({
 
   const handleSlotPointerCancel = () => {
     pendingPointerRef.current = null;
-    setPointerGhost(null);
-    setDragOverSlotKey(null);
+    updatePointerGhost(null);
+    updateDragOverSlotKey(null);
     suppressNextClickRef.current = false;
   };
 
@@ -447,14 +463,14 @@ export function PizzaStep3ReorderBoard({
         )}
       </div>
 
-      {/* Aviso de instrução quando há metade selecionada no modo 2 toques */}
+      {/* Aviso de instrução quando há metade selecionada no modo 1 toque para trocar */}
       {selectedSource && !pointerGhost && activeSourceItem && (
         <div
           data-testid="wizard-step3-swap-hint"
-          className="rounded-xl bg-amber-400/15 border border-amber-400/50 px-3 py-2 text-xs font-bold text-amber-200 flex items-center justify-between gap-2"
+          className="rounded-xl bg-emerald-500/15 border border-emerald-400/60 px-3 py-2 text-xs font-bold text-emerald-200 flex items-center justify-between gap-2"
         >
           <span>
-            Toque em outra metade (
+            Toque em outra metade ou pizza (
             {PIZZA_TAMANHOS.find((t) => t.key === activeSourceItem.tamanho)?.label}) para trocar com{" "}
             <strong className="text-white">
               {selectedSource.halfIndex === 0
@@ -465,7 +481,7 @@ export function PizzaStep3ReorderBoard({
           <button
             type="button"
             onClick={() => setSelectedSource(null)}
-            className="text-[11px] font-extrabold text-amber-300 bg-transparent border-0 cursor-pointer shrink-0"
+            className="text-[11px] font-extrabold text-emerald-300 bg-transparent border-0 cursor-pointer shrink-0"
           >
             Cancelar
           </button>
@@ -572,13 +588,14 @@ export function PizzaStep3ReorderBoard({
                             handleTapSlot(pizza, halfIdx);
                           }
                         }}
+                        style={canSwapThis ? { touchAction: "none" } : undefined}
                         className={`relative p-2.5 rounded-xl border transition-all duration-150 select-none space-y-1 ${
                           canSwapThis ? "touch-none" : ""
                         } ${
                           isPointerDraggingOrigin
                             ? "opacity-35 border-dashed border-amber-400/70 bg-amber-500/10"
                             : isSelectedOrigin
-                              ? "bg-amber-400 text-zinc-950 border-amber-300 ring-2 ring-amber-300/70 cursor-grabbing"
+                              ? "bg-emerald-400 text-zinc-950 border-emerald-300 ring-2 ring-emerald-300/80 cursor-grabbing"
                               : isOver
                                 ? "bg-emerald-500/20 border-emerald-400 ring-2 ring-emerald-400 scale-[1.03] text-white shadow-[0_0_20px_rgba(52,211,153,0.35)]"
                                 : isJustSwapped

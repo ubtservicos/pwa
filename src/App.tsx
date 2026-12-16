@@ -330,6 +330,7 @@ const App = () => (
                 <Route path="/app/estabelecimento/:id/gerenciar" element={<EstabelecimentoGerenciarPage />} />
                 <Route path="/app/estabelecimento/:id/cardapio" element={<EstabelecimentoCardapioPage />} />
                 <Route path="/app/estabelecimento/:id/config" element={<EstabelecimentoConfigPage />} />
+                <Route path="/app/estabelecimento/:id/config/notificacoes" element={<ConfigNotificacoesPage />} />
                 <Route path="/app/estabelecimento/:id/admin" element={<EstabelecimentoAdminMobilePage />} />
                 <Route path="/app/gerenciar/transacao/:id" element={<TransacaoDetailPage />} />
                 <Route path="/app/associacao/*" element={<LegacyAssociacaoRedirect />} />

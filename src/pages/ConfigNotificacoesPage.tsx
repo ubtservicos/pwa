@@ -1,4 +1,4 @@
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useParams } from "react-router-dom";
 import { Bell, Volume2, Sparkles, Smartphone, Play } from "lucide-react";
 import PageHeader from "@/components/settings/PageHeader";
 import SettingsGroup from "@/components/settings/SettingsGroup";
@@ -12,6 +12,8 @@ import { trackEvent } from "@/services/AnalyticsService";
 
 const ConfigNotificacoesPage = () => {
   const navigate = useNavigate();
+  const { id: estabId } = useParams<{ id?: string }>();
+  const backTarget = estabId ? `/app/estabelecimento/${estabId}/config` : "/app/config";
   const { toast, showToast } = useSimpleToast();
   const { prefs, loading, saving, togglePref } = useNotificationPreferences();
 
@@ -44,8 +46,8 @@ const ConfigNotificacoesPage = () => {
 
   return (
     <div className="min-h-[100svh] bg-[#09090B] text-white">
-      <div className="max-w-lg mx-auto px-6 pt-3 pb-32">
-        <PageHeader title="Notificações" onBack={() => navigate("/app/config")} />
+      <div className="max-w-lg mx-auto px-6 pt-12 pt-[calc(3rem+env(safe-area-inset-top))] pb-32">
+        <PageHeader title="Notificações" onBack={() => navigate(backTarget)} />
 
         {/* Aviso explicativo */}
         <div className="mt-2 mb-5 rounded-2xl bg-[#121215] border border-[#00E676]/30 p-4 flex items-start gap-3">

@@ -2384,3 +2384,28 @@ Na **Fase 3**, o motor financeiro e o webhook de liquidação consultarão `publ
   - `founder_switch_token` migrado para `localStorage` com TTL de 8h + evento `ubt:hml-token-changed` (mantendo 100% fail-closed em Produção);
   - Removido `"Card simples"` de `Mostrar` (mantendo apenas `Card completo` e `Card resumido`); novos sabores abrem com `Broto` e `Grande` por padrão + `+ Adicionar tamanho` para `Média`/`Família`.
 - **Service Worker & Testes:** SW atualizado para **`v85`** (`ubt-v85-prod-20261216` / `/sw.js?v=20261216_v85` / `feedbackContextTracker.ts` `v1.52.0`/`v85`) e nova suíte `src/__tests__/v152DeliveryOpsFinanceiroAndHmlSwitcher.test.tsx`.
+
+
+---
+
+### v1.52.1 — Hotfix Cirúrgico HML: Alertas no Config da Loja, Broto/Grande nos Itens Atuais, Nome Real em Equipe, Touch Drag/Swap em Meias-Pizzas, Extrato do Entregador, Cartão HML + Copy Dinâmica, CPFs Módulo 11 e % Real no Financeiro (`v1.52.1-hml-ops-fixes-dnd-driver-ledger-card-and-cpf`)
+- **Trava Estrita de Ambiente:** aplicado **EXCLUSIVAMENTE em Homologação (`main` / `xqujubbqcfqxkfczbidq`)** — branch `prod` e projeto Produção (`bfqidoduceusbqlnrsol`) **100% intocados**.
+- **1. Alertas no Config da Loja (`LgpdGuard.tsx`, `App.tsx`, `EstabelecimentoConfigPage.tsx`, `ConfigNotificacoesPage.tsx`):**
+  - Liberada rota `/app/config/notificacoes` em `LgpdGuard.tsx`, adicionada rota dedicada `/app/estabelecimento/:id/config/notificacoes` e embutidos os 3 toggles sensoriais + `Testar Alertas Agora` direto em `EstabelecimentoConfigPage.tsx` (zero redirect para Home, `pt-12` no topo).
+- **2. Tamanhos Padrão `Broto` e `Grande` nos Itens & Loja Atuais (`scripts/hml/normalize-hml-pizza-default-sizes.mjs`, `EstabelecimentoGerenciarPage.tsx`, `PrestadorPizzaCardapioPage.tsx`):**
+  - Script fail-closed atualizou `Teste Pizzaria` + 68 sabores em HML para `['broto', 'grande']`; `Gerenciar > Operação` diferencia visualmente `Média`/`Família` opcionais desmarcados e os cards do Cardápio exibem apenas tamanhos efetivamente ativos na loja/sabor.
+- **3. Nome Real em `Gerenciar > Equipe` (`EstabelecimentoGerenciarPage.tsx`):**
+  - Lookup batch em `public.usuarios` / `public.profiles` via `estabelecimento_memberships.user_id` substituindo fragmentos de UUID (`#5762b708`) pelo nome completo + contato discreto e corrigindo espaçamento `"Equipe Vinculada" + badge`.
+- **4. Drag'n Drop & Swap Touch de Meias-Pizzas (`PizzaStep3ReorderBoard.tsx`, `PizzaCatalogPage.tsx`):**
+  - Eliminado closure stale no arraste touch via `pointerGhostRef`/`dragOverSlotKeyRef`, reforçado `touch-action: none` + destaque esmeralda de 1 toque `"Toque em outra metade ou pizza para trocar"`, e adicionado `pt-12` no cabeçalho da montagem de pizza.
+- **5. Extrato do Entregador (`GerenciarPage.tsx`):**
+  - Incluído `entregador_user_id.eq.${user.uid}` em `pizza_pedidos` e `adega_pedidos`, contabilizando o frete das entregas finalizadas (`completed`/`delivered`) como `entrada` confirmada em `Gerenciar` + `pt-12` no header.
+- **6. Pagamento com Cartão HML + Copy Dinâmica + Chip HML (`payment-gateway/index.ts`, `CheckoutUniversal.tsx`, `CheckoutPriceTransparencyCard.tsx`, `HmlPersonaSwitcherHost.tsx`):**
+  - Isolamento por `user_id` em `mp_customer_wallets` (removido vazamento de carteira sandbox de `hml.cliente@ubt.com.br`), geração garantida de `delivery_pin` na aprovação por cartão, fallback determinístico HML-only para cartão teste `APRO`, `toast.error` + auto-scroll no erro;
+  - Substituído `"90% líquidos"` hardcoded por percentual líquido dinâmico (`82,5%`) em `CheckoutPriceTransparencyCard.tsx`;
+  - Pílula flutuante HML reposicionada em `top-2.5 left-3` (e oculta onde já existe avatar switcher no header).
+- **7. CPFs/CNPJs Módulo 11 Válidos nas 14 Personas HML (`scripts/hml/seed-hml-personas.mjs`):**
+  - Adicionados geradores/validadores Módulo 11 e atualizadas todas as personas em HML (`hml.cliente@ubt.com.br` → `11122233396`) em `usuarios`, `profiles` e `auth.users`, eliminando `[E0206]` na SEFIN.
+- **8. Percentual Efetivo Real em `/admin/financeiro` (`AdminFinanceiroPage.tsx`):**
+  - Substituído `"Total 10%:"` fixo pelo percentual efetivo real de cada lançamento (`Total 17,5%:` nos novos, `Total 10%:` nos anteriores).
+- **Service Worker & Testes:** SW atualizado para **`v86`** (`ubt-v86-prod-20261216` / `/sw.js?v=20261216_v86` / `feedbackContextTracker.ts` `v1.52.1`/`v86`) e nova suíte `src/__tests__/v1521HmlOpsFixesDndDriverLedgerCardAndCpf.test.tsx`.

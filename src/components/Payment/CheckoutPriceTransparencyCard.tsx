@@ -4,20 +4,34 @@ import {
   formatFeePercentBR,
   type CheckoutPaymentMethod,
 } from "@/lib/checkoutPricing";
+import { useCheckoutFeeConfig } from "@/hooks/useCheckoutFeeConfig";
 
 interface CheckoutPriceTransparencyCardProps {
   baseAmount: number;
   selectedMethod: CheckoutPaymentMethod | null;
   creditCardFeePercent: number;
+  ubtTotalFeePercent?: number;
   className?: string;
+}
+
+function formatPartnerNetPercentBr(ubtTotalFeePct: number): string {
+  const net = Math.max(0, Math.min(100, Number((100 - ubtTotalFeePct).toFixed(2))));
+  return Number.isInteger(net) ? String(net) : net.toFixed(1).replace(".", ",");
 }
 
 export function CheckoutPriceTransparencyCard({
   baseAmount,
   selectedMethod,
   creditCardFeePercent,
+  ubtTotalFeePercent,
   className = "",
 }: CheckoutPriceTransparencyCardProps) {
+  const { ubtTotalFeePercent: hookUbtTotalFeePercent } = useCheckoutFeeConfig();
+  const effectiveUbtTotalFeePercent =
+    typeof ubtTotalFeePercent === "number" && Number.isFinite(ubtTotalFeePercent)
+      ? ubtTotalFeePercent
+      : hookUbtTotalFeePercent;
+  const partnerNetLabel = formatPartnerNetPercentBr(effectiveUbtTotalFeePercent);
   const pixBreakdown = calculateCheckoutBreakdown(baseAmount, "pix", creditCardFeePercent);
   const cardBreakdown = calculateCheckoutBreakdown(baseAmount, "card", creditCardFeePercent);
 
@@ -64,8 +78,11 @@ export function CheckoutPriceTransparencyCard({
           <span>Total no cartão:</span>
           <span className="text-[#0DB87E]">{formatBRL(cardBreakdown.chargedAmount)}</span>
         </div>
-        <p className="font-sans text-[11px] text-white/50 leading-snug pt-0.5">
-          Diferenciação transparente (Lei 13.455/2017): no PIX não há acréscimo; no cartão, a taxa da operadora é repassada ao pagador preservando 90% líquidos ao prestador.
+        <p
+          data-testid="checkout-card-legal-copy"
+          className="font-sans text-[11px] text-white/50 leading-snug pt-0.5"
+        >
+          Diferenciação transparente (Lei 13.455/2017): no PIX não há acréscimo; no cartão, a taxa da operadora é repassada ao pagador preservando {partnerNetLabel}% líquidos ao prestador.
         </p>
       </div>
     );

@@ -116,12 +116,16 @@ export function HmlPersonaSwitcherHost({ envOverride }: HmlPersonaSwitcherHostPr
   const isImpersonatingOtherPersona =
     Boolean(effectiveEmail) && effectiveEmail!.trim().toLowerCase() !== HML_FOUNDER_EMAIL;
   const activePersona = findHmlPersonaByEmail(effectiveEmail);
+  const hasHeaderSwitcherAlready =
+    location.pathname === "/app/home" ||
+    location.pathname === "/app/prestador/home" ||
+    location.pathname.startsWith("/app/estabelecimento/");
   const showFloatingChip =
-    isImpersonatingOtherPersona && !modalOpen && location.pathname !== "/app/home";
+    isImpersonatingOtherPersona && !modalOpen && !hasHeaderSwitcherAlready;
 
   return (
     <>
-      {/* Pílula discreta quando o fundador está em outra persona fora da Home (ex.: Loja, Caminhão ou Admin) */}
+      {/* Pílula discreta no topo esquerdo (jamais sobrepõe CTAs de rodapé nem "Informar problemas" à direita) */}
       {showFloatingChip && (
         <button
           type="button"
@@ -129,7 +133,7 @@ export function HmlPersonaSwitcherHost({ envOverride }: HmlPersonaSwitcherHostPr
           data-feedback-ui="true"
           onClick={() => setModalOpen(true)}
           title="Trocar persona HML ou voltar para Felipe (Super Admin)"
-          className="fixed bottom-20 right-3 z-[1440] inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-full bg-[#18100A]/95 hover:bg-amber-950/90 border border-amber-400/75 text-[10px] font-bold text-amber-300 shadow-[0_6px_20px_rgba(0,0,0,0.65)] cursor-pointer transition-all"
+          className="fixed top-2.5 left-3 z-[1440] inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#18100A]/95 hover:bg-amber-950/90 border border-amber-400/75 text-[10px] font-bold text-amber-300 shadow-[0_6px_20px_rgba(0,0,0,0.65)] cursor-pointer transition-all"
         >
           <FlaskConical size={12} className="text-amber-400 shrink-0" />
           <span className="max-w-[130px] truncate">

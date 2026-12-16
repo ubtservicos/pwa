@@ -1369,7 +1369,7 @@ export default function PizzaCatalogPage() {
         data-testid="pizza-5step-header"
         className="shrink-0 z-40 bg-[#09090B]/95 backdrop-blur-md border-b border-zinc-800/90"
       >
-        <div className="max-w-xl mx-auto px-4 pt-3.5 pb-3 space-y-2.5">
+        <div className="max-w-xl mx-auto px-4 pt-12 pt-[calc(3rem+env(safe-area-inset-top))] pb-3 space-y-2.5">
           <div className="flex items-center gap-3">
             <button
               type="button"

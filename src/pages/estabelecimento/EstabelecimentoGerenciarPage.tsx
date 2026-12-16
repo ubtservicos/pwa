@@ -4,7 +4,6 @@ import {
   Loader2,
   LogOut,
   Pizza,
-  Plus,
   Power,
   Receipt,
   Save,
@@ -44,8 +43,12 @@ interface ProviderOpsSummary {
 
 interface TeamMemberSummary {
   id: string;
+  user_id?: string | null;
   role: string;
   ativo?: boolean;
+  nome?: string | null;
+  email?: string | null;
+  telefone?: string | null;
 }
 
 interface PaidOrderEntry {
@@ -205,7 +208,7 @@ export default function EstabelecimentoGerenciarPage({
             : Promise.resolve({ data: null, error: null }),
         (supabase as any)
           .from("estabelecimento_memberships")
-          .select("id, role, ativo")
+          .select("id, user_id, role, ativo")
           .eq("estabelecimento_id", id)
           .eq("ativo", true),
         loadPaidOrders(),
@@ -214,7 +217,60 @@ export default function EstabelecimentoGerenciarPage({
       const loadedOps = (opsRes?.data as ProviderOpsSummary | null) || null;
       setOpsSummary(loadedOps);
       hydrateOpsForm(loadedOps);
-      setTeam(Array.isArray(teamRes?.data) ? (teamRes.data as TeamMemberSummary[]) : []);
+
+      const rawTeam: TeamMemberSummary[] = Array.isArray(teamRes?.data)
+        ? (teamRes.data as TeamMemberSummary[])
+        : [];
+      const memberUserIds = Array.from(
+        new Set(rawTeam.map((m) => m.user_id).filter((uid): uid is string => Boolean(uid))),
+      );
+      const userMap = new Map<string, { nome?: string | null; email?: string | null; telefone?: string | null }>();
+      if (memberUserIds.length > 0) {
+        try {
+          const [uRes, pRes] = await Promise.all([
+            (supabase as any)
+              .from("usuarios")
+              .select("id, nome, email, telefone")
+              .in("id", memberUserIds),
+            (supabase as any)
+              .from("profiles")
+              .select("id, name, email, phone")
+              .in("id", memberUserIds),
+          ]);
+          if (Array.isArray(pRes?.data)) {
+            for (const p of pRes.data) {
+              userMap.set(String(p.id), {
+                nome: p.name || null,
+                email: p.email || null,
+                telefone: p.phone || null,
+              });
+            }
+          }
+          if (Array.isArray(uRes?.data)) {
+            for (const u of uRes.data) {
+              const prev = userMap.get(String(u.id)) || {};
+              userMap.set(String(u.id), {
+                nome: u.nome || prev.nome || null,
+                email: u.email || prev.email || null,
+                telefone: u.telefone || prev.telefone || null,
+              });
+            }
+          }
+        } catch {
+          // fallback gracioso em ambientes de teste com mocks parciais
+        }
+      }
+      setTeam(
+        rawTeam.map((m) => {
+          const info = m.user_id ? userMap.get(String(m.user_id)) : undefined;
+          return {
+            ...m,
+            nome: info?.nome || m.nome || null,
+            email: info?.email || m.email || null,
+            telefone: info?.telefone || m.telefone || null,
+          };
+        }),
+      );
       setPaidEntries(
         paidOrdersRes.data.filter(
           (o) => String(o.status || "").toLowerCase() !== "cancelled",
@@ -312,14 +368,6 @@ export default function EstabelecimentoGerenciarPage({
   const normCat = String(establishment?.categoria_principal || "").toLowerCase();
   const isPizza = normCat === "pizzas" || normCat === "pizza" || normCat === "pizzaria";
   const isAdega = normCat === "adegas" || normCat === "adega";
-
-  const optionalInactiveSizes = useMemo(
-    () =>
-      (["media", "familia"] as PizzaTamanhoKey[]).filter(
-        (k) => !tamanhosAtivos.includes(k),
-      ),
-    [tamanhosAtivos],
-  );
 
   return (
     <div
@@ -597,53 +645,36 @@ export default function EstabelecimentoGerenciarPage({
                           <span className="text-[11px] font-bold uppercase text-zinc-400 block">
                             Tamanhos Disponíveis (Padrão: Broto e Grande)
                           </span>
-                          <div className="grid grid-cols-2 gap-2">
-                            {PIZZA_TAMANHOS.filter((sz) =>
-                              sz.key === "broto" ||
-                              sz.key === "grande" ||
-                              tamanhosAtivos.includes(sz.key),
-                            ).map((sz) => {
+                          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                            {PIZZA_TAMANHOS.map((sz) => {
                               const selected = tamanhosAtivos.includes(sz.key);
+                              const isOptional = sz.key === "media" || sz.key === "familia";
                               return (
                                 <button
                                   key={sz.key}
                                   type="button"
+                                  aria-pressed={selected}
                                   data-testid={`estab-gerenciar-size-${sz.key}`}
                                   onClick={() => handleToggleSize(sz.key)}
                                   className={`py-2 px-2.5 rounded-xl border text-xs font-bold cursor-pointer transition-colors ${
                                     selected
                                       ? "bg-[#00E676]/15 border-[#00E676] text-[#00E676]"
-                                      : "bg-[#09090B] border-zinc-800 text-zinc-400 hover:text-zinc-200"
+                                      : "bg-zinc-900 border-zinc-800 text-zinc-500 hover:text-zinc-300 opacity-75"
                                   }`}
                                 >
                                   <span className="block">{sz.label}</span>
-                                  <span className="text-[10px] font-mono opacity-80">
+                                  <span className="text-[10px] font-mono opacity-80 block">
                                     {sz.fatias} fatias
                                   </span>
+                                  {isOptional && !selected && (
+                                    <span className="inline-block mt-0.5 text-[9px] uppercase tracking-wider text-zinc-500">
+                                      Opcional
+                                    </span>
+                                  )}
                                 </button>
                               );
                             })}
                           </div>
-
-                          {optionalInactiveSizes.length > 0 && (
-                            <div className="flex flex-wrap gap-2 pt-1">
-                              {optionalInactiveSizes.map((optKey) => {
-                                const sz = PIZZA_TAMANHOS.find((t) => t.key === optKey)!;
-                                return (
-                                  <button
-                                    key={optKey}
-                                    type="button"
-                                    data-testid={`estab-gerenciar-add-size-${optKey}`}
-                                    onClick={() => handleToggleSize(optKey)}
-                                    className="h-8 px-3 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-dashed border-zinc-700 text-[11px] font-bold text-zinc-300 inline-flex items-center gap-1 cursor-pointer"
-                                  >
-                                    <Plus size={12} className="text-[#00E676]" />
-                                    <span>Adicionar {sz.label} ({sz.fatias} fatias)</span>
-                                  </button>
-                                );
-                              })}
-                            </div>
-                          )}
                         </div>
                       </div>
                     )}
@@ -795,14 +826,14 @@ export default function EstabelecimentoGerenciarPage({
                 data-testid="estab-gerenciar-equipe-section"
                 className="rounded-2xl bg-[#121215] border border-zinc-800 p-5 space-y-4"
               >
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-2">
-                    <Users size={16} className="text-[#00E676]" />
-                    <h2 className="font-display text-sm font-extrabold text-white m-0">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <Users size={16} className="text-[#00E676] shrink-0" />
+                    <h2 className="font-display text-sm font-extrabold text-white m-0 truncate">
                       Equipe Vinculada
                     </h2>
                   </div>
-                  <span className="text-xs font-mono font-bold text-[#00E676]">
+                  <span className="px-2.5 py-0.5 rounded-full bg-[#00E676]/12 border border-[#00E676]/30 text-[11px] font-mono font-bold text-[#00E676] shrink-0">
                     {team.length} ativo(s)
                   </span>
                 </div>
@@ -820,17 +851,36 @@ export default function EstabelecimentoGerenciarPage({
 
                 {team.length > 0 && (
                   <div className="space-y-2">
-                    {team.map((m) => (
-                      <div
-                        key={m.id}
-                        className="rounded-xl bg-[#09090B] border border-zinc-800 px-3 py-2.5 flex items-center justify-between text-xs"
-                      >
-                        <span className="text-zinc-300 font-mono">#{m.id.slice(0, 8)}</span>
-                        <span className="px-2 py-0.5 rounded-full bg-[#00E676]/15 border border-[#00E676]/35 text-[10px] font-bold text-[#00E676]">
-                          {getEstablishmentRoleLabel(m.role, establishment?.categoria_principal)}
-                        </span>
-                      </div>
-                    ))}
+                    {team.map((m) => {
+                      const roleLabel = getEstablishmentRoleLabel(
+                        m.role,
+                        establishment?.categoria_principal,
+                      );
+                      const displayName =
+                        (m.nome && m.nome.trim()) ||
+                        (m.email ? m.email.split("@")[0] : null) ||
+                        roleLabel;
+                      const contactSub = [m.email, m.telefone].filter(Boolean).join(" · ");
+                      return (
+                        <div
+                          key={m.id}
+                          data-testid={`estab-gerenciar-team-row-${m.id}`}
+                          className="rounded-xl bg-[#09090B] border border-zinc-800 px-3 py-2.5 flex items-center justify-between gap-3 text-xs"
+                        >
+                          <div className="min-w-0 flex-1">
+                            <p className="font-bold text-white m-0 truncate">{displayName}</p>
+                            {contactSub && (
+                              <p className="text-[11px] text-zinc-400 m-0 mt-0.5 truncate">
+                                {contactSub}
+                              </p>
+                            )}
+                          </div>
+                          <span className="px-2 py-0.5 rounded-full bg-[#00E676]/15 border border-[#00E676]/35 text-[10px] font-bold text-[#00E676] shrink-0">
+                            {roleLabel}
+                          </span>
+                        </div>
+                      );
+                    })}
                   </div>
                 )}
 

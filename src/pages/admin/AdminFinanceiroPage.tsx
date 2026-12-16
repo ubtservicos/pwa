@@ -67,6 +67,7 @@ interface TransactionRow {
   providerAmount?: number;
   ubtAmount?: number;
   totalUbtFee?: number;
+  taxaUbtPctApplied?: number;
   entityAmount?: number;
   entityId?: string | null;
   prizeWorkerAmount?: number;
@@ -395,9 +396,20 @@ export default function AdminFinanceiroPage() {
       const totalRowUbtFee = Number(
         (
           p.application_fee ??
+          p.application_fee_amount ??
           ubtAmt + entityAmt + prizeWorkerAmt + prizeConsumerAmt + godparentFallback
         ).toFixed(2),
       );
+      const rawPct = Number(p.taxa_ubt_pct_aplicada);
+      const subtotalBasis = Number(p.subtotal_produtos ?? 0);
+      const derivedPct =
+        Number.isFinite(rawPct) && rawPct > 0
+          ? rawPct
+          : subtotalBasis > 0 && totalRowUbtFee > 0
+            ? Number(((totalRowUbtFee / subtotalBasis) * 100).toFixed(2))
+            : grossAmount > 0 && totalRowUbtFee > 0
+              ? Number(((totalRowUbtFee / grossAmount) * 100).toFixed(2))
+              : undefined;
 
       let statusLabel = "Confirmado";
       let description = `${category}${shortService} via ${methodLabel}`;
@@ -440,6 +452,7 @@ export default function AdminFinanceiroPage() {
         providerAmount: Number(p.provider_amount ?? 0),
         ubtAmount: ubtAmt,
         totalUbtFee: totalRowUbtFee,
+        taxaUbtPctApplied: derivedPct,
         entityAmount: entityAmt,
         entityId: p.entity_id ? String(p.entity_id) : null,
         prizeWorkerAmount: prizeWorkerAmt,
@@ -1765,14 +1778,29 @@ export default function AdminFinanceiroPage() {
                       style={{ padding: "14px 20px", textAlign: "right", fontFamily: "DM Sans", fontSize: 13, color: "#0DB87E", fontWeight: 600 }}
                       title={
                         t.totalUbtFee != null
-                          ? `Líquido UBT (7,5%): ${formatBR(t.ubtAmount ?? 0)} | Taxa Total UBT (10% · NFS-e): ${formatBR(t.totalUbtFee)}`
+                          ? (() => {
+                              const pctVal = t.taxaUbtPctApplied ?? dbSplit.ubtTotal;
+                              const pctStr = Number.isInteger(pctVal)
+                                ? String(pctVal)
+                                : pctVal.toFixed(1).replace(".", ",");
+                              return `Líquido UBT: ${formatBR(t.ubtAmount ?? 0)} | Taxa Total UBT (${pctStr}% · NFS-e): ${formatBR(t.totalUbtFee)}`;
+                            })()
                           : undefined
                       }
                     >
                       {t.ubtAmount != null ? formatBR(t.ubtAmount) : "—"}
                       {t.totalUbtFee != null && t.totalUbtFee > (t.ubtAmount ?? 0) + 0.005 && (
-                        <div style={{ fontSize: 10, color: "var(--admin-muted)", fontWeight: 500 }}>
-                          Total 10%: {formatBR(t.totalUbtFee)}
+                        <div
+                          data-testid={`financeiro-tx-total-pct-${t.id}`}
+                          style={{ fontSize: 10, color: "var(--admin-muted)", fontWeight: 500 }}
+                        >
+                          {(() => {
+                            const pctVal = t.taxaUbtPctApplied ?? dbSplit.ubtTotal;
+                            const pctStr = Number.isInteger(pctVal)
+                              ? String(pctVal)
+                              : pctVal.toFixed(1).replace(".", ",");
+                            return `Total ${pctStr}%: ${formatBR(t.totalUbtFee)}`;
+                          })()}
                         </div>
                       )}
                     </td>
