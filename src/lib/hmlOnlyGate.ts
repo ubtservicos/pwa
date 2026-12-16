@@ -14,6 +14,8 @@ export const HML_FOUNDER_EMAIL = "fepasantander@gmail.com";
 export const HML_FOUNDER_SWITCH_TOKEN_KEY = "ubt_hml_founder_switch_token_v1";
 export const HML_ACTIVE_PERSONA_EMAIL_KEY = "ubt_hml_active_persona_email_v1";
 export const OPEN_HML_PERSONA_SWITCHER_EVENT = "ubt:open-hml-persona-switcher";
+export const HML_TOKEN_CHANGED_EVENT = "ubt:hml-token-changed";
+export const HML_FOUNDER_SWITCH_TOKEN_TTL_MS = 8 * 60 * 60 * 1000; // 8 horas
 
 const PROD_HOSTNAMES = new Set([
   "ubtservicos.vercel.app",
@@ -70,11 +72,63 @@ export function isHomologacaoEnv(overrides?: HmlEnvCheckOverrides): boolean {
   return supabaseUrl.includes(HML_PROJECT_REF);
 }
 
+function parseStoredTokenPayload(raw: string | null): string | null {
+  if (!raw) return null;
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  if (trimmed.startsWith("{")) {
+    try {
+      const parsed = JSON.parse(trimmed) as { token?: unknown; expiresAt?: unknown };
+      const token = typeof parsed?.token === "string" ? parsed.token.trim() : "";
+      const expiresAt = Number(parsed?.expiresAt ?? 0);
+      if (expiresAt > 0 && Date.now() > expiresAt) {
+        return null;
+      }
+      return token.length > 20 ? token : null;
+    } catch {
+      return null;
+    }
+  }
+  return trimmed.length > 20 ? trimmed : null;
+}
+
 export function getStoredFounderSwitchToken(): string | null {
   try {
-    if (typeof window === "undefined" || !window.sessionStorage) return null;
-    const val = window.sessionStorage.getItem(HML_FOUNDER_SWITCH_TOKEN_KEY);
-    return val && val.trim().length > 20 ? val.trim() : null;
+    if (typeof window === "undefined") return null;
+
+    if (window.localStorage) {
+      const fromLocal = parseStoredTokenPayload(
+        window.localStorage.getItem(HML_FOUNDER_SWITCH_TOKEN_KEY),
+      );
+      if (fromLocal) return fromLocal;
+      // Limpa chave expirada se houver
+      const rawLocal = window.localStorage.getItem(HML_FOUNDER_SWITCH_TOKEN_KEY);
+      if (rawLocal) {
+        window.localStorage.removeItem(HML_FOUNDER_SWITCH_TOKEN_KEY);
+      }
+    }
+
+    // Fallback/migração transparente de sessionStorage legado
+    if (window.sessionStorage) {
+      const fromSession = parseStoredTokenPayload(
+        window.sessionStorage.getItem(HML_FOUNDER_SWITCH_TOKEN_KEY),
+      );
+      if (fromSession) {
+        try {
+          window.localStorage?.setItem(
+            HML_FOUNDER_SWITCH_TOKEN_KEY,
+            JSON.stringify({
+              token: fromSession,
+              expiresAt: Date.now() + HML_FOUNDER_SWITCH_TOKEN_TTL_MS,
+            }),
+          );
+        } catch {
+          // ignore
+        }
+        return fromSession;
+      }
+    }
+    return null;
   } catch {
     return null;
   }
@@ -86,12 +140,36 @@ export function hasActiveFounderSwitchToken(): boolean {
 
 export function setStoredFounderSwitchToken(token: string | null): void {
   try {
-    if (typeof window === "undefined" || !window.sessionStorage) return;
-    if (token && token.trim()) {
-      window.sessionStorage.setItem(HML_FOUNDER_SWITCH_TOKEN_KEY, token.trim());
+    if (typeof window === "undefined") return;
+    const clean = token && token.trim() ? token.trim() : null;
+    if (clean) {
+      const payload = JSON.stringify({
+        token: clean,
+        expiresAt: Date.now() + HML_FOUNDER_SWITCH_TOKEN_TTL_MS,
+      });
+      try {
+        window.localStorage?.setItem(HML_FOUNDER_SWITCH_TOKEN_KEY, payload);
+      } catch {
+        // ignore restricted localStorage
+      }
+      try {
+        window.sessionStorage?.setItem(HML_FOUNDER_SWITCH_TOKEN_KEY, clean);
+      } catch {
+        // ignore restricted sessionStorage
+      }
     } else {
-      window.sessionStorage.removeItem(HML_FOUNDER_SWITCH_TOKEN_KEY);
+      try {
+        window.localStorage?.removeItem(HML_FOUNDER_SWITCH_TOKEN_KEY);
+      } catch {
+        // ignore
+      }
+      try {
+        window.sessionStorage?.removeItem(HML_FOUNDER_SWITCH_TOKEN_KEY);
+      } catch {
+        // ignore
+      }
     }
+    window.dispatchEvent(new CustomEvent(HML_TOKEN_CHANGED_EVENT));
   } catch {
     // ignore restricted storage
   }
@@ -99,9 +177,11 @@ export function setStoredFounderSwitchToken(token: string | null): void {
 
 export function getStoredActiveHmlPersonaEmail(): string | null {
   try {
-    if (typeof window === "undefined" || !window.sessionStorage) return null;
-    const val = window.sessionStorage.getItem(HML_ACTIVE_PERSONA_EMAIL_KEY);
-    return val ? val.trim().toLowerCase() : null;
+    if (typeof window === "undefined") return null;
+    const fromLocal = window.localStorage?.getItem(HML_ACTIVE_PERSONA_EMAIL_KEY);
+    if (fromLocal && fromLocal.trim()) return fromLocal.trim().toLowerCase();
+    const fromSession = window.sessionStorage?.getItem(HML_ACTIVE_PERSONA_EMAIL_KEY);
+    return fromSession ? fromSession.trim().toLowerCase() : null;
   } catch {
     return null;
   }
@@ -109,12 +189,32 @@ export function getStoredActiveHmlPersonaEmail(): string | null {
 
 export function setStoredActiveHmlPersonaEmail(email: string | null): void {
   try {
-    if (typeof window === "undefined" || !window.sessionStorage) return;
+    if (typeof window === "undefined") return;
     if (email && email.trim()) {
-      window.sessionStorage.setItem(HML_ACTIVE_PERSONA_EMAIL_KEY, email.trim().toLowerCase());
+      const clean = email.trim().toLowerCase();
+      try {
+        window.localStorage?.setItem(HML_ACTIVE_PERSONA_EMAIL_KEY, clean);
+      } catch {
+        // ignore
+      }
+      try {
+        window.sessionStorage?.setItem(HML_ACTIVE_PERSONA_EMAIL_KEY, clean);
+      } catch {
+        // ignore
+      }
     } else {
-      window.sessionStorage.removeItem(HML_ACTIVE_PERSONA_EMAIL_KEY);
+      try {
+        window.localStorage?.removeItem(HML_ACTIVE_PERSONA_EMAIL_KEY);
+      } catch {
+        // ignore
+      }
+      try {
+        window.sessionStorage?.removeItem(HML_ACTIVE_PERSONA_EMAIL_KEY);
+      } catch {
+        // ignore
+      }
     }
+    window.dispatchEvent(new CustomEvent(HML_TOKEN_CHANGED_EVENT));
   } catch {
     // ignore restricted storage
   }

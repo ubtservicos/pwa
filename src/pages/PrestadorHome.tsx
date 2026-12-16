@@ -30,6 +30,7 @@ import { getStatusRules, STATUS_THEMES } from "@/lib/statusRules";
 import GuidedOnboarding from "@/components/app/GuidedOnboarding";
 import MototaxiIncomingRideListener from "@/components/prestador/MototaxiIncomingRideListener";
 import CarroIncomingRideListener from "@/components/prestador/CarroIncomingRideListener";
+import { EntregadorHomeIncomingSection } from "@/components/entregador/EntregadorHomeIncomingSection";
 import { ActivationNextStepCard } from "@/components/ActivationNextStepCard";
 import { AreaSwitcherDropdown } from "@/components/AreaSwitcherDropdown";
 import { useActivationStatus } from "@/hooks/useActivationStatus";
@@ -696,7 +697,7 @@ const PrestadorHome = () => {
 
   return (
     <div
-      className="min-h-dvh overflow-y-auto px-6 pt-6 pb-32 pb-[calc(8rem+env(safe-area-inset-bottom))] text-zinc-100"
+      className="min-h-dvh overflow-y-auto px-6 pt-12 pt-[calc(3rem+env(safe-area-inset-top))] pb-32 pb-[calc(8rem+env(safe-area-inset-bottom))] text-zinc-100"
       style={{ background: theme.bg }}
     >
       <MototaxiIncomingRideListener isOnline={activeServices.mototaxi} />
@@ -1136,6 +1137,15 @@ const PrestadorHome = () => {
           </div>
 
           <div className="flex flex-col gap-3">
+            {/* Recebimento direto na Home para Entregadores de Pizzas e Adegas */}
+            {user.uid && (activeServices.pizza || activeServices.adega) && (
+              <EntregadorHomeIncomingSection
+                userId={user.uid}
+                pizzaActive={Boolean(activeServices.pizza)}
+                adegaActive={Boolean(activeServices.adega)}
+              />
+            )}
+
             {/* Ambulante Orders */}
             {activeServices.ambulante && pedidosAmbulante.map(p => (
               <div key={p.id} className="rounded-2xl p-4 border border-[#0DB87E] shadow-sm relative overflow-hidden" style={{ background: theme.surface }}>

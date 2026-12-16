@@ -26,6 +26,7 @@ import {
 import { setCurrentUid, useCurrentUser } from "@/hooks/useCurrentUser";
 import { supabase } from "@/lib/supabase";
 import { getStatusRules, STATUS_THEMES } from "@/lib/statusRules";
+import { formatOrderStatusPtBr } from "@/lib/orderStatusPtBr";
 import InAppNotificationBell from "@/components/notifications/InAppNotificationBell";
 import { ActivationNextStepCard } from "@/components/ActivationNextStepCard";
 import { AreaSwitcherDropdown } from "@/components/AreaSwitcherDropdown";
@@ -953,7 +954,7 @@ const AppHome = () => {
                         textTransform: "capitalize",
                       }}
                     >
-                      {order.status.replace(/_/g, " ")}
+                      {formatOrderStatusPtBr(order.status)}
                     </span>
                   </div>
 

@@ -260,7 +260,7 @@ describe("v1.47.1 — Contador discreto de prestadores/estabelecimentos online n
 
     const swSrc = fs.readFileSync(path.resolve(process.cwd(), "public/sw.js"), "utf8");
     const htmlSrc = fs.readFileSync(path.resolve(process.cwd(), "index.html"), "utf8");
-    expect(swSrc).toContain("ubt-v84-prod-20261216");
-    expect(htmlSrc).toContain("sw.js?v=20261216_v84");
+    expect(swSrc).toContain("ubt-v85-prod-20261216");
+    expect(htmlSrc).toContain("sw.js?v=20261216_v85");
   });
 });

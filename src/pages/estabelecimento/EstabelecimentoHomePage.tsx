@@ -34,6 +34,12 @@ import {
 import { isPreLaunchAllowedEmail } from "@/lib/preLaunchAllowlist";
 import { formatCategoryLabel, type EstablishmentRow } from "@/pages/admin/AdminEstabelecimentosPage";
 import { DeliveryPinConfirmModal } from "@/components/shared/DeliveryPinConfirmModal";
+import {
+  EstabelecimentoPrepDispatchModal,
+  SHOW_MOTOTAXI_DISPATCH_CTA,
+  type PrepModalOrder,
+} from "@/components/estabelecimento/EstabelecimentoPrepDispatchModal";
+import { formatOrderStatusPtBr } from "@/lib/orderStatusPtBr";
 import { getSaoPauloDateKey } from "@/utils/dateFilter";
 
 export function isEstablishmentOrderPaid(order: { payment_status?: string | null }): boolean {
@@ -41,7 +47,7 @@ export function isEstablishmentOrderPaid(order: { payment_status?: string | null
   return pay === "paid" || pay === "approved" || pay === "confirmed";
 }
 
-type OrderTabKey = "fila" | "entrega" | "finalizados";
+type OrderTabKey = "fila" | "prontas" | "entrega" | "finalizados";
 
 interface EstablishmentOrderRow {
   id: string;
@@ -53,6 +59,8 @@ interface EstablishmentOrderRow {
   total: number;
   status: string;
   payment_status: string;
+  previsao_retirada_minutos?: number | null;
+  previsao_retirada_em?: string | null;
   mototaxi_corrida_id?: string | null;
   entregador_user_id?: string | null;
   entregador_nome?: string | null;
@@ -60,6 +68,17 @@ interface EstablishmentOrderRow {
   entregador_assigned_at?: string | null;
   entregador_frete_valor?: number | null;
   created_at: string;
+  pizza_pedido_itens?: Array<{
+    id: string;
+    tipo_item?: string;
+    tamanho?: string | null;
+    is_meio_a_meio?: boolean;
+    sabor_1_nome?: string | null;
+    sabor_2_nome?: string | null;
+    borda_nome?: string | null;
+    quantidade: number;
+    subtotal?: number;
+  }>;
   adega_pedido_itens?: Array<{
     id: string;
     nome_snapshot: string;
@@ -136,6 +155,7 @@ export default function EstabelecimentoHomePage({
   const [updatingOrderId, setUpdatingOrderId] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<OrderTabKey>("fila");
   const [highlightedOrderId, setHighlightedOrderId] = useState<string | null>(null);
+  const [prepModalOrder, setPrepModalOrder] = useState<EstablishmentOrderRow | null>(null);
 
   const paidActiveOrderIds = useMemo(
     () =>
@@ -197,8 +217,8 @@ export default function EstabelecimentoHomePage({
       if (ordersTable && targetProviderId) {
         const selectFields =
           ordersTable === "adega_pedidos"
-            ? "id, modalidade, endereco_entrega, observacoes, subtotal, taxa_entrega, total, status, payment_status, mototaxi_corrida_id, entregador_user_id, entregador_nome, entregador_assignment_status, entregador_assigned_at, entregador_frete_valor, created_at, adega_pedido_itens(id, nome_snapshot, quantidade, temperatura)"
-            : "id, modalidade, endereco_entrega, observacoes, subtotal, taxa_entrega, total, status, payment_status, mototaxi_corrida_id, entregador_user_id, entregador_nome, entregador_assignment_status, entregador_assigned_at, entregador_frete_valor, created_at";
+            ? "id, modalidade, endereco_entrega, observacoes, subtotal, taxa_entrega, total, status, payment_status, previsao_retirada_minutos, previsao_retirada_em, mototaxi_corrida_id, entregador_user_id, entregador_nome, entregador_assignment_status, entregador_assigned_at, entregador_frete_valor, created_at, adega_pedido_itens(id, nome_snapshot, quantidade, temperatura)"
+            : "id, modalidade, endereco_entrega, observacoes, subtotal, taxa_entrega, total, status, payment_status, previsao_retirada_minutos, previsao_retirada_em, mototaxi_corrida_id, entregador_user_id, entregador_nome, entregador_assignment_status, entregador_assigned_at, entregador_frete_valor, created_at, pizza_pedido_itens(id, tipo_item, tamanho, is_meio_a_meio, sabor_1_nome, sabor_2_nome, borda_nome, quantidade, subtotal)";
         const { data: orderRows, error: ordErr } = await (supabase as any)
           .from(ordersTable)
           .select(selectFields)
@@ -562,20 +582,45 @@ export default function EstabelecimentoHomePage({
     [driverVinculos],
   );
 
-  // Classificação nas 3 abas na ORDEM EXATA: Fila -> Em entrega -> Finalizados
+  // Classificação nas 4 abas na ORDEM EXATA: Fila -> Prontas -> Entrega -> Finalizados
   const queueOrders = useMemo(
     () =>
-      orders.filter((o) =>
-        ["pending", "confirmed", "preparing"].includes(String(o.status || "").toLowerCase()),
-      ),
+      orders.filter((o) => {
+        const st = String(o.status || "").toLowerCase();
+        const assignSt = String(o.entregador_assignment_status || "").toLowerCase();
+        if (!["pending", "confirmed", "preparing"].includes(st)) return false;
+        // Pedidos já designados a entregador aguardando aceite vão para Prontas
+        if (o.entregador_user_id && assignSt === "assigned") return false;
+        return true;
+      }),
+    [orders],
+  );
+
+  const readyOrders = useMemo(
+    () =>
+      orders.filter((o) => {
+        const st = String(o.status || "").toLowerCase();
+        const assignSt = String(o.entregador_assignment_status || "").toLowerCase();
+        if (st === "ready_for_pickup" || st === "ready") return true;
+        if (
+          ["confirmed", "preparing"].includes(st) &&
+          Boolean(o.entregador_user_id) &&
+          assignSt === "assigned"
+        ) {
+          return true;
+        }
+        return false;
+      }),
     [orders],
   );
 
   const deliveryOrders = useMemo(
     () =>
-      orders.filter((o) =>
-        ["out_for_delivery", "ready_for_pickup"].includes(String(o.status || "").toLowerCase()),
-      ),
+      orders.filter((o) => {
+        const st = String(o.status || "").toLowerCase();
+        const assignSt = String(o.entregador_assignment_status || "").toLowerCase();
+        return st === "out_for_delivery" || assignSt === "in_route";
+      }),
     [orders],
   );
 
@@ -586,6 +631,94 @@ export default function EstabelecimentoHomePage({
       ),
     [orders],
   );
+
+  // Handlers do Modal de 2 Etapas (Comanda -> Retirada/Entrega)
+  const handleModalStep1StartPrep = async (order: PrepModalOrder): Promise<boolean> => {
+    if (String(order.status || "").toLowerCase() === "preparing") return true;
+    const ordersTable = resolveOrdersTable(establishment?.categoria_principal);
+    if (!ordersTable) return false;
+    if (!isEstablishmentOrderPaid(order)) {
+      toast.error("Aguardando pagamento confirmado para iniciar preparo.");
+      return false;
+    }
+    setUpdatingOrderId(order.id);
+    try {
+      const { error } = await (supabase as any)
+        .from(ordersTable)
+        .update({ status: "preparing", updated_at: new Date().toISOString() })
+        .eq("id", order.id);
+      if (error) throw error;
+      setOrders((prev) =>
+        prev.map((o) => (o.id === order.id ? { ...o, status: "preparing" } : o)),
+      );
+      toast.success("Preparo iniciado!");
+      return true;
+    } catch (err: any) {
+      toast.error(err?.message || "Erro ao iniciar preparo.");
+      return false;
+    } finally {
+      setUpdatingOrderId(null);
+    }
+  };
+
+  const handleModalConfirmPickupEstimate = async (
+    order: PrepModalOrder,
+    totalMinutes: number,
+  ) => {
+    const ordersTable = resolveOrdersTable(establishment?.categoria_principal);
+    if (!ordersTable) return;
+    setUpdatingOrderId(order.id);
+    try {
+      const readyAt = new Date(Date.now() + totalMinutes * 60_000).toISOString();
+      const { error } = await (supabase as any)
+        .from(ordersTable)
+        .update({
+          status: "ready_for_pickup",
+          previsao_retirada_minutos: totalMinutes,
+          previsao_retirada_em: readyAt,
+          updated_at: new Date().toISOString(),
+        })
+        .eq("id", order.id);
+      if (error) throw error;
+      setOrders((prev) =>
+        prev.map((o) =>
+          o.id === order.id
+            ? {
+                ...o,
+                status: "ready_for_pickup",
+                previsao_retirada_minutos: totalMinutes,
+                previsao_retirada_em: readyAt,
+              }
+            : o,
+        ),
+      );
+      setPrepModalOrder(null);
+      setActiveTab("prontas");
+      setHighlightedOrderId(order.id);
+      toast.success(`Previsão de retirada (~${totalMinutes} min) enviada ao cliente! Pedido em Prontas.`);
+    } catch (err: any) {
+      toast.error(err?.message || "Erro ao salvar previsão de retirada.");
+    } finally {
+      setUpdatingOrderId(null);
+    }
+  };
+
+  const handleModalSelectDeliveryDriver = async (
+    order: PrepModalOrder,
+    driverUserId: string,
+  ) => {
+    const fullOrder = orders.find((o) => o.id === order.id) || (order as EstablishmentOrderRow);
+    await handleAssignDriver(fullOrder, driverUserId);
+    setPrepModalOrder(null);
+    setActiveTab("prontas");
+    setHighlightedOrderId(order.id);
+  };
+
+  const handleModalOwnStoreDelivery = async (order: PrepModalOrder) => {
+    const fullOrder = orders.find((o) => o.id === order.id) || (order as EstablishmentOrderRow);
+    await handleAdvanceOrder(fullOrder, "out_for_delivery");
+    setPrepModalOrder(null);
+  };
 
   // Ganhos do dia: soma real de pedidos confirmados/pagos de hoje (zero mocks)
   const todayEarnings = useMemo(() => {
@@ -613,9 +746,11 @@ export default function EstabelecimentoHomePage({
   const currentTabOrders =
     activeTab === "fila"
       ? queueOrders
-      : activeTab === "entrega"
-        ? deliveryOrders
-        : completedOrders;
+      : activeTab === "prontas"
+        ? readyOrders
+        : activeTab === "entrega"
+          ? deliveryOrders
+          : completedOrders;
 
   return (
     <div
@@ -874,16 +1009,17 @@ export default function EstabelecimentoHomePage({
           </section>
         )}
 
-        {/* 3 Abas de Pedidos na ORDEM EXATA: Fila -> Entrega -> Finalizados */}
+        {/* 4 Abas de Pedidos na ORDEM EXATA: Fila -> Prontas -> Entrega -> Finalizados */}
         <section className="space-y-3">
           <div
             role="tablist"
             data-testid="estab-orders-tablist"
-            className="grid grid-cols-3 gap-1.5 rounded-2xl bg-[#121215] border border-zinc-800 p-1.5"
+            className="grid grid-cols-4 gap-1 rounded-2xl bg-[#121215] border border-zinc-800 p-1.5"
           >
             {(
               [
                 { key: "fila", label: "Fila", count: queueOrders.length },
+                { key: "prontas", label: "Prontas", count: readyOrders.length },
                 { key: "entrega", label: "Entrega", count: deliveryOrders.length },
                 { key: "finalizados", label: "Finalizados", count: completedOrders.length },
               ] as const
@@ -931,6 +1067,7 @@ export default function EstabelecimentoHomePage({
               className="rounded-2xl bg-[#121215] border border-dashed border-zinc-800 p-8 text-center space-y-2"
             >
               {activeTab === "fila" && <Clock size={26} className="text-zinc-500 mx-auto" />}
+              {activeTab === "prontas" && <Package size={26} className="text-zinc-500 mx-auto" />}
               {activeTab === "entrega" && <Truck size={26} className="text-zinc-500 mx-auto" />}
               {activeTab === "finalizados" && (
                 <CheckCircle2 size={26} className="text-zinc-500 mx-auto" />
@@ -938,16 +1075,20 @@ export default function EstabelecimentoHomePage({
               <p className="text-sm font-bold text-white m-0">
                 {activeTab === "fila"
                   ? "Nenhum pedido na fila"
-                  : activeTab === "entrega"
-                    ? "Nenhum pedido em entrega"
-                    : "Nenhum pedido finalizado ainda"}
+                  : activeTab === "prontas"
+                    ? "Nenhum pedido pronto aguardando"
+                    : activeTab === "entrega"
+                      ? "Nenhum pedido em entrega"
+                      : "Nenhum pedido finalizado ainda"}
               </p>
               <p className="text-xs text-zinc-400 m-0">
                 {activeTab === "fila"
                   ? "Quando novos pedidos chegarem para sua loja, eles aparecerão aqui."
-                  : activeTab === "entrega"
-                    ? "Pedidos despachados ou aguardando retirada aparecerão nesta aba."
-                    : "O histórico de pedidos entregues e concluídos aparecerá aqui."}
+                  : activeTab === "prontas"
+                    ? "Pedidos prontos para retirada ou aguardando aceite do entregador aparecerão aqui."
+                    : activeTab === "entrega"
+                      ? "Pedidos que já saíram para entrega aparecerão nesta aba."
+                      : "O histórico de pedidos entregues e concluídos aparecerá aqui."}
               </p>
             </div>
           ) : (
@@ -1007,10 +1148,16 @@ export default function EstabelecimentoHomePage({
                         </div>
                         <p className="text-[11px] text-zinc-400 m-0 mt-1">
                           {isDelivery ? "Entrega" : "Retirada no balcão"} •{" "}
+                          {formatOrderStatusPtBr(order.status)} •{" "}
                           {new Date(order.created_at).toLocaleTimeString("pt-BR", {
                             hour: "2-digit",
                             minute: "2-digit",
                           })}
+                          {order.previsao_retirada_minutos ? (
+                            <span className="ml-1.5 text-[#00E676] font-bold">
+                              · Retirada ~{order.previsao_retirada_minutos} min
+                            </span>
+                          ) : null}
                         </p>
                       </div>
                       <span className="font-display text-sm font-extrabold text-[#00E676] shrink-0">
@@ -1068,9 +1215,9 @@ export default function EstabelecimentoHomePage({
                       </div>
                     )}
 
-                    {/* Bloco de Designação de Entregador Próprio + Alternativa Mototaxista UBT (exclusivo em pedidos de delivery nas abas Fila e Entrega) */}
+                    {/* Bloco de Designação de Entregador Próprio (somente em Prontas e Entrega; Fila fica enxuta com Iniciar Preparo) */}
                     {isDelivery &&
-                      (activeTab === "fila" || activeTab === "entrega") &&
+                      (activeTab === "prontas" || activeTab === "entrega") &&
                       canOperateOrders &&
                       resolveDispatchCategory(establishment?.categoria_principal) && (
                         <div
@@ -1186,75 +1333,68 @@ export default function EstabelecimentoHomePage({
                             </div>
                           )}
 
-                          <button
-                            type="button"
-                            data-testid={`estab-call-mototaxi-${order.id}`}
-                            disabled={!isPaid || busy}
-                            onClick={() =>
-                              navigate(
-                                `/app/mototaxi?mode=entrega&destino=${encodeURIComponent(
-                                  order.endereco_entrega || "",
-                                )}`,
-                              )
-                            }
-                            className="w-full h-9 px-3 rounded-xl bg-[#121215] hover:bg-zinc-900 border border-[#00E676]/45 text-[#00E676] text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
-                          >
-                            <Bike size={14} />
-                            <span>Chamar Mototaxista UBT</span>
-                          </button>
+                          {SHOW_MOTOTAXI_DISPATCH_CTA && (
+                            <button
+                              type="button"
+                              data-testid={`estab-call-mototaxi-${order.id}`}
+                              disabled={!isPaid || busy}
+                              onClick={() =>
+                                navigate(
+                                  `/app/mototaxi?mode=entrega&destino=${encodeURIComponent(
+                                    order.endereco_entrega || "",
+                                  )}`,
+                                )
+                              }
+                              className="w-full h-9 px-3 rounded-xl bg-[#121215] hover:bg-zinc-900 border border-[#00E676]/45 text-[#00E676] text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                            >
+                              <Bike size={14} />
+                              <span>Chamar Mototaxista UBT</span>
+                            </button>
+                          )}
                         </div>
                       )}
 
                     {activeTab === "fila" && canOperateOrders && (
                       <div className="space-y-2">
-                        <div className="flex flex-wrap gap-2">
-                          {order.status !== "preparing" && (
-                            <button
-                              type="button"
-                              data-testid={`estab-start-prep-btn-${order.id}`}
-                              disabled={!isPaid || busy}
-                              onClick={() => void handleAdvanceOrder(order, "preparing")}
-                              className="flex-1 h-9 px-3 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-xs font-bold text-white cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
-                            >
-                              Iniciar Preparo
-                            </button>
-                          )}
-                          {isDelivery && onlineDrivers.length > 0 && selectedDriverId ? (
-                            <button
-                              type="button"
-                              data-testid={`estab-dispatch-to-driver-btn-${order.id}`}
-                              disabled={!isPaid || busy}
-                              onClick={() => void handleDispatchToDriver(order, selectedDriverId)}
-                              className="flex-1 h-9 px-3 rounded-xl bg-[#00E676] hover:bg-[#00d36b] text-[#09090B] border-0 text-xs font-extrabold cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
-                            >
-                              Despachar para Entregador ({selectedDriverName})
-                            </button>
-                          ) : (
-                            <button
-                              type="button"
-                              data-testid={`estab-dispatch-own-btn-${order.id}`}
-                              disabled={!isPaid || busy}
-                              onClick={() =>
-                                void handleAdvanceOrder(
-                                  order,
-                                  isDelivery ? "out_for_delivery" : "ready_for_pickup",
-                                )
-                              }
-                              className="flex-1 h-9 px-3 rounded-xl bg-[#00E676] hover:bg-[#00d36b] text-[#09090B] border-0 text-xs font-extrabold cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
-                            >
-                              {isDelivery ? "Despachar Entrega" : "Pronto p/ Retirada"}
-                            </button>
-                          )}
-                        </div>
-                        {isDelivery && onlineDrivers.length > 0 && selectedDriverId && (
+                        <button
+                          type="button"
+                          data-testid={`estab-start-prep-btn-${order.id}`}
+                          disabled={!isPaid || busy}
+                          onClick={() => setPrepModalOrder(order)}
+                          className="w-full h-10 px-3 rounded-xl bg-[#00E676] hover:bg-[#00d36b] text-[#09090B] border-0 text-xs font-extrabold cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                        >
+                          {order.status === "preparing"
+                            ? "Ver Comanda & Despachar"
+                            : "Iniciar Preparo"}
+                        </button>
+                      </div>
+                    )}
+
+                    {activeTab === "prontas" && canOperateOrders && (
+                      <div className="flex flex-wrap gap-2">
+                        {!isDelivery ? (
                           <button
                             type="button"
-                            data-testid={`estab-dispatch-own-btn-${order.id}`}
-                            disabled={!isPaid || busy}
-                            onClick={() => void handleAdvanceOrder(order, "out_for_delivery")}
-                            className="w-full h-9 px-3 rounded-xl bg-[#09090B] hover:bg-zinc-900 border border-zinc-700 text-zinc-200 text-xs font-bold cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                            data-testid={`estab-complete-pickup-btn-${order.id}`}
+                            disabled={busy}
+                            onClick={() => void handleAdvanceOrder(order, "completed")}
+                            className="flex-1 h-9 px-3 rounded-xl bg-[#00E676] hover:bg-[#00d36b] text-[#09090B] border-0 text-xs font-extrabold cursor-pointer disabled:opacity-50"
                           >
-                            Entrega Própria da Loja
+                            Finalizar Retirada
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            data-testid={`estab-dispatch-from-prontas-btn-${order.id}`}
+                            disabled={busy}
+                            onClick={() =>
+                              selectedDriverId
+                                ? void handleDispatchToDriver(order, selectedDriverId)
+                                : void handleAdvanceOrder(order, "out_for_delivery")
+                            }
+                            className="flex-1 h-9 px-3 rounded-xl bg-[#00E676] hover:bg-[#00d36b] text-[#09090B] border-0 text-xs font-extrabold cursor-pointer disabled:opacity-50"
+                          >
+                            Confirmar Saída p/ Entrega
                           </button>
                         )}
                       </div>
@@ -1290,6 +1430,20 @@ export default function EstabelecimentoHomePage({
           )}
         </section>
       </div>
+
+      {/* Modal de 2 etapas: Comanda Completa -> Retirada/Entrega */}
+      <EstabelecimentoPrepDispatchModal
+        open={Boolean(prepModalOrder)}
+        order={prepModalOrder}
+        storeName={displayName}
+        onlineDrivers={onlineDrivers}
+        submitting={Boolean(prepModalOrder && updatingOrderId === prepModalOrder.id)}
+        onClose={() => setPrepModalOrder(null)}
+        onConfirmStep1StartPrep={handleModalStep1StartPrep}
+        onConfirmPickupEstimate={handleModalConfirmPickupEstimate}
+        onSelectDeliveryDriver={handleModalSelectDeliveryDriver}
+        onOwnStoreDelivery={handleModalOwnStoreDelivery}
+      />
 
       {/* Modal de confirmação de PIN de 4 dígitos para entrega própria */}
       <DeliveryPinConfirmModal

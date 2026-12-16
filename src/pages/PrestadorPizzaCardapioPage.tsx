@@ -78,7 +78,7 @@ interface StoreBebidaRow {
 }
 
 type MenuTypeFilterKey = "sabores" | "bordas" | "bebidas" | "outros";
-type CardDisplayMode = "completo" | "resumido" | "simples";
+type CardDisplayMode = "completo" | "resumido";
 
 const MENU_TYPE_CHIPS: readonly { key: MenuTypeFilterKey; label: string }[] = [
   { key: "sabores", label: "Sabores" },
@@ -105,7 +105,6 @@ const INGREDIENT_FILTER_CHIPS: readonly {
 const DISPLAY_MODE_OPTIONS: readonly { key: CardDisplayMode; label: string }[] = [
   { key: "completo", label: "Card completo" },
   { key: "resumido", label: "Card resumido" },
-  { key: "simples", label: "Card simples" },
 ];
 
 type UnifiedMenuCardItem =
@@ -204,12 +203,17 @@ function buildEmptyStructuredDraft(kind: StructuredPizzaItemKind): StructuredPiz
     ingredientes: [],
     descricao: "",
     permite_meio_a_meio: true,
-    tamanhos_disponiveis: allSizesTrue,
+    tamanhos_disponiveis: {
+      broto: true,
+      media: false,
+      grande: true,
+      familia: false,
+    },
     precos_tamanhos: {
       broto: "42,00",
-      media: "55,00",
+      media: "",
       grande: "65,00",
-      familia: "82,00",
+      familia: "",
     },
     preco: "65,00",
     volume: "",
@@ -1293,9 +1297,9 @@ export default function PrestadorPizzaCardapioPage({
               const isSabor = entry.type === "sabores";
               const isBorda = entry.type === "bordas";
               const isBebida = entry.type === "bebidas" || entry.type === "outros";
-              const isCompactMode = displayMode !== "completo";
+              const isCompactMode = displayMode === "resumido";
               const isExpanded = !isCompactMode || Boolean(expandedCardUids[entry.uid]);
-              const showBadges = displayMode !== "simples" || isExpanded;
+              const showBadges = true;
               const showDetails = isExpanded;
               const showFullActions = isExpanded;
 

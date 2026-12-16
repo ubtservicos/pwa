@@ -346,10 +346,11 @@ describe("v1.36.0 — PF KYC sem Documentos do Local (Pizzas/Adegas) + App & Bot
     // Ganhos do dia = 75 + 90 + 55 = R$ 220,00
     expect(screen.getByTestId("estab-daily-earnings-value").textContent).toContain("220,00");
 
-    // 3 Abas na ORDEM EXATA
+    // 4 Abas na ORDEM EXATA (v1.52.0: Fila -> Prontas -> Entrega -> Finalizados)
     const tabs = Array.from(screen.getByTestId("estab-orders-tablist").querySelectorAll('[role="tab"]'));
     expect(tabs.map((t) => t.textContent?.replace(/\d+/g, "").trim())).toEqual([
       "Fila",
+      "Prontas",
       "Entrega",
       "Finalizados",
     ]);
@@ -366,9 +367,9 @@ describe("v1.36.0 — PF KYC sem Documentos do Local (Pizzas/Adegas) + App & Bot
       });
     });
 
-    // Na aba "Pedidos em entrega", botão "Chamar Mototaxista UBT" aparece para delivery
+    // Na aba "Entrega", botão "Chamar Mototaxista UBT" permanece oculto por feature flag (v1.52.0)
     fireEvent.click(screen.getByTestId("estab-orders-tab-entrega"));
-    expect(screen.getByTestId("estab-call-mototaxi-ord-entrega-1")).toBeInTheDocument();
+    expect(screen.queryByTestId("estab-call-mototaxi-ord-entrega-1")).toBeNull();
   });
 
   it("3. EstabelecimentoBottomNav renderiza Home, Gerenciar, Cardápio e exibe Admin SOMENTE para gestao/gerencia/Super Admin (oculta para colaborador/prestador)", () => {
@@ -452,7 +453,7 @@ describe("v1.36.0 — PF KYC sem Documentos do Local (Pizzas/Adegas) + App & Bot
       ],
     };
 
-    // A) EstabelecimentoGerenciarPage para gerencia -> somente leitura, zero botão de salvar pagamento
+    // A) EstabelecimentoGerenciarPage (v1.52.0: 3 abas Operação/Equipe/Extrato; pagamento movido para Config)
     const gerRender = render(
       <MemoryRouter initialEntries={["/app/estabelecimento/estab-pizza-1/gerenciar"]}>
         <Routes>
@@ -463,8 +464,8 @@ describe("v1.36.0 — PF KYC sem Documentos do Local (Pizzas/Adegas) + App & Bot
         </Routes>
       </MemoryRouter>,
     );
-    await screen.findByTestId("estab-gerenciar-payment-section");
-    expect(screen.getByTestId("estab-gerenciar-payment-readonly-badge")).toBeInTheDocument();
+    await screen.findByTestId("estab-gerenciar-tabs");
+    expect(screen.queryByTestId("estab-gerenciar-payment-section")).toBeNull();
     expect(screen.queryByTestId("estab-gerenciar-save-payment-btn")).toBeNull();
     expect(screen.queryByTestId("estab-gerenciar-pix-input")).toBeNull();
     gerRender.unmount();

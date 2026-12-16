@@ -35,9 +35,10 @@ import {
 import { supabase } from "@/lib/supabase";
 import { trackEvent } from "@/services/AnalyticsService";
 import { logSystem } from "@/services/LoggingService";
+import { getSaoPauloDateKey } from "@/utils/dateFilter";
 
 // Types matching the system domain
-type Periodo = "semana" | "mes" | "ano" | "todos";
+type Periodo = "hoje" | "semana" | "mes" | "ano" | "todos";
 type ActiveTab = "geral" | "split" | "categories" | "entities";
 
 type FinancialCategory =
@@ -182,16 +183,85 @@ export default function AdminFinanceiroPage() {
   const [nfseByOrigin, setNfseByOrigin] = useState<Record<string, LinkedNfseSummary>>({});
   const [refundTarget, setRefundTarget] = useState<RefundModalTarget | null>(null);
 
-  // Simulation settings (sliders state)
+  // Simulation & DB-backed split settings (fonte única: platform_financial_settings id = 1)
   const [simSplit, setSimSplit] = useState({
-    prestador: 90.0,
-    ubt: 7.5,
+    prestador: 82.5,
+    ubt: 15.0,
     premioTrab: 0.5,
     premioCons: 0.5,
     entidades: 0.5,
     padrinhoTomador: 0.5,
-    padrinhoPrestador: 0.5
+    padrinhoPrestador: 0.5,
   });
+  const [dbSplit, setDbSplit] = useState({
+    prestador: 82.5,
+    ubt: 15.0,
+    ubtTotal: 17.5,
+    premioTrab: 0.5,
+    premioCons: 0.5,
+    entidades: 0.5,
+    padrinhoTomador: 0.5,
+    padrinhoPrestador: 0.5,
+    cardFeePercent: 4.99,
+    minPayoutAmount: 10.0,
+    caixinhasPayoutDay: 10,
+    thirdPartyPayoutDay: 15,
+  });
+  const [cardFeeInput, setCardFeeInput] = useState(4.99);
+  const [savingSplit, setSavingSplit] = useState(false);
+
+  const loadPlatformSplit = useCallback(async () => {
+    try {
+      const { data } = await supabase
+        .from("platform_financial_settings")
+        .select(
+          "ubt_total_fee_percent, ubt_profit_percent, premio_trabalhador_percent, premio_consumidor_percent, godparent_tomador_percent, godparent_prestador_percent, associacao_percent, credit_card_fee_percent, min_payout_amount, caixinhas_payout_day, third_party_payout_day",
+        )
+        .eq("id", 1)
+        .maybeSingle();
+      if (data) {
+        const row = data as any;
+        const ubt = Number(row.ubt_profit_percent ?? 15.0);
+        const premioTrab = Number(row.premio_trabalhador_percent ?? 0.5);
+        const premioCons = Number(row.premio_consumidor_percent ?? 0.5);
+        const entidades = Number(row.associacao_percent ?? 0.5);
+        const padrinhoTomador = Number(row.godparent_tomador_percent ?? 0.5);
+        const padrinhoPrestador = Number(row.godparent_prestador_percent ?? 0.5);
+        const ubtTotal = Number(
+          (ubt + premioTrab + premioCons + entidades + padrinhoTomador + padrinhoPrestador).toFixed(2),
+        );
+        const prestador = Number((100 - ubtTotal).toFixed(2));
+        const cardFeePercent = Number(row.credit_card_fee_percent ?? 4.99);
+
+        setDbSplit({
+          prestador,
+          ubt,
+          ubtTotal,
+          premioTrab,
+          premioCons,
+          entidades,
+          padrinhoTomador,
+          padrinhoPrestador,
+          cardFeePercent,
+          minPayoutAmount: Number(row.min_payout_amount ?? 10),
+          caixinhasPayoutDay: Number(row.caixinhas_payout_day ?? 10),
+          thirdPartyPayoutDay: Number(row.third_party_payout_day ?? 15),
+        });
+        setSimSplit({
+          prestador,
+          ubt,
+          premioTrab,
+          premioCons,
+          entidades,
+          padrinhoTomador,
+          padrinhoPrestador,
+        });
+        setCardFeeInput(cardFeePercent);
+      }
+    } catch {
+      // keep defaults
+    }
+  }, []);
 
   const fetchData = useCallback(async () => {
     const startTime = Date.now();
@@ -288,7 +358,8 @@ export default function AdminFinanceiroPage() {
 
   useEffect(() => {
     fetchData();
-  }, [fetchData]);
+    void loadPlatformSplit();
+  }, [fetchData, loadPlatformSplit]);
 
   // Merge database tables into transaction list
   const allTransactions = useMemo(() => {
@@ -348,9 +419,17 @@ export default function AdminFinanceiroPage() {
         }
       }
 
+      // Para pagamentos confirmados ou estornados, usa a data efetiva de liquidação (`updated_at`)
+      // quando mais recente que `created_at`, garantindo que pedidos pagos hoje (mesmo criados antes)
+      // apareçam em "Hoje" e "Últimos 7 dias".
+      const effectiveDate =
+        validStatus === "confirmed" || validStatus === "refunded"
+          ? p.updated_at || p.created_at || new Date().toISOString()
+          : p.created_at || p.updated_at || new Date().toISOString();
+
       txs.push({
         id: p.id,
-        date: p.created_at || p.updated_at || new Date().toISOString(),
+        date: effectiveDate,
         category,
         type: "entrada",
         description,
@@ -448,6 +527,13 @@ export default function AdminFinanceiroPage() {
   // Filter transactions by selected Period
   const periodFilteredTransactions = useMemo(() => {
     const now = new Date();
+    if (periodo === "hoje") {
+      const todayKey = getSaoPauloDateKey(now);
+      return allTransactions.filter((t) => {
+        const dt = new Date(t.date);
+        return !Number.isNaN(dt.getTime()) && getSaoPauloDateKey(dt) === todayKey;
+      });
+    }
     const limitDate = new Date();
     if (periodo === "semana") limitDate.setDate(now.getDate() - 7);
     else if (periodo === "mes") limitDate.setDate(now.getDate() - 30);
@@ -696,15 +782,76 @@ export default function AdminFinanceiroPage() {
 
   const resetSliders = () => {
     setSimSplit({
-      prestador: 90.0,
-      ubt: 7.5,
-      premioTrab: 0.5,
-      premioCons: 0.5,
-      entidades: 0.5,
-      padrinhoTomador: 0.5,
-      padrinhoPrestador: 0.5
+      prestador: dbSplit.prestador,
+      ubt: dbSplit.ubt,
+      premioTrab: dbSplit.premioTrab,
+      premioCons: dbSplit.premioCons,
+      entidades: dbSplit.entidades,
+      padrinhoTomador: dbSplit.padrinhoTomador,
+      padrinhoPrestador: dbSplit.padrinhoPrestador,
     });
-    toast.show("Percentuais restaurados ao padrão UBT.");
+    setCardFeeInput(dbSplit.cardFeePercent);
+    toast.show("Percentuais restaurados ao valor salvo no banco.");
+  };
+
+  const handleSaveSplitToDb = async () => {
+    if (!simulatedTotals.isValid || savingSplit) return;
+    setSavingSplit(true);
+    try {
+      const ubtTotal = Number(
+        (
+          simSplit.ubt +
+          simSplit.entidades +
+          simSplit.premioTrab +
+          simSplit.premioCons +
+          simSplit.padrinhoTomador +
+          simSplit.padrinhoPrestador
+        ).toFixed(2),
+      );
+      const safeCardFee = Number(Math.max(0, Math.min(20, cardFeeInput)).toFixed(2));
+
+      const { error: rpcErr } = await (supabase as any).rpc("admin_update_financial_settings", {
+        p_min_payout_amount: dbSplit.minPayoutAmount,
+        p_credit_card_fee_percent: safeCardFee,
+        p_caixinhas_payout_day: dbSplit.caixinhasPayoutDay,
+        p_third_party_payout_day: dbSplit.thirdPartyPayoutDay,
+      });
+      if (rpcErr) throw rpcErr;
+
+      const { error: updErr } = await supabase
+        .from("platform_financial_settings")
+        .update({
+          ubt_total_fee_percent: ubtTotal,
+          ubt_profit_percent: Number(simSplit.ubt.toFixed(2)),
+          associacao_percent: Number(simSplit.entidades.toFixed(2)),
+          premio_trabalhador_percent: Number(simSplit.premioTrab.toFixed(2)),
+          premio_consumidor_percent: Number(simSplit.premioCons.toFixed(2)),
+          godparent_tomador_percent: Number(simSplit.padrinhoTomador.toFixed(2)),
+          godparent_prestador_percent: Number(simSplit.padrinhoPrestador.toFixed(2)),
+          updated_at: new Date().toISOString(),
+        } as any)
+        .eq("id", 1);
+      if (updErr) throw updErr;
+
+      try {
+        await (supabase as any)
+          .from("nfse_config_fiscal")
+          .update({
+            taxa_intermediacao_padrao_pct: ubtTotal,
+            updated_at: new Date().toISOString(),
+          })
+          .eq("id", 1);
+      } catch {
+        // non-blocking
+      }
+
+      await loadPlatformSplit();
+      toast.show(`Composição salva no banco (${ubtTotal.toFixed(2).replace(".", ",")}% UBT / ${(100 - ubtTotal).toFixed(2).replace(".", ",")}% Parceiro)!`);
+    } catch (err: any) {
+      toast.show(`Erro ao salvar split: ${err?.message || "falha inesperada"}`);
+    } finally {
+      setSavingSplit(false);
+    }
   };
 
   const STATUS_PILL: Record<FinancialTxStatus, { bg: string; color: string; label: string }> = {
@@ -773,9 +920,13 @@ export default function AdminFinanceiroPage() {
         </div>
       </div>
 
-      {/* Primary Timeline Filters */}
-      <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 24 }}>
+      {/* Primary Timeline Filters — Dark Gamer/Bet com "Hoje" em 1º lugar */}
+      <div
+        data-testid="financeiro-period-chips"
+        style={{ display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 24 }}
+      >
         {[
+          { key: "hoje", label: "Hoje" },
           { key: "semana", label: "Últimos 7 dias" },
           { key: "mes", label: "Último mês" },
           { key: "ano", label: "Último ano" },
@@ -785,21 +936,22 @@ export default function AdminFinanceiroPage() {
           return (
             <button
               key={o.key}
+              type="button"
+              data-testid={`financeiro-period-${o.key}`}
               onClick={() => {
                 setPeriodo(o.key as Periodo);
                 setPage(0);
               }}
               style={{
-                background: active ? "#0DB87E" : "#fff",
-                color: active ? "#fff" : "var(--admin-subtle)",
-                border: active ? "1px solid #0DB87E" : "1px solid #E2E8F0",
+                background: active ? "#00E676" : "#121215",
+                color: active ? "#09090B" : "#D4D4D8",
+                border: active ? "1px solid #00E676" : "1px solid #27272A",
                 borderRadius: 999,
                 padding: "7px 16px",
                 fontFamily: "DM Sans",
                 fontSize: 13,
-                fontWeight: 600,
+                fontWeight: active ? 800 : 600,
                 cursor: "pointer",
-                boxShadow: "0 1px 2px rgba(0,0,0,0.05)",
                 transition: "all 0.2s ease"
               }}
             >
@@ -860,28 +1012,28 @@ export default function AdminFinanceiroPage() {
                 color: "#2B6EE8",
               },
               {
-                label: "UBT Líquido (7,5%)",
+                label: `UBT Líquido (${dbSplit.ubt.toFixed(1).replace(".", ",")}%)`,
                 value: formatBR(financialTotals.platformRevenue),
-                sub: `Taxa UBT Total (10% · NFS-e): ${formatBR(financialTotals.totalUbtFee)}`,
+                sub: `Taxa UBT Total (${dbSplit.ubtTotal.toFixed(2).replace(".", ",")}% · NFS-e): ${formatBR(financialTotals.totalUbtFee)}`,
                 Icon: TrendingUp,
                 color: "#0DB87E",
               },
               {
-                label: "Fundo Prêmios (1%)",
+                label: `Fundo Prêmios (${(dbSplit.premioTrab + dbSplit.premioCons).toFixed(1).replace(".", ",")}%)`,
                 value: formatBR(financialTotals.awardsAccumulated),
-                sub: "0,5% Trab. + 0,5% Cons.",
+                sub: `${dbSplit.premioTrab.toFixed(1).replace(".", ",")}% Trab. + ${dbSplit.premioCons.toFixed(1).replace(".", ",")}% Cons.`,
                 Icon: Award,
                 color: "#9B59B6",
               },
               {
-                label: "Entidades Sociais (0,5%)",
+                label: `Entidades Sociais (${dbSplit.entidades.toFixed(1).replace(".", ",")}%)`,
                 value: formatBR(financialTotals.collectiveDonations),
                 sub: "Fundo social ONGs",
                 Icon: Heart,
                 color: "#F5A623",
               },
               {
-                label: "Repassado Prestadores (90% + Frete)",
+                label: `Repassado Prestadores (${dbSplit.prestador.toFixed(1).replace(".", ",")}% + Frete)`,
                 value: formatBR(financialTotals.providerVolume),
                 sub: "Volume trabalhadores + frete",
                 Icon: Gift,
@@ -1040,8 +1192,44 @@ export default function AdminFinanceiroPage() {
               })}
             </div>
 
-            {/* Sum validation indicator */}
-            <div style={{ marginTop: 24, borderTop: "1px solid #E2E8F0", paddingTop: 18, display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+            {/* Gross-up Cartão */}
+            <div style={{ marginTop: 18, paddingTop: 14, borderTop: "1px solid var(--admin-border)" }}>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12 }}>
+                <div>
+                  <span style={{ fontFamily: "DM Sans", fontSize: 13, fontWeight: 600, color: "var(--admin-subtle)" }}>
+                    Gross-up Cartão de Crédito (%)
+                  </span>
+                  <div style={{ fontFamily: "DM Sans", fontSize: 11, color: "var(--admin-muted)" }}>
+                    PIX permanece 0,00%; taxa aplicada sobre o checkout no cartão
+                  </div>
+                </div>
+                <input
+                  type="number"
+                  step="0.01"
+                  min="0"
+                  max="20"
+                  data-testid="financeiro-split-card-fee-input"
+                  value={cardFeeInput}
+                  onChange={(e) => setCardFeeInput(parseFloat(e.target.value || "0"))}
+                  style={{
+                    width: 88,
+                    height: 36,
+                    background: "var(--admin-bg)",
+                    border: "1px solid var(--admin-border)",
+                    borderRadius: 8,
+                    padding: "0 10px",
+                    fontFamily: "Syne",
+                    fontSize: 14,
+                    fontWeight: 700,
+                    color: "#00E676",
+                    textAlign: "right",
+                  }}
+                />
+              </div>
+            </div>
+
+            {/* Sum validation indicator & Persist Button */}
+            <div style={{ marginTop: 20, borderTop: "1px solid var(--admin-border)", paddingTop: 18, display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 10 }}>
               <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
                 {simulatedTotals.isValid ? (
                   <CheckCircle2 size={18} color="#0DB87E" />
@@ -1057,6 +1245,25 @@ export default function AdminFinanceiroPage() {
                 <GhostButton onClick={resetSliders} style={{ padding: "6px 12px", fontSize: 12 }}>
                   Restaurar
                 </GhostButton>
+                <button
+                  type="button"
+                  data-testid="financeiro-save-split-btn"
+                  disabled={!simulatedTotals.isValid || savingSplit}
+                  onClick={() => void handleSaveSplitToDb()}
+                  style={{
+                    padding: "7px 14px",
+                    borderRadius: 10,
+                    border: "none",
+                    background: simulatedTotals.isValid ? "#00E676" : "#27272A",
+                    color: simulatedTotals.isValid ? "#09090B" : "#71717A",
+                    fontFamily: "Syne",
+                    fontSize: 12,
+                    fontWeight: 800,
+                    cursor: simulatedTotals.isValid && !savingSplit ? "pointer" : "not-allowed",
+                  }}
+                >
+                  {savingSplit ? "Salvando..." : "Salvar Split no Banco"}
+                </button>
               </div>
             </div>
             

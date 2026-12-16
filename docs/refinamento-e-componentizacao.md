@@ -2356,3 +2356,31 @@ Na **Fase 3**, o motor financeiro e o webhook de liquidação consultarão `publ
   - **`Card resumido`** e **`Card simples`** exibem apenas `ON / OFF` + botão accordion (`Abrir`/`Fechar`) que expande inline os detalhes e as ações `Editar`, `Duplicar` e `Excluir`;
   - Editor de **Sabor** suporta **múltiplas categorias simultâneas** (multi-select ON/OFF) e **checkbox individual por tamanho** (`Broto`, `Média`, `Grande`, `Família`), ocultando o valor de tamanhos desmarcados e bloqueando `Salvar` se nenhum tamanho estiver marcado.
 - **Testes & SW `v84`:** expandidas as suítes [pizzaMenuUxRedesign.test.tsx](file:///c:/Users/MacInBox/Documents/profissional/ubt/pwa/src/test/pizzaMenuUxRedesign.test.tsx) e [hmlPixSimAndMobileUxOverlays.test.tsx](file:///c:/Users/MacInBox/Documents/profissional/ubt/pwa/src/test/hmlPixSimAndMobileUxOverlays.test.tsx); SW **`v84`** (`ubt-v84-prod-20261216` / `/sw.js?v=20261216_v84`).
+
+
+---
+
+### v1.52.0 — Reestruturação Operacional de Delivery (Pizzaria 4 Abas + Modal 2 Etapas, `Config` + `Gerenciar` 3 Abas), Recebimento Direto na Home do Entregador, Financeiro Admin + Persistência do Split `17,50% / 82,50%`, Switcher HML em `localStorage` e Refinamento Final do Cardápio (`v1.52.0-delivery-ops-entregador-financeiro-split-persistence-and-hml-switcher`)
+- **Trava Estrita de Ambiente:** aplicado **EXCLUSIVAMENTE em Homologação (`main` / `xqujubbqcfqxkfczbidq`)** — branch `prod` e projeto Produção (`bfqidoduceusbqlnrsol`) **100% intocados**.
+- **Banco de Dados & Split HML (`20261216030000_v152_delivery_ops_previsao_retirada.sql` + `scripts/hml/apply-hml-split-1750.mjs`):**
+  - Migration **100% DDL pura** (zero seeds, validada com `BEGIN; ... ROLLBACK;` + aplicada somente em HML) adicionando `previsao_retirada_minutos integer` e `previsao_retirada_em timestamptz` em `public.pizza_pedidos` e `public.adega_pedidos`;
+  - Script fail-closed `scripts/hml/apply-hml-split-1750.mjs` (aborta com `exit 1` se detectar Produção) persistindo e sincronizando `15,00%` UBT líquido + `5 × 0,50%` = **`17,50%` UBT / `82,50%` Parceiro** + **`4,99%` Gross-up Cartão** em `public.platform_financial_settings` e `public.nfse_config_fiscal.taxa_intermediacao_padrao_pct = 17.50`.
+- **Tradução 100% PT-BR de Status (`src/lib/orderStatusPtBr.ts`, `AppHome.tsx`, `EstabelecimentoHomePage.tsx`, `EstabelecimentoGerenciarPage.tsx`):**
+  - Helper canônico `formatOrderStatusPtBr(status)` eliminando status técnicos em inglês (`out_for_delivery` → `Saiu para entrega`, `preparing` → `Em preparo`, `ready_for_pickup` → `Pronto`, `pending` → `Aguardando pagamento`, `confirmed`/`paid` → `Confirmado`, `completed`/`delivered` → `Entregue`, `cancelled` → `Cancelado`).
+- **Estabelecimento — `Config` na `BottomNav` + `Gerenciar` em 3 Abas (`EstabelecimentoBottomNav.tsx`, `EstabelecimentoConfigPage.tsx`, `EstabelecimentoGerenciarPage.tsx`, `App.tsx`):**
+  - Adicionado item **`Config`** (`/app/estabelecimento/:id/config`) na `EstabelecimentoBottomNav` contendo Dados do Estabelecimento, Dados Financeiros & Recebimento (PIX / Mercado Pago, RBAC estrito `gestao` edita / `gerencia` somente leitura) e Notificações & Sair;
+  - `EstabelecimentoGerenciarPage.tsx` reorganizada em **3 abas limpas** (`Operação`, `Equipe`, `Extrato`) com tamanhos padrão `Broto` e `Grande` + botão `+ Adicionar` para `Média` e `Família`.
+- **Pizzaria Home — 4 Abas (`Fila` | `Prontas` | `Entrega` | `Finalizados`) + Modal Bottom-Sheet de 2 Etapas (`EstabelecimentoHomePage.tsx`, `EstabelecimentoPrepDispatchModal.tsx`, `PizzaPedidoPage.tsx`):**
+  - Card enxuto na `Fila` abrindo o modal de 2 etapas ao clicar em `Iniciar Preparo`: Etapa 1 (Comanda Completa + WhatsApp + Impressão térmica 58mm/80mm `@media print` / Web Bluetooth/USB) e Etapa 2 (`Retirada` com previsão em horas/minutos refletida em tempo real em `PizzaPedidoPage.tsx`, ou `Entrega` com lista clicável de entregadores disponíveis);
+  - `SHOW_MOTOTAXI_DISPATCH_CTA = false` oculta temporariamente `"Chamar Mototaxista UBT"`.
+- **Entregador — Recebimento Direto na Home (`PrestadorHome.tsx`, `EntregadorHomeIncomingSection.tsx`):**
+  - Adicionado `pt-12` no topo da `PrestadorHome` para livrar a pílula `"Informar problemas"`;
+  - Assinatura Realtime + polling abaixo de `Recebendo Pedidos...` com alerta sensorial (`tangara-dancarino.mp3`), `Aceitar Entrega` / `Recusar` e fila ativa (`Abrir rota`, `Confirmar PIN`) direto na Home.
+- **Financeiro Admin & `payment-gateway` (`AdminFinanceiroPage.tsx`, `AdminSplitPage.tsx`, `supabase/functions/payment-gateway/index.ts`):**
+  - Corrigida visibilidade de pedidos pagos posteriormente (ex.: `#D79B6D33`) usando data efetiva de liquidação (`updated_at || created_at`);
+  - Chips de período em **Dark Gamer/Bet** com **`Hoje`** em 1º lugar; KPIs dinâmicos lendo `platform_financial_settings`; `Split & Simulador` com persistência real no banco + sincronização em `nfse_config_fiscal`;
+  - `payment-gateway` (implantada **somente em HML**) corrigida para usar `platform_financial_settings` como fonte primária (sem ser sobrescrita por `nfse_config_fiscal`).
+- **Switcher HML Persistente & Cardápio Final (`hmlOnlyGate.ts`, `HmlHeaderAvatarButton.tsx`, `PrestadorPizzaCardapioPage.tsx`, `PizzaStructuredItemModal.tsx`):**
+  - `founder_switch_token` migrado para `localStorage` com TTL de 8h + evento `ubt:hml-token-changed` (mantendo 100% fail-closed em Produção);
+  - Removido `"Card simples"` de `Mostrar` (mantendo apenas `Card completo` e `Card resumido`); novos sabores abrem com `Broto` e `Grande` por padrão + `+ Adicionar tamanho` para `Média`/`Família`.
+- **Service Worker & Testes:** SW atualizado para **`v85`** (`ubt-v85-prod-20261216` / `/sw.js?v=20261216_v85` / `feedbackContextTracker.ts` `v1.52.0`/`v85`) e nova suíte `src/__tests__/v152DeliveryOpsFinanceiroAndHmlSwitcher.test.tsx`.

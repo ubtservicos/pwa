@@ -682,7 +682,12 @@ export function PizzaStructuredItemModal({
                   </p>
                 )}
                 <div className="grid grid-cols-2 gap-2.5">
-                  {PIZZA_TAMANHOS.map((sz) => {
+                  {PIZZA_TAMANHOS.filter(
+                    (sz) =>
+                      sz.key === "broto" ||
+                      sz.key === "grande" ||
+                      Boolean(draft.tamanhos_disponiveis?.[sz.key]),
+                  ).map((sz) => {
                     const isSizeEnabled = Boolean(draft.tamanhos_disponiveis?.[sz.key]);
                     return (
                       <div
@@ -746,6 +751,40 @@ export function PizzaStructuredItemModal({
                     );
                   })}
                 </div>
+                {PIZZA_TAMANHOS.filter(
+                  (sz) =>
+                    (sz.key === "media" || sz.key === "familia") &&
+                    !draft.tamanhos_disponiveis?.[sz.key],
+                ).length > 0 && (
+                  <div className="flex flex-wrap gap-2 pt-1">
+                    {PIZZA_TAMANHOS.filter(
+                      (sz) =>
+                        (sz.key === "media" || sz.key === "familia") &&
+                        !draft.tamanhos_disponiveis?.[sz.key],
+                    ).map((sz) => (
+                      <button
+                        key={sz.key}
+                        type="button"
+                        data-testid={`pizza-editor-add-size-${sz.key}`}
+                        onClick={() =>
+                          setDraft((prev) => ({
+                            ...prev,
+                            tamanhos_disponiveis: {
+                              ...prev.tamanhos_disponiveis,
+                              [sz.key]: true,
+                            },
+                          }))
+                        }
+                        className="h-8 px-3 rounded-xl bg-[#121215] hover:bg-zinc-800 border border-dashed border-zinc-700 text-[11px] font-bold text-zinc-300 inline-flex items-center gap-1 cursor-pointer"
+                      >
+                        <Plus size={12} className="text-[#00E676]" />
+                        <span>
+                          Adicionar tamanho {sz.label} ({sz.fatias}f)
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                )}
               </section>
 
               {/* Box 7 — Pré-visualização */}

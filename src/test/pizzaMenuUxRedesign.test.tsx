@@ -267,22 +267,8 @@ describe("v1.51.0 — Redesign UX do Cardápio da Pizzaria & Editores Estruturad
     expect(screen.getByTestId("pizza-card-details-sabor:sabor-calabresa")).toBeInTheDocument();
     expect(screen.getByTestId("pizza-item-edit-sabor:sabor-calabresa")).toBeInTheDocument();
 
-    fireEvent.click(screen.getByTestId("pizza-display-mode-simples"));
-    expect(screen.queryByTestId("pizza-card-details-sabor:sabor-calabresa")).toBeNull();
-    expect(screen.queryByTestId("pizza-card-badges-sabor:sabor-calabresa")).toBeNull();
-    expect(screen.getByTestId("pizza-card-title-sabor:sabor-calabresa")).toHaveTextContent(
-      "Calabresa",
-    );
-    expect(screen.getByTestId("pizza-item-toggle-sabor:sabor-calabresa")).toHaveTextContent("ON");
-    expect(screen.getByTestId("pizza-card-expand-sabor:sabor-calabresa")).toBeInTheDocument();
-    expect(screen.queryByTestId("pizza-item-edit-sabor:sabor-calabresa")).toBeNull();
-
-    // Expandir em Card simples revela tudo inline
-    fireEvent.click(screen.getByTestId("pizza-card-expand-sabor:sabor-calabresa"));
-    expect(screen.getByTestId("pizza-card-details-sabor:sabor-calabresa")).toBeInTheDocument();
-    expect(screen.getByTestId("pizza-item-edit-sabor:sabor-calabresa")).toBeInTheDocument();
-    expect(screen.getByTestId("pizza-item-duplicate-sabor:sabor-calabresa")).toBeInTheDocument();
-    expect(screen.getByTestId("pizza-item-delete-sabor:sabor-calabresa")).toBeInTheDocument();
+    // v1.52.0: "Card simples" removido (mantidos apenas Card completo e Card resumido)
+    expect(screen.queryByTestId("pizza-display-mode-simples")).toBeNull();
 
     // Ordem no DOM: Mostrar -> Busca -> Lista de Cards
     const displayEl = screen.getByTestId("pizza-display-mode-selector");
@@ -505,10 +491,10 @@ describe("v1.51.0 — Redesign UX do Cardápio da Pizzaria & Editores Estruturad
 
     const swSrc = readFileSync(resolve(process.cwd(), "public/sw.js"), "utf-8");
     const htmlSrc = readFileSync(resolve(process.cwd(), "index.html"), "utf-8");
-    expect(swSrc).toContain("ubt-v84-prod-20261216");
-    expect(htmlSrc).toContain("sw.js?v=20261216_v84");
-    expect(FEEDBACK_APP_VERSION).toBe("v1.51.2");
-    expect(FEEDBACK_SW_VERSION).toBe("v84");
+    expect(swSrc).toContain("ubt-v85-prod-20261216");
+    expect(htmlSrc).toContain("sw.js?v=20261216_v85");
+    expect(FEEDBACK_APP_VERSION).toBe("v1.52.0");
+    expect(FEEDBACK_SW_VERSION).toBe("v85");
   });
 
   it("5. v1.51.2: Editor Sabor permite múltiplas categorias simultâneas + checkboxes individuais por tamanho (bloqueando Salvar com 0 tamanhos) e Editor + Outros salva em prestador_pizza_bebidas", async () => {

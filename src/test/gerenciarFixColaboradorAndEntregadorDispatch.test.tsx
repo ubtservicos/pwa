@@ -409,11 +409,14 @@ describe("v1.36.5 — Fix Gerenciar 403, Switches Colaborador e Fluxo Multi-Loja
       });
     });
 
-    // Botão Chamar Mototaxista UBT presente exclusivamente dentro do card do pedido de entrega
-    expect(screen.getByTestId("estab-call-mototaxi-ord-delivery-1")).toBeInTheDocument();
+    // v1.52.0: Botão Chamar Mototaxista UBT oculto via SHOW_MOTOTAXI_DISPATCH_CTA = false
+    expect(screen.queryByTestId("estab-call-mototaxi-ord-delivery-1")).toBeNull();
 
-    // Designar entregador online no card do pedido
-    fireEvent.click(screen.getByTestId("estab-assign-driver-btn-ord-delivery-1"));
+    // Designar entregador online via Modal de 2 etapas (Iniciar Preparo -> Etapa 2 -> Selecionar Entregador)
+    fireEvent.click(screen.getByTestId("estab-start-prep-btn-ord-delivery-1"));
+    expect(await screen.findByTestId("estab-prep-dispatch-modal")).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId("estab-prep-step1-next-btn"));
+    fireEvent.click(await screen.findByTestId("estab-modal-driver-pick-driver-online-1"));
     await waitFor(() => {
       expect(mockRpc).toHaveBeenCalledWith("establishment_assign_order_entregador", {
         p_categoria: "pizzas",

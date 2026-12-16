@@ -397,12 +397,12 @@ describe("v1.39.6 — Fechamento Financeiro (/app/gerenciar, /admin/financeiro) 
       </MemoryRouter>,
     );
 
-    // KPIs reais do split (sem percentuais obsoletos 4% / 3% / 2%)
-    expect(await screen.findByText(/UBT Líquido \(7,5%\)/i)).toBeInTheDocument();
-    expect(screen.getByText(/Taxa UBT Total \(10% · NFS-e\)/i)).toBeInTheDocument();
-    expect(screen.getByText(/Fundo Prêmios \(1%\)/i)).toBeInTheDocument();
-    expect(screen.getByText(/Entidades Sociais \(0,5%\)/i)).toBeInTheDocument();
-    expect(screen.getByText(/Repassado Prestadores \(90% \+ Frete\)/i)).toBeInTheDocument();
+    // KPIs reais do split dinâmico (lendo platform_financial_settings)
+    expect(await screen.findByText(/UBT Líquido \(/i)).toBeInTheDocument();
+    expect(screen.getByText(/Taxa UBT Total \(/i)).toBeInTheDocument();
+    expect(screen.getByText(/Fundo Prêmios \(/i)).toBeInTheDocument();
+    expect(screen.getByText(/Entidades Sociais \(/i)).toBeInTheDocument();
+    expect(screen.getByText(/Repassado Prestadores \(/i)).toBeInTheDocument();
 
     // Por padrão ("Confirmados (Padrão)"), exibe apenas os 2 lançamentos confirmados (oculta PIX abandonado e cartão recusado)
     expect(screen.getByText(/2 Lançamentos/i)).toBeInTheDocument();
@@ -447,35 +447,24 @@ describe("v1.39.6 — Fechamento Financeiro (/app/gerenciar, /admin/financeiro) 
       screen.getByTestId("estab-order-unpaid-guard-aaaa1111-unpaid-order"),
     ).toHaveTextContent(/Aguardando pagamento confirmado/i);
     expect(screen.getByTestId("estab-start-prep-btn-aaaa1111-unpaid-order")).toBeDisabled();
-    expect(
-      screen.getByTestId("estab-dispatch-to-driver-btn-aaaa1111-unpaid-order"),
-    ).toBeDisabled();
-    expect(
-      screen.getByTestId("estab-dispatch-own-btn-aaaa1111-unpaid-order"),
-    ).toBeDisabled();
-    expect(
-      screen.getByTestId("estab-assign-driver-btn-aaaa1111-unpaid-order"),
-    ).toBeDisabled();
 
-    // 2. Pedido PAGO: exibe badge ✓ PAGO, mostra 1 online e botão "Despachar para Entregador (Entregador Teste UBT)" + "Entrega Própria da Loja"
+    // 2. Pedido PAGO: exibe badge ✓ PAGO, mostra 1 online e botão "Iniciar Preparo" habilitado
     expect(
       screen.getByTestId("estab-order-paid-badge-5d608cfa-e9d4-4c95-94b7-2d84ce525055"),
     ).toHaveTextContent(/PAGO/i);
     expect(screen.getByTestId("estab-online-drivers-pill")).toHaveTextContent("1 online");
 
-    const dispatchToDriverBtn = screen.getByTestId(
-      "estab-dispatch-to-driver-btn-5d608cfa-e9d4-4c95-94b7-2d84ce525055",
+    const startPrepBtn = screen.getByTestId(
+      "estab-start-prep-btn-5d608cfa-e9d4-4c95-94b7-2d84ce525055",
     );
-    expect(dispatchToDriverBtn).not.toBeDisabled();
-    expect(dispatchToDriverBtn).toHaveTextContent(
-      /Despachar para Entregador \(Entregador Teste UBT\)/i,
-    );
-    expect(
-      screen.getByTestId("estab-dispatch-own-btn-5d608cfa-e9d4-4c95-94b7-2d84ce525055"),
-    ).toHaveTextContent(/Entrega Própria da Loja/i);
+    expect(startPrepBtn).not.toBeDisabled();
 
-    // 3. Clicar em Despachar para Entregador designa, atualiza para out_for_delivery, exibe toast com PIN e troca para aba Entrega destacando o card
-    fireEvent.click(dispatchToDriverBtn);
+    // 3. Clicar em Iniciar Preparo abre o Modal de 2 etapas -> Etapa 1 -> Etapa 2 -> seleciona Entregador -> move para Prontas
+    fireEvent.click(startPrepBtn);
+    expect(await screen.findByTestId("estab-prep-dispatch-modal")).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId("estab-prep-step1-next-btn"));
+    const driverPickBtn = await screen.findByTestId("estab-modal-driver-pick-driver-hml-1");
+    fireEvent.click(driverPickBtn);
 
     await waitFor(() => {
       expect(mockRpc).toHaveBeenCalledWith("establishment_assign_order_entregador", {
@@ -483,17 +472,9 @@ describe("v1.39.6 — Fechamento Financeiro (/app/gerenciar, /admin/financeiro) 
         p_pedido_id: "5d608cfa-e9d4-4c95-94b7-2d84ce525055",
         p_entregador_user_id: "driver-hml-1",
       });
-      expect(mockUpdateOrder).toHaveBeenCalledWith(
-        "pizza_pedidos",
-        "5d608cfa-e9d4-4c95-94b7-2d84ce525055",
-        expect.objectContaining({ status: "out_for_delivery" }),
-      );
     });
 
-    expect(mockToast.success).toHaveBeenCalledWith(
-      expect.stringMatching(/#5D608CFA.*confirme o PIN de 4 dígitos na aba Entrega/i),
-    );
-    expect(screen.getByTestId("estab-orders-tab-entrega")).toHaveAttribute(
+    expect(screen.getByTestId("estab-orders-tab-prontas")).toHaveAttribute(
       "aria-selected",
       "true",
     );

@@ -323,6 +323,7 @@ describe("v1.36.4 — Home Header/Tabs, Cardápio Auto-Provisionado + Preços po
     const tabs = Array.from(screen.getByTestId("estab-orders-tablist").querySelectorAll("button"));
     expect(tabs.map((b) => b.querySelector("span")?.textContent?.trim())).toEqual([
       "Fila",
+      "Prontas",
       "Entrega",
       "Finalizados",
     ]);

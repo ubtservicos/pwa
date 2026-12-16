@@ -69,6 +69,8 @@ interface PizzaPedidoRow {
   mp_payment_id: string | null;
   delivery_pin?: string | null;
   delivery_pin_verified_at?: string | null;
+  previsao_retirada_minutos?: number | null;
+  previsao_retirada_em?: string | null;
   created_at: string;
   pizza_pedido_itens?: PizzaPedidoItemRow[];
 }
@@ -151,7 +153,7 @@ export default function PizzaPedidoPage() {
       const { data, error } = await supabase
         .from("pizza_pedidos")
         .select(
-          "id, tomador_id, prestador_id, modalidade, endereco_entrega, observacoes, subtotal, taxa_entrega, total, status, payment_status, payment_method, pix_copy_paste, mp_payment_id, delivery_pin, delivery_pin_verified_at, created_at, pizza_pedido_itens(id, tipo_item, tamanho, is_meio_a_meio, sabor_1_nome, sabor_2_nome, borda_nome, quantidade, preco_unitario, subtotal)",
+          "id, tomador_id, prestador_id, modalidade, endereco_entrega, observacoes, subtotal, taxa_entrega, total, status, payment_status, payment_method, pix_copy_paste, mp_payment_id, delivery_pin, delivery_pin_verified_at, previsao_retirada_minutos, previsao_retirada_em, created_at, pizza_pedido_itens(id, tipo_item, tamanho, is_meio_a_meio, sabor_1_nome, sabor_2_nome, borda_nome, quantidade, preco_unitario, subtotal)",
         )
         .eq("id", id)
         .maybeSingle();
@@ -530,10 +532,29 @@ export default function PizzaPedidoPage() {
               <span>{pedido.endereco_entrega}</span>
             </p>
           ) : store ? (
-            <p className="text-xs text-zinc-300 m-0 pt-2 border-t border-zinc-800/80 flex items-start gap-1.5">
-              <Store size={14} className="text-[#00E676] shrink-0 mt-0.5" />
-              <span>Retirada em: {formatPizzaStoreAddress(store)}</span>
-            </p>
+            <div className="pt-2 border-t border-zinc-800/80 space-y-2">
+              <p className="text-xs text-zinc-300 m-0 flex items-start gap-1.5">
+                <Store size={14} className="text-[#00E676] shrink-0 mt-0.5" />
+                <span>Retirada em: {formatPizzaStoreAddress(store)}</span>
+              </p>
+              {pedido.previsao_retirada_minutos ? (
+                <div
+                  data-testid="pizza-pedido-pickup-estimate"
+                  className="rounded-xl bg-[#00E676]/12 border border-[#00E676]/40 px-3 py-2 flex items-center gap-2 text-xs font-bold text-[#00E676]"
+                >
+                  <Clock size={14} className="shrink-0" />
+                  <span>
+                    Previsão de retirada: ~{pedido.previsao_retirada_minutos} min
+                    {pedido.previsao_retirada_em
+                      ? ` (às ${new Date(pedido.previsao_retirada_em).toLocaleTimeString("pt-BR", {
+                          hour: "2-digit",
+                          minute: "2-digit",
+                        })})`
+                      : ""}
+                  </span>
+                </div>
+              ) : null}
+            </div>
           ) : null}
         </section>
 

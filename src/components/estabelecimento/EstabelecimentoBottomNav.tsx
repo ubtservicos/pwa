@@ -1,5 +1,5 @@
 import { NavLink } from "react-router-dom";
-import { Home, BarChart2, UtensilsCrossed, ShieldCheck } from "lucide-react";
+import { Home, BarChart2, UtensilsCrossed, Settings, ShieldCheck } from "lucide-react";
 import { useAccessContext } from "@/hooks/useAccessContext";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import {
@@ -52,6 +52,12 @@ export function EstabelecimentoBottomNav({
       label: "Cardápio",
       Icon: UtensilsCrossed,
       testId: "estab-bottom-nav-cardapio",
+    },
+    {
+      to: `/app/estabelecimento/${estabelecimentoId}/config`,
+      label: "Config",
+      Icon: Settings,
+      testId: "estab-bottom-nav-config",
     },
     ...(showAdminTab
       ? [

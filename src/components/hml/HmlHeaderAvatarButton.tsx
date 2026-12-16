@@ -3,6 +3,7 @@ import { supabase } from "@/lib/supabase";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { useAccessContext } from "@/hooks/useAccessContext";
 import {
+  HML_TOKEN_CHANGED_EVENT,
   isHmlFounderSwitcherEnabled,
   isHomologacaoEnv,
   openHmlPersonaSwitcherModal,
@@ -27,11 +28,19 @@ export function HmlHeaderAvatarButton({
   const user = useCurrentUser();
   const { context: accessCtx } = useAccessContext();
   const [sessionEmail, setSessionEmail] = useState<string | null>(null);
+  const [, setTokenTick] = useState(0);
   const isHml = isHomologacaoEnv(envOverride);
 
   useEffect(() => {
     if (!isHml) return;
     let active = true;
+    const onTokenChanged = () => {
+      if (active) setTokenTick((t) => t + 1);
+    };
+    if (typeof window !== "undefined") {
+      window.addEventListener(HML_TOKEN_CHANGED_EVENT, onTokenChanged);
+      window.addEventListener("storage", onTokenChanged);
+    }
     if (typeof supabase?.auth?.getSession === "function") {
       void Promise.resolve(supabase.auth.getSession())
         .then((res) => {
@@ -42,11 +51,18 @@ export function HmlHeaderAvatarButton({
     const sub =
       typeof supabase?.auth?.onAuthStateChange === "function"
         ? supabase.auth.onAuthStateChange((_evt, session) => {
-            if (active) setSessionEmail(session?.user?.email ?? null);
+            if (active) {
+              setSessionEmail(session?.user?.email ?? null);
+              setTokenTick((t) => t + 1);
+            }
           })
         : null;
     return () => {
       active = false;
+      if (typeof window !== "undefined") {
+        window.removeEventListener(HML_TOKEN_CHANGED_EVENT, onTokenChanged);
+        window.removeEventListener("storage", onTokenChanged);
+      }
       sub?.data?.subscription?.unsubscribe?.();
     };
   }, [isHml]);

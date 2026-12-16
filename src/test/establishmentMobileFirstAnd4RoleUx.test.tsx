@@ -514,8 +514,9 @@ describe("v1.36.2 — App Mobile-First de Estabelecimento, BottomNav 4 Abas e Ma
       b.textContent?.trim(),
     );
     expect(tabButtons[0]).toMatch(/Fila/i);
-    expect(tabButtons[1]).toMatch(/Entrega/i);
-    expect(tabButtons[2]).toMatch(/Finalizados/i);
+    expect(tabButtons[1]).toMatch(/Prontas/i);
+    expect(tabButtons[2]).toMatch(/Entrega/i);
+    expect(tabButtons[3]).toMatch(/Finalizados/i);
     gestorHome.unmount();
 
     // B) colaborador na Home -> badge Colaborador, botão Sair no header, SEM Ganhos do dia, SEM toggle interativo
@@ -563,8 +564,8 @@ describe("v1.36.2 — App Mobile-First de Estabelecimento, BottomNav 4 Abas e Ma
         </Routes>
       </MemoryRouter>,
     );
-    await screen.findByTestId("estab-gerenciar-payment-section");
-    expect(screen.getByTestId("estab-gerenciar-payment-readonly-badge")).toBeInTheDocument();
+    await screen.findByTestId("estab-gerenciar-tabs");
+    expect(screen.queryByTestId("estab-gerenciar-payment-section")).toBeNull();
     expect(screen.queryByTestId("estab-gerenciar-save-payment-btn")).toBeNull();
     gerenciaGer.unmount();
   });

@@ -275,15 +275,27 @@ async function fetchPlatformFinancialSettings(): Promise<PlatformFinancialSettin
     Number(data.godparent_prestador_percent ?? 0.5) +
     Number(data.associacao_percent ?? 0.5);
 
-  const effectiveUbtTotalFee = hasCanonicalNfseTaxa
-    ? roundMoney(canonicalNfseTaxa)
-    : Number(data.ubt_total_fee_percent ?? 10.0);
+  const dbProfit = Number(data.ubt_profit_percent);
+  const dbTotalFee = Number(data.ubt_total_fee_percent);
+  const hasDbTotal = Number.isFinite(dbTotalFee) && dbTotalFee >= 0 && dbTotalFee <= 50;
+  const hasDbProfit = Number.isFinite(dbProfit) && dbProfit >= 0 && dbProfit <= 50;
+
+  // Fonte única de verdade: `platform_financial_settings` (nunca sobrescrita por `nfse_config_fiscal` legado)
+  const effectiveUbtProfit = hasDbProfit
+    ? roundMoney(dbProfit)
+    : hasDbTotal
+      ? Math.max(0, roundMoney(dbTotalFee - subShareSum))
+      : hasCanonicalNfseTaxa
+        ? Math.max(0, roundMoney(canonicalNfseTaxa - subShareSum))
+        : DEFAULT_PLATFORM_FINANCIAL_SETTINGS.ubtProfitPercent;
+
+  const effectiveUbtTotalFee = hasDbTotal
+    ? roundMoney(dbTotalFee)
+    : roundMoney(effectiveUbtProfit + subShareSum);
 
   const parsed: PlatformFinancialSettings = {
     ubtTotalFeePercent: effectiveUbtTotalFee,
-    ubtProfitPercent: hasCanonicalNfseTaxa
-      ? Math.max(0, roundMoney(effectiveUbtTotalFee - subShareSum))
-      : Number(data.ubt_profit_percent ?? 7.5),
+    ubtProfitPercent: effectiveUbtProfit,
     premioTrabalhadorPercent: Number(data.premio_trabalhador_percent ?? 0.5),
     premioConsumidorPercent: Number(data.premio_consumidor_percent ?? 0.5),
     godparentTomadorPercent: Number(data.godparent_tomador_percent ?? 0.5),

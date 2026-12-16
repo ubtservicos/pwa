@@ -233,6 +233,19 @@ export default function AdminSplitPage() {
         .eq("id", 1);
       if (sliceError) throw sliceError;
 
+      // 3) Sincroniza taxa_intermediacao_padrao_pct em nfse_config_fiscal (não-bloqueante)
+      try {
+        await (supabase as any)
+          .from("nfse_config_fiscal")
+          .update({
+            taxa_intermediacao_padrao_pct: ubtTotalPercent,
+            updated_at: new Date().toISOString(),
+          })
+          .eq("id", 1);
+      } catch {
+        // non-blocking
+      }
+
       toast.show("Parâmetros financeiros salvos em platform_financial_settings!");
       await loadSettings();
     } catch (err: any) {
