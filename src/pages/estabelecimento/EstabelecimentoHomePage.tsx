@@ -22,6 +22,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { supabase } from "@/lib/supabase";
+import { HmlHeaderAvatarButton } from "@/components/hml/HmlHeaderAvatarButton";
 import { clearAccessContextCache, useAccessContext } from "@/hooks/useAccessContext";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import {
@@ -619,7 +620,7 @@ export default function EstabelecimentoHomePage({
   return (
     <div
       data-testid="estabelecimento-home-page"
-      className="min-h-dvh bg-[#09090B] text-white font-sans px-5 pt-5 pb-32 pb-[calc(8rem+env(safe-area-inset-bottom))]"
+      className="min-h-dvh bg-[#09090B] text-white font-sans px-5 pt-12 pt-[calc(3rem+env(safe-area-inset-top))] pb-32 pb-[calc(8rem+env(safe-area-inset-bottom))]"
     >
       <div className="max-w-xl mx-auto space-y-5">
         {/* Header limpo mobile-first: logotipo (ou iniciais) + nome do estabelecimento (até 2 linhas) */}
@@ -682,6 +683,7 @@ export default function EstabelecimentoHomePage({
             >
               <RefreshCw size={16} className={loading ? "animate-spin text-[#00E676]" : ""} />
             </button>
+            <HmlHeaderAvatarButton />
           </div>
         </header>
 
@@ -1124,7 +1126,10 @@ export default function EstabelecimentoHomePage({
                           ) : (
                             <div className="space-y-2">
                               {onlineDrivers.length > 0 ? (
-                                <div className="flex items-center gap-2">
+                                <div
+                                  data-testid={`estab-dispatch-controls-${order.id}`}
+                                  className="flex flex-col sm:flex-row sm:items-center gap-2"
+                                >
                                   <select
                                     aria-label={`Selecionar entregador para pedido ${order.id}`}
                                     data-testid={`estab-assign-driver-select-${order.id}`}
@@ -1140,7 +1145,7 @@ export default function EstabelecimentoHomePage({
                                         [order.id]: e.target.value,
                                       }))
                                     }
-                                    className="flex-1 h-9 px-2.5 rounded-lg bg-[#121215] border border-zinc-700 text-xs text-white outline-none disabled:opacity-50"
+                                    className="w-full sm:flex-1 min-w-0 h-9 px-2.5 rounded-lg bg-[#121215] border border-zinc-700 text-xs text-white outline-none disabled:opacity-50"
                                   >
                                     {onlineDrivers.map((d) => (
                                       <option key={d.entregador_user_id} value={d.entregador_user_id}>
@@ -1158,7 +1163,7 @@ export default function EstabelecimentoHomePage({
                                         onlineDrivers[0]?.entregador_user_id;
                                       if (chosen) void handleAssignDriver(order, chosen);
                                     }}
-                                    className="h-9 px-3 rounded-lg bg-[#00E676] hover:bg-[#00d36b] text-[#09090B] border-0 text-[11px] font-extrabold whitespace-nowrap cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                                    className="w-full sm:w-auto shrink-0 h-9 px-3 rounded-lg bg-[#00E676] hover:bg-[#00d36b] text-[#09090B] border-0 text-[11px] font-extrabold whitespace-nowrap cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
                                   >
                                     Designar Entregador
                                   </button>

@@ -21,6 +21,7 @@ import { formatDist, haversineKm } from "@/utils/geo";
 import { COCO_GPS_INFERENCE_RADIUS_M, getSaoPauloDateParts } from "@/lib/cocoGpsInference";
 import UBTMap, { isValidLatLng } from "@/components/UBTMap";
 import { supabase } from "@/lib/supabase";
+import { HmlHeaderAvatarButton } from "@/components/hml/HmlHeaderAvatarButton";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { useAccessContext } from "@/hooks/useAccessContext";
 import { isCocoCollectorAccount } from "@/lib/accessControl";
@@ -558,11 +559,12 @@ const CocoOnlinePage = () => {
           minHeight: "100svh",
           background: "#0B0F14",
           color: "#F9FAFB",
-          padding: "20px 18px 96px",
+          padding: "48px 18px 112px",
           fontFamily: "DM Sans",
         }}
       >
-        <header style={{ display: "flex", alignItems: "center", gap: 12, marginBottom: 24 }}>
+        <header style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, marginBottom: 24 }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 12, minWidth: 0 }}>
           <button
             type="button"
             onClick={() => navigate("/app/prestador/home")}
@@ -577,6 +579,7 @@ const CocoOnlinePage = () => {
               alignItems: "center",
               justifyContent: "center",
               cursor: "pointer",
+              flexShrink: 0,
             }}
           >
             <ArrowLeft size={19} />
@@ -589,6 +592,8 @@ const CocoOnlinePage = () => {
               Meus Caminhões &amp; Rotas
             </h1>
           </div>
+          </div>
+          <HmlHeaderAvatarButton />
         </header>
 
         {myTrucks.length === 0 ? (

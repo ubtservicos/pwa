@@ -363,6 +363,7 @@ describe("v1.39.5 — Pointer DnD com Ghost Animado, Ordenar, Busca Caprese com 
       return makeChain();
     });
 
+    vi.stubEnv("VITE_SUPABASE_URL", "https://xqujubbqcfqxkfczbidq.supabase.co");
     // 1ª chamada: gerar PIX falha -> mostra banner vermelho
     mockInvoke.mockResolvedValueOnce({
       data: { success: false, error: "mp_rejected", message: "Pagamento recusado temporariamente." },
@@ -396,17 +397,19 @@ describe("v1.39.5 — Pointer DnD com Ghost Animado, Ordenar, Busca Caprese com 
       expect(screen.getByTestId("pizza-payment-status-badge").textContent).toContain("Pago");
     });
     expect(screen.queryByTestId("pedido-error-banner")).toBeNull();
+    vi.unstubAllEnvs();
   });
 
-  it("5. Contrato Fail-Closed no payment-gateway: simulate_hml_pizza_pix_approval exige NFSE_AMBIENTE === 'homologacao', sandbox e Super Admin (403 em Produção)", () => {
+  it("5. Contrato Fail-Closed no payment-gateway: simulate_hml_pizza_pix_approval exige Homologação (xqujubbqcfqxkfczbidq), sandbox e dono do pedido ou Super Admin (403 em Produção)", () => {
     const gatewaySrc = fs.readFileSync(
       path.resolve(process.cwd(), "supabase/functions/payment-gateway/index.ts"),
       "utf8",
     );
     expect(gatewaySrc).toContain('action === "simulate_hml_pizza_pix_approval"');
     expect(gatewaySrc).toContain('action === "simulate_hml_adega_pix_approval"');
-    expect(gatewaySrc).toContain('nfseAmbiente !== "homologacao" || mpEnv !== "sandbox"');
+    expect(gatewaySrc).toContain('nfseAmbiente !== "homologacao"');
+    expect(gatewaySrc).toContain('mpEnv !== "sandbox"');
     expect(gatewaySrc).toContain('"forbidden_in_production"');
-    expect(gatewaySrc).toContain('"super_admin_required"');
+    expect(gatewaySrc).toContain('"forbidden_order_owner"');
   });
 });

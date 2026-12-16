@@ -4,6 +4,7 @@ import { useNavigate } from "react-router-dom";
 import { ArrowLeft, ChevronLeft, ChevronRight, Settings, Calendar, ShieldAlert } from "lucide-react";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { supabase } from "@/lib/supabase";
+import { HmlHeaderAvatarButton } from "@/components/hml/HmlHeaderAvatarButton";
 import { toast } from "sonner";
 import { getTodaySaoPauloIso } from "@/components/diaristas/DiaristaTrustBadges";
 import { getFaixaTitulo, getTipoLimpezaLabel } from "@/lib/diaristasSizing";
@@ -294,8 +295,8 @@ const DiaristaAgendaPage = () => {
   const isoDate = (dia: number) => `${calAno}-${String(calMes + 1).padStart(2, "0")}-${String(dia).padStart(2, "0")}`;
 
   return (
-    <div style={{ background: "var(--prestador-bg)", minHeight: "100svh", padding: "24px 24px 96px", color: "white" }}>
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 20 }}>
+    <div style={{ background: "var(--prestador-bg)", minHeight: "100svh", padding: "48px 24px 112px", color: "white" }}>
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, marginBottom: 20 }}>
         <button
           type="button"
           onClick={() => navigate("/app/prestador/home")}
@@ -304,26 +305,29 @@ const DiaristaAgendaPage = () => {
         >
           <ArrowLeft size={22} />
         </button>
-        <button
-          type="button"
-          onClick={() => navigate("/app/prestador/diaristas/onboarding")}
-          style={{
-            background: "rgba(0,255,102,0.1)",
-            border: "1px solid rgba(0,255,102,0.2)",
-            borderRadius: 999,
-            cursor: "pointer",
-            display: "flex",
-            alignItems: "center",
-            gap: 6,
-            padding: "6px 14px",
-            fontFamily: "DM Sans",
-            fontSize: 13,
-            fontWeight: 600,
-            color: "#00FF66",
-          }}
-        >
-          <Settings size={15} /> Ajustar Valores e KYC
-        </button>
+        <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+          <button
+            type="button"
+            onClick={() => navigate("/app/prestador/diaristas/onboarding")}
+            style={{
+              background: "rgba(0,255,102,0.1)",
+              border: "1px solid rgba(0,255,102,0.2)",
+              borderRadius: 999,
+              cursor: "pointer",
+              display: "flex",
+              alignItems: "center",
+              gap: 6,
+              padding: "6px 14px",
+              fontFamily: "DM Sans",
+              fontSize: 13,
+              fontWeight: 600,
+              color: "#00FF66",
+            }}
+          >
+            <Settings size={15} /> Ajustar Valores e KYC
+          </button>
+          <HmlHeaderAvatarButton />
+        </div>
       </div>
 
       {kycStatus !== "approved" && (

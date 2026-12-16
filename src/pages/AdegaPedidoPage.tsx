@@ -21,7 +21,9 @@ import {
   XCircle,
   Zap,
 } from "lucide-react";
+import { toast } from "sonner";
 import { supabase } from "@/lib/supabase";
+import { isHomologacaoEnv } from "@/lib/hmlOnlyGate";
 import { extractEdgeFunctionErrorMessage } from "@/lib/edgeFunctionError";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { formatBrl } from "@/lib/adegasCatalog";
@@ -322,13 +324,12 @@ export default function AdegaPedidoPage() {
     }
   };
 
-  const canShowHmlPixSimulator =
-    isStrictHmlRuntime() &&
-    (String(currentUser?.role || "").toLowerCase() === "super_admin" ||
-      String(currentUser?.email || "").trim().toLowerCase() === "fepasantander@gmail.com");
+  // Em Homologação (xqujubbqcfqxkfczbidq), qualquer usuário autenticado pode simular o PIX do próprio pedido;
+  // em Produção (bfqidoduceusbqlnrsol), isHomologacaoEnv() retorna estritamente false (fail-closed).
+  const canShowHmlPixSimulator = isHomologacaoEnv();
 
   const handleSimulateHmlPix = async () => {
-    if (!pedido || !canShowHmlPixSimulator) return;
+    if (!pedido || !canShowHmlPixSimulator || simulatingPix) return;
     setSimulatingPix(true);
     setErrorMsg(null);
     try {
@@ -350,13 +351,17 @@ export default function AdegaPedidoPage() {
               payment_status: "paid",
               payment_method: "pix",
               status: prev.status === "pending" ? "confirmed" : prev.status,
+              delivery_pin: data?.delivery_pin ?? prev.delivery_pin,
             }
           : prev,
       );
-      showTempToast("Pagamento PIX simulado em Homologação com sucesso!");
-      void fetchPedido();
+      showTempToast("⚡ Pagamento PIX simulado em Homologação com sucesso!");
+      toast.success("⚡ Pagamento PIX simulado em Homologação com sucesso!");
+      await fetchPedido();
     } catch (err: any) {
-      setErrorMsg(err?.message || "Erro ao simular aprovação PIX em Homologação.");
+      const msg = err?.message || "Erro ao simular aprovação PIX em Homologação.";
+      setErrorMsg(msg);
+      toast.error(msg);
     } finally {
       setSimulatingPix(false);
     }

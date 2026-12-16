@@ -69,7 +69,7 @@ export function EstabelecimentoBottomNav({
     <nav
       data-testid="estabelecimento-bottom-nav"
       aria-label="Navegação do Estabelecimento"
-      className="fixed bottom-0 inset-x-0 h-16 bg-[#09090B] border-t border-zinc-800/90 flex items-center justify-around z-[1500]"
+      className="fixed bottom-0 inset-x-0 min-h-16 pt-1 pb-[max(0.75rem,env(safe-area-inset-bottom))] bg-[#09090B] border-t border-zinc-800/90 flex items-center justify-around z-[1500]"
       style={{ zIndex: 1500 }}
     >
       {navItems.map(({ to, label, Icon, testId }) => (

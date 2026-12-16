@@ -579,7 +579,8 @@ describe("v1.41.0 — Upgrade Completo Adegas no Padrão UX Pizzas (Vitrine, Cat
       return makeChain(table);
     });
 
-    // A) Usuário comum com ?pay=card -> abre aba cartão e NÃO vê simulador PIX HML
+    // A) Em Produção (bfqidoduceusbqlnrsol) com ?pay=card -> abre aba cartão e NÃO vê simulador PIX HML
+    vi.stubEnv("VITE_SUPABASE_URL", "https://bfqidoduceusbqlnrsol.supabase.co");
     const rCommon = render(
       <MemoryRouter initialEntries={["/app/adegas/pedido/pedido-adega-410?pay=card"]}>
         <Routes>
@@ -595,7 +596,8 @@ describe("v1.41.0 — Upgrade Completo Adegas no Padrão UX Pizzas (Vitrine, Cat
     expect(screen.queryByTestId("adega-simulate-hml-pix-btn")).not.toBeInTheDocument();
     rCommon.unmount();
 
-    // B) Super Admin em HML com ?pay=pix -> vê botão simulador e aciona simulate_hml_adega_pix_approval
+    // B) Em Homologação (xqujubbqcfqxkfczbidq) com ?pay=pix -> vê botão simulador e aciona simulate_hml_adega_pix_approval
+    vi.stubEnv("VITE_SUPABASE_URL", "https://xqujubbqcfqxkfczbidq.supabase.co");
     mockCurrentUserRef.current = {
       uid: "sa-1",
       name: "Super Admin",
@@ -620,6 +622,7 @@ describe("v1.41.0 — Upgrade Completo Adegas no Padrão UX Pizzas (Vitrine, Cat
         body: { action: "simulate_hml_adega_pix_approval", pedido_id: "pedido-adega-410" },
       });
     });
+    vi.unstubAllEnvs();
   });
 
   it("5. PrestadorAdegaOnlinePage blinda pedidos não pagos (AGUARDANDO PAGAMENTO sem botão de despacho) e exibe Gelada/observacoes nos pagos", async () => {

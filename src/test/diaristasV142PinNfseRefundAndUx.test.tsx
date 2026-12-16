@@ -168,7 +168,8 @@ describe("v1.42.0 — Diaristas: Fix P0 PIX, Check-in PIN 4 dígitos, NFS-e, Est
     // Simulador fail-closed 403 fora de HML/Sandbox
     expect(gatewaySrc).toContain('action === "simulate_hml_diarista_pix_approval"');
     expect(gatewaySrc).toContain("handleSimulateHmlDiaristaPixApproval");
-    expect(gatewaySrc).toContain('nfseAmbiente !== "homologacao" || mpEnv !== "sandbox"');
+    expect(gatewaySrc).toContain('nfseAmbiente !== "homologacao"');
+    expect(gatewaySrc).toContain('mpEnv !== "sandbox"');
     expect(gatewaySrc).toContain('"forbidden_in_production"');
 
     // NFS-e automática para diaristas (idempotency_key = diarista_pedido:<id>)

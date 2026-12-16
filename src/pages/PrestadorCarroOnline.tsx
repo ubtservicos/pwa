@@ -18,6 +18,7 @@ import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { isFemaleGenero, shouldProviderSeeRide } from "@/lib/genderRules";
 import { formatBRL } from "@/utils/ride";
 import { supabase } from "@/lib/supabase";
+import { HmlHeaderAvatarButton } from "@/components/hml/HmlHeaderAvatarButton";
 import { toast } from "sonner";
 import { useRealtimeChannel } from "@/hooks/useRealtimeChannel";
 import { parseChamadoData, playChamadoSound, type Chamado } from "@/components/prestador/MototaxiIncomingRideListener";
@@ -634,23 +635,24 @@ export default function PrestadorCarroOnline() {
 
   return (
     <div className="min-h-screen bg-black text-white font-sans pb-24">
-      <header className="sticky top-0 z-30 bg-black/90 backdrop-blur-md border-b border-zinc-800 px-4 py-3 flex items-center justify-between">
-        <div className="flex items-center gap-3">
+      <header className="sticky top-0 z-30 bg-black/90 backdrop-blur-md border-b border-zinc-800 px-4 pt-12 pb-3 flex items-center justify-between gap-2">
+        <div className="flex items-center gap-3 min-w-0">
           <button
             type="button"
             onClick={() => navigate("/app/prestador/home")}
-            className="w-9 h-9 rounded-xl bg-zinc-900 border border-zinc-800 flex items-center justify-center text-zinc-300 hover:text-white cursor-pointer transition active:scale-95"
+            className="w-9 h-9 rounded-xl bg-zinc-900 border border-zinc-800 flex items-center justify-center text-zinc-300 hover:text-white cursor-pointer transition active:scale-95 shrink-0"
             aria-label="Voltar"
           >
             <ArrowLeft size={18} />
           </button>
-          <div className="flex items-center gap-2">
-            <h1 className="text-base font-black tracking-tight text-white">Hub Carros</h1>
-            <span className="px-2 py-0.5 rounded-md text-[10px] font-black bg-[#00FF66]/15 text-[#00FF66] border border-[#00FF66]/30 uppercase tracking-wider">
+          <div className="flex items-center gap-2 min-w-0">
+            <h1 className="text-base font-black tracking-tight text-white truncate">Hub Carros</h1>
+            <span className="px-2 py-0.5 rounded-md text-[10px] font-black bg-[#00FF66]/15 text-[#00FF66] border border-[#00FF66]/30 uppercase tracking-wider shrink-0">
               Operacional
             </span>
           </div>
         </div>
+        <HmlHeaderAvatarButton />
       </header>
 
       <main className="max-w-xl mx-auto px-4 pt-4 space-y-4">

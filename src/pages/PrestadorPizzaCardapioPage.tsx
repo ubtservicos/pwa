@@ -17,6 +17,7 @@ import {
   Trash2,
 } from "lucide-react";
 import { supabase } from "@/lib/supabase";
+import { HmlHeaderAvatarButton } from "@/components/hml/HmlHeaderAvatarButton";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { resolveOperationalProviderScope } from "@/lib/establishmentProviderScope";
 import {
@@ -974,18 +975,21 @@ export default function PrestadorPizzaCardapioPage({
             </div>
           </div>
 
-          {canEditPricesAndItems && (
-            <button
-              type="button"
-              data-testid="pizza-reset-menu-btn"
-              onClick={() => setShowResetModal(true)}
-              title="Restaurar cardápio padrão UBT"
-              className="h-9 px-3 rounded-xl bg-[#121215] hover:bg-zinc-800 border border-zinc-800 text-zinc-400 hover:text-white text-[11px] font-semibold inline-flex items-center gap-1.5 cursor-pointer shrink-0"
-            >
-              <RotateCcw size={13} />
-              <span className="hidden sm:inline">Padrão</span>
-            </button>
-          )}
+          <div className="flex items-center gap-2 shrink-0">
+            {canEditPricesAndItems && (
+              <button
+                type="button"
+                data-testid="pizza-reset-menu-btn"
+                onClick={() => setShowResetModal(true)}
+                title="Restaurar cardápio padrão UBT"
+                className="h-9 px-3 rounded-xl bg-[#121215] hover:bg-zinc-800 border border-zinc-800 text-zinc-400 hover:text-white text-[11px] font-semibold inline-flex items-center gap-1.5 cursor-pointer shrink-0"
+              >
+                <RotateCcw size={13} />
+                <span className="hidden sm:inline">Padrão</span>
+              </button>
+            )}
+            <HmlHeaderAvatarButton />
+          </div>
         </header>
 
         {/* Feedback / Erro */}

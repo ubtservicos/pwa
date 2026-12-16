@@ -15,6 +15,7 @@ import {
   Wine,
 } from "lucide-react";
 import { supabase } from "@/lib/supabase";
+import { HmlHeaderAvatarButton } from "@/components/hml/HmlHeaderAvatarButton";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { resolveOperationalProviderScope } from "@/lib/establishmentProviderScope";
 import {
@@ -481,7 +482,7 @@ export default function PrestadorAdegaCardapioPage({
   return (
     <div
       data-testid="prestador-adega-cardapio-page"
-      className="min-h-dvh overflow-y-auto bg-[#09090B] text-white font-sans px-5 pt-5 pb-40 pb-[calc(10rem+env(safe-area-inset-bottom))]"
+      className="min-h-dvh overflow-y-auto bg-[#09090B] text-white font-sans px-5 pt-12 pt-[calc(3rem+env(safe-area-inset-top))] pb-40 pb-[calc(10rem+env(safe-area-inset-bottom))]"
     >
       <div className="max-w-xl mx-auto space-y-4">
         {/* Header */}
@@ -508,24 +509,27 @@ export default function PrestadorAdegaCardapioPage({
             </div>
           </div>
 
-          {canEditPricesAndItems ? (
-            <button
-              type="button"
-              data-testid="adega-reset-default-btn"
-              onClick={() => setShowResetModal(true)}
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[#121215] hover:bg-zinc-800 border border-zinc-800 text-[11px] font-bold text-zinc-300 cursor-pointer shrink-0"
-            >
-              <RotateCcw size={13} className="text-amber-300" />
-              <span>Resetar Cardápio Padrão</span>
-            </button>
-          ) : (
-            <span
-              data-testid="adega-menu-mode-badge"
-              className="px-2.5 py-1 rounded-full bg-zinc-900 border border-zinc-700 text-[10px] font-bold text-zinc-300 shrink-0"
-            >
-              {menuAccessMode === "stock_only" ? "Estoque / Disponibilidade" : "Somente consulta"}
-            </span>
-          )}
+          <div className="flex items-center gap-2 shrink-0">
+            {canEditPricesAndItems ? (
+              <button
+                type="button"
+                data-testid="adega-reset-default-btn"
+                onClick={() => setShowResetModal(true)}
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[#121215] hover:bg-zinc-800 border border-zinc-800 text-[11px] font-bold text-zinc-300 cursor-pointer shrink-0"
+              >
+                <RotateCcw size={13} className="text-amber-300" />
+                <span>Resetar Cardápio Padrão</span>
+              </button>
+            ) : (
+              <span
+                data-testid="adega-menu-mode-badge"
+                className="px-2.5 py-1 rounded-full bg-zinc-900 border border-zinc-700 text-[10px] font-bold text-zinc-300 shrink-0"
+              >
+                {menuAccessMode === "stock_only" ? "Estoque / Disponibilidade" : "Somente consulta"}
+              </span>
+            )}
+            <HmlHeaderAvatarButton />
+          </div>
         </header>
 
         {errorMsg && (

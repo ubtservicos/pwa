@@ -26,7 +26,7 @@ import { MATERIAIS_PADRAO, MATERIAIS_DETALHADOS } from "@/mocks/diaristasMateria
 import SplitBreakdown from "@/components/mototaxi/SplitBreakdown";
 import CheckoutUniversal from "@/components/Payment/CheckoutUniversal";
 import { CheckoutPriceTransparencyCard } from "@/components/Payment/CheckoutPriceTransparencyCard";
-import { isStrictHmlRefundRuntime } from "@/components/admin/AdminRefundConfirmModal";
+import { isHomologacaoEnv } from "@/lib/hmlOnlyGate";
 import { extractEdgeFunctionErrorMessage } from "@/lib/edgeFunctionError";
 import { useCheckoutFeeConfig } from "@/hooks/useCheckoutFeeConfig";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
@@ -281,10 +281,9 @@ const DiaristaAgendamentoPage = () => {
     }
   }, [ag?.status]);
 
-  const canSimulateHmlPix =
-    isStrictHmlRefundRuntime() &&
-    (String(user?.role || "").toLowerCase() === "super_admin" ||
-      String(user?.email || "").toLowerCase() === "fepasantander@gmail.com");
+  // Em Homologação (xqujubbqcfqxkfczbidq), qualquer usuário autenticado pode simular o PIX do próprio agendamento;
+  // em Produção (bfqidoduceusbqlnrsol), isHomologacaoEnv() retorna estritamente false (fail-closed).
+  const canSimulateHmlPix = isHomologacaoEnv();
 
   const handleGeneratePix = async () => {
     if (!ag || ag.status !== "completed" || pixLoading) return;
@@ -352,6 +351,7 @@ const DiaristaAgendamentoPage = () => {
       setAg((prev) => (prev ? { ...prev, status: "paid", paymentMethod: "pix" } : prev));
       setPaymentError(null);
       toast.success("Pagamento PIX simulado em Homologação com sucesso! ✓");
+      await fetchAgendamento();
     } catch (err: any) {
       const msg = err?.message || "Falha ao simular PIX em Homologação.";
       setPaymentError(msg);

@@ -18,6 +18,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { supabase } from "@/lib/supabase";
+import { HmlHeaderAvatarButton } from "@/components/hml/HmlHeaderAvatarButton";
 import { clearAccessContextCache, useAccessContext } from "@/hooks/useAccessContext";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import {
@@ -344,19 +345,22 @@ export default function EstabelecimentoGerenciarPage({
   return (
     <div
       data-testid="estabelecimento-gerenciar-page"
-      className="min-h-dvh bg-[#09090B] text-white font-sans px-5 pt-5 pb-32 pb-[calc(8rem+env(safe-area-inset-bottom))]"
+      className="min-h-dvh bg-[#09090B] text-white font-sans px-5 pt-12 pt-[calc(3rem+env(safe-area-inset-top))] pb-32 pb-[calc(8rem+env(safe-area-inset-bottom))]"
     >
       <div className="max-w-xl mx-auto space-y-5">
-        <header className="space-y-1">
-          <div className="flex items-center gap-2">
-            <Store size={18} className="text-[#00E676]" />
-            <h1 className="font-display text-xl font-extrabold text-white m-0">
-              Gerenciar — {establishment?.nome_fantasia || "Estabelecimento"}
-            </h1>
+        <header className="flex items-start justify-between gap-3">
+          <div className="space-y-1 min-w-0">
+            <div className="flex items-center gap-2">
+              <Store size={18} className="text-[#00E676] shrink-0" />
+              <h1 className="font-display text-xl font-extrabold text-white m-0 truncate">
+                Gerenciar — {establishment?.nome_fantasia || "Estabelecimento"}
+              </h1>
+            </div>
+            <p className="text-xs text-zinc-400 m-0">
+              Controles operacionais exclusivos da sua loja ({formatCategoryLabel(establishment?.categoria_principal || "outro")}).
+            </p>
           </div>
-          <p className="text-xs text-zinc-400 m-0">
-            Controles operacionais exclusivos da sua loja ({formatCategoryLabel(establishment?.categoria_principal || "outro")}).
-          </p>
+          <HmlHeaderAvatarButton />
         </header>
 
         {loading ? (

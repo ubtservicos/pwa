@@ -14,6 +14,7 @@ import {
   Clock,
 } from "lucide-react";
 import { supabase } from "@/lib/supabase";
+import { HmlHeaderAvatarButton } from "@/components/hml/HmlHeaderAvatarButton";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { UBATUBA_CENTER } from "@/lib/googleMapsConfig";
 import {
@@ -344,17 +345,17 @@ export default function AmbulantesOnlinePage() {
   return (
     <div
       data-testid="ambulantes-online-root"
-      className="min-h-dvh overflow-y-auto bg-[#09090B] text-white p-5 pb-32 pb-[calc(8rem+env(safe-area-inset-bottom))]"
+      className="min-h-dvh overflow-y-auto bg-[#09090B] text-white px-5 pt-12 pt-[calc(3rem+env(safe-area-inset-top))] pb-32 pb-[calc(8rem+env(safe-area-inset-bottom))]"
     >
       <Toast message={toast} />
 
       {/* Header */}
-      <header className="flex items-center justify-between gap-3">
+      <header className="flex items-center justify-between gap-2.5">
         <button
           type="button"
           onClick={() => navigate("/app/prestador/home")}
           aria-label="Voltar"
-          className="w-10 h-10 rounded-full bg-[#121215] border border-zinc-800 hover:border-zinc-700 text-white flex items-center justify-center cursor-pointer transition-colors"
+          className="w-10 h-10 rounded-full bg-[#121215] border border-zinc-800 hover:border-zinc-700 text-white flex items-center justify-center cursor-pointer transition-colors shrink-0"
         >
           <ArrowLeft size={20} />
         </button>
@@ -371,10 +372,11 @@ export default function AmbulantesOnlinePage() {
         <button
           type="button"
           onClick={() => navigate("/app/prestador/ambulantes/cardapio")}
-          className="px-3.5 py-2 rounded-xl bg-[#121215] hover:bg-[#18181B] border border-zinc-800 hover:border-[#00E676]/50 font-sans text-[12px] font-bold text-white cursor-pointer transition-colors"
+          className="px-3.5 py-2 rounded-xl bg-[#121215] hover:bg-[#18181B] border border-zinc-800 hover:border-[#00E676]/50 font-sans text-[12px] font-bold text-white cursor-pointer transition-colors shrink-0"
         >
           Cardápio
         </button>
+        <HmlHeaderAvatarButton />
       </header>
 
       {/* KYC Gate Banner if not approved */}

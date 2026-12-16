@@ -3243,10 +3243,16 @@ async function handleSimulateHmlDeliveryPixApproval(
   userId: string,
   serviceType: "pizza" | "adega",
 ): Promise<Response> {
-  // TRAVA 1 (Fail-Closed): Exclusivo Homologação
+  // TRAVA 1 (Fail-Closed): Exclusivo Homologação (xqujubbqcfqxkfczbidq) — NUNCA Produção (bfqidoduceusbqlnrsol)
+  const supabaseUrl = (Deno.env.get("SUPABASE_URL") || "").trim().toLowerCase();
   const nfseAmbiente = (Deno.env.get("NFSE_AMBIENTE") || "").trim().toLowerCase();
   const mpEnv = paymentEnvironment();
-  if (nfseAmbiente !== "homologacao" || mpEnv !== "sandbox") {
+  if (
+    supabaseUrl.includes("bfqidoduceusbqlnrsol") ||
+    !supabaseUrl.includes("xqujubbqcfqxkfczbidq") ||
+    nfseAmbiente !== "homologacao" ||
+    mpEnv !== "sandbox"
+  ) {
     throw new HttpError(
       403,
       "forbidden_in_production",
@@ -3254,49 +3260,54 @@ async function handleSimulateHmlDeliveryPixApproval(
     );
   }
 
-  // TRAVA 2: Exclusivo Super Admin
-  const [{ data: uRow }, { data: pRow }] = await Promise.all([
-    adminClient().from("usuarios").select("role, email").eq("id", userId).maybeSingle(),
-    adminClient().from("profiles").select("role, email").eq("id", userId).maybeSingle(),
-  ]);
-  const roleU = String(uRow?.role || "").trim().toLowerCase();
-  const roleP = String(pRow?.role || "").trim().toLowerCase();
-  const email = String(uRow?.email || pRow?.email || "").trim().toLowerCase();
-  const isSuperAdmin =
-    roleU === "super_admin" ||
-    roleP === "super_admin" ||
-    email === "fepasantander@gmail.com";
-
-  if (!isSuperAdmin) {
-    throw new HttpError(
-      403,
-      "super_admin_required",
-      "Apenas Super Admin pode simular aprovação PIX em Homologação.",
-    );
-  }
-
-  // TRAVA 3: Pedido existente e elegível
+  // TRAVA 2: Pedido existente e elegível
   const orderId = assertUuid(body.pedido_id ?? body.order_id ?? body.service_id, "pedido_id");
   const tableName = serviceType === "pizza" ? "pizza_pedidos" : "adega_pedidos";
   const { data: order, error: orderErr } = await adminClient()
     .from(tableName)
-    .select("id, tomador_id, prestador_id, subtotal, taxa_entrega, total, status, payment_status, mp_payment_id")
+    .select("id, tomador_id, prestador_id, subtotal, taxa_entrega, total, status, payment_status, mp_payment_id, delivery_pin")
     .eq("id", orderId)
     .maybeSingle();
 
   if (orderErr || !order) {
     throw new HttpError(404, "order_not_found", "Pedido não encontrado.");
   }
+
+  // TRAVA 3 (HML): Permite Super Admin OU o próprio cliente autenticado dono do pedido em HML
+  const isOrderOwner = String(order.tomador_id || "") === String(userId || "");
+  if (!isOrderOwner) {
+    const [{ data: uRow }, { data: pRow }] = await Promise.all([
+      adminClient().from("usuarios").select("role, email").eq("id", userId).maybeSingle(),
+      adminClient().from("profiles").select("role, email").eq("id", userId).maybeSingle(),
+    ]);
+    const roleU = String(uRow?.role || "").trim().toLowerCase();
+    const roleP = String(pRow?.role || "").trim().toLowerCase();
+    const email = String(uRow?.email || pRow?.email || "").trim().toLowerCase();
+    const isSuperAdmin =
+      roleU === "super_admin" ||
+      roleP === "super_admin" ||
+      email === "fepasantander@gmail.com";
+
+    if (!isSuperAdmin) {
+      throw new HttpError(
+        403,
+        "forbidden_order_owner",
+        "Você só pode simular o pagamento PIX do seu próprio pedido em Homologação.",
+      );
+    }
+  }
   if (order.status === "cancelled") {
     throw new HttpError(409, "order_cancelled", "Não é possível aprovar um pedido cancelado.");
   }
   if (order.payment_status === "paid") {
     return json(req, {
+      ok: true,
       success: true,
       simulated: true,
       already_paid: true,
       payment_status: "paid",
       status: order.status,
+      delivery_pin: order.delivery_pin ?? null,
     }, 200);
   }
 
@@ -3414,12 +3425,14 @@ async function handleSimulateHmlDeliveryPixApproval(
   });
 
   return json(req, {
+    ok: true,
     success: true,
     simulated: true,
     environment: "homologacao",
     payment_status: "paid",
     status: nextStatus,
     payment_id: simPaymentId,
+    delivery_pin: order.delivery_pin ?? null,
   }, 200);
 }
 
@@ -3457,10 +3470,16 @@ async function handleSimulateHmlDiaristaPixApproval(
   body: Record<string, any>,
   userId: string,
 ): Promise<Response> {
-  // TRAVA 1 (Fail-Closed): Exclusivo Homologação
+  // TRAVA 1 (Fail-Closed): Exclusivo Homologação (xqujubbqcfqxkfczbidq) — NUNCA Produção (bfqidoduceusbqlnrsol)
+  const supabaseUrl = (Deno.env.get("SUPABASE_URL") || "").trim().toLowerCase();
   const nfseAmbiente = (Deno.env.get("NFSE_AMBIENTE") || "").trim().toLowerCase();
   const mpEnv = paymentEnvironment();
-  if (nfseAmbiente !== "homologacao" || mpEnv !== "sandbox") {
+  if (
+    supabaseUrl.includes("bfqidoduceusbqlnrsol") ||
+    !supabaseUrl.includes("xqujubbqcfqxkfczbidq") ||
+    nfseAmbiente !== "homologacao" ||
+    mpEnv !== "sandbox"
+  ) {
     throw new HttpError(
       403,
       "forbidden_in_production",
@@ -3468,40 +3487,43 @@ async function handleSimulateHmlDiaristaPixApproval(
     );
   }
 
-  // TRAVA 2: Exclusivo Super Admin
-  const [{ data: uRow }, { data: pRow }] = await Promise.all([
-    adminClient().from("usuarios").select("role, email").eq("id", userId).maybeSingle(),
-    adminClient().from("profiles").select("role, email").eq("id", userId).maybeSingle(),
-  ]);
-  const roleU = String(uRow?.role || "").trim().toLowerCase();
-  const roleP = String(pRow?.role || "").trim().toLowerCase();
-  const email = String(uRow?.email || pRow?.email || "").trim().toLowerCase();
-  const isSuperAdmin =
-    roleU === "super_admin" ||
-    roleP === "super_admin" ||
-    email === "fepasantander@gmail.com";
-
-  if (!isSuperAdmin) {
-    throw new HttpError(
-      403,
-      "super_admin_required",
-      "Apenas Super Admin pode simular aprovação PIX em Homologação.",
-    );
-  }
-
-  // TRAVA 3: Agendamento existente e elegível
+  // TRAVA 2: Agendamento existente e elegível
   const agendamentoId = assertUuid(
     body.agendamento_id ?? body.pedido_id ?? body.order_id ?? body.service_id,
     "agendamento_id",
   );
   const { data: booking, error: bookingErr } = await adminClient()
     .from("diarista_agendamentos")
-    .select("id, tomador_id, diarista_id, valor_base, valor_materiais, taxa_produtos, valor_total, status, payment_status, pix_payment_id")
+    .select("id, tomador_id, diarista_id, valor_base, valor_materiais, taxa_produtos, valor_total, status, payment_status, pix_payment_id, checkin_pin")
     .eq("id", agendamentoId)
     .maybeSingle();
 
   if (bookingErr || !booking) {
     throw new HttpError(404, "booking_not_found", "Agendamento de diarista não encontrado.");
+  }
+
+  // TRAVA 3 (HML): Permite Super Admin OU o próprio cliente autenticado dono do agendamento em HML
+  const isBookingOwner = String(booking.tomador_id || "") === String(userId || "");
+  if (!isBookingOwner) {
+    const [{ data: uRow }, { data: pRow }] = await Promise.all([
+      adminClient().from("usuarios").select("role, email").eq("id", userId).maybeSingle(),
+      adminClient().from("profiles").select("role, email").eq("id", userId).maybeSingle(),
+    ]);
+    const roleU = String(uRow?.role || "").trim().toLowerCase();
+    const roleP = String(pRow?.role || "").trim().toLowerCase();
+    const email = String(uRow?.email || pRow?.email || "").trim().toLowerCase();
+    const isSuperAdmin =
+      roleU === "super_admin" ||
+      roleP === "super_admin" ||
+      email === "fepasantander@gmail.com";
+
+    if (!isSuperAdmin) {
+      throw new HttpError(
+        403,
+        "forbidden_order_owner",
+        "Você só pode simular o pagamento PIX do seu próprio agendamento em Homologação.",
+      );
+    }
   }
   if (["cancelled", "cancelled_tomador", "cancelled_diarista", "refunded"].includes(String(booking.status || "").toLowerCase())) {
     throw new HttpError(409, "booking_cancelled", "Não é possível aprovar um agendamento cancelado ou estornado.");
@@ -3509,11 +3531,13 @@ async function handleSimulateHmlDiaristaPixApproval(
   if (booking.status === "paid" || booking.payment_status === "paid") {
     await dispatchNfseForDiaristaBookingSafe(agendamentoId);
     return json(req, {
+      ok: true,
       success: true,
       simulated: true,
       already_paid: true,
       payment_status: "paid",
       status: "paid",
+      checkin_pin: booking.checkin_pin ?? null,
     }, 200);
   }
   if (String(booking.status || "").toLowerCase() !== "completed") {
@@ -3650,12 +3674,14 @@ async function handleSimulateHmlDiaristaPixApproval(
   });
 
   return json(req, {
+    ok: true,
     success: true,
     simulated: true,
     environment: "homologacao",
     payment_status: "paid",
     status: "paid",
     payment_id: simPaymentId,
+    checkin_pin: booking.checkin_pin ?? null,
   }, 200);
 }
 

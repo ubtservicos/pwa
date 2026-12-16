@@ -77,7 +77,7 @@ const BottomNavLight = ({
     <>
       <nav
         data-testid="bottom-nav-light"
-        className="fixed bottom-0 left-0 right-0 h-16 flex items-center justify-around px-1 bg-zinc-900 border-t border-zinc-800 z-[1500]"
+        className="fixed bottom-0 left-0 right-0 min-h-16 pt-1 pb-[max(0.75rem,env(safe-area-inset-bottom))] flex items-center justify-around px-1 bg-zinc-900 border-t border-zinc-800 z-[1500]"
         style={{ zIndex: 1500 }}
       >
         {navItemsBeforeLink.map(({ to, label, Icon }) => (

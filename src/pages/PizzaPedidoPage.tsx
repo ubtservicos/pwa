@@ -18,7 +18,9 @@ import {
   XCircle,
   Zap,
 } from "lucide-react";
+import { toast } from "sonner";
 import { supabase } from "@/lib/supabase";
+import { isHomologacaoEnv } from "@/lib/hmlOnlyGate";
 import { extractEdgeFunctionErrorMessage } from "@/lib/edgeFunctionError";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { PIZZA_TAMANHOS, formatBrl } from "@/lib/pizzasCatalog";
@@ -318,7 +320,7 @@ export default function PizzaPedidoPage() {
   };
 
   const handleSimulateHmlPixApproval = async () => {
-    if (!pedido) return;
+    if (!pedido || simulatingPix) return;
     setSimulatingPix(true);
     setErrorMsg(null);
     try {
@@ -341,13 +343,17 @@ export default function PizzaPedidoPage() {
               payment_status: "paid",
               payment_method: "pix",
               status: prev.status === "pending" ? "confirmed" : prev.status,
+              delivery_pin: data?.delivery_pin ?? prev.delivery_pin,
             }
           : prev,
       );
       showTempToast("⚡ Pagamento PIX simulado (HML) confirmado!");
-      void fetchPedido();
+      toast.success("⚡ Pagamento PIX simulado (HML) confirmado!");
+      await fetchPedido();
     } catch (err: any) {
-      setErrorMsg(err?.message || "Falha ao simular aprovação PIX em Homologação.");
+      const msg = err?.message || "Falha ao simular aprovação PIX em Homologação.";
+      setErrorMsg(msg);
+      toast.error(msg);
     } finally {
       setSimulatingPix(false);
     }
@@ -410,10 +416,9 @@ export default function PizzaPedidoPage() {
 
   const isPaid = pedido.payment_status === "paid";
   const isCancelled = pedido.status === "cancelled";
-  const isSuperAdminUser =
-    String(currentUser?.role || "").toLowerCase() === "super_admin" ||
-    String(currentUser?.email || "").toLowerCase() === "fepasantander@gmail.com";
-  const canShowHmlPixSimulator = !isPaid && !isCancelled && isSuperAdminUser && isStrictHmlRuntime();
+  // Em Homologação (xqujubbqcfqxkfczbidq), qualquer usuário autenticado pode simular o PIX do próprio pedido;
+  // em Produção (bfqidoduceusbqlnrsol), isHomologacaoEnv() retorna estritamente false (fail-closed).
+  const canShowHmlPixSimulator = !isPaid && !isCancelled && isHomologacaoEnv();
   const steps = pedido.modalidade === "entrega" ? DELIVERY_STEPS : PICKUP_STEPS;
   const activeStepIdx = steps.findIndex((s) => s.key === pedido.status);
   const baseTotal = Number(pedido.total || 0);
