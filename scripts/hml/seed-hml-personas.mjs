@@ -1,4 +1,3 @@
-#!/usr/bin/env node
 /**
  * Script idempotente de criação/sincronização das 14 personas de teste
  * EXCLUSIVAMENTE em Homologação (xqujubbqcfqxkfczbidq).

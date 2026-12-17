@@ -351,9 +351,9 @@ export default function AdminCocoPage() {
                         return (
                           <span
                             data-testid={`admin-coco-ponto-badge-${p.id}`}
-                            className="px-2 py-0.5 rounded-full text-[11px] font-semibold shrink-0 bg-emerald-500/15 text-[#00E676] border border-emerald-500/30"
+                            className="px-2 py-0.5 rounded-full text-[11px] font-semibold shrink-0 bg-amber-500/15 text-amber-300 border border-amber-500/45"
                           >
-                            Coletado
+                            ✋ Manual
                           </span>
                         );
                       }

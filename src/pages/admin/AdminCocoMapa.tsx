@@ -437,26 +437,49 @@ export default function AdminCocoMapa() {
                     !
                   </div>
                 ) : bucket === "inferido" ? (
-                  <div
-                    data-testid={`mapa-pin-inferido-${p.id}`}
-                    title="Coleta inferida hoje por GPS"
-                    style={{
-                      width: 32,
-                      height: 32,
-                      borderRadius: "50%",
-                      background: "#059669",
-                      border: "2px solid #A7F3D0",
-                      color: "#FFFFFF",
-                      display: "flex",
-                      alignItems: "center",
-                      justifyContent: "center",
-                      fontWeight: 900,
-                      fontSize: 14,
-                      boxShadow: "0 0 12px rgba(0,230,118,0.55)",
-                    }}
-                  >
-                    ✓
-                  </div>
+                  Boolean(p.coleta_inferida) ? (
+                    <div
+                      data-testid={`mapa-pin-inferido-${p.id}`}
+                      title="Coleta inferida hoje por GPS"
+                      style={{
+                        width: 32,
+                        height: 32,
+                        borderRadius: "50%",
+                        background: "#059669",
+                        border: "2px solid #A7F3D0",
+                        color: "#FFFFFF",
+                        display: "flex",
+                        alignItems: "center",
+                        justifyContent: "center",
+                        fontWeight: 900,
+                        fontSize: 14,
+                        boxShadow: "0 0 12px rgba(0,230,118,0.55)",
+                      }}
+                    >
+                      ✓
+                    </div>
+                  ) : (
+                    <div
+                      data-testid={`mapa-pin-manual-${p.id}`}
+                      title="Coleta confirmada manualmente pelo motorista"
+                      style={{
+                        width: 32,
+                        height: 32,
+                        borderRadius: "50%",
+                        background: "#D97706",
+                        border: "2px solid #FDE68A",
+                        color: "#FFFFFF",
+                        display: "flex",
+                        alignItems: "center",
+                        justifyContent: "center",
+                        fontWeight: 900,
+                        fontSize: 13,
+                        boxShadow: "0 0 12px rgba(245,158,11,0.6)",
+                      }}
+                    >
+                      ✋
+                    </div>
+                  )
                 ) : (
                   <ColetaMarker material={p.material || "misto"} />
                 )}
@@ -512,7 +535,7 @@ export default function AdminCocoMapa() {
                         : bucket === "inferido"
                           ? selectedPonto.coleta_inferida
                             ? `Coletado (GPS${selectedPonto.coleta_inferida_distancia_m != null ? ` · ${Math.round(Number(selectedPonto.coleta_inferida_distancia_m))}m` : ""})`
-                            : "Coletado hoje"
+                            : "✋ Manual · Confirmada pelo motorista"
                           : "Ponto Aguardando Coleta"}
                     </div>
                     <div style={{ fontSize: 14, fontWeight: 700, marginTop: 2 }}>
@@ -744,11 +767,15 @@ export default function AdminCocoMapa() {
                           NÃO HOUVE COLETA
                         </Pill>
                       ) : bucket === "inferido" ? (
-                        <Pill bg="rgba(0,230,118,0.16)" color="#00E676" size="sm">
-                          {p.coleta_inferida
-                            ? `Coletado (GPS${p.coleta_inferida_distancia_m != null ? ` · ${Math.round(Number(p.coleta_inferida_distancia_m))}m` : ""})`
-                            : "Coletado hoje"}
-                        </Pill>
+                        p.coleta_inferida ? (
+                          <Pill bg="rgba(0,230,118,0.16)" color="#00E676" size="sm">
+                            {`Coletado (GPS${p.coleta_inferida_distancia_m != null ? ` · ${Math.round(Number(p.coleta_inferida_distancia_m))}m` : ""})`}
+                          </Pill>
+                        ) : (
+                          <Pill bg="rgba(245,158,11,0.20)" color="#FCD34D" size="sm">
+                            ✋ Manual
+                          </Pill>
+                        )
                       ) : (
                         <Pill bg="rgba(13,184,126,0.15)" color="#0DB87E" size="sm">
                           {mat.emoji} {mat.nome}

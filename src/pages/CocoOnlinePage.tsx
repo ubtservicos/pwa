@@ -22,6 +22,7 @@ import {
   COCO_GPS_INFERENCE_RADIUS_M,
   formatGpsRelativeAge,
   getSaoPauloDateParts,
+  sortCocoPointsByTruckProximity,
 } from "@/lib/cocoGpsInference";
 import UBTMap, { isValidLatLng } from "@/components/UBTMap";
 import { supabase } from "@/lib/supabase";
@@ -79,6 +80,7 @@ interface PontoOperacional {
   status: string;
   createdAt: number;
   coletadoAt: number | null;
+  coletadoPorNome?: string | null;
   fotoUrl?: string | null;
   horarioPrevisto?: string | null;
   quantidadeEstimada?: string | null;
@@ -88,6 +90,31 @@ interface PontoOperacional {
   coletaInferidaAt?: number | null;
   coletaInferidaDistanciaM?: number | null;
   naoHouveColeta?: boolean;
+}
+
+type CocoTruckTab = "coletar" | "coletados" | "rota";
+
+function normalizeMatchText(value?: string | null): string {
+  return String(value || "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[-–—]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .toLowerCase();
+}
+
+function formatSaoPauloHourMin(tsMs?: number | null): string {
+  if (!tsMs || !Number.isFinite(tsMs)) return "--:--";
+  try {
+    return new Date(tsMs).toLocaleTimeString("pt-BR", {
+      timeZone: "America/Sao_Paulo",
+      hour: "2-digit",
+      minute: "2-digit",
+    });
+  } catch {
+    return "--:--";
+  }
 }
 
 const CocoOnlinePage = () => {
@@ -137,12 +164,17 @@ const CocoOnlinePage = () => {
   const [submittingOccurrence, setSubmittingOccurrence] = useState(false);
   const [todayOfficialAgenda, setTodayOfficialAgenda] = useState<CocoAgendaEntry[]>([]);
   const [mounted, setMounted] = useState(false);
+  const [activeTab, setActiveTab] = useState<CocoTruckTab>("coletar");
+  const [bairroFilter, setBairroFilter] = useState<string | null>(null);
+  const [confirmingPontoId, setConfirmingPontoId] = useState<string | null>(null);
   const [wakeLockActive, setWakeLockActive] = useState(false);
   const [lastGpsSentAt, setLastGpsSentAt] = useState<number | null>(null);
   const [nowTick, setNowTick] = useState<number>(() => Date.now());
   const wakeLockSentinelRef = useRef<any>(null);
   const lastGpsInferenceRef = useRef<{ lat: number; lng: number; at: number } | null>(null);
   const inferringGpsRef = useRef(false);
+  const prevColetarOrderRef = useRef<string[]>([]);
+  const pontosVersionRef = useRef(0);
 
   const todayWeekdayName = useMemo(() => getSaoPauloWeekdayName(), []);
   const todayManhaRoutes = useMemo(
@@ -361,28 +393,38 @@ const CocoOnlinePage = () => {
     }
   };
 
-  // 2. Carregar pontos de coleta pendentes e coletas inferidas por GPS no dia de hoje (America/Sao_Paulo)
+  // 2. Carregar pontos pendentes/não recolhidos e coletas concluídas hoje (GPS + Manuais, America/Sao_Paulo)
   const fetchPontos = async () => {
+    const reqVersion = ++pontosVersionRef.current;
     try {
       const { data, error } = await supabase
         .from("coco_pontos")
         .select(
-          "id, tomador_id, lat, lng, address, material, status, created_at, coletado_at, foto_url, horario_previsto, quantidade_estimada, local_armazenamento, caminhao_id, coleta_inferida, coleta_inferida_at, coleta_inferida_distancia_m, nao_houve_coleta"
+          "id, tomador_id, lat, lng, address, material, status, created_at, coletado_at, coletado_por_nome, foto_url, horario_previsto, quantidade_estimada, local_armazenamento, caminhao_id, coleta_inferida, coleta_inferida_at, coleta_inferida_distancia_m, nao_houve_coleta"
         )
-        .in("status", ["aguardando", "confirmado", "coletado"])
+        .in("status", ["aguardando", "confirmado", "nao_coletado", "coletado"])
         .order("created_at", { ascending: true });
 
       if (error) throw error;
+      if (reqVersion !== pontosVersionRef.current) return;
       if (data) {
         const todaySp = getSaoPauloDateParts().dateKey;
         const filtered = data.filter((p: any) => {
-          if (p.status === "aguardando" || p.status === "confirmado") return true;
-          if (p.status === "coletado" && Boolean(p.coleta_inferida) && !p.nao_houve_coleta) {
-            const createdDay = p.created_at ? getSaoPauloDateParts(new Date(p.created_at)).dateKey : "";
-            const inferredDay = p.coleta_inferida_at
-              ? getSaoPauloDateParts(new Date(p.coleta_inferida_at)).dateKey
-              : createdDay;
-            return createdDay === todaySp || inferredDay === todaySp;
+          if (
+            p.status === "aguardando" ||
+            p.status === "confirmado" ||
+            p.status === "nao_coletado"
+          ) {
+            return true;
+          }
+          if (p.status === "coletado" && !p.nao_houve_coleta) {
+            const refIso = p.coletado_at || p.coleta_inferida_at || p.created_at;
+            if (!refIso) return true;
+            const refDay = getSaoPauloDateParts(new Date(refIso)).dateKey;
+            const createdDay = p.created_at
+              ? getSaoPauloDateParts(new Date(p.created_at)).dateKey
+              : "";
+            return refDay === todaySp || createdDay === todaySp;
           }
           return false;
         });
@@ -398,6 +440,7 @@ const CocoOnlinePage = () => {
             status: p.status,
             createdAt: new Date(p.created_at).getTime(),
             coletadoAt: p.coletado_at ? new Date(p.coletado_at).getTime() : null,
+            coletadoPorNome: p.coletado_por_nome ?? null,
             fotoUrl: p.foto_url,
             horarioPrevisto: p.horario_previsto,
             quantidadeEstimada: p.quantidade_estimada,
@@ -583,6 +626,7 @@ const CocoOnlinePage = () => {
         if (updErr) throw updErr;
       }
 
+      pontosVersionRef.current++;
       setPontos((prev) => prev.filter((item) => item.id !== ponto.id));
       if (selectedPonto?.id === ponto.id) {
         setSelectedPonto(null);
@@ -605,25 +649,158 @@ const CocoOnlinePage = () => {
     }
   };
 
-  // Ordenação dos pontos seguindo a rota ordenada (bairro a bairro) do caminhão + distância
-  const sortedPontos = useMemo(() => {
-    const rota = caminhao?.areas_atendidas || [];
-    const getBairroRank = (address: string) => {
-      const lower = (address || "").toLowerCase();
-      const idx = rota.findIndex((b) => lower.includes(b.toLowerCase()));
-      return idx === -1 ? 999 : idx;
-    };
+  // Baixa manual explícita pelo motorista ("Confirmar coleta"): grava status = 'coletado' + coleta_inferida = false
+  const handleManualConfirmCollection = async (ponto: PontoOperacional) => {
+    if (!ponto || confirmingPontoId) return;
+    setConfirmingPontoId(ponto.id);
+    const startTime = Date.now();
+    const nowIso = new Date().toISOString();
+    const nowMs = Date.now();
+    try {
+      const { error } = await supabase
+        .from("coco_pontos")
+        .update({
+          status: "coletado",
+          coleta_inferida: false,
+          coleta_inferida_at: null,
+          coleta_inferida_distancia_m: null,
+          coletado_at: nowIso,
+          coletado_por: user.uid || null,
+          coletado_por_nome: user.name || null,
+          caminhao_id: activeCaminhaoId || ponto.caminhaoId || null,
+          nao_houve_coleta: false,
+        } as any)
+        .eq("id", ponto.id);
+      if (error) throw error;
 
-    return [...pontos].sort((a, b) => {
-      const rankA = getBairroRank(a.address);
-      const rankB = getBairroRank(b.address);
-      if (rankA !== rankB) return rankA - rankB;
-      return (
-        haversineKm(myLocation.lat, myLocation.lng, a.lat, a.lng) -
-        haversineKm(myLocation.lat, myLocation.lng, b.lat, b.lng)
+      pontosVersionRef.current++;
+      setPontos((prev) =>
+        prev.map((item) =>
+          item.id === ponto.id
+            ? {
+                ...item,
+                status: "coletado",
+                coletaInferida: false,
+                coletaInferidaAt: null,
+                coletaInferidaDistanciaM: null,
+                coletadoAt: nowMs,
+                coletadoPorNome: user.name || null,
+                caminhaoId: activeCaminhaoId || item.caminhaoId || null,
+                naoHouveColeta: false,
+              }
+            : item,
+        ),
       );
+      setCollectionsToday((curr) => curr + 1);
+      if (selectedPonto?.id === ponto.id) {
+        setSelectedPonto(null);
+      }
+
+      const duration = Date.now() - startTime;
+      trackEvent("pickup_confirmed_manual", "operational", {
+        vertical: "coco",
+        ponto_id: ponto.id,
+        caminhao_id: activeCaminhaoId || null,
+      });
+      logSystem("INFO", "COCO", "pickup_confirmed_manual", "success", duration, undefined, undefined, {
+        ponto_id: ponto.id,
+        caminhao_id: activeCaminhaoId || null,
+      });
+      showToast("✋ Coleta confirmada manualmente!");
+    } catch (err: any) {
+      logSystem("ERROR", "COCO", "pickup_confirmed_manual", "failed", undefined, err?.message, err?.code, {
+        ponto_id: ponto.id,
+      });
+      showToast(`Erro ao confirmar coleta: ${err?.message || "tente novamente"}`);
+    } finally {
+      setConfirmingPontoId(null);
+    }
+  };
+
+  // Separação operacional: Coletar (pendentes/não recolhidos) vs Coletados hoje (GPS + Manuais)
+  const allPendingPontos = useMemo(
+    () =>
+      pontos.filter(
+        (p) =>
+          p.status === "aguardando" ||
+          p.status === "confirmado" ||
+          p.status === "nao_coletado",
+      ),
+    [pontos],
+  );
+
+  const collectedTodayPontos = useMemo(
+    () =>
+      pontos
+        .filter((p) => p.status === "coletado")
+        .sort(
+          (a, b) =>
+            (b.coletadoAt ?? b.coletaInferidaAt ?? b.createdAt) -
+            (a.coletadoAt ?? a.coletaInferidaAt ?? a.createdAt),
+        ),
+    [pontos],
+  );
+
+  const collectedGpsCount = useMemo(
+    () => collectedTodayPontos.filter((p) => Boolean(p.coletaInferida)).length,
+    [collectedTodayPontos],
+  );
+  const collectedManualCount = useMemo(
+    () => collectedTodayPontos.filter((p) => !p.coletaInferida).length,
+    [collectedTodayPontos],
+  );
+
+  const matchesBairroEntry = (
+    address: string,
+    bairroNome: string,
+    apelidos?: string[] | null,
+  ): boolean => {
+    const normAddr = normalizeMatchText(address);
+    if (!normAddr) return false;
+    const candidates = [bairroNome, ...(Array.isArray(apelidos) ? apelidos : [])]
+      .map((c) => normalizeMatchText(c))
+      .filter((c) => c.length >= 3);
+    return candidates.some((term) => normAddr.includes(term));
+  };
+
+  const filteredPendingPontos = useMemo(() => {
+    if (!bairroFilter) return allPendingPontos;
+    const matchedAgenda = todayOfficialAgenda.find(
+      (a) => normalizeMatchText(a.bairro_nome) === normalizeMatchText(bairroFilter),
+    );
+    return allPendingPontos.filter((p) =>
+      matchesBairroEntry(p.address, bairroFilter, matchedAgenda?.apelidos),
+    );
+  }, [allPendingPontos, bairroFilter, todayOfficialAgenda]);
+
+  // Reordenação viva por GPS (prioridade de mesma rua <= 300m + histerese anti-pulo >= 25m)
+  const sortedPendingEntries = useMemo(() => {
+    const ordered = sortCocoPointsByTruckProximity({
+      points: filteredPendingPontos,
+      truckLocation: myLocation,
+      previousOrderIds: prevColetarOrderRef.current,
     });
-  }, [pontos, caminhao?.areas_atendidas, myLocation]);
+    return ordered;
+  }, [filteredPendingPontos, myLocation.lat, myLocation.lng]);
+
+  useEffect(() => {
+    prevColetarOrderRef.current = sortedPendingEntries.map((e) => e.point.id);
+  }, [sortedPendingEntries]);
+
+  const sortedPontos = useMemo(
+    () => sortedPendingEntries.map((e) => e.point),
+    [sortedPendingEntries],
+  );
+
+  const getBairroProgress = (entry: CocoAgendaEntry) => {
+    const toCollect = allPendingPontos.filter((p) =>
+      matchesBairroEntry(p.address, entry.bairro_nome, entry.apelidos),
+    ).length;
+    const collected = collectedTodayPontos.filter((p) =>
+      matchesBairroEntry(p.address, entry.bairro_nome, entry.apelidos),
+    ).length;
+    return { toCollect, collected };
+  };
 
   const handleSelectTruck = (truck: CaminhaoVinculado) => {
     localStorage.setItem("caminhaoId", truck.id);
@@ -1151,142 +1328,73 @@ const CocoOnlinePage = () => {
           )}
         </div>
 
-        {/* Rota Oficial do Dia (Controle 07.2025 · Manhã 08:00 e Tarde 13:00 com badges de modalidade) */}
-        {todayOfficialAgenda.length > 0 && (
-          <div
-            data-testid="coco-online-today-route-card"
-            style={{
-              marginTop: 14,
-              background: "#111827",
-              border: "1px solid rgba(16,185,129,0.28)",
-              borderRadius: 16,
-              padding: 14,
-            }}
-          >
-            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, marginBottom: 10 }}>
-              <div>
-                <span style={{ fontSize: 10, fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.12em", color: "#10B981" }}>
-                  Rota Oficial do Dia · {formatAgendaDayShort(todayWeekdayName)}
+        {/* 3 Abas Operacionais: Coletar | Coletados | Rota do dia */}
+        <div
+          data-testid="coco-truck-tabs"
+          className="no-scrollbar"
+          style={{
+            marginTop: 14,
+            display: "grid",
+            gridTemplateColumns: "repeat(3, minmax(0, 1fr))",
+            gap: 6,
+            padding: 4,
+            borderRadius: 14,
+            background: "#111827",
+            border: "1px solid rgba(255,255,255,0.08)",
+          }}
+        >
+          {(
+            [
+              { key: "coletar" as const, label: "Coletar", count: allPendingPontos.length },
+              { key: "coletados" as const, label: "Coletados", count: collectedTodayPontos.length },
+              { key: "rota" as const, label: "Rota do dia", count: todayOfficialAgenda.length },
+            ] as const
+          ).map((tab) => {
+            const active = activeTab === tab.key;
+            return (
+              <button
+                key={tab.key}
+                type="button"
+                data-testid={`coco-tab-${tab.key}`}
+                aria-selected={active}
+                onClick={() => setActiveTab(tab.key)}
+                style={{
+                  padding: "9px 6px",
+                  borderRadius: 10,
+                  border: active ? "1px solid #00E676" : "1px solid transparent",
+                  background: active ? "#00E676" : "transparent",
+                  color: active ? "#09090B" : "#D1D5DB",
+                  fontFamily: "Syne",
+                  fontSize: 11,
+                  fontWeight: 800,
+                  cursor: "pointer",
+                  display: "inline-flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  gap: 5,
+                  whiteSpace: "nowrap",
+                  transition: "all 0.15s ease",
+                }}
+              >
+                <span>{tab.label}</span>
+                <span
+                  data-testid={`coco-tab-count-${tab.key}`}
+                  style={{
+                    fontFamily: "monospace",
+                    fontSize: 10,
+                    fontWeight: 800,
+                    padding: "1px 6px",
+                    borderRadius: 999,
+                    background: active ? "rgba(9,9,11,0.18)" : "rgba(255,255,255,0.08)",
+                    color: active ? "#09090B" : "#00E676",
+                  }}
+                >
+                  {tab.count}
                 </span>
-                <div style={{ fontSize: 12, color: "#D1D5DB", marginTop: 2 }}>
-                  Agenda Côco &amp; Cia ({todayOfficialAgenda.length} paradas programadas)
-                </div>
-              </div>
-            </div>
-
-            {todayManhaRoutes.length > 0 && (
-              <div data-testid="coco-online-today-manha" style={{ marginBottom: todayTardeRoutes.length > 0 ? 10 : 0 }}>
-                <div style={{ fontSize: 11, fontWeight: 700, color: "#FDE68A", marginBottom: 6 }}>
-                  ☀️ Manhã (08:00)
-                </div>
-                <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
-                  {todayManhaRoutes.map((item) => {
-                    const meta = getModalidadeMeta(item.modalidade);
-                    const isQuinz = resolveEntryFrequencia(item) === "quinzenal";
-                    const bg =
-                      meta.tone === "emerald"
-                        ? "rgba(16,185,129,0.14)"
-                        : meta.tone === "amber"
-                          ? "rgba(245,158,11,0.16)"
-                          : "rgba(56,189,248,0.16)";
-                    const bd =
-                      meta.tone === "emerald"
-                        ? "rgba(16,185,129,0.4)"
-                        : meta.tone === "amber"
-                          ? "rgba(245,158,11,0.45)"
-                          : "rgba(56,189,248,0.45)";
-                    const txt =
-                      meta.tone === "emerald"
-                        ? "#A7F3D0"
-                        : meta.tone === "amber"
-                          ? "#FDE68A"
-                          : "#BAE6FD";
-                    return (
-                      <span
-                        key={item.id}
-                        data-testid={`coco-online-route-chip-${item.id}`}
-                        style={{
-                          display: "inline-flex",
-                          alignItems: "center",
-                          gap: 5,
-                          padding: "4px 8px",
-                          borderRadius: 999,
-                          fontSize: 11,
-                          fontWeight: 700,
-                          background: bg,
-                          border: `1px solid ${bd}`,
-                          color: txt,
-                        }}
-                      >
-                        <span>{item.bairro_nome}</span>
-                        <span style={{ opacity: 0.8, fontSize: 10 }}>
-                          · {meta.label}
-                          {isQuinz ? " 15x15" : ""}
-                        </span>
-                      </span>
-                    );
-                  })}
-                </div>
-              </div>
-            )}
-
-            {todayTardeRoutes.length > 0 && (
-              <div data-testid="coco-online-today-tarde">
-                <div style={{ fontSize: 11, fontWeight: 700, color: "#93C5FD", marginBottom: 6 }}>
-                  🌤️ Tarde (13:00)
-                </div>
-                <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
-                  {todayTardeRoutes.map((item) => {
-                    const meta = getModalidadeMeta(item.modalidade);
-                    const isQuinz = resolveEntryFrequencia(item) === "quinzenal";
-                    const bg =
-                      meta.tone === "emerald"
-                        ? "rgba(16,185,129,0.14)"
-                        : meta.tone === "amber"
-                          ? "rgba(245,158,11,0.16)"
-                          : "rgba(56,189,248,0.16)";
-                    const bd =
-                      meta.tone === "emerald"
-                        ? "rgba(16,185,129,0.4)"
-                        : meta.tone === "amber"
-                          ? "rgba(245,158,11,0.45)"
-                          : "rgba(56,189,248,0.45)";
-                    const txt =
-                      meta.tone === "emerald"
-                        ? "#A7F3D0"
-                        : meta.tone === "amber"
-                          ? "#FDE68A"
-                          : "#BAE6FD";
-                    return (
-                      <span
-                        key={item.id}
-                        data-testid={`coco-online-route-chip-${item.id}`}
-                        style={{
-                          display: "inline-flex",
-                          alignItems: "center",
-                          gap: 5,
-                          padding: "4px 8px",
-                          borderRadius: 999,
-                          fontSize: 11,
-                          fontWeight: 700,
-                          background: bg,
-                          border: `1px solid ${bd}`,
-                          color: txt,
-                        }}
-                      >
-                        <span>{item.bairro_nome}</span>
-                        <span style={{ opacity: 0.8, fontSize: 10 }}>
-                          · {meta.label}
-                          {isQuinz ? " 15x15" : ""}
-                        </span>
-                      </span>
-                    );
-                  })}
-                </div>
-              </div>
-            )}
-          </div>
-        )}
+              </button>
+            );
+          })}
+        </div>
 
         {/* Detalhes do Ponto Selecionado no Mapa */}
         {selectedPonto && (
@@ -1367,9 +1475,13 @@ const CocoOnlinePage = () => {
               </div>
             )}
 
-            {selectedPonto.status === "coletado" && selectedPonto.coletaInferida && (
+            {selectedPonto.status === "coletado" && (
               <div
-                data-testid={`coco-selected-inferred-badge-${selectedPonto.id}`}
+                data-testid={
+                  selectedPonto.coletaInferida
+                    ? `coco-selected-inferred-badge-${selectedPonto.id}`
+                    : `coco-selected-manual-badge-${selectedPonto.id}`
+                }
                 style={{
                   marginTop: 10,
                   display: "inline-flex",
@@ -1377,14 +1489,20 @@ const CocoOnlinePage = () => {
                   gap: 6,
                   padding: "5px 10px",
                   borderRadius: 999,
-                  background: "rgba(16,185,129,0.16)",
-                  border: "1px solid rgba(16,185,129,0.45)",
-                  color: "#6EE7B7",
+                  background: selectedPonto.coletaInferida
+                    ? "rgba(16,185,129,0.16)"
+                    : "rgba(245,158,11,0.18)",
+                  border: selectedPonto.coletaInferida
+                    ? "1px solid rgba(16,185,129,0.45)"
+                    : "1px solid rgba(245,158,11,0.5)",
+                  color: selectedPonto.coletaInferida ? "#6EE7B7" : "#FCD34D",
                   fontSize: 11,
                   fontWeight: 700,
                 }}
               >
-                <span>✓ Coleta inferida (GPS)</span>
+                <span>
+                  {selectedPonto.coletaInferida ? "📡 Automático (GPS)" : "✋ Coleta Manual"}
+                </span>
               </div>
             )}
 
@@ -1411,6 +1529,32 @@ const CocoOnlinePage = () => {
               >
                 <Navigation size={14} /> Abrir Rota
               </a>
+              {selectedPonto.status !== "coletado" && (
+                <button
+                  type="button"
+                  disabled={confirmingPontoId === selectedPonto.id}
+                  onClick={() => void handleManualConfirmCollection(selectedPonto)}
+                  style={{
+                    flex: 1,
+                    padding: "10px 12px",
+                    borderRadius: 10,
+                    background: "#00E676",
+                    border: "none",
+                    color: "#09090B",
+                    fontFamily: "Syne",
+                    fontSize: 12,
+                    fontWeight: 800,
+                    cursor: confirmingPontoId === selectedPonto.id ? "wait" : "pointer",
+                    display: "inline-flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    gap: 6,
+                  }}
+                >
+                  <Check size={14} />
+                  <span>{confirmingPontoId === selectedPonto.id ? "Salvando..." : "Confirmar coleta"}</span>
+                </button>
+              )}
             </div>
             {selectedPonto.status !== "coletado" && (
               <button
@@ -1445,214 +1589,626 @@ const CocoOnlinePage = () => {
           </div>
         )}
 
-        {/* Lista de Pontos de Coleta Pendentes */}
-        <div style={{ marginTop: 18 }}>
-          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 10 }}>
-            <span
-              style={{
-                fontSize: 11,
-                fontWeight: 700,
-                textTransform: "uppercase",
-                letterSpacing: "0.12em",
-                color: "#10B981",
-              }}
-            >
-              Pontos de Coleta na Rota ({sortedPontos.length})
-            </span>
-            <button
-              type="button"
-              onClick={fetchPontos}
-              style={{
-                background: "none",
-                border: "none",
-                color: "#9CA3AF",
-                fontSize: 11,
-                cursor: "pointer",
-                display: "inline-flex",
-                alignItems: "center",
-                gap: 4,
-              }}
-            >
-              <RefreshCw size={12} /> Atualizar
-            </button>
-          </div>
-
-          {sortedPontos.length === 0 ? (
-            <div
-              style={{
-                background: "#111827",
-                border: "1px dashed rgba(16,185,129,0.28)",
-                borderRadius: 14,
-                padding: 24,
-                textAlign: "center",
-                color: "#9CA3AF",
-                fontSize: 13,
-              }}
-            >
-              Nenhum ponto pendente de coleta no momento. Bom trabalho! 🌱
+        {/* CONTEÚDO DA ABA 1: COLETAR (reordenação viva por GPS + Confirmar coleta) */}
+        {activeTab === "coletar" && (
+          <div data-testid="coco-panel-coletar" style={{ marginTop: 16 }}>
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 10, gap: 8 }}>
+              <span
+                style={{
+                  fontSize: 11,
+                  fontWeight: 700,
+                  textTransform: "uppercase",
+                  letterSpacing: "0.12em",
+                  color: "#10B981",
+                }}
+              >
+                Pontos para Coletar ({sortedPendingEntries.length})
+              </span>
+              <button
+                type="button"
+                onClick={fetchPontos}
+                style={{
+                  background: "none",
+                  border: "none",
+                  color: "#9CA3AF",
+                  fontSize: 11,
+                  cursor: "pointer",
+                  display: "inline-flex",
+                  alignItems: "center",
+                  gap: 4,
+                }}
+              >
+                <RefreshCw size={12} /> Atualizar
+              </button>
             </div>
-          ) : (
-            <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-              {sortedPontos.map((p) => {
-                const materialsList = resolvePointMaterials(p.material);
-                const primaryMat = materialsList[0] || getMaterial(p.material);
-                const dist = haversineKm(myLocation.lat, myLocation.lng, p.lat, p.lng);
-                const isInferred = p.status === "coletado" && Boolean(p.coletaInferida);
 
-                return (
-                  <div
-                    key={p.id}
-                    data-testid={`coco-ponto-card-${p.id}`}
-                    onClick={() => setSelectedPonto(p)}
-                    style={{
-                      background: isInferred ? "rgba(16,185,129,0.06)" : "#111827",
-                      border: isInferred
-                        ? "1px solid rgba(16,185,129,0.42)"
-                        : "1px solid rgba(16,185,129,0.25)",
-                      borderRadius: 14,
-                      padding: 14,
-                      display: "flex",
-                      flexDirection: "column",
-                      gap: 10,
-                      cursor: "pointer",
-                    }}
-                  >
-                    <div style={{ display: "flex", alignItems: "flex-start", gap: 12 }}>
-                      <div
-                        style={{
-                          width: 40,
-                          height: 40,
-                          borderRadius: 12,
-                          background: `${primaryMat.cor}22`,
-                          border: `1px solid ${primaryMat.cor}55`,
-                          display: "flex",
-                          alignItems: "center",
-                          justifyContent: "center",
-                          fontSize: 20,
-                          flexShrink: 0,
-                        }}
-                      >
-                        {primaryMat.emoji}
-                      </div>
+            {bairroFilter && (
+              <div
+                data-testid="coco-active-bairro-filter"
+                style={{
+                  marginBottom: 10,
+                  padding: "8px 12px",
+                  borderRadius: 10,
+                  background: "rgba(0,230,118,0.10)",
+                  border: "1px solid rgba(0,230,118,0.35)",
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "space-between",
+                  gap: 8,
+                  fontSize: 12,
+                  color: "#A7F3D0",
+                }}
+              >
+                <span>
+                  Bairro filtrado: <strong>{bairroFilter}</strong>
+                </span>
+                <button
+                  type="button"
+                  data-testid="coco-clear-bairro-filter-btn"
+                  onClick={() => setBairroFilter(null)}
+                  style={{
+                    background: "rgba(255,255,255,0.08)",
+                    border: "1px solid rgba(255,255,255,0.16)",
+                    borderRadius: 999,
+                    color: "#FFFFFF",
+                    fontSize: 11,
+                    fontWeight: 700,
+                    padding: "3px 10px",
+                    cursor: "pointer",
+                  }}
+                >
+                  Mostrar todos
+                </button>
+              </div>
+            )}
 
-                      <div style={{ flex: 1, minWidth: 0 }}>
+            {sortedPendingEntries.length === 0 ? (
+              <div
+                style={{
+                  background: "#111827",
+                  border: "1px dashed rgba(16,185,129,0.28)",
+                  borderRadius: 14,
+                  padding: 24,
+                  textAlign: "center",
+                  color: "#9CA3AF",
+                  fontSize: 13,
+                }}
+              >
+                {bairroFilter
+                  ? `Nenhum ponto pendente em ${bairroFilter} agora.`
+                  : "Nenhum ponto pendente de coleta no momento. Bom trabalho! 🌱"}
+              </div>
+            ) : (
+              <div data-testid="coco-coletar-list" style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+                {sortedPendingEntries.map((entry) => {
+                  const p = entry.point;
+                  const materialsList = resolvePointMaterials(p.material);
+                  const primaryMat = materialsList[0] || getMaterial(p.material);
+                  const isNotCollectedFlag =
+                    p.status === "nao_coletado" ||
+                    Boolean(p.naoHouveColeta) ||
+                    (isOnline && entry.distanceM <= 120);
+                  const isSavingThis = confirmingPontoId === p.id;
+
+                  return (
+                    <div
+                      key={p.id}
+                      data-testid={`coco-ponto-card-${p.id}`}
+                      data-point-id={p.id}
+                      onClick={() => setSelectedPonto(p)}
+                      style={{
+                        background: "#111827",
+                        border: entry.isNearby
+                          ? "1px solid rgba(0,230,118,0.55)"
+                          : isNotCollectedFlag
+                            ? "1px solid rgba(245,158,11,0.45)"
+                            : "1px solid rgba(16,185,129,0.25)",
+                        borderRadius: 14,
+                        padding: 14,
+                        display: "flex",
+                        flexDirection: "column",
+                        gap: 10,
+                        cursor: "pointer",
+                      }}
+                    >
+                      <div style={{ display: "flex", alignItems: "flex-start", gap: 12 }}>
                         <div
                           style={{
-                            fontSize: 13,
-                            fontWeight: 700,
-                            color: "#FFFFFF",
+                            width: 40,
+                            height: 40,
+                            borderRadius: 12,
+                            background: `${primaryMat.cor}22`,
+                            border: `1px solid ${primaryMat.cor}55`,
                             display: "flex",
                             alignItems: "center",
-                            gap: 4,
+                            justifyContent: "center",
+                            fontSize: 20,
+                            flexShrink: 0,
                           }}
                         >
-                          <MapPin size={12} color="#10B981" style={{ flexShrink: 0 }} />
-                          <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-                            {p.address}
-                          </span>
+                          {primaryMat.emoji}
                         </div>
 
-                        <div
-                          data-testid={`coco-ponto-materials-${p.id}`}
-                          style={{ display: "flex", flexWrap: "wrap", gap: 5, marginTop: 6 }}
-                        >
-                          {materialsList.map((mat) => (
+                        <div style={{ flex: 1, minWidth: 0 }}>
+                          <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap", marginBottom: 4 }}>
                             <span
-                              key={mat.id}
-                              data-testid={`coco-ponto-material-badge-${p.id}-${mat.id}`}
+                              data-testid={`coco-ponto-dist-${p.id}`}
                               style={{
-                                display: "inline-flex",
-                                alignItems: "center",
-                                gap: 4,
-                                padding: "2px 7px",
-                                borderRadius: 999,
-                                fontSize: 10,
-                                fontWeight: 700,
-                                background: `${mat.cor}22`,
-                                border: `1px solid ${mat.cor}66`,
-                                color: "#F3F4F6",
+                                fontFamily: "monospace",
+                                fontSize: 11,
+                                fontWeight: 800,
+                                color: entry.isNearby ? "#00E676" : "#9CA3AF",
                               }}
                             >
-                              <span>{mat.emoji}</span>
-                              <span>{mat.nome.split("/")[0].trim()}</span>
+                              {Number.isFinite(entry.distanceKm) ? formatDist(entry.distanceKm) : "—"}
                             </span>
-                          ))}
-                        </div>
-
-                        <div style={{ fontSize: 11, color: "#9CA3AF", marginTop: 5 }}>
-                          {formatDist(dist)}
-                          {p.quantidadeEstimada ? ` · ${p.quantidadeEstimada}` : ""}
-                        </div>
-                        {p.localArmazenamento && (
-                          <div style={{ fontSize: 11, color: "#6EE7B7", marginTop: 2 }}>
-                            📍 {p.localArmazenamento}
+                            {entry.isNearby && (
+                              <span
+                                data-testid={`coco-nearby-badge-${p.id}`}
+                                style={{
+                                  fontSize: 10,
+                                  fontWeight: 800,
+                                  textTransform: "uppercase",
+                                  padding: "2px 7px",
+                                  borderRadius: 999,
+                                  background: "rgba(0,230,118,0.18)",
+                                  border: "1px solid rgba(0,230,118,0.50)",
+                                  color: "#00E676",
+                                }}
+                              >
+                                Próximo
+                              </span>
+                            )}
+                            {entry.sameStreetPriority && (
+                              <span
+                                style={{
+                                  fontSize: 10,
+                                  fontWeight: 700,
+                                  padding: "2px 7px",
+                                  borderRadius: 999,
+                                  background: "rgba(56,189,248,0.14)",
+                                  border: "1px solid rgba(56,189,248,0.40)",
+                                  color: "#7DD3FC",
+                                }}
+                              >
+                                Mesma rua
+                              </span>
+                            )}
+                            {isNotCollectedFlag && (
+                              <span
+                                data-testid={`coco-not-collected-alert-${p.id}`}
+                                style={{
+                                  fontSize: 10,
+                                  fontWeight: 800,
+                                  padding: "2px 7px",
+                                  borderRadius: 999,
+                                  background: "rgba(239,68,68,0.16)",
+                                  border: "1px solid rgba(239,68,68,0.45)",
+                                  color: "#FCA5A5",
+                                }}
+                              >
+                                Não recolhido
+                              </span>
+                            )}
                           </div>
-                        )}
-                      </div>
-                    </div>
 
-                    {isInferred ? (
-                      <div
-                        data-testid={`coco-inferred-badge-${p.id}`}
-                        style={{
-                          display: "inline-flex",
-                          alignItems: "center",
-                          justifyContent: "space-between",
-                          gap: 8,
-                          padding: "7px 10px",
-                          borderRadius: 10,
-                          background: "rgba(16,185,129,0.14)",
-                          border: "1px solid rgba(16,185,129,0.38)",
-                          color: "#6EE7B7",
-                          fontSize: 11,
-                          fontWeight: 700,
-                        }}
-                      >
-                        <span>✓ Coleta inferida (GPS)</span>
-                        {p.coletaInferidaDistanciaM != null && (
-                          <span style={{ fontFamily: "monospace", fontSize: 10, opacity: 0.85 }}>
-                            {Math.round(p.coletaInferidaDistanciaM)}m
-                          </span>
-                        )}
+                          <div
+                            style={{
+                              fontSize: 13,
+                              fontWeight: 700,
+                              color: "#FFFFFF",
+                              display: "flex",
+                              alignItems: "center",
+                              gap: 4,
+                            }}
+                          >
+                            <MapPin size={12} color="#10B981" style={{ flexShrink: 0 }} />
+                            <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                              {p.address}
+                            </span>
+                          </div>
+
+                          <div
+                            data-testid={`coco-ponto-materials-${p.id}`}
+                            style={{ display: "flex", flexWrap: "wrap", gap: 5, marginTop: 6 }}
+                          >
+                            {materialsList.map((mat) => (
+                              <span
+                                key={mat.id}
+                                data-testid={`coco-ponto-material-badge-${p.id}-${mat.id}`}
+                                style={{
+                                  display: "inline-flex",
+                                  alignItems: "center",
+                                  gap: 4,
+                                  padding: "2px 7px",
+                                  borderRadius: 999,
+                                  fontSize: 10,
+                                  fontWeight: 700,
+                                  background: `${mat.cor}22`,
+                                  border: `1px solid ${mat.cor}66`,
+                                  color: "#F3F4F6",
+                                }}
+                              >
+                                <span>{mat.emoji}</span>
+                                <span>{mat.nome.split("/")[0].trim()}</span>
+                              </span>
+                            ))}
+                          </div>
+
+                          {p.quantidadeEstimada && (
+                            <div style={{ fontSize: 11, color: "#9CA3AF", marginTop: 5 }}>
+                              Volume: {p.quantidadeEstimada}
+                            </div>
+                          )}
+                          {p.localArmazenamento && (
+                            <div style={{ fontSize: 11, color: "#6EE7B7", marginTop: 2 }}>
+                              📍 {p.localArmazenamento}
+                            </div>
+                          )}
+                        </div>
                       </div>
-                    ) : (
-                      <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+
+                      {/* Ações do card: Confirmar coleta (destaque confortável) + Rota + Ocorrência */}
+                      <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
                         <button
                           type="button"
-                          data-testid={`coco-occurrence-btn-${p.id}`}
-                          disabled={submittingOccurrence}
+                          data-testid={`coco-manual-confirm-btn-${p.id}`}
+                          disabled={isSavingThis}
                           onClick={(e) => {
                             e.stopPropagation();
-                            setOccurrenceReason(COCO_OCCURRENCE_REASONS[0]);
-                            setOccurrenceTarget(p);
+                            void handleManualConfirmCollection(p);
                           }}
                           style={{
-                            flex: 1,
-                            padding: "8px 10px",
-                            borderRadius: 10,
-                            background: "rgba(245,158,11,0.10)",
-                            border: "1px solid rgba(245,158,11,0.35)",
-                            color: "#FCD34D",
-                            fontSize: 11,
-                            fontWeight: 700,
-                            cursor: "pointer",
+                            width: "100%",
+                            minHeight: 42,
+                            padding: "10px 14px",
+                            borderRadius: 11,
+                            background: isSavingThis ? "rgba(0,230,118,0.45)" : "#00E676",
+                            border: "none",
+                            color: "#09090B",
+                            fontFamily: "Syne",
+                            fontSize: 13,
+                            fontWeight: 800,
+                            cursor: isSavingThis ? "wait" : "pointer",
                             display: "inline-flex",
                             alignItems: "center",
                             justifyContent: "center",
-                            gap: 5,
+                            gap: 6,
                           }}
                         >
-                          <AlertTriangle size={12} />
-                          <span>Ocorrência / Não encontrado</span>
+                          {isSavingThis ? (
+                            <RefreshCw size={14} className="animate-spin" />
+                          ) : (
+                            <Check size={15} />
+                          )}
+                          <span>{isSavingThis ? "Confirmando..." : "Confirmar coleta"}</span>
                         </button>
+
+                        <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                          <a
+                            href={`https://www.google.com/maps/dir/?api=1&destination=${p.lat},${p.lng}`}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            onClick={(e) => e.stopPropagation()}
+                            style={{
+                              padding: "8px 10px",
+                              borderRadius: 10,
+                              background: "rgba(16,185,129,0.10)",
+                              border: "1px solid rgba(16,185,129,0.32)",
+                              color: "#A7F3D0",
+                              fontSize: 11,
+                              fontWeight: 700,
+                              textDecoration: "none",
+                              display: "inline-flex",
+                              alignItems: "center",
+                              justifyContent: "center",
+                              gap: 5,
+                            }}
+                          >
+                            <Navigation size={12} />
+                            <span>Mapa</span>
+                          </a>
+                          <button
+                            type="button"
+                            data-testid={`coco-occurrence-btn-${p.id}`}
+                            disabled={submittingOccurrence}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setOccurrenceReason(COCO_OCCURRENCE_REASONS[0]);
+                              setOccurrenceTarget(p);
+                            }}
+                            style={{
+                              flex: 1,
+                              padding: "8px 10px",
+                              borderRadius: 10,
+                              background: "rgba(245,158,11,0.10)",
+                              border: "1px solid rgba(245,158,11,0.35)",
+                              color: "#FCD34D",
+                              fontSize: 11,
+                              fontWeight: 700,
+                              cursor: "pointer",
+                              display: "inline-flex",
+                              alignItems: "center",
+                              justifyContent: "center",
+                              gap: 5,
+                            }}
+                          >
+                            <AlertTriangle size={12} />
+                            <span>Ocorrência / Não encontrado</span>
+                          </button>
+                        </div>
                       </div>
-                    )}
-                  </div>
-                );
-              })}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* CONTEÚDO DA ABA 2: COLETADOS HOJE (GPS vs Manual nitidamente diferenciados) */}
+        {activeTab === "coletados" && (
+          <div data-testid="coco-panel-coletados" style={{ marginTop: 16 }}>
+            <div
+              data-testid="coco-coletados-audit-summary"
+              style={{
+                marginBottom: 12,
+                padding: "10px 14px",
+                borderRadius: 12,
+                background: "#111827",
+                border: "1px solid rgba(255,255,255,0.10)",
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "space-between",
+                gap: 8,
+                flexWrap: "wrap",
+              }}
+            >
+              <span style={{ fontSize: 11, fontWeight: 800, textTransform: "uppercase", letterSpacing: "0.1em", color: "#9CA3AF" }}>
+                Resumo de hoje
+              </span>
+              <span style={{ fontFamily: "monospace", fontSize: 12, fontWeight: 700, color: "#F3F4F6" }}>
+                <span style={{ color: "#00E676" }}>{collectedGpsCount} por GPS</span>
+                {" · "}
+                <span style={{ color: "#FBBF24" }}>{collectedManualCount} manuais</span>
+              </span>
             </div>
-          )}
-        </div>
+
+            {collectedTodayPontos.length === 0 ? (
+              <div
+                style={{
+                  background: "#111827",
+                  border: "1px dashed rgba(255,255,255,0.16)",
+                  borderRadius: 14,
+                  padding: 24,
+                  textAlign: "center",
+                  color: "#9CA3AF",
+                  fontSize: 13,
+                }}
+              >
+                Nenhuma coleta registrada hoje ainda.
+              </div>
+            ) : (
+              <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+                {collectedTodayPontos.map((p) => {
+                  const isGps = Boolean(p.coletaInferida);
+                  const collectedTimeStr = formatSaoPauloHourMin(
+                    isGps ? p.coletaInferidaAt ?? p.coletadoAt : p.coletadoAt ?? p.createdAt,
+                  );
+                  const materialsList = resolvePointMaterials(p.material);
+
+                  return (
+                    <div
+                      key={p.id}
+                      data-testid={`coco-collected-card-${p.id}`}
+                      data-collection-mode={isGps ? "gps" : "manual"}
+                      onClick={() => setSelectedPonto(p)}
+                      style={{
+                        background: isGps ? "rgba(16,185,129,0.06)" : "rgba(245,158,11,0.08)",
+                        border: isGps
+                          ? "1px solid rgba(16,185,129,0.32)"
+                          : "1px solid rgba(245,158,11,0.45)",
+                        borderLeft: isGps ? "4px solid #00E676" : "4px solid #F59E0B",
+                        borderRadius: 14,
+                        padding: 14,
+                        display: "flex",
+                        flexDirection: "column",
+                        gap: 8,
+                        cursor: "pointer",
+                      }}
+                    >
+                      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}>
+                        {isGps ? (
+                          <span
+                            data-testid={`coco-inferred-badge-${p.id}`}
+                            style={{
+                              display: "inline-flex",
+                              alignItems: "center",
+                              gap: 5,
+                              padding: "3px 9px",
+                              borderRadius: 999,
+                              background: "rgba(0,230,118,0.16)",
+                              border: "1px solid rgba(0,230,118,0.45)",
+                              color: "#00E676",
+                              fontSize: 11,
+                              fontWeight: 800,
+                            }}
+                          >
+                            <span>📡 Automático (GPS)</span>
+                            {p.coletaInferidaDistanciaM != null && (
+                              <span style={{ fontFamily: "monospace", fontSize: 10 }}>
+                                · {Math.round(p.coletaInferidaDistanciaM)}m
+                              </span>
+                            )}
+                          </span>
+                        ) : (
+                          <span
+                            data-testid={`coco-manual-badge-${p.id}`}
+                            style={{
+                              display: "inline-flex",
+                              alignItems: "center",
+                              gap: 5,
+                              padding: "3px 9px",
+                              borderRadius: 999,
+                              background: "rgba(245,158,11,0.22)",
+                              border: "1px solid rgba(245,158,11,0.60)",
+                              color: "#FDE68A",
+                              fontSize: 11,
+                              fontWeight: 800,
+                            }}
+                          >
+                            ✋ Coleta Manual
+                          </span>
+                        )}
+
+                        <span style={{ fontFamily: "monospace", fontSize: 11, color: isGps ? "#6EE7B7" : "#FCD34D" }}>
+                          {isGps
+                            ? `Inferida por GPS às ${collectedTimeStr}`
+                            : `Confirmada manualmente às ${collectedTimeStr}`}
+                        </span>
+                      </div>
+
+                      <div style={{ fontSize: 13, fontWeight: 700, color: "#FFFFFF" }}>
+                        {p.address}
+                      </div>
+
+                      <div style={{ display: "flex", flexWrap: "wrap", gap: 5 }}>
+                        {materialsList.map((mat) => (
+                          <span
+                            key={mat.id}
+                            style={{
+                              display: "inline-flex",
+                              alignItems: "center",
+                              gap: 4,
+                              padding: "2px 7px",
+                              borderRadius: 999,
+                              fontSize: 10,
+                              fontWeight: 700,
+                              background: `${mat.cor}22`,
+                              border: `1px solid ${mat.cor}55`,
+                              color: "#E5E7EB",
+                            }}
+                          >
+                            <span>{mat.emoji}</span>
+                            <span>{mat.nome.split("/")[0].trim()}</span>
+                          </span>
+                        ))}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* CONTEÚDO DA ABA 3: ROTA DO DIA (Agenda Oficial 07.2025 + progresso ao vivo + filtro rápido) */}
+        {activeTab === "rota" && (
+          <div data-testid="coco-panel-rota" style={{ marginTop: 16 }}>
+            <div
+              data-testid="coco-online-today-route-card"
+              style={{
+                background: "#111827",
+                border: "1px solid rgba(16,185,129,0.28)",
+                borderRadius: 16,
+                padding: 14,
+              }}
+            >
+              <div style={{ marginBottom: 12 }}>
+                <span style={{ fontSize: 10, fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.12em", color: "#10B981" }}>
+                  Rota Oficial do Dia (07.2025) · {formatAgendaDayShort(todayWeekdayName)}
+                </span>
+                <div style={{ fontSize: 12, color: "#D1D5DB", marginTop: 2 }}>
+                  Toque em um bairro para filtrar a aba Coletar.
+                </div>
+              </div>
+
+              {todayOfficialAgenda.length === 0 ? (
+                <div style={{ padding: "18px 8px", textAlign: "center", color: "#9CA3AF", fontSize: 13 }}>
+                  Nenhuma parada oficial cadastrada para {todayWeekdayName}.
+                </div>
+              ) : (
+                <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+                  {[
+                    { key: "manha", title: "☀️ Manhã (08:00)", color: "#FDE68A", list: todayManhaRoutes },
+                    { key: "tarde", title: "🌤️ Tarde (13:00)", color: "#93C5FD", list: todayTardeRoutes },
+                  ]
+                    .filter((g) => g.list.length > 0)
+                    .map((group) => (
+                      <div key={group.key} data-testid={`coco-online-today-${group.key}`}>
+                        <div style={{ fontSize: 11, fontWeight: 700, color: group.color, marginBottom: 8 }}>
+                          {group.title}
+                        </div>
+                        <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+                          {group.list.map((item) => {
+                            const meta = getModalidadeMeta(item.modalidade);
+                            const isQuinz = resolveEntryFrequencia(item) === "quinzenal";
+                            const prog = getBairroProgress(item);
+                            const isFiltered =
+                              bairroFilter != null &&
+                              normalizeMatchText(bairroFilter) === normalizeMatchText(item.bairro_nome);
+                            return (
+                              <button
+                                key={item.id}
+                                type="button"
+                                data-testid={`coco-rota-bairro-btn-${item.id}`}
+                                onClick={() => {
+                                  setBairroFilter(item.bairro_nome);
+                                  setActiveTab("coletar");
+                                }}
+                                style={{
+                                  width: "100%",
+                                  textAlign: "left",
+                                  padding: "10px 12px",
+                                  borderRadius: 12,
+                                  background: isFiltered ? "rgba(0,230,118,0.12)" : "#0B0F14",
+                                  border: isFiltered
+                                    ? "1px solid #00E676"
+                                    : "1px solid rgba(255,255,255,0.10)",
+                                  cursor: "pointer",
+                                  display: "flex",
+                                  alignItems: "center",
+                                  justifyContent: "space-between",
+                                  gap: 10,
+                                }}
+                              >
+                                <div style={{ minWidth: 0 }}>
+                                  <div style={{ fontSize: 13, fontWeight: 700, color: "#FFFFFF" }}>
+                                    {item.bairro_nome}
+                                  </div>
+                                  <div style={{ fontSize: 11, color: "#9CA3AF", marginTop: 2 }}>
+                                    {meta.label}
+                                    {isQuinz ? " · 15x15" : ""}
+                                  </div>
+                                </div>
+                                <div
+                                  data-testid={`coco-rota-progress-${item.id}`}
+                                  style={{
+                                    textAlign: "right",
+                                    fontFamily: "monospace",
+                                    fontSize: 11,
+                                    fontWeight: 700,
+                                    flexShrink: 0,
+                                  }}
+                                >
+                                  <div style={{ color: prog.toCollect > 0 ? "#FCD34D" : "#9CA3AF" }}>
+                                    {prog.toCollect} para coletar
+                                  </div>
+                                  <div style={{ color: "#00E676" }}>
+                                    {prog.collected} coletados
+                                  </div>
+                                </div>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    ))}
+                </div>
+              )}
+            </div>
+          </div>
+        )}
       </div>
 
       {/* Modal Dark Gamer/Bet: Registrar Ocorrência / Não encontrado (zero window.confirm) */}

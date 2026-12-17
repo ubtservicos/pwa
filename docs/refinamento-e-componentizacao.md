@@ -2437,3 +2437,21 @@ Na **Fase 3**, o motor financeiro e o webhook de liquidação consultarão `publ
   - `/admin/coco/mapa-operacional`: exibe **Último sinal GPS** relativo (ticker 1s), alerta **`Sinal GPS parado (>2 min)`**, distância até o ponto aguardando mais próximo, sincronização automática de `selectedCaminhao`/`selectedPonto` via Realtime e filtros rápidos (`Aguardando` | `Inferidos hoje` | `Não coletado`) com pins/badges diferenciados para **`NÃO HOUVE COLETA`** e **`Coletado (GPS)`**;
   - `/admin/coco`: adicionada assinatura Realtime em `coco_caminhoes`/`coco_pontos` (badge `Ao vivo`) e correção de badges (`Não coletado (pós-18h)` em vermelho e `Coletado (GPS) · Xm` em esmeralda).
 - **Service Worker & Testes:** SW atualizado para **`v88`** (`ubt-v88-prod-20261217` / `/sw.js?v=20261217_v88` / `feedbackContextTracker.ts` `v1.52.3`/`v88`) e nova suíte `src/test/v1523CocoRealtimeFieldWakeLockAndAdminTelemetry.test.tsx`.
+
+
+---
+
+### v1.52.4 — Release HML: Painel do Caminhão Côco & Cia em 3 Abas (`Coletar` | `Coletados` | `Rota do dia`), Reordenação Viva por GPS com Histerese e Baixa Manual vs Automático (GPS) (`v1.52.4-coco-truck-3-tabs-gps-reordering-and-manual-confirm`)
+- **Trava Estrita de Ambiente:** aplicado **EXCLUSIVAMENTE em Homologação (`main` / `xqujubbqcfqxkfczbidq`)** — branch `prod` (`1b6a1830`) e projeto Produção (`bfqidoduceusbqlnrsol`) **100% intocados**. **ZERO migration SQL, ZERO alteração de Edge Functions.**
+- **1. 3 Abas Operacionais com Contadores Ao Vivo (`CocoOnlinePage.tsx`):**
+  - Preservados intactos o toggle Online/Offline, Screen Wake Lock, telemetria GPS (`skipReverseGeocode: true`) e aviso de tela aberta da `v1.52.3`;
+  - Área operacional organizada em **`Coletar`** (pendentes + `nao_coletado`), **`Coletados`** (concluídos hoje em `America/Sao_Paulo`) e **`Rota do dia`** (agenda oficial `07.2025`).
+- **2. Reordenação Viva por GPS com Histerese (`sortCocoPointsByTruckProximity` em `src/lib/cocoGpsInference.ts`):**
+  - Distância Haversine ao vivo, prioridade para pontos na **mesma rua** quando `≤ 300 m`, badge esmeralda **`Próximo`** (`≤ 250 m`) e **histerese anti-pulo (`≥ 25 m`)** impedindo trocas instáveis por ruído de GPS durante o toque.
+- **3. Baixa Manual Explícita (`Confirmar coleta`) & Distinção Visual Nítida (`CocoOnlinePage.tsx`, `AdminCocoPage.tsx`, `AdminCocoMapa.tsx`):**
+  - Botão **`Confirmar coleta`** executa `UPDATE public.coco_pontos` gravando `status = 'coletado'`, **`coleta_inferida = false`**, `coletado_at`, `coletado_por`, `coletado_por_nome`, `caminhao_id` e `nao_houve_coleta = false` (colunas e RLS `coco_pontos_update_restricted` confirmadas no schema real);
+  - Aba **`Coletados`** exibe resumo de auditoria **`X por GPS · Y manuais`** e diferencia visualmente **Coleta Manual** (faixa lateral/borda âmbar + badge **`✋ Coleta Manual`** + `Confirmada manualmente às HH:mm`) de **Coleta GPS** (faixa lateral esmeralda + badge **`📡 Automático (GPS)`** + distância + `Inferida por GPS às HH:mm`);
+  - Reflexo sincronizado em `/admin/coco` e `/admin/coco/mapa-operacional` com badge/pin âmbar **`✋ Manual`** vs esmeralda **`Coletado (GPS)`**.
+- **4. Aba `Rota do dia` (`07.2025`) com Progresso Ao Vivo e Filtro por Bairro:**
+  - Lista os bairros e turnos do dia da semana atual (`America/Sao_Paulo`) com contagem ao vivo (`X para coletar · Y coletados`) e filtro rápido em 1 toque para a aba `Coletar`.
+- **Service Worker & Testes:** SW atualizado para **`v89`** (`ubt-v89-prod-20261217` / `/sw.js?v=20261217_v89` / `feedbackContextTracker.ts` `v1.52.4`/`v89`) e nova suíte `src/test/v1524CocoTruck3TabsGpsReordering.test.tsx`.

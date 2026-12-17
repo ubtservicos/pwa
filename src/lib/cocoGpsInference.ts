@@ -1,11 +1,165 @@
+import { haversineKm } from "@/utils/geo";
+
 /**
- * Regras puras de Inferência Automática por GPS (Caminhão Côco & Cia) e
- * trava horária do botão "NÃO HOUVE COLETA" após as 18:00 (America/Sao_Paulo).
+ * Regras puras de Inferência Automática por GPS (Caminhão Côco & Cia),
+ * ordenação viva com histerese anti-pulo e trava horária pós-18h (America/Sao_Paulo).
  */
 
 export const COCO_GPS_INFERENCE_RADIUS_M = 80;
 export const COCO_NOT_COLLECTED_UNLOCK_HOUR = 18;
 export const COCO_GPS_STALE_THRESHOLD_MS = 120_000;
+export const COCO_SAME_STREET_PRIORITY_RADIUS_M = 300;
+export const COCO_GPS_REORDER_HYSTERESIS_M = 25;
+export const COCO_NEARBY_BADGE_RADIUS_M = 250;
+
+export function extractNormalizedStreetName(address?: string | null): string {
+  const raw = String(address || "").trim();
+  if (!raw) return "";
+  const firstSegment = raw.split(/[,–—]| - /)[0] || raw;
+  return firstSegment
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/\b(?:n[º°]?|num(?:ero)?)\.?\s*\d+.*$/i, "")
+    .replace(/\s+\d+[a-z]?$/i, "")
+    .replace(/[^a-z0-9\s]/gi, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .toLowerCase();
+}
+
+export interface CocoSortablePointLike {
+  id: string;
+  lat: number;
+  lng: number;
+  address: string;
+}
+
+export interface SortedCocoPointEntry<T extends CocoSortablePointLike> {
+  point: T;
+  distanceM: number;
+  distanceKm: number;
+  sameStreetPriority: boolean;
+  isNearby: boolean;
+  streetKey: string;
+}
+
+export function sortCocoPointsByTruckProximity<T extends CocoSortablePointLike>(params: {
+  points: T[];
+  truckLocation: { lat: number; lng: number } | null;
+  previousOrderIds?: string[];
+  sameStreetRadiusM?: number;
+  hysteresisM?: number;
+}): SortedCocoPointEntry<T>[] {
+  const {
+    points,
+    truckLocation,
+    previousOrderIds = [],
+    sameStreetRadiusM = COCO_SAME_STREET_PRIORITY_RADIUS_M,
+    hysteresisM = COCO_GPS_REORDER_HYSTERESIS_M,
+  } = params;
+
+  if (points.length === 0) return [];
+
+  const entries: SortedCocoPointEntry<T>[] = points.map((point) => {
+    const validTruck =
+      truckLocation != null &&
+      Number.isFinite(truckLocation.lat) &&
+      Number.isFinite(truckLocation.lng);
+    const validPoint = Number.isFinite(point.lat) && Number.isFinite(point.lng);
+    const distanceKm =
+      validTruck && validPoint
+        ? haversineKm(truckLocation.lat, truckLocation.lng, point.lat, point.lng)
+        : Number.POSITIVE_INFINITY;
+    const distanceM = Number.isFinite(distanceKm) ? distanceKm * 1000 : Number.POSITIVE_INFINITY;
+    return {
+      point,
+      distanceM,
+      distanceKm,
+      sameStreetPriority: false,
+      isNearby: distanceM <= COCO_NEARBY_BADGE_RADIUS_M,
+      streetKey: extractNormalizedStreetName(point.address),
+    };
+  });
+
+  // Identifica rua ativa quando o caminhão está no trecho (<= 300m do ponto mais próximo da rua)
+  let nearest: SortedCocoPointEntry<T> | null = null;
+  for (const e of entries) {
+    if (!nearest || e.distanceM < nearest.distanceM) {
+      nearest = e;
+    }
+  }
+  const activeStreetKey =
+    nearest && nearest.distanceM <= sameStreetRadiusM && nearest.streetKey
+      ? nearest.streetKey
+      : "";
+
+  if (activeStreetKey) {
+    for (const e of entries) {
+      if (e.streetKey === activeStreetKey) {
+        e.sameStreetPriority = true;
+      }
+    }
+  }
+
+  const compareIdeal = (a: SortedCocoPointEntry<T>, b: SortedCocoPointEntry<T>) => {
+    if (a.sameStreetPriority !== b.sameStreetPriority) {
+      return a.sameStreetPriority ? -1 : 1;
+    }
+    if (a.distanceM !== b.distanceM) {
+      return a.distanceM - b.distanceM;
+    }
+    return a.point.id.localeCompare(b.point.id);
+  };
+
+  if (previousOrderIds.length === 0) {
+    return [...entries].sort(compareIdeal);
+  }
+
+  const prevRank = new Map<string, number>();
+  previousOrderIds.forEach((id, idx) => prevRank.set(id, idx));
+
+  // Parte da ordem anterior para itens conhecidos; novos itens entram na sua posição ideal
+  const known = entries
+    .filter((e) => prevRank.has(e.point.id))
+    .sort((a, b) => (prevRank.get(a.point.id) ?? 0) - (prevRank.get(b.point.id) ?? 0));
+  const brandNew = entries.filter((e) => !prevRank.has(e.point.id)).sort(compareIdeal);
+
+  const combined = [...known];
+  for (const item of brandNew) {
+    const idx = combined.findIndex((existing) => compareIdeal(item, existing) < 0);
+    if (idx === -1) combined.push(item);
+    else combined.splice(idx, 0, item);
+  }
+
+  // Histerese anti-pulo: um item só ultrapassa o anterior se ganhou prioridade da mesma rua
+  // ou se estiver >= hysteresisM (25m) mais próximo que o item acima.
+  const shouldPromote = (
+    curr: SortedCocoPointEntry<T>,
+    prev: SortedCocoPointEntry<T>,
+  ): boolean => {
+    if (curr.sameStreetPriority && !prev.sameStreetPriority) return true;
+    if (!curr.sameStreetPriority && prev.sameStreetPriority) return false;
+    return prev.distanceM - curr.distanceM >= hysteresisM;
+  };
+
+  let swapped = true;
+  let guard = 0;
+  const maxPasses = combined.length + 2;
+  while (swapped && guard < maxPasses) {
+    swapped = false;
+    guard++;
+    for (let i = 1; i < combined.length; i++) {
+      if (shouldPromote(combined[i], combined[i - 1])) {
+        const tmp = combined[i - 1];
+        combined[i - 1] = combined[i];
+        combined[i] = tmp;
+        swapped = true;
+      }
+    }
+  }
+
+  return combined;
+}
 
 export function formatGpsRelativeAge(
   updatedAt?: string | number | Date | null,

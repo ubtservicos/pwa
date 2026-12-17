@@ -140,7 +140,7 @@ describe("v1.47.2 — Hotfix HTTP 400 em /admin/clientes (prestador_carro & wait
 
     const swSrc = fs.readFileSync(path.resolve(process.cwd(), "public/sw.js"), "utf8");
     const htmlSrc = fs.readFileSync(path.resolve(process.cwd(), "index.html"), "utf8");
-    expect(swSrc).toContain("ubt-v88-prod-20261217");
-    expect(htmlSrc).toContain("sw.js?v=20261217_v88");
+    expect(swSrc).toContain("ubt-v89-prod-20261217");
+    expect(htmlSrc).toContain("sw.js?v=20261217_v89");
   });
 });
