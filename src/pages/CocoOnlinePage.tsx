@@ -18,7 +18,11 @@ import { useCocoColetaOptions } from "@/hooks/useCocoColetaOptions";
 import { resolveCocoMaterialVisual } from "@/lib/cocoOptionsCatalog";
 import { CaminhaoMarker, ColetaMarker } from "@/lib/mapIcons";
 import { formatDist, haversineKm } from "@/utils/geo";
-import { COCO_GPS_INFERENCE_RADIUS_M, getSaoPauloDateParts } from "@/lib/cocoGpsInference";
+import {
+  COCO_GPS_INFERENCE_RADIUS_M,
+  formatGpsRelativeAge,
+  getSaoPauloDateParts,
+} from "@/lib/cocoGpsInference";
 import UBTMap, { isValidLatLng } from "@/components/UBTMap";
 import { supabase } from "@/lib/supabase";
 import { HmlHeaderAvatarButton } from "@/components/hml/HmlHeaderAvatarButton";
@@ -133,6 +137,10 @@ const CocoOnlinePage = () => {
   const [submittingOccurrence, setSubmittingOccurrence] = useState(false);
   const [todayOfficialAgenda, setTodayOfficialAgenda] = useState<CocoAgendaEntry[]>([]);
   const [mounted, setMounted] = useState(false);
+  const [wakeLockActive, setWakeLockActive] = useState(false);
+  const [lastGpsSentAt, setLastGpsSentAt] = useState<number | null>(null);
+  const [nowTick, setNowTick] = useState<number>(() => Date.now());
+  const wakeLockSentinelRef = useRef<any>(null);
   const lastGpsInferenceRef = useRef<{ lat: number; lng: number; at: number } | null>(null);
   const inferringGpsRef = useRef(false);
 
@@ -166,7 +174,103 @@ const CocoOnlinePage = () => {
     };
   }, [selectedPonto?.id, selectedPonto?.fotoUrl]);
 
-  const { coords: geoCoords } = useGeolocation(isOnline);
+  const { coords: geoCoords } = useGeolocation(isOnline, { skipReverseGeocode: true });
+
+  // Screen Wake Lock automático enquanto o caminhão estiver ONLINE (com re-aquisição ao voltar ao primeiro plano)
+  useEffect(() => {
+    let cancelled = false;
+
+    const releaseWakeLock = async () => {
+      const sentinel = wakeLockSentinelRef.current;
+      wakeLockSentinelRef.current = null;
+      if (sentinel && typeof sentinel.release === "function") {
+        try {
+          await sentinel.release();
+        } catch {
+          // ignore
+        }
+      }
+      if (!cancelled) {
+        setWakeLockActive(false);
+      }
+    };
+
+    const requestWakeLock = async () => {
+      if (cancelled || !isOnline) return;
+      const wl = typeof navigator !== "undefined" ? (navigator as any).wakeLock : null;
+      if (!wl || typeof wl.request !== "function") {
+        setWakeLockActive(false);
+        return;
+      }
+      try {
+        const sentinel = await wl.request("screen");
+        if (cancelled) {
+          await sentinel?.release?.().catch?.(() => undefined);
+          return;
+        }
+        wakeLockSentinelRef.current = sentinel;
+        setWakeLockActive(true);
+        if (typeof sentinel?.addEventListener === "function") {
+          sentinel.addEventListener("release", () => {
+            if (wakeLockSentinelRef.current === sentinel) {
+              wakeLockSentinelRef.current = null;
+            }
+            if (!cancelled) {
+              setWakeLockActive(false);
+            }
+          });
+        }
+      } catch {
+        if (!cancelled) {
+          setWakeLockActive(false);
+        }
+      }
+    };
+
+    const handleVisibilityChange = () => {
+      if (
+        typeof document !== "undefined" &&
+        document.visibilityState === "visible" &&
+        isOnline &&
+        !wakeLockSentinelRef.current
+      ) {
+        void requestWakeLock();
+      }
+    };
+
+    if (isOnline) {
+      void requestWakeLock();
+      if (typeof document !== "undefined") {
+        document.addEventListener("visibilitychange", handleVisibilityChange);
+      }
+    } else {
+      void releaseWakeLock();
+    }
+
+    return () => {
+      cancelled = true;
+      if (typeof document !== "undefined") {
+        document.removeEventListener("visibilitychange", handleVisibilityChange);
+      }
+      const sentinel = wakeLockSentinelRef.current;
+      wakeLockSentinelRef.current = null;
+      if (sentinel && typeof sentinel.release === "function") {
+        Promise.resolve()
+          .then(() => sentinel.release())
+          .catch(() => undefined);
+      }
+    };
+  }, [isOnline]);
+
+  // Ticker de 1s para manter "último envio há Xs" atualizado enquanto ONLINE
+  useEffect(() => {
+    if (!isOnline) return;
+    setNowTick(Date.now());
+    const id = window.setInterval(() => {
+      setNowTick(Date.now());
+    }, 1000);
+    return () => window.clearInterval(id);
+  }, [isOnline]);
 
   useEffect(() => {
     setMounted(true);
@@ -360,12 +464,17 @@ const CocoOnlinePage = () => {
     if (!isOnline || !geoCoords || !activeCaminhaoId) return;
 
     setMyLocation({ lat: geoCoords.lat, lng: geoCoords.lng });
+    const sentIso = new Date().toISOString();
     supabase
       .from("coco_caminhoes")
-      .update({ lat: geoCoords.lat, lng: geoCoords.lng, updated_at: new Date().toISOString() })
+      .update({ lat: geoCoords.lat, lng: geoCoords.lng, updated_at: sentIso })
       .eq("id", activeCaminhaoId)
       .then(({ error }) => {
-        if (error) console.warn("Erro ao atualizar GPS do caminhão:", error.message);
+        if (error) {
+          console.warn("Erro ao atualizar GPS do caminhão:", error.message);
+        } else {
+          setLastGpsSentAt(Date.now());
+        }
       });
 
     // Inferência automática de coleta por passagem GPS (com throttle seguro: 8s ou >= 15m)
@@ -890,6 +999,74 @@ const CocoOnlinePage = () => {
                 : "Fique ONLINE para ativar o registro automático de coletas pela passagem do GPS do caminhão."}
             </span>
           </div>
+
+          {/* Telemetria de campo em tempo real + Screen Wake Lock + aviso operacional */}
+          {isOnline && (
+            <div
+              data-testid="coco-field-telemetry-card"
+              style={{
+                marginTop: 10,
+                padding: "10px 12px",
+                borderRadius: 10,
+                background: "#0B0F14",
+                border: "1px solid rgba(0,230,118,0.28)",
+                display: "flex",
+                flexDirection: "column",
+                gap: 6,
+              }}
+            >
+              <div
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "space-between",
+                  gap: 8,
+                  flexWrap: "wrap",
+                }}
+              >
+                <span
+                  data-testid="coco-gps-last-send-status"
+                  style={{
+                    fontSize: 11,
+                    fontFamily: "monospace",
+                    fontWeight: 700,
+                    color: "#00E676",
+                  }}
+                >
+                  GPS ativo · último envio {lastGpsSentAt ? formatGpsRelativeAge(lastGpsSentAt, nowTick) : "aguardando sinal"}
+                </span>
+                {wakeLockActive && (
+                  <span
+                    data-testid="coco-wakelock-badge"
+                    style={{
+                      fontSize: 10,
+                      fontWeight: 800,
+                      textTransform: "uppercase",
+                      letterSpacing: "0.06em",
+                      padding: "2px 8px",
+                      borderRadius: 999,
+                      background: "rgba(0,230,118,0.16)",
+                      border: "1px solid rgba(0,230,118,0.45)",
+                      color: "#00E676",
+                    }}
+                  >
+                    Tela mantida acesa
+                  </span>
+                )}
+              </div>
+              <p
+                data-testid="coco-keep-screen-open-notice"
+                style={{
+                  margin: 0,
+                  fontSize: 11,
+                  color: "#D1D5DB",
+                  lineHeight: 1.4,
+                }}
+              >
+                Mantenha esta tela aberta no painel do caminhão para o mapa atualizar o trajeto em tempo real.
+              </p>
+            </div>
+          )}
 
           {/* Horários de Saída / Retorno */}
           {(caminhao.hora_saida || caminhao.expectativa_retorno) && (

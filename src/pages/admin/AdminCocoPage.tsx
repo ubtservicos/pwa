@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useCallback } from "react";
 import { useNavigate } from "react-router-dom";
 import {
   Recycle,
@@ -30,8 +30,8 @@ export default function AdminCocoPage() {
   const [vanitySlug, setVanitySlug] = useState<string>("cocoecia");
   const [loading, setLoading] = useState(true);
 
-  const fetchDashboardData = async () => {
-    setLoading(true);
+  const fetchDashboardData = useCallback(async (silent = false) => {
+    if (!silent) setLoading(true);
     try {
       const [pontosRes, caminhoesRes, colabRes, configRes] = await Promise.all([
         supabase.from("coco_pontos").select("*").order("created_at", { ascending: false }),
@@ -73,13 +73,38 @@ export default function AdminCocoPage() {
     } catch (err) {
       console.warn("Erro ao carregar métricas reais de Côco & Cia:", err);
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
-  };
+  }, []);
 
   useEffect(() => {
-    fetchDashboardData();
-  }, []);
+    void fetchDashboardData(false);
+
+    if (typeof (supabase as any).channel !== "function") {
+      return;
+    }
+
+    const chTrucks = supabase
+      .channel("admin-coco-dashboard-caminhoes")
+      .on("postgres_changes", { event: "*", schema: "public", table: "coco_caminhoes" }, () => {
+        void fetchDashboardData(true);
+      })
+      .subscribe();
+
+    const chPontos = supabase
+      .channel("admin-coco-dashboard-pontos")
+      .on("postgres_changes", { event: "*", schema: "public", table: "coco_pontos" }, () => {
+        void fetchDashboardData(true);
+      })
+      .subscribe();
+
+    return () => {
+      if (typeof (supabase as any).removeChannel === "function") {
+        supabase.removeChannel(chTrucks);
+        supabase.removeChannel(chPontos);
+      }
+    };
+  }, [fetchDashboardData]);
 
   const pontosColetados = pontos.filter((p) => p.status === "coletado");
   const pontosAguardando = pontos.filter((p) => p.status === "aguardando" || p.status === "confirmado");
@@ -110,9 +135,16 @@ export default function AdminCocoPage() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
+          <span
+            data-testid="admin-coco-realtime-badge"
+            className="h-10 px-3 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-[#00E676] text-xs font-mono font-bold inline-flex items-center gap-1.5"
+          >
+            <span className="w-2 h-2 rounded-full bg-[#00E676] animate-pulse" />
+            Ao vivo
+          </span>
           <button
             type="button"
-            onClick={fetchDashboardData}
+            onClick={() => void fetchDashboardData(false)}
             className="h-10 px-3.5 rounded-xl bg-[#121215] border border-zinc-800 hover:border-zinc-700 text-zinc-200 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${loading ? "animate-spin" : ""}`} />
@@ -284,15 +316,66 @@ export default function AdminCocoPage() {
                         </div>
                       </div>
                     </div>
-                    <span
-                      className={`px-2 py-0.5 rounded-full text-[11px] font-semibold shrink-0 ${
-                        p.status === "coletado"
-                          ? "bg-emerald-500/15 text-[#00E676] border border-emerald-500/30"
-                          : "bg-amber-500/15 text-amber-300 border border-amber-500/30"
-                      }`}
-                    >
-                      {p.status === "coletado" ? "Coletado" : "Aguardando"}
-                    </span>
+                    {(() => {
+                      const isNotCollected =
+                        p.status === "nao_coletado" || Boolean(p.nao_houve_coleta);
+                      const isInferredGps =
+                        p.status === "coletado" && Boolean(p.coleta_inferida);
+                      const distLabel =
+                        p.coleta_inferida_distancia_m != null &&
+                        Number.isFinite(Number(p.coleta_inferida_distancia_m))
+                          ? ` · ${Math.round(Number(p.coleta_inferida_distancia_m))}m`
+                          : "";
+
+                      if (isNotCollected) {
+                        return (
+                          <span
+                            data-testid={`admin-coco-ponto-badge-${p.id}`}
+                            className="px-2 py-0.5 rounded-full text-[11px] font-semibold shrink-0 bg-red-500/15 text-red-400 border border-red-500/40"
+                          >
+                            Não coletado (pós-18h)
+                          </span>
+                        );
+                      }
+                      if (isInferredGps) {
+                        return (
+                          <span
+                            data-testid={`admin-coco-ponto-badge-${p.id}`}
+                            className="px-2 py-0.5 rounded-full text-[11px] font-semibold shrink-0 bg-emerald-500/15 text-[#00E676] border border-emerald-500/30"
+                          >
+                            Coletado (GPS){distLabel}
+                          </span>
+                        );
+                      }
+                      if (p.status === "coletado") {
+                        return (
+                          <span
+                            data-testid={`admin-coco-ponto-badge-${p.id}`}
+                            className="px-2 py-0.5 rounded-full text-[11px] font-semibold shrink-0 bg-emerald-500/15 text-[#00E676] border border-emerald-500/30"
+                          >
+                            Coletado
+                          </span>
+                        );
+                      }
+                      if (p.status === "recusado") {
+                        return (
+                          <span
+                            data-testid={`admin-coco-ponto-badge-${p.id}`}
+                            className="px-2 py-0.5 rounded-full text-[11px] font-semibold shrink-0 bg-zinc-800 text-zinc-300 border border-zinc-700"
+                          >
+                            Ocorrência
+                          </span>
+                        );
+                      }
+                      return (
+                        <span
+                          data-testid={`admin-coco-ponto-badge-${p.id}`}
+                          className="px-2 py-0.5 rounded-full text-[11px] font-semibold shrink-0 bg-amber-500/15 text-amber-300 border border-amber-500/30"
+                        >
+                          Aguardando
+                        </span>
+                      );
+                    })()}
                   </div>
                 );
               })}

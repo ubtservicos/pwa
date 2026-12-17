@@ -5,6 +5,45 @@
 
 export const COCO_GPS_INFERENCE_RADIUS_M = 80;
 export const COCO_NOT_COLLECTED_UNLOCK_HOUR = 18;
+export const COCO_GPS_STALE_THRESHOLD_MS = 120_000;
+
+export function formatGpsRelativeAge(
+  updatedAt?: string | number | Date | null,
+  nowMs: number = Date.now(),
+): string {
+  if (updatedAt == null || updatedAt === "") return "sem sinal";
+  const ts =
+    updatedAt instanceof Date
+      ? updatedAt.getTime()
+      : typeof updatedAt === "number"
+        ? updatedAt
+        : new Date(updatedAt).getTime();
+  if (!Number.isFinite(ts)) return "sem sinal";
+  const diffSec = Math.max(0, Math.floor((nowMs - ts) / 1000));
+  if (diffSec < 60) return `há ${diffSec}s`;
+  const diffMin = Math.floor(diffSec / 60);
+  if (diffMin < 60) return `há ${diffMin} min`;
+  const diffHours = Math.floor(diffMin / 60);
+  const remMin = diffMin % 60;
+  return remMin > 0 ? `há ${diffHours}h ${remMin}min` : `há ${diffHours}h`;
+}
+
+export function isTruckGpsStale(
+  isOnline: boolean,
+  updatedAt?: string | number | Date | null,
+  nowMs: number = Date.now(),
+): boolean {
+  if (!isOnline) return false;
+  if (updatedAt == null || updatedAt === "") return true;
+  const ts =
+    updatedAt instanceof Date
+      ? updatedAt.getTime()
+      : typeof updatedAt === "number"
+        ? updatedAt
+        : new Date(updatedAt).getTime();
+  if (!Number.isFinite(ts)) return true;
+  return nowMs - ts > COCO_GPS_STALE_THRESHOLD_MS;
+}
 
 interface SaoPauloDateParts {
   dateKey: string; // YYYY-MM-DD

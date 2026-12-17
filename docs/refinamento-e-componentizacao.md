@@ -2422,3 +2422,18 @@ Na **Fase 3**, o motor financeiro e o webhook de liquidação consultarão `publ
   - Criado helper puro `computeEffectiveUbtFeePercent(...)` e lookup auxiliar não-bloqueante em `pagamentos_split` (`taxa_ubt_pct_aplicada`, `subtotal_produtos`, `taxa_entrega`, `card_fee_amount`), corrigindo pedidos com frete + cartão (ex.: `#FDD38711`, `R$ 124,00` produtos + `R$ 12,00` frete + `R$ 7,14` cartão) de `Total 15,2%` para **`Total 17,5%: R$ 21,70`** (preservando `Total 10%` nos pedidos legados);
   - Adicionado subtexto **`Taxa cartão (MP): R$ X,XX`** (quando `> 0`) no card `Volume Total (GMV)` e card dedicado **`Padrinhos (1,0%)`** (`0,5% Cliente + 0,5% Vendedor`) na grade da Visão Geral, fechando visualmente `GMV = Taxa UBT Total + Repassado Prestadores + Taxa Cartão (MP)`.
 - **Service Worker & Testes:** SW atualizado para **`v87`** (`ubt-v87-prod-20261217` / `/sw.js?v=20261217_v87` / `feedbackContextTracker.ts` `v1.52.2`/`v87`) e nova suíte `src/__tests__/v1522HmlSwitcherTtlAndFinanceiroCardDisplay.test.tsx`.
+
+
+---
+
+### v1.52.3 — Micro-Release HML: Côco & Cia Real-Time em Campo (Fix Flood `reverseGeocode`, Screen Wake Lock & Telemetria Ao Vivo no Admin) (`v1.52.3-coco-realtime-field-wakelock-and-admin-telemetry`)
+- **Trava Estrita de Ambiente:** aplicado **EXCLUSIVAMENTE em Homologação (`main` / `xqujubbqcfqxkfczbidq`)** — branch `prod` e projeto Produção (`bfqidoduceusbqlnrsol`) **100% intocados**. **ZERO migration SQL, ZERO alteração de Edge Functions.**
+- **1. Eliminação de Flood de `reverseGeocode` em Rota (`src/hooks/useGeolocation.ts`, `src/pages/CocoOnlinePage.tsx`):**
+  - Adicionada opção retrocompatível `skipReverseGeocode?: boolean` (default `false`) + campos `accuracy` e `timestamp` em `useGeolocation`; `CocoOnlinePage` passa `{ skipReverseGeocode: true }`, eliminando chamadas desnecessárias de geocodificação durante todo o trajeto do caminhão.
+- **2. Screen Wake Lock + Aviso de Tela Aberta (`src/pages/CocoOnlinePage.tsx`):**
+  - Solicitação automática de `navigator.wakeLock?.request("screen")` ao ficar ONLINE, re-aquisição automática no evento `visibilitychange` ao retornar ao primeiro plano e liberação ao ficar OFFLINE/desmontar;
+  - Card de telemetria em campo exibindo `GPS ativo · último envio há Xs` (ticker 1s), badge **`Tela mantida acesa`** e orientação clara para manter a tela aberta no painel do caminhão.
+- **3. Telemetria Ao Vivo no Admin (`src/lib/cocoGpsInference.ts`, `src/pages/admin/AdminCocoMapa.tsx`, `src/pages/admin/AdminCocoPage.tsx`):**
+  - `/admin/coco/mapa-operacional`: exibe **Último sinal GPS** relativo (ticker 1s), alerta **`Sinal GPS parado (>2 min)`**, distância até o ponto aguardando mais próximo, sincronização automática de `selectedCaminhao`/`selectedPonto` via Realtime e filtros rápidos (`Aguardando` | `Inferidos hoje` | `Não coletado`) com pins/badges diferenciados para **`NÃO HOUVE COLETA`** e **`Coletado (GPS)`**;
+  - `/admin/coco`: adicionada assinatura Realtime em `coco_caminhoes`/`coco_pontos` (badge `Ao vivo`) e correção de badges (`Não coletado (pós-18h)` em vermelho e `Coletado (GPS) · Xm` em esmeralda).
+- **Service Worker & Testes:** SW atualizado para **`v88`** (`ubt-v88-prod-20261217` / `/sw.js?v=20261217_v88` / `feedbackContextTracker.ts` `v1.52.3`/`v88`) e nova suíte `src/test/v1523CocoRealtimeFieldWakeLockAndAdminTelemetry.test.tsx`.
