@@ -1,4 +1,4 @@
-const CACHE_VERSION = 'ubt-v86-prod-20261216';
+const CACHE_VERSION = 'ubt-v87-prod-20261217';
 const PRECACHE_ASSETS = ['/sounds/tangara-dancarino.mp3'];
 
 self.addEventListener('install', (e) => {

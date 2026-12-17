@@ -8,7 +8,7 @@ import {
   HML_FOUNDER_EMAIL,
   OPEN_HML_PERSONA_SWITCHER_EVENT,
   isHomologacaoEnv,
-  isHmlFounderSwitcherEnabled,
+  shouldShowHmlHeaderSwitcher,
   type HmlEnvCheckOverrides,
 } from "@/lib/hmlOnlyGate";
 import { findHmlPersonaByEmail } from "@/lib/hmlPersonasRegistry";
@@ -69,7 +69,7 @@ export function HmlPersonaSwitcherHost({ envOverride }: HmlPersonaSwitcherHostPr
 
   const effectiveEmail = accessCtx?.email || user?.email || sessionEmail || null;
   const effectiveName = accessCtx?.nome || user?.name || null;
-  const enabled = isHmlFounderSwitcherEnabled(effectiveEmail, envOverride);
+  const enabled = shouldShowHmlHeaderSwitcher(effectiveEmail, envOverride);
 
   const enabledRef = useRef(enabled);
   enabledRef.current = enabled;
@@ -92,7 +92,7 @@ export function HmlPersonaSwitcherHost({ envOverride }: HmlPersonaSwitcherHostPr
           .then((res) => {
             const mail = res?.data?.session?.user?.email ?? null;
             if (mail) setSessionEmail(mail);
-            if (isHmlFounderSwitcherEnabled(mail, envOverride)) {
+            if (shouldShowHmlHeaderSwitcher(mail, envOverride)) {
               setModalOpen(true);
             }
           })

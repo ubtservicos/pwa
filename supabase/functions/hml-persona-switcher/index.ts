@@ -9,7 +9,7 @@ const corsHeaders = {
 const HML_PROJECT_REF = "xqujubbqcfqxkfczbidq";
 const PROD_PROJECT_REF = "bfqidoduceusbqlnrsol";
 const FOUNDER_EMAIL = "fepasantander@gmail.com";
-const SWITCH_TOKEN_TTL_SECONDS = 8 * 60 * 60; // 8 horas
+const SWITCH_TOKEN_TTL_SECONDS = 30 * 24 * 60 * 60; // 30 dias (renovado automaticamente a cada troca)
 
 // Allowlist estrita e fechada das 14 personas oficiais de Homologação
 const ALLOWED_HML_PERSONA_EMAILS = new Set<string>([

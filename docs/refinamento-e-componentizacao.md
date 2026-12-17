@@ -2409,3 +2409,16 @@ Na **Fase 3**, o motor financeiro e o webhook de liquidação consultarão `publ
 - **8. Percentual Efetivo Real em `/admin/financeiro` (`AdminFinanceiroPage.tsx`):**
   - Substituído `"Total 10%:"` fixo pelo percentual efetivo real de cada lançamento (`Total 17,5%:` nos novos, `Total 10%:` nos anteriores).
 - **Service Worker & Testes:** SW atualizado para **`v86`** (`ubt-v86-prod-20261216` / `/sw.js?v=20261216_v86` / `feedbackContextTracker.ts` `v1.52.1`/`v86`) e nova suíte `src/__tests__/v1521HmlOpsFixesDndDriverLedgerCardAndCpf.test.tsx`.
+
+
+---
+
+### v1.52.2 — Micro-Hotfix HML: TTL de 30 Dias + Fallback de Reautenticação no Switcher HML e Percentual Real Sobre Base de Produtos + Fechamento Contábil Visual em `/admin/financeiro` (`v1.52.2-hml-switcher-ttl-and-financeiro-card-display`)
+- **Trava Estrita de Ambiente:** aplicado **EXCLUSIVAMENTE em Homologação (`main` / `xqujubbqcfqxkfczbidq`)** — branch `prod` e projeto Produção (`bfqidoduceusbqlnrsol`) **100% intocados**. **ZERO migration SQL.**
+- **1. Fim do Sumiço do Switcher HML Após 8h (`supabase/functions/hml-persona-switcher/index.ts`, `src/lib/hmlOnlyGate.ts`, `HmlHeaderAvatarButton.tsx`, `HmlPersonaSwitcherHost.tsx`, `HmlPersonaSwitcherModal.tsx`):**
+  - Aumentado TTL do `founder_switch_token` de `8h` para **30 dias (`30 * 24 * 60 * 60`)** na Edge Function `hml-persona-switcher` (implantada **somente em `xqujubbqcfqxkfczbidq`**) e no frontend (`HML_FOUNDER_SWITCH_TOKEN_TTL_MS`), renovando automaticamente a cada troca;
+  - Adicionado `shouldShowHmlHeaderSwitcher(email)` reconhecendo as 14 `KNOWN_HML_PERSONA_EMAILS` em Homologação (mantendo `isHmlFounderSwitcherEnabled` estrito e `false` 100% fail-closed em Produção): caso o token expire em HML, o botão âmbar continua visível no header e abre banner explícito com botão **`Reautenticar como Fundador`** → `/login`.
+- **2. Percentual Real Sobre Base de Produtos & Fechamento Contábil Visual em `/admin/financeiro` (`src/pages/admin/AdminFinanceiroPage.tsx`):**
+  - Criado helper puro `computeEffectiveUbtFeePercent(...)` e lookup auxiliar não-bloqueante em `pagamentos_split` (`taxa_ubt_pct_aplicada`, `subtotal_produtos`, `taxa_entrega`, `card_fee_amount`), corrigindo pedidos com frete + cartão (ex.: `#FDD38711`, `R$ 124,00` produtos + `R$ 12,00` frete + `R$ 7,14` cartão) de `Total 15,2%` para **`Total 17,5%: R$ 21,70`** (preservando `Total 10%` nos pedidos legados);
+  - Adicionado subtexto **`Taxa cartão (MP): R$ X,XX`** (quando `> 0`) no card `Volume Total (GMV)` e card dedicado **`Padrinhos (1,0%)`** (`0,5% Cliente + 0,5% Vendedor`) na grade da Visão Geral, fechando visualmente `GMV = Taxa UBT Total + Repassado Prestadores + Taxa Cartão (MP)`.
+- **Service Worker & Testes:** SW atualizado para **`v87`** (`ubt-v87-prod-20261217` / `/sw.js?v=20261217_v87` / `feedbackContextTracker.ts` `v1.52.2`/`v87`) e nova suíte `src/__tests__/v1522HmlSwitcherTtlAndFinanceiroCardDisplay.test.tsx`.

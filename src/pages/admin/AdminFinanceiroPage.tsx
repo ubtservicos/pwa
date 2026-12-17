@@ -19,7 +19,8 @@ import {
   CheckCircle2,
   AlertCircle,
   FileText,
-  RotateCcw
+  RotateCcw,
+  Users
 } from "lucide-react";
 import { useAccessContext } from "@/hooks/useAccessContext";
 import { canSeeAdminItem } from "@/lib/accessControl";
@@ -68,6 +69,7 @@ interface TransactionRow {
   ubtAmount?: number;
   totalUbtFee?: number;
   taxaUbtPctApplied?: number;
+  cardFeeAmount?: number;
   entityAmount?: number;
   entityId?: string | null;
   prizeWorkerAmount?: number;
@@ -122,6 +124,85 @@ export function mapServiceTypeToCategory(serviceType?: string | null): Financial
   }
   if (s === "arte_cultura" || s === "arte" || s === "cultura") return "Arte & Cultura";
   return "Geral";
+}
+
+export interface EffectiveUbtFeePctInput {
+  taxaUbtPctAplicada?: number | null;
+  subtotalProdutos?: number | null;
+  baseAmount?: number | null;
+  taxaEntrega?: number | null;
+  grossAmount?: number | null;
+  cardFeeAmount?: number | null;
+  totalUbtFee?: number | null;
+  entityAmount?: number | null;
+  entityPercent?: number | null;
+}
+
+export function computeEffectiveUbtFeePercent(
+  input: EffectiveUbtFeePctInput,
+): number | undefined {
+  const rawPct = Number(input.taxaUbtPctAplicada ?? 0);
+  if (Number.isFinite(rawPct) && rawPct > 0) {
+    return Number(rawPct.toFixed(2));
+  }
+
+  const totalUbtFee = Number(input.totalUbtFee ?? 0);
+  if (!Number.isFinite(totalUbtFee) || totalUbtFee <= 0) {
+    return undefined;
+  }
+
+  const subtotalProdutos = Number(input.subtotalProdutos ?? 0);
+  if (Number.isFinite(subtotalProdutos) && subtotalProdutos > 0) {
+    return Number(((totalUbtFee / subtotalProdutos) * 100).toFixed(2));
+  }
+
+  const baseAmount = Number(input.baseAmount ?? 0);
+  const taxaEntrega = Number(input.taxaEntrega ?? 0);
+  if (
+    Number.isFinite(baseAmount) &&
+    baseAmount > 0 &&
+    Number.isFinite(taxaEntrega) &&
+    taxaEntrega > 0 &&
+    baseAmount > taxaEntrega
+  ) {
+    const productBase = baseAmount - taxaEntrega;
+    return Number(((totalUbtFee / productBase) * 100).toFixed(2));
+  }
+
+  // Quando a RPC não retorna subtotal_produtos nem taxa_entrega, entity_amount
+  // representa 0,5% da base real de produtos/serviço (isenta de frete e taxa de cartão).
+  const entityAmt = Number(input.entityAmount ?? 0);
+  const entityPct = Number(input.entityPercent ?? 0.5);
+  if (
+    Number.isFinite(entityAmt) &&
+    entityAmt > 0 &&
+    Number.isFinite(entityPct) &&
+    entityPct > 0
+  ) {
+    const inferredProductBase = entityAmt / (entityPct / 100);
+    if (inferredProductBase > 0) {
+      const inferredPct = (totalUbtFee / inferredProductBase) * 100;
+      if (Number.isFinite(inferredPct) && inferredPct > 0 && inferredPct <= 50) {
+        return Number(inferredPct.toFixed(1));
+      }
+    }
+  }
+
+  if (Number.isFinite(baseAmount) && baseAmount > 0) {
+    return Number(((totalUbtFee / baseAmount) * 100).toFixed(2));
+  }
+
+  const grossAmount = Number(input.grossAmount ?? 0);
+  const cardFeeAmount = Number(input.cardFeeAmount ?? 0);
+  const netOfCard =
+    Number.isFinite(grossAmount) && Number.isFinite(cardFeeAmount) && cardFeeAmount > 0
+      ? grossAmount - cardFeeAmount
+      : grossAmount;
+  if (Number.isFinite(netOfCard) && netOfCard > 0) {
+    return Number(((totalUbtFee / netOfCard) * 100).toFixed(2));
+  }
+
+  return undefined;
 }
 
 const formatPaymentMethodLabel = (method?: string | null): string => {
@@ -181,6 +262,7 @@ export default function AdminFinanceiroPage() {
   const [refunds, setRefunds] = useState<any[]>([]);
   const [cancellations, setCancellations] = useState<any[]>([]);
   const [realAssociations, setRealAssociations] = useState<RealAssociationRow[]>([]);
+  const [splitMetaById, setSplitMetaById] = useState<Record<string, any>>({});
   const [nfseByOrigin, setNfseByOrigin] = useState<Record<string, LinkedNfseSummary>>({});
   const [refundTarget, setRefundTarget] = useState<RefundModalTarget | null>(null);
 
@@ -276,6 +358,7 @@ export default function AdminFinanceiroPage() {
         { data: cancelData },
         nfseResult,
         assocResult,
+        splitMetaResult,
       ] = await Promise.all([
         (supabase as any).rpc("admin_list_financial_transactions"),
         supabase.from("payouts").select("*"),
@@ -300,6 +383,15 @@ export default function AdminFinanceiroPage() {
               .order("created_at", { ascending: true }),
           )
           .catch(() => ({ data: [] as RealAssociationRow[] })),
+        Promise.resolve()
+          .then(() =>
+            supabase
+              .from("pagamentos_split")
+              .select(
+                "id, taxa_ubt_pct_aplicada, subtotal_produtos, taxa_entrega, card_fee_amount, payment_method_fee_amount, base_amount",
+              ),
+          )
+          .catch(() => ({ data: [] as any[] })),
       ]);
 
       let realTransactions: any[] = [];
@@ -312,6 +404,15 @@ export default function AdminFinanceiroPage() {
           .select("*")
           .order("created_at", { ascending: false });
         realTransactions = fallbackSplits || [];
+      }
+
+      const nextSplitMeta: Record<string, any> = {};
+      if (Array.isArray(splitMetaResult?.data)) {
+        for (const row of splitMetaResult.data as any[]) {
+          if (row?.id) {
+            nextSplitMeta[String(row.id)] = row;
+          }
+        }
       }
 
       const nfseMap: Record<string, LinkedNfseSummary> = {};
@@ -333,6 +434,7 @@ export default function AdminFinanceiroPage() {
 
       setPayments(realTransactions);
       setSplits(realTransactions);
+      setSplitMetaById(nextSplitMeta);
       setNfseByOrigin(nfseMap);
       setRealAssociations(
         Array.isArray(assocResult?.data)
@@ -381,7 +483,10 @@ export default function AdminFinanceiroPage() {
       const category = mapServiceTypeToCategory(p.service_type);
       const methodLabel = formatPaymentMethodLabel(p.payment_method);
       const shortService = p.service_id ? ` · #${String(p.service_id).slice(0, 8).toUpperCase()}` : "";
+      const meta = splitMetaById[String(p.id)] || {};
       const grossAmount = Number(p.charged_amount ?? p.total_amount ?? p.amount ?? 0);
+      const baseAmount = Number(p.base_amount ?? meta.base_amount ?? 0);
+      const providerAmt = Number(p.provider_amount ?? 0);
 
       const ubtAmt = Number(p.ubt_amount ?? 0);
       const entityAmt = Number(p.entity_amount ?? 0);
@@ -400,16 +505,32 @@ export default function AdminFinanceiroPage() {
           ubtAmt + entityAmt + prizeWorkerAmt + prizeConsumerAmt + godparentFallback
         ).toFixed(2),
       );
-      const rawPct = Number(p.taxa_ubt_pct_aplicada);
-      const subtotalBasis = Number(p.subtotal_produtos ?? 0);
-      const derivedPct =
-        Number.isFinite(rawPct) && rawPct > 0
-          ? rawPct
-          : subtotalBasis > 0 && totalRowUbtFee > 0
-            ? Number(((totalRowUbtFee / subtotalBasis) * 100).toFixed(2))
-            : grossAmount > 0 && totalRowUbtFee > 0
-              ? Number(((totalRowUbtFee / grossAmount) * 100).toFixed(2))
-              : undefined;
+      const explicitCardFee = Number(
+        p.card_fee_amount ??
+          meta.card_fee_amount ??
+          p.payment_method_fee_amount ??
+          meta.payment_method_fee_amount ??
+          0,
+      );
+      const derivedCardFee =
+        Number.isFinite(explicitCardFee) && explicitCardFee > 0
+          ? Number(explicitCardFee.toFixed(2))
+          : baseAmount > 0 && grossAmount > baseAmount + 0.005
+            ? Number((grossAmount - baseAmount).toFixed(2))
+            : methodLabel === "Cartão" && grossAmount > providerAmt + totalRowUbtFee + 0.005
+              ? Number((grossAmount - providerAmt - totalRowUbtFee).toFixed(2))
+              : 0;
+      const derivedPct = computeEffectiveUbtFeePercent({
+        taxaUbtPctAplicada: p.taxa_ubt_pct_aplicada ?? meta.taxa_ubt_pct_aplicada,
+        subtotalProdutos: p.subtotal_produtos ?? meta.subtotal_produtos,
+        baseAmount,
+        taxaEntrega: p.taxa_entrega ?? meta.taxa_entrega,
+        grossAmount,
+        cardFeeAmount: derivedCardFee,
+        totalUbtFee: totalRowUbtFee,
+        entityAmount: entityAmt,
+        entityPercent: dbSplit.entidades,
+      });
 
       let statusLabel = "Confirmado";
       let description = `${category}${shortService} via ${methodLabel}`;
@@ -449,10 +570,11 @@ export default function AdminFinanceiroPage() {
         status: validStatus,
         statusLabel,
         paymentMethod: methodLabel,
-        providerAmount: Number(p.provider_amount ?? 0),
+        providerAmount: providerAmt,
         ubtAmount: ubtAmt,
         totalUbtFee: totalRowUbtFee,
         taxaUbtPctApplied: derivedPct,
+        cardFeeAmount: derivedCardFee,
         entityAmount: entityAmt,
         entityId: p.entity_id ? String(p.entity_id) : null,
         prizeWorkerAmount: prizeWorkerAmt,
@@ -535,7 +657,7 @@ export default function AdminFinanceiroPage() {
     });
 
     return txs.sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
-  }, [payments, payouts, disputes, refunds, cancellations]);
+  }, [payments, splitMetaById, dbSplit.entidades, payouts, disputes, refunds, cancellations]);
 
   // Filter transactions by selected Period
   const periodFilteredTransactions = useMemo(() => {
@@ -579,6 +701,10 @@ export default function AdminFinanceiroPage() {
     const providerVolume = confirmedPayments.reduce((acc, t) => acc + Number(t.providerAmount || 0), 0);
     const godparentTomador = confirmedPayments.reduce((acc, t) => acc + Number(t.godparentTomadorAmount || 0), 0);
     const godparentPrestador = confirmedPayments.reduce((acc, t) => acc + Number(t.godparentPrestadorAmount || 0), 0);
+    const totalGodparents = Number((godparentTomador + godparentPrestador).toFixed(2));
+    const totalCardFees = Number(
+      confirmedPayments.reduce((acc, t) => acc + Number(t.cardFeeAmount || 0), 0).toFixed(2),
+    );
 
     return {
       totalGmv,
@@ -590,7 +716,9 @@ export default function AdminFinanceiroPage() {
       collectiveDonations,
       providerVolume,
       godparentTomador,
-      godparentPrestador
+      godparentPrestador,
+      totalGodparents,
+      totalCardFees,
     };
   }, [periodFilteredTransactions]);
 
@@ -1018,13 +1146,19 @@ export default function AdminFinanceiroPage() {
           <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: 16, marginBottom: 24 }}>
             {[
               {
+                key: "gmv",
                 label: "Volume Total (GMV)",
                 value: formatBR(financialTotals.totalGmv),
-                sub: "Serviços confirmados",
+                sub:
+                  financialTotals.totalCardFees > 0
+                    ? `Serviços confirmados · Taxa cartão (MP): ${formatBR(financialTotals.totalCardFees)}`
+                    : "Serviços confirmados",
+                subTestId: "financeiro-kpi-gmv-sub",
                 Icon: DollarSign,
                 color: "#2B6EE8",
               },
               {
+                key: "ubt-net",
                 label: `UBT Líquido (${dbSplit.ubt.toFixed(1).replace(".", ",")}%)`,
                 value: formatBR(financialTotals.platformRevenue),
                 sub: `Taxa UBT Total (${dbSplit.ubtTotal.toFixed(2).replace(".", ",")}% · NFS-e): ${formatBR(financialTotals.totalUbtFee)}`,
@@ -1032,6 +1166,7 @@ export default function AdminFinanceiroPage() {
                 color: "#0DB87E",
               },
               {
+                key: "awards",
                 label: `Fundo Prêmios (${(dbSplit.premioTrab + dbSplit.premioCons).toFixed(1).replace(".", ",")}%)`,
                 value: formatBR(financialTotals.awardsAccumulated),
                 sub: `${dbSplit.premioTrab.toFixed(1).replace(".", ",")}% Trab. + ${dbSplit.premioCons.toFixed(1).replace(".", ",")}% Cons.`,
@@ -1039,6 +1174,7 @@ export default function AdminFinanceiroPage() {
                 color: "#9B59B6",
               },
               {
+                key: "entities",
                 label: `Entidades Sociais (${dbSplit.entidades.toFixed(1).replace(".", ",")}%)`,
                 value: formatBR(financialTotals.collectiveDonations),
                 sub: "Fundo social ONGs",
@@ -1046,6 +1182,16 @@ export default function AdminFinanceiroPage() {
                 color: "#F5A623",
               },
               {
+                key: "godparents",
+                cardTestId: "financeiro-kpi-godparents",
+                label: `Padrinhos (${(dbSplit.padrinhoTomador + dbSplit.padrinhoPrestador).toFixed(1).replace(".", ",")}%)`,
+                value: formatBR(financialTotals.totalGodparents),
+                sub: `${dbSplit.padrinhoTomador.toFixed(1).replace(".", ",")}% Cliente + ${dbSplit.padrinhoPrestador.toFixed(1).replace(".", ",")}% Vendedor`,
+                Icon: Users,
+                color: "#10B981",
+              },
+              {
+                key: "providers",
                 label: `Repassado Prestadores (${dbSplit.prestador.toFixed(1).replace(".", ",")}% + Frete)`,
                 value: formatBR(financialTotals.providerVolume),
                 sub: "Volume trabalhadores + frete",
@@ -1053,7 +1199,7 @@ export default function AdminFinanceiroPage() {
                 color: "var(--admin-subtle)",
               },
             ].map((k) => (
-              <Card key={k.label} style={{ padding: 20, position: "relative" }}>
+              <Card key={k.key} data-testid={k.cardTestId} style={{ padding: 20, position: "relative" }}>
                 <div
                   style={{
                     position: "absolute",
@@ -1076,7 +1222,10 @@ export default function AdminFinanceiroPage() {
                 <div style={{ fontFamily: "Syne", fontSize: 22, fontWeight: 700, color: "var(--admin-text)", marginTop: 8 }}>
                   {k.value}
                 </div>
-                <div style={{ fontFamily: "DM Sans", fontSize: 12, color: "var(--admin-subtle)", marginTop: 4 }}>
+                <div
+                  data-testid={k.subTestId}
+                  style={{ fontFamily: "DM Sans", fontSize: 12, color: "var(--admin-subtle)", marginTop: 4 }}
+                >
                   {k.sub}
                 </div>
               </Card>

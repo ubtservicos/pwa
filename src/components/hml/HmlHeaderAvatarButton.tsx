@@ -4,9 +4,9 @@ import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { useAccessContext } from "@/hooks/useAccessContext";
 import {
   HML_TOKEN_CHANGED_EVENT,
-  isHmlFounderSwitcherEnabled,
   isHomologacaoEnv,
   openHmlPersonaSwitcherModal,
+  shouldShowHmlHeaderSwitcher,
   type HmlEnvCheckOverrides,
 } from "@/lib/hmlOnlyGate";
 
@@ -68,7 +68,7 @@ export function HmlHeaderAvatarButton({
   }, [isHml]);
 
   const effectiveEmail = accessCtx?.email || user?.email || sessionEmail || null;
-  if (!isHmlFounderSwitcherEnabled(effectiveEmail, envOverride)) {
+  if (!shouldShowHmlHeaderSwitcher(effectiveEmail, envOverride)) {
     return null;
   }
 

@@ -139,7 +139,7 @@ describe("v1.52.1 — Hotfix HML Ops, Touch DnD/Swap, Driver Ledger, Card Legal 
     expect(gerenciarUserSrc).toContain("delivery-pizza-");
     expect(adminFinSrc).not.toContain("Total 10%:");
     expect(adminFinSrc).toContain("taxaUbtPctApplied");
-    expect(swSrc).toContain("ubt-v86-prod-20261216");
-    expect(htmlSrc).toContain("/sw.js?v=20261216_v86");
+    expect(swSrc).toContain("ubt-v87-prod-20261217");
+    expect(htmlSrc).toContain("/sw.js?v=20261217_v87");
   });
 });

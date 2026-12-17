@@ -15,7 +15,29 @@ export const HML_FOUNDER_SWITCH_TOKEN_KEY = "ubt_hml_founder_switch_token_v1";
 export const HML_ACTIVE_PERSONA_EMAIL_KEY = "ubt_hml_active_persona_email_v1";
 export const OPEN_HML_PERSONA_SWITCHER_EVENT = "ubt:open-hml-persona-switcher";
 export const HML_TOKEN_CHANGED_EVENT = "ubt:hml-token-changed";
-export const HML_FOUNDER_SWITCH_TOKEN_TTL_MS = 8 * 60 * 60 * 1000; // 8 horas
+export const HML_FOUNDER_SWITCH_TOKEN_TTL_MS = 30 * 24 * 60 * 60 * 1000; // 30 dias
+
+const KNOWN_HML_PERSONA_EMAILS = new Set([
+  "fepasantander@gmail.com",
+  "hml.admin@ubt.com.br",
+  "hml.cliente@ubt.com.br",
+  "estabelecimento.pizzas@ubt.com.br",
+  "estabelecimento.adegas@ubt.com.br",
+  "entregador.pizzas@ubt.com.br",
+  "diarista.teste@ubt.com.br",
+  "hml.mototaxi@ubt.com.br",
+  "hml.carro@ubt.com.br",
+  "hml.ambulante@ubt.com.br",
+  "hml.gestor.coco@ubt.com.br",
+  "coco.coleta@ubt.com.br",
+  "hml.arte.cultura@ubt.com.br",
+  "hml.pj.sem.vinculo@ubt.com.br",
+]);
+
+export function isKnownHmlPersonaEmail(email?: string | null): boolean {
+  const norm = String(email || "").trim().toLowerCase();
+  return Boolean(norm && KNOWN_HML_PERSONA_EMAILS.has(norm));
+}
 
 const PROD_HOSTNAMES = new Set([
   "ubtservicos.vercel.app",
@@ -246,6 +268,26 @@ export function isHmlFounderSwitcherEnabled(
       : Boolean(getStoredFounderSwitchToken());
 
   return hasToken;
+}
+
+/**
+ * Indica se o botão âmbar de switcher/recuperação deve ficar visível no header em HML:
+ * - Sempre `false` em Produção (fail-closed);
+ * - `true` quando `isHmlFounderSwitcherEnabled` é `true` OU quando o usuário autenticado
+ *   em Homologação é uma das 14 personas oficiais da allowlist (evitando ficar preso na
+ *   persona caso o token expire ou o storage seja limpo).
+ */
+export function shouldShowHmlHeaderSwitcher(
+  currentEmail?: string | null,
+  overrides?: HmlEnvCheckOverrides,
+): boolean {
+  if (!isHomologacaoEnv(overrides)) {
+    return false;
+  }
+  if (isHmlFounderSwitcherEnabled(currentEmail, overrides)) {
+    return true;
+  }
+  return isKnownHmlPersonaEmail(currentEmail);
 }
 
 export function openHmlPersonaSwitcherModal(): void {

@@ -24,6 +24,7 @@ import {
   isHmlFounderSwitcherEnabled,
   setStoredActiveHmlPersonaEmail,
   setStoredFounderSwitchToken,
+  shouldShowHmlHeaderSwitcher,
   type HmlEnvCheckOverrides,
 } from "@/lib/hmlOnlyGate";
 import {
@@ -63,7 +64,9 @@ export function HmlPersonaSwitcherModal({
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   const normalizedCurrent = String(currentEmail || "").trim().toLowerCase();
-  const enabled = isHmlFounderSwitcherEnabled(currentEmail, envOverride);
+  const hasFullSwitchAuth = isHmlFounderSwitcherEnabled(currentEmail, envOverride);
+  const canOpenRecoveryModal = shouldShowHmlHeaderSwitcher(currentEmail, envOverride);
+  const needsFounderReauth = !hasFullSwitchAuth && canOpenRecoveryModal;
 
   const filteredPersonas = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -74,7 +77,7 @@ export function HmlPersonaSwitcherModal({
     });
   }, [search]);
 
-  if (!isOpen || !enabled) return null;
+  if (!isOpen || !canOpenRecoveryModal) return null;
 
   const isCurrentlyFounder = normalizedCurrent === HML_FOUNDER_EMAIL;
   const founderPersona = HML_PERSONAS_REGISTRY[0];
@@ -230,7 +233,7 @@ export function HmlPersonaSwitcherModal({
               <span>Ir para Config &gt; Perfil</span>
             </button>
 
-            {!isCurrentlyFounder && (
+            {!isCurrentlyFounder && !needsFounderReauth && (
               <button
                 type="button"
                 data-testid="hml-switcher-back-founder-btn"
@@ -241,6 +244,38 @@ export function HmlPersonaSwitcherModal({
                 <ShieldCheck size={14} />
                 <span>Voltar para Felipe (Super Admin)</span>
               </button>
+            )}
+
+            {needsFounderReauth && (
+              <div
+                data-testid="hml-switcher-reauth-banner"
+                className="w-full rounded-xl bg-amber-500/15 border border-amber-400/50 p-3 space-y-2"
+              >
+                <p className="text-xs text-amber-200 m-0 leading-relaxed">
+                  O token temporário de troca do Fundador expirou ou foi limpo neste dispositivo. Reautentique como Fundador para continuar alternando entre as 14 personas em HML.
+                </p>
+                <button
+                  type="button"
+                  data-testid="hml-switcher-reauth-founder-btn"
+                  onClick={async () => {
+                    setStoredFounderSwitchToken(null);
+                    setStoredActiveHmlPersonaEmail(null);
+                    clearAccessContextCache();
+                    clearActivationStatusCache();
+                    try {
+                      await supabase.auth.signOut();
+                    } catch {
+                      // ignore
+                    }
+                    onClose();
+                    navigate("/login", { replace: true });
+                  }}
+                  className="w-full h-9 px-3.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-zinc-950 font-display text-xs font-extrabold inline-flex items-center justify-center gap-1.5 border-0 cursor-pointer"
+                >
+                  <ShieldCheck size={14} />
+                  <span>Reautenticar como Fundador</span>
+                </button>
+              </div>
             )}
           </div>
 
