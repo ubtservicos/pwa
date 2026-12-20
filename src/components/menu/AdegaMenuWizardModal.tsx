@@ -13,6 +13,7 @@ import {
   X,
 } from "lucide-react";
 import { supabase } from "@/lib/supabase";
+import { SplitBrutoLiquidoInputs } from "@/components/SplitBrutoLiquidoInputs";
 import {
   ADEGA_SECOES,
   ADEGA_SECAO_LABELS,
@@ -691,39 +692,41 @@ export function AdegaMenuWizardModal({
               </div>
             )}
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <label className="block space-y-1">
-                <span className="text-xs font-extrabold text-white">
-                  {mode === "admin" ? "Valor Sugerido (R$) *" : "Seu Preço de Venda (R$) *"}
-                </span>
-                <input
-                  data-testid="admin-adega-input-preco"
-                  type="text"
-                  inputMode="decimal"
-                  value={draft.preco}
-                  onChange={(e) => setDraft((d) => ({ ...d, preco: e.target.value }))}
-                  placeholder="0,00"
-                  className="w-full px-3.5 py-2.5 rounded-xl bg-[#09090B] border border-zinc-800 focus:border-[#00E676] text-sm font-mono font-bold text-[#00E676] outline-none"
-                />
-              </label>
+            <div className="space-y-3">
+              <SplitBrutoLiquidoInputs
+                grossLabel={
+                  mode === "admin"
+                    ? "Valor Bruto Sugerido (Cliente) *"
+                    : "Valor Bruto (Cliente) *"
+                }
+                netLabel={
+                  mode === "admin"
+                    ? "Valor Líquido (Estabelecimento)"
+                    : "Valor Líquido (Você recebe)"
+                }
+                grossValue={draft.preco}
+                onGrossChange={(val) => setDraft((d) => ({ ...d, preco: val }))}
+                grossInputTestId="admin-adega-input-preco"
+                netInputTestId="adega-wizard-input-preco-liquido"
+                grossPlaceholder="0,00"
+              />
 
               {mode === "store" && draft.em_promocao && (
-                <label className="block space-y-1">
-                  <span className="text-xs font-extrabold text-amber-300">
-                    Preço Promocional (R$)
-                  </span>
-                  <input
-                    data-testid="adega-wizard-input-promo-preco"
-                    type="text"
-                    inputMode="decimal"
-                    value={draft.preco_promocional}
-                    onChange={(e) =>
-                      setDraft((d) => ({ ...d, preco_promocional: e.target.value }))
+                <div className="rounded-2xl bg-amber-500/5 border border-amber-400/25 p-3">
+                  <SplitBrutoLiquidoInputs
+                    accent="amber"
+                    grossLabel="Preço Promocional Bruto (Cliente)"
+                    netLabel="Promocional Líquido (Você recebe)"
+                    grossValue={draft.preco_promocional}
+                    onGrossChange={(val) =>
+                      setDraft((d) => ({ ...d, preco_promocional: val }))
                     }
-                    placeholder="Menor que o normal"
-                    className="w-full px-3.5 py-2.5 rounded-xl bg-[#09090B] border border-amber-400/50 text-sm font-mono font-bold text-amber-300 outline-none"
+                    grossInputTestId="adega-wizard-input-promo-preco"
+                    netInputTestId="adega-wizard-input-promo-liquido"
+                    grossPlaceholder="Menor que o normal"
+                    hideLegend
                   />
-                </label>
+                </div>
               )}
             </div>
 

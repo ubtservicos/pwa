@@ -217,18 +217,20 @@ describe("v1.43.0 — Guided Menu Wizard, Anti-Duplication Taxonomy, Live Previe
     expect(await screen.findByTestId("admin-adega-subgroup-cerveja")).toBeTruthy();
     fireEvent.click(screen.getByTestId("admin-adegas-view-table"));
 
-    // Clica em Duplicar item
-    fireEvent.click(await screen.findByTestId("admin-adega-clone-adega-item-1"));
+    // Abre Wizard de novo produto oficial (na v1.53.1 a tabela possui exatamente Editar, ON/OFF, Ver Adegas e Excluir)
+    fireEvent.click(screen.getByTestId("admin-adegas-add-btn"));
     expect(await screen.findByTestId("admin-adegas-form-modal")).toBeTruthy();
-    expect(screen.getByTestId("adega-wizard-breadcrumb").textContent).toContain("Cerveja");
-    expect(screen.getByTestId("adega-wizard-breadcrumb").textContent).toContain("Heineken");
 
     // Preenche variante com caixa/espaço diferente para testar normalização anti-duplicidade
     fireEvent.change(screen.getByTestId("admin-adega-input-tipo"), { target: { value: "  cerveja " } });
     expect(screen.getByTestId("adega-wizard-tipo-canonical-hint").textContent).toContain("Cerveja");
+    fireEvent.change(screen.getByTestId("admin-adega-input-marca"), { target: { value: "Heineken" } });
 
     // Passo 2: marca combo e ordem 42
     fireEvent.click(screen.getByTestId("adega-wizard-step-tab-2"));
+    fireEvent.change(screen.getByTestId("admin-adega-input-nome"), {
+      target: { value: "Heineken Long Neck 330ml (Cópia)" },
+    });
     fireEvent.click(screen.getByTestId("adega-wizard-check-combo"));
     fireEvent.change(screen.getByTestId("admin-adega-input-ordem"), { target: { value: "42" } });
 

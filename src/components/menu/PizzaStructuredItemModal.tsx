@@ -26,6 +26,9 @@ import {
   type PizzaSizePricesMap,
   type PizzaTamanhoKey,
 } from "@/lib/pizzasCatalog";
+import { SplitBrutoLiquidoInputs } from "@/components/SplitBrutoLiquidoInputs";
+import { useActivePlatformSplit } from "@/hooks/useActivePlatformSplit";
+import { formatSplitPercentPtBr } from "@/lib/splitPriceCalculator";
 
 export type StructuredPizzaItemKind = "sabor" | "borda" | "bebida" | "outros";
 export type StructuredPizzaModalMode = "create" | "edit" | "duplicate";
@@ -198,6 +201,7 @@ export function PizzaStructuredItemModal({
   const [ingSearch, setIngSearch] = useState("");
   const [customIngredientsPool, setCustomIngredientsPool] = useState<string[]>([]);
   const [descManuallyEdited, setDescManuallyEdited] = useState(false);
+  const platformSplit = useActivePlatformSplit();
 
   // Vinhos — adicionar nacionalidade customizada
   const [customNationalities, setCustomNationalities] = useState<string[]>([]);
@@ -681,7 +685,17 @@ export function PizzaStructuredItemModal({
                     Marque pelo menos 1 tamanho disponível para salvar este sabor.
                   </p>
                 )}
-                <div className="grid grid-cols-2 gap-2.5">
+                <p className="text-[10px] text-zinc-400 m-0">
+                  Split vigente:{" "}
+                  <strong className="font-mono text-zinc-200">
+                    {formatSplitPercentPtBr(platformSplit.ubtTotalFeePercent)} UBT
+                  </strong>{" "}
+                  ·{" "}
+                  <strong className="font-mono text-[#00E676]">
+                    {formatSplitPercentPtBr(platformSplit.partnerPercent)} Estabelecimento
+                  </strong>
+                </p>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                   {PIZZA_TAMANHOS.filter(
                     (sz) =>
                       sz.key === "broto" ||
@@ -720,28 +734,25 @@ export function PizzaStructuredItemModal({
                           />
                         </label>
                         {isSizeEnabled ? (
-                          <div className="relative">
-                            <span className="absolute left-2.5 top-2 text-[11px] font-mono text-zinc-500">
-                              R$
-                            </span>
-                            <input
-                              type="text"
-                              inputMode="decimal"
-                              data-testid={`pizza-editor-preco-${sz.key}`}
-                              value={draft.precos_tamanhos[sz.key]}
-                              onChange={(e) =>
-                                setDraft((prev) => ({
-                                  ...prev,
-                                  precos_tamanhos: {
-                                    ...prev.precos_tamanhos,
-                                    [sz.key]: e.target.value,
-                                  },
-                                }))
-                              }
-                              placeholder="0,00"
-                              className="w-full h-8 pl-8 pr-2.5 rounded-lg bg-[#09090B] border border-zinc-700 focus:border-[#00E676] font-mono text-xs font-bold text-white outline-none"
-                            />
-                          </div>
+                          <SplitBrutoLiquidoInputs
+                            compact
+                            hideLegend
+                            grossLabel="Bruto (Cliente)"
+                            netLabel="Líquido (Você)"
+                            grossValue={draft.precos_tamanhos[sz.key]}
+                            onGrossChange={(val) =>
+                              setDraft((prev) => ({
+                                ...prev,
+                                precos_tamanhos: {
+                                  ...prev.precos_tamanhos,
+                                  [sz.key]: val,
+                                },
+                              }))
+                            }
+                            grossInputTestId={`pizza-editor-preco-${sz.key}`}
+                            netInputTestId={`pizza-editor-preco-liquido-${sz.key}`}
+                            grossPlaceholder="0,00"
+                          />
                         ) : (
                           <p className="text-[10px] text-zinc-500 m-0 py-1.5 text-center">
                             Não ofertado
@@ -987,23 +998,18 @@ export function PizzaStructuredItemModal({
                 data-testid="pizza-editor-box-valor"
                 className="rounded-xl bg-[#09090B] border border-zinc-800 p-3.5 space-y-2"
               >
-                <label className="text-[11px] font-bold uppercase tracking-wider text-zinc-300 block">
+                <span className="text-[11px] font-bold uppercase tracking-wider text-zinc-300 block">
                   3. Valor (R$)
-                </label>
-                <div className="relative">
-                  <span className="absolute left-3 top-2.5 text-xs font-mono text-zinc-500">
-                    R$
-                  </span>
-                  <input
-                    type="text"
-                    inputMode="decimal"
-                    data-testid="pizza-editor-preco-unico"
-                    value={draft.preco}
-                    onChange={(e) => setDraft((prev) => ({ ...prev, preco: e.target.value }))}
-                    placeholder="12,00"
-                    className="w-full h-10 pl-9 pr-3 rounded-xl bg-[#121215] border border-zinc-800 focus:border-[#00E676] font-mono text-sm font-bold text-white outline-none"
-                  />
-                </div>
+                </span>
+                <SplitBrutoLiquidoInputs
+                  grossLabel="Valor Bruto (Cliente) *"
+                  netLabel="Valor Líquido (Você recebe)"
+                  grossValue={draft.preco}
+                  onGrossChange={(val) => setDraft((prev) => ({ ...prev, preco: val }))}
+                  grossInputTestId="pizza-editor-preco-unico"
+                  netInputTestId="pizza-editor-preco-unico-liquido"
+                  grossPlaceholder="12,00"
+                />
               </section>
 
               {/* Box 4 — Pré-visualização */}
@@ -1211,23 +1217,18 @@ export function PizzaStructuredItemModal({
                 data-testid="pizza-editor-box-valor"
                 className="rounded-xl bg-[#09090B] border border-zinc-800 p-3.5 space-y-2"
               >
-                <label className="text-[11px] font-bold uppercase tracking-wider text-zinc-300 block">
+                <span className="text-[11px] font-bold uppercase tracking-wider text-zinc-300 block">
                   2. Valor (R$)
-                </label>
-                <div className="relative">
-                  <span className="absolute left-3 top-2.5 text-xs font-mono text-zinc-500">
-                    R$
-                  </span>
-                  <input
-                    type="text"
-                    inputMode="decimal"
-                    data-testid="pizza-editor-preco-unico"
-                    value={draft.preco}
-                    onChange={(e) => setDraft((prev) => ({ ...prev, preco: e.target.value }))}
-                    placeholder="14,00"
-                    className="w-full h-10 pl-9 pr-3 rounded-xl bg-[#121215] border border-zinc-800 focus:border-[#00E676] font-mono text-sm font-bold text-white outline-none"
-                  />
-                </div>
+                </span>
+                <SplitBrutoLiquidoInputs
+                  grossLabel="Valor Bruto (Cliente) *"
+                  netLabel="Valor Líquido (Você recebe)"
+                  grossValue={draft.preco}
+                  onGrossChange={(val) => setDraft((prev) => ({ ...prev, preco: val }))}
+                  grossInputTestId="pizza-editor-preco-unico"
+                  netInputTestId="pizza-editor-preco-unico-liquido"
+                  grossPlaceholder="14,00"
+                />
               </section>
 
               {/* Box 3 — Pré-visualização */}
@@ -1312,23 +1313,18 @@ export function PizzaStructuredItemModal({
                 data-testid="pizza-editor-box-valor"
                 className="rounded-xl bg-[#09090B] border border-zinc-800 p-3.5 space-y-2"
               >
-                <label className="text-[11px] font-bold uppercase tracking-wider text-zinc-300 block">
+                <span className="text-[11px] font-bold uppercase tracking-wider text-zinc-300 block">
                   2. Valor (R$)
-                </label>
-                <div className="relative">
-                  <span className="absolute left-3 top-2.5 text-xs font-mono text-zinc-500">
-                    R$
-                  </span>
-                  <input
-                    type="text"
-                    inputMode="decimal"
-                    data-testid="pizza-editor-preco-unico"
-                    value={draft.preco}
-                    onChange={(e) => setDraft((prev) => ({ ...prev, preco: e.target.value }))}
-                    placeholder="5,00"
-                    className="w-full h-10 pl-9 pr-3 rounded-xl bg-[#121215] border border-zinc-800 focus:border-[#00E676] font-mono text-sm font-bold text-white outline-none"
-                  />
-                </div>
+                </span>
+                <SplitBrutoLiquidoInputs
+                  grossLabel="Valor Bruto (Cliente) *"
+                  netLabel="Valor Líquido (Você recebe)"
+                  grossValue={draft.preco}
+                  onGrossChange={(val) => setDraft((prev) => ({ ...prev, preco: val }))}
+                  grossInputTestId="pizza-editor-preco-unico"
+                  netInputTestId="pizza-editor-preco-unico-liquido"
+                  grossPlaceholder="5,00"
+                />
               </section>
 
               {/* Box 3 — Pré-visualização */}

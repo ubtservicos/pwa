@@ -518,7 +518,7 @@ describe("v1.47.0 — Go-Live, Fix P0 Onboard, Sem Associações Vinculadas, is_
 
     const swSrc = fs.readFileSync(path.resolve(process.cwd(), "public/sw.js"), "utf8");
     const htmlSrc = fs.readFileSync(path.resolve(process.cwd(), "index.html"), "utf8");
-    expect(swSrc).toContain("ubt-v90-prod-20261218");
-    expect(htmlSrc).toContain("sw.js?v=20261218_v90");
+    expect(swSrc).toContain("ubt-v91-prod-20261220");
+    expect(htmlSrc).toContain("sw.js?v=20261220_v91");
   });
 });

@@ -2480,3 +2480,21 @@ Na **Fase 3**, o motor financeiro e o webhook de liquidação consultarão `publ
 - **5. Extrato do Estabelecimento (`src/lib/establishmentReceipt.ts`, `EstabelecimentoGerenciarPage.tsx`):**
   - Para cada pedido pago em `Gerenciar > Extrato`: **Modal de Recibo** completo (download `.txt` + impressão), botão **`Baixar NFS-e (PDF)`** via signed URL no bucket `nfse-docs` (ou badge discreto `NFS-e pendente` / `Não emitida`) e botão **`Enviar via WhatsApp`** abrindo `https://wa.me/55...` com resumo formatado + link/chave NFS-e (e toast amigável quando sem telefone).
 - **Service Worker & Testes:** SW atualizado para **`v90`** (`ubt-v90-prod-20261218` / `/sw.js?v=20261218_v90` / `feedbackContextTracker.ts` `v1.53.0`/`v90`) e nova suíte `src/test/v1530AdegasComprasVendasCombosAndExtrato.test.tsx`.
+
+
+---
+
+### v1.53.1 — Fase 2 Redesign de Adegas + Precificação Bidirecional Bruto ↔ Líquido (Adegas e Pizzas): Admin Padrão & Novos/Homólogos, Equipe por Estabelecimento e Dashboard com RBAC `super_admin` (`v1.53.1-admin-adegas-homologos-dashboard-and-bruto-liquido`)
+- **Trava Estrita de Ambiente:** aplicado **EXCLUSIVAMENTE em Homologação (`main` / `xqujubbqcfqxkfczbidq`)** — branch `prod` (`f2d81166`) e projeto Produção (`bfqidoduceusbqlnrsol`) **100% intocados**. **ZERO migration SQL** (reaproveitados `produto_padrao_id` e `nome_normalizado` da `v1.53.0`; preço líquido derivado ao vivo de `platform_financial_settings`).
+- **1. Precificação Bidirecional `Bruto (Cliente) ↔ Líquido (Estabelecimento)` (`src/lib/splitPriceCalculator.ts`, `src/hooks/useActivePlatformSplit.ts`, `src/components/SplitBrutoLiquidoInputs.tsx`):**
+  - Leitura dinâmica de `ubt_total_fee_percent` / `parceiro_percent` em `public.platform_financial_settings` (com cache leve em memória e fallback `17,50%` / `82,50%`);
+  - Funções puras `grossToNetPrice` e `netToGrossPrice` com arredondamento financeiro exato (2 casas) e componente `SplitBrutoLiquidoInputs` (modos padrão e compacto);
+  - Integrado nos 4 pontos: **App Gestor Adega** (`AdegaMenuWizardModal.tsx` e `AdegaComboBuilderModal.tsx`), **App Gestor Pizzaria** (`PizzaStructuredItemModal.tsx` em cada tamanho ativo + Borda/Bebida/Outros), **Admin Adegas** (Catálogo Padrão + Modal de Homólogos) e **Admin Pizzas** (`PizzaMenuWizardModal.tsx`).
+- **2. Admin Adegas — Cardápio em 2 Abas (`Padrão` & `Novos` com Sanitizador de Homólogos — `src/lib/adegaHomologosSanitizer.ts`, `src/pages/admin/AdminAdegasProdutosPage.tsx`):**
+  - **Aba `Padrão`:** chips multi-select ON/OFF (`Seções`, `Combos`, `Promoções`, `Ativos`/`Inativos`), **Preço Médio** real (bruto + líquido estimado), **Unidades Vendidas** agregadas (incluindo homólogos vinculados) e exatamente 4 ações (**`Editar`**, **`ON/OFF`**, **`Ver Adegas`**, **`Excluir`** em modal Dark Gamer/Bet);
+  - **Aba `Novos`:** agrupamento determinístico de homólogos (`"Heineken 600 ml"`, `"Cerveja Heineken 600ml"`, `"HEINEKEN 600ML"` → `"Heineken 600ml"`), exibindo Qtd. Adegas, Unidades Vendidas, Preço Médio e ação **`Add ao cardápio Padrão`** com modal de mesclagem que atualiza `produto_padrao_id`/`nome_normalizado` preservando o preço individual de cada Adega.
+- **3. Admin Adegas — Equipe por Estabelecimento (`src/pages/admin/AdminAdegasEquipePage.tsx` em `/admin/adegas/colaboradores`):**
+  - Filtro por Estabelecimento (`Todos os estabelecimentos` + cada Adega), papel/cargo (`Gestor`, `Gerente`, `Colaborador`, `Entregador`) e busca, exibindo nomes reais dos funcionários, loja vinculada e contato.
+- **4. Admin Adegas — Dashboard Analítico & Financeiro (`src/pages/admin/AdminAdegasDashboardPage.tsx` em `/admin/adegas/dashboard`):**
+  - Filtros de período (`Hoje` | `Últimos 7 dias` | `Último mês` | `Último ano` | `Todo o período`), KPIs operacionais/financeiros, **blindagem RBAC fail-closed (`super_admin` ONLY)** na fatia financeira da UBT (`Taxa UBT Total / Base NFS-e`, `UBT Líquido` e composição do split), Top 10 Campeões, Bottom 10 Piores Vendas, Dias e Horários Mais Lucrativos (`America/Sao_Paulo`), Mix PIX/Cartão, Entrega/Retirada e Participação de Combos & Promoções.
+- **Service Worker & Testes:** SW atualizado para **`v91`** (`ubt-v91-prod-20261220` / `/sw.js?v=20261220_v91` / `feedbackContextTracker.ts` `v1.53.1`/`v91`) e nova suíte `src/test/v1531AdminAdegasHomologosDashboardAndBrutoLiquido.test.tsx`.

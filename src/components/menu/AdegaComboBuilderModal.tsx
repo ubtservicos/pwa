@@ -17,6 +17,7 @@ import {
   type AdegaComboItemEntry,
   type ResolvedAdegaProviderItem,
 } from "@/lib/adegasCatalog";
+import { SplitBrutoLiquidoInputs } from "@/components/SplitBrutoLiquidoInputs";
 
 export interface AdegaComboDraft {
   id?: string;
@@ -413,39 +414,35 @@ export function AdegaComboBuilderModal({
             data-testid="adega-combo-financial-summary"
             className="rounded-2xl bg-[#09090B] border border-zinc-800 p-3.5 space-y-3"
           >
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <label className="block space-y-1">
-                <span className="text-xs font-extrabold text-white">Preço do Combo (R$) *</span>
-                <input
-                  data-testid="adega-combo-price-input"
-                  type="text"
-                  inputMode="decimal"
-                  value={preco}
-                  onChange={(e) => setPreco(e.target.value)}
-                  placeholder={
-                    comboSummary.itemsSum > 0
-                      ? (comboSummary.itemsSum * 0.85).toFixed(2).replace(".", ",")
-                      : "0,00"
-                  }
-                  className="w-full px-3.5 py-2.5 rounded-xl bg-[#121215] border border-zinc-700 focus:border-[#00E676] text-sm font-mono font-bold text-[#00E676] outline-none"
-                />
-              </label>
+            <div className="space-y-3">
+              <SplitBrutoLiquidoInputs
+                grossLabel="Valor Bruto do Combo (Cliente) *"
+                netLabel="Valor Líquido (Você recebe)"
+                grossValue={preco}
+                onGrossChange={setPreco}
+                grossInputTestId="adega-combo-price-input"
+                netInputTestId="adega-combo-price-liquido-input"
+                grossPlaceholder={
+                  comboSummary.itemsSum > 0
+                    ? (comboSummary.itemsSum * 0.85).toFixed(2).replace(".", ",")
+                    : "0,00"
+                }
+              />
 
               {emPromocao && (
-                <label className="block space-y-1">
-                  <span className="text-xs font-extrabold text-amber-300">
-                    Preço Promocional (R$)
-                  </span>
-                  <input
-                    data-testid="adega-combo-promo-price-input"
-                    type="text"
-                    inputMode="decimal"
-                    value={precoPromocional}
-                    onChange={(e) => setPrecoPromocional(e.target.value)}
-                    placeholder="Opcional (de / por)"
-                    className="w-full px-3.5 py-2.5 rounded-xl bg-[#121215] border border-amber-400/50 text-sm font-mono font-bold text-amber-300 outline-none"
+                <div className="rounded-xl bg-amber-500/5 border border-amber-400/25 p-2.5">
+                  <SplitBrutoLiquidoInputs
+                    accent="amber"
+                    grossLabel="Promocional Bruto (Cliente)"
+                    netLabel="Promocional Líquido (Você)"
+                    grossValue={precoPromocional}
+                    onGrossChange={setPrecoPromocional}
+                    grossInputTestId="adega-combo-promo-price-input"
+                    netInputTestId="adega-combo-promo-liquido-input"
+                    grossPlaceholder="Opcional (de / por)"
+                    hideLegend
                   />
-                </label>
+                </div>
               )}
             </div>
 

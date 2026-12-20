@@ -32,6 +32,7 @@ import {
   inferPizzaTaxonomyFromGrupo,
   normalizeTaxonomyKey,
 } from "@/lib/catalogTaxonomy";
+import { SplitBrutoLiquidoInputs } from "@/components/SplitBrutoLiquidoInputs";
 
 export type PizzaWizardKind = "sabor" | "borda" | "bebida";
 
@@ -687,44 +688,44 @@ export function PizzaMenuWizardModal({
 
           {/* PASSO 3 — PREÇOS (4 TAMANHOS) & PRÉVIA AO VIVO */}
           <div className={step === 3 ? "space-y-4" : "hidden"} data-testid="pizza-wizard-step-3">
-            <label className="block space-y-1">
-              <span className="text-xs font-extrabold text-white">
-                {isFlavor
-                  ? mode === "admin"
-                    ? "Preço Sugerido Grande — 8 fatias (R$) *"
-                    : "Preço Base — Grande 8 fatias (R$) *"
-                  : "Preço de Venda (R$) *"}
-              </span>
-              <div className="flex items-center gap-2">
-                <input
-                  data-testid={
-                    mode === "admin" ? "admin-pizza-form-preco" : "pizza-own-preco-input"
-                  }
-                  type="text"
-                  inputMode="decimal"
-                  value={draft.preco}
-                  onChange={(e) => {
-                    const nextVal = e.target.value;
-                    setDraft((d) => ({
-                      ...d,
-                      preco: nextVal,
-                      precos_tamanhos: { ...d.precos_tamanhos, grande: nextVal },
-                    }));
-                  }}
-                  className="flex-1 px-3.5 py-2.5 rounded-xl bg-[#09090B] border border-zinc-800 focus:border-[#00E676] font-mono text-sm font-bold text-[#00E676] outline-none"
-                />
-                {isFlavor && mode === "store" && (
-                  <button
-                    type="button"
-                    data-testid="pizza-wizard-recalc-sizes-btn"
-                    onClick={() => recalcSizePricesFromGrande(safePrice)}
-                    className="px-3 py-2.5 rounded-xl bg-amber-400/15 border border-amber-400/40 text-amber-300 text-[11px] font-bold cursor-pointer shrink-0"
-                  >
-                    Sugerir 4 tamanhos
-                  </button>
-                )}
-              </div>
-            </label>
+            <div className="space-y-2">
+              <SplitBrutoLiquidoInputs
+                grossLabel={
+                  isFlavor
+                    ? mode === "admin"
+                      ? "Valor Bruto Sugerido Grande (Cliente) *"
+                      : "Valor Bruto Grande (Cliente) *"
+                    : "Valor Bruto (Cliente) *"
+                }
+                netLabel={
+                  mode === "admin"
+                    ? "Valor Líquido (Estabelecimento)"
+                    : "Valor Líquido (Você recebe)"
+                }
+                grossValue={draft.preco}
+                onGrossChange={(nextVal) =>
+                  setDraft((d) => ({
+                    ...d,
+                    preco: nextVal,
+                    precos_tamanhos: { ...d.precos_tamanhos, grande: nextVal },
+                  }))
+                }
+                grossInputTestId={
+                  mode === "admin" ? "admin-pizza-form-preco" : "pizza-own-preco-input"
+                }
+                netInputTestId="pizza-wizard-preco-liquido"
+              />
+              {isFlavor && mode === "store" && (
+                <button
+                  type="button"
+                  data-testid="pizza-wizard-recalc-sizes-btn"
+                  onClick={() => recalcSizePricesFromGrande(safePrice)}
+                  className="px-3 py-2 rounded-xl bg-amber-400/15 border border-amber-400/40 text-amber-300 text-[11px] font-bold cursor-pointer"
+                >
+                  Sugerir 4 tamanhos
+                </button>
+              )}
+            </div>
 
             {/* Grade dos 4 tamanhos na loja */}
             {isFlavor && mode === "store" && (
