@@ -15,13 +15,20 @@ import { supabase } from "@/lib/supabase";
 import { useTableSort } from "@/hooks/useTableSort";
 import { SortableTableHeader } from "@/components/admin/SortableTableHeader";
 import { useAssociationPermissions } from "@/hooks/useAssociationPermissions";
+import { useActivePlatformSplit } from "@/hooks/useActivePlatformSplit";
+import {
+  formatSplitPercentPtBr,
+  grossToNetPrice,
+} from "@/lib/splitPriceCalculator";
 import {
   PIZZA_INGREDIENTES_PRINCIPAIS,
   PIZZA_INGREDIENTE_LABELS,
   PIZZA_SECOES,
   PIZZA_SECAO_LABELS,
+  buildAllSizePrices,
   filterAndSortPizzas,
   formatBrl,
+  isPizzaFlavorSecao,
   type PizzaCatalogItem,
   type PizzaIngredientePrincipalKey,
   type PizzaSecaoKey,
@@ -66,8 +73,10 @@ function buildEmptyAdminPizzaDraft(secao: PizzaSecaoKey = "tradicionais"): Pizza
 export default function AdminPizzasProdutosPage() {
   const perms = useAssociationPermissions("pizzas");
   const isReadOnly = perms.isReadOnlyCollaborator;
+  const split = useActivePlatformSplit();
 
   const [items, setItems] = useState<PizzaCatalogItem[]>([]);
+  const [soldByItemId, setSoldByItemId] = useState<Record<string, number>>({});
   const [loading, setLoading] = useState(true);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [activeSecao, setActiveSecao] = useState<"all" | PizzaSecaoKey>("all");
@@ -88,7 +97,69 @@ export default function AdminPizzasProdutosPage() {
     try {
       const { data, error } = await (supabase as any).rpc("admin_list_pizza_catalog_with_avg");
       if (error) throw error;
-      setItems(Array.isArray(data) ? (data as PizzaCatalogItem[]) : []);
+      const catalogList = Array.isArray(data) ? (data as PizzaCatalogItem[]) : [];
+      setItems(catalogList);
+
+      // Agregação segura de unidades vendidas (pedidos pagos não cancelados)
+      try {
+        const [ordersRes, orderItemsRes] = await Promise.all([
+          (supabase as any)
+            .from("pizza_pedidos")
+            .select("id, status, payment_status")
+            .eq("payment_status", "paid")
+            .limit(1000),
+          (supabase as any)
+            .from("pizza_pedido_itens")
+            .select(
+              "pedido_id, sabor_1_id, sabor_1_nome, sabor_2_id, sabor_2_nome, borda_id, borda_nome, bebida_id, quantidade",
+            )
+            .limit(3000),
+        ]);
+        const paidIds = new Set<string>(
+          Array.isArray(ordersRes?.data)
+            ? ordersRes.data
+                .filter((o: any) => String(o?.status || "").toLowerCase() !== "cancelled")
+                .map((o: any) => String(o.id))
+            : [],
+        );
+        const norm = (v?: string | null) =>
+          String(v || "")
+            .normalize("NFD")
+            .replace(/[\u0300-\u036f]/g, "")
+            .toLowerCase()
+            .trim();
+        const idByNormName = new Map<string, string>();
+        for (const cat of catalogList) {
+          idByNormName.set(norm(cat.nome), cat.id);
+        }
+        const counts: Record<string, number> = {};
+        const addCount = (idCandidate?: string | null, nameCandidate?: string | null, qty = 1) => {
+          const resolvedId =
+            (idCandidate && catalogList.some((c) => c.id === idCandidate) ? idCandidate : null) ||
+            (nameCandidate ? idByNormName.get(norm(nameCandidate)) || null : null);
+          if (!resolvedId) return;
+          counts[resolvedId] = (counts[resolvedId] || 0) + qty;
+        };
+        if (Array.isArray(orderItemsRes?.data) && paidIds.size > 0) {
+          for (const oi of orderItemsRes.data as any[]) {
+            if (!paidIds.has(String(oi.pedido_id))) continue;
+            const qty = Math.max(1, Number(oi.quantidade || 1));
+            addCount(oi.sabor_1_id, oi.sabor_1_nome, qty);
+            if (oi.sabor_2_id || oi.sabor_2_nome) {
+              addCount(oi.sabor_2_id, oi.sabor_2_nome, qty);
+            }
+            if (oi.borda_id || oi.borda_nome) {
+              addCount(oi.borda_id, oi.borda_nome, qty);
+            }
+            if (oi.bebida_id) {
+              addCount(oi.bebida_id, null, qty);
+            }
+          }
+        }
+        setSoldByItemId(counts);
+      } catch {
+        setSoldByItemId({});
+      }
     } catch (err: any) {
       setErrorMsg(err?.message || "Não foi possível carregar o catálogo oficial de Pizzas.");
     } finally {
@@ -124,9 +195,10 @@ export default function AdminPizzasProdutosPage() {
       secao: (item: any) => item.secao || "",
       ingrediente: (item: any) => item.ingrediente_principal || "",
       preco_sugerido: (item: any) => Number(item.preco_sugerido || 0),
-      media_prestadores: (item: any) => Number(item.media_prestadores || 0),
+      media_prestadores: (item: any) => Number(item.media_preco_prestadores || 0),
+      vendidos: (item: any) => Number(soldByItemId[item.id] || 0),
     }),
-    [],
+    [soldByItemId],
   );
 
   const {
@@ -268,6 +340,13 @@ export default function AdminPizzasProdutosPage() {
               </h1>
               <span className="px-2.5 py-0.5 rounded-full text-[10px] font-mono font-bold bg-[#00E676]/15 text-[#00E676] border border-[#00E676]/35">
                 {items.length} itens globais
+              </span>
+              <span
+                data-testid="admin-pizzas-split-badge"
+                className="px-2.5 py-0.5 rounded-full text-[10px] font-mono font-bold bg-emerald-500/10 text-emerald-300 border border-emerald-500/30"
+              >
+                Split vigente: {formatSplitPercentPtBr(split.ubtTotalFeePercent)} UBT ·{" "}
+                {formatSplitPercentPtBr(split.partnerPercent)} Pizzaria
               </span>
               {isReadOnly && (
                 <span
@@ -416,7 +495,7 @@ export default function AdminPizzasProdutosPage() {
                     className="py-3 px-4"
                   />
                   <SortableTableHeader
-                    label="Preço Sugerido (R$)"
+                    label="Preço Sugerido (Bruto / Líq.)"
                     sortKey="preco_sugerido"
                     activeKey={pizzaSort.key}
                     direction={pizzaSort.direction}
@@ -425,8 +504,17 @@ export default function AdminPizzasProdutosPage() {
                     className="py-3 px-4"
                   />
                   <SortableTableHeader
-                    label="Média dos Prestadores (R$)"
+                    label="Média Prestadores (Bruto / Líq.)"
                     sortKey="media_prestadores"
+                    activeKey={pizzaSort.key}
+                    direction={pizzaSort.direction}
+                    onSort={(k) => togglePizzaSort(k, "desc")}
+                    align="right"
+                    className="py-3 px-4"
+                  />
+                  <SortableTableHeader
+                    label="Vendidos"
+                    sortKey="vendidos"
                     activeKey={pizzaSort.key}
                     direction={pizzaSort.direction}
                     onSort={(k) => togglePizzaSort(k, "desc")}
@@ -437,7 +525,24 @@ export default function AdminPizzasProdutosPage() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-zinc-800/80 text-xs">
-                {sortedPizzaItems.map((item) => (
+                {sortedPizzaItems.map((item) => {
+                  const suggestedNet = grossToNetPrice(
+                    Number(item.preco_sugerido || 0),
+                    split.ubtTotalFeePercent,
+                  );
+                  const isFlavor = isPizzaFlavorSecao(item.secao);
+                  const sizePrices = isFlavor ? buildAllSizePrices(Number(item.preco_sugerido || 0)) : null;
+                  const avgGross =
+                    item.media_preco_prestadores !== null &&
+                    item.media_preco_prestadores !== undefined &&
+                    Number(item.total_prestadores_ativos || 0) > 0
+                      ? Number(item.media_preco_prestadores)
+                      : null;
+                  const avgNet =
+                    avgGross !== null ? grossToNetPrice(avgGross, split.ubtTotalFeePercent) : null;
+                  const soldUnits = Number(soldByItemId[item.id] || 0);
+
+                  return (
                   <tr
                     key={item.id}
                     data-testid={`admin-pizza-row-${item.id}`}
@@ -468,20 +573,48 @@ export default function AdminPizzasProdutosPage() {
                     </td>
                     <td
                       data-testid={`admin-pizza-suggested-${item.id}`}
-                      className="py-3 px-4 text-right font-mono font-bold text-white"
+                      className="py-3 px-4 text-right font-mono"
                     >
-                      {formatBrl(item.preco_sugerido)}
+                      <div className="inline-flex flex-col items-end">
+                        <span className="font-bold text-white">
+                          {formatBrl(item.preco_sugerido)}
+                        </span>
+                        <span
+                          data-testid={`admin-pizza-suggested-net-${item.id}`}
+                          className="text-[10px] font-semibold text-emerald-300"
+                        >
+                          Líq. {formatBrl(suggestedNet)}
+                        </span>
+                        {sizePrices && (
+                          <span
+                            data-testid={`admin-pizza-suggested-sizes-${item.id}`}
+                            className="text-[9px] text-zinc-500 mt-0.5 whitespace-nowrap"
+                          >
+                            B {formatBrl(sizePrices.broto)} (Líq.{" "}
+                            {formatBrl(grossToNetPrice(sizePrices.broto, split.ubtTotalFeePercent))}
+                            ) · F {formatBrl(sizePrices.familia)} (Líq.{" "}
+                            {formatBrl(
+                              grossToNetPrice(sizePrices.familia, split.ubtTotalFeePercent),
+                            )}
+                            )
+                          </span>
+                        )}
+                      </div>
                     </td>
                     <td
                       data-testid={`admin-pizza-avg-${item.id}`}
                       className="py-3 px-4 text-right font-mono"
                     >
-                      {item.media_preco_prestadores !== null &&
-                      item.media_preco_prestadores !== undefined &&
-                      Number(item.total_prestadores_ativos || 0) > 0 ? (
+                      {avgGross !== null && avgNet !== null ? (
                         <div className="inline-flex flex-col items-end">
                           <span className="font-bold text-[#00E676]">
-                            {formatBrl(item.media_preco_prestadores)}
+                            {formatBrl(avgGross)}
+                          </span>
+                          <span
+                            data-testid={`admin-pizza-avg-net-${item.id}`}
+                            className="text-[10px] font-semibold text-emerald-300"
+                          >
+                            Líq. {formatBrl(avgNet)}
                           </span>
                           <span className="text-[10px] text-zinc-500">
                             {item.total_prestadores_ativos}{" "}
@@ -491,6 +624,18 @@ export default function AdminPizzasProdutosPage() {
                       ) : (
                         <span className="text-zinc-500">Sem média ainda</span>
                       )}
+                    </td>
+                    <td
+                      data-testid={`admin-pizza-sold-${item.id}`}
+                      className="py-3 px-4 text-right font-mono"
+                    >
+                      <span
+                        className={`font-bold ${
+                          soldUnits > 0 ? "text-[#00E676]" : "text-zinc-500"
+                        }`}
+                      >
+                        {soldUnits} un.
+                      </span>
                     </td>
                     {!isReadOnly && (
                       <td className="py-3 px-4 text-right">
@@ -527,7 +672,8 @@ export default function AdminPizzasProdutosPage() {
                       </td>
                     )}
                   </tr>
-                ))}
+                  );
+                })}
               </tbody>
             </table>
           </div>

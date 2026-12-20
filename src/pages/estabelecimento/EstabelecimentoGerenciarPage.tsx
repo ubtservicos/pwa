@@ -23,6 +23,8 @@ import { supabase } from "@/lib/supabase";
 import { HmlHeaderAvatarButton } from "@/components/hml/HmlHeaderAvatarButton";
 import { clearAccessContextCache, useAccessContext } from "@/hooks/useAccessContext";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
+import { useActivePlatformSplit } from "@/hooks/useActivePlatformSplit";
+import { formatSplitPercentPtBr, roundCurrency2 } from "@/lib/splitPriceCalculator";
 import {
   getActiveEstablishmentMembership,
   getEstablishmentRoleLabel,
@@ -66,6 +68,39 @@ interface TeamMemberSummary {
 
 interface PaidOrderEntry extends ExtratoReceiptOrder {
   tomador_id?: string | null;
+  taxa_ubt_pct_aplicada?: number | null;
+  taxa_ubt_valor?: number | null;
+}
+
+function formatExtratoOrderItemName(it: any): string {
+  if (it?.nome_snapshot || it?.nome) {
+    return String(it.nome_snapshot || it.nome);
+  }
+  const tamanhoLabel =
+    it?.tamanho === "broto"
+      ? "Broto"
+      : it?.tamanho === "media"
+        ? "Média"
+        : it?.tamanho === "grande"
+          ? "Grande"
+          : it?.tamanho === "familia"
+            ? "Família"
+            : "";
+  const baseName =
+    it?.is_meio_a_meio && it?.sabor_2_nome
+      ? `½ ${it.sabor_1_nome || "Sabor"} / ½ ${it.sabor_2_nome}`
+      : String(it?.sabor_1_nome || it?.borda_nome || "Item");
+  const withSize =
+    tamanhoLabel && (!it?.tipo_item || it.tipo_item === "pizza" || it.tipo_item === "sabor")
+      ? `${baseName} (${tamanhoLabel})`
+      : baseName;
+  const withBorda =
+    it?.borda_nome &&
+    it?.sabor_1_nome &&
+    !/^sem\s+borda/i.test(String(it.borda_nome).trim())
+      ? `${withSize} + Borda ${it.borda_nome}`
+      : withSize;
+  return withBorda;
 }
 
 export interface EstabelecimentoGerenciarPageProps {
@@ -78,6 +113,7 @@ export default function EstabelecimentoGerenciarPage({
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
   const user = useCurrentUser();
+  const split = useActivePlatformSplit();
   const accessHook = useAccessContext();
   const accessCtx =
     accessContextOverride !== undefined ? accessContextOverride : accessHook.context;
@@ -189,8 +225,8 @@ export default function EstabelecimentoGerenciarPage({
         try {
           const selectCols =
             ordersTable === "adega_pedidos"
-              ? "id, tomador_id, modalidade, endereco_entrega, total, subtotal, taxa_entrega, payment_method, status, created_at, adega_pedido_itens(nome_snapshot, quantidade, preco_unitario, subtotal, temperatura)"
-              : "id, tomador_id, modalidade, endereco_entrega, total, subtotal, taxa_entrega, payment_method, status, created_at, pizza_pedido_itens(nome_snapshot, quantidade, preco_unitario, subtotal)";
+              ? "id, tomador_id, modalidade, endereco_entrega, total, subtotal, taxa_entrega, taxa_ubt_pct_aplicada, taxa_ubt_valor, payment_method, status, created_at, adega_pedido_itens(nome_snapshot, quantidade, preco_unitario, subtotal, temperatura)"
+              : "id, tomador_id, modalidade, endereco_entrega, total, subtotal, taxa_entrega, taxa_ubt_pct_aplicada, taxa_ubt_valor, payment_method, status, created_at, pizza_pedido_itens(tipo_item, tamanho, is_meio_a_meio, sabor_1_nome, sabor_2_nome, borda_nome, quantidade, preco_unitario, subtotal)";
           const res = await (supabase as any)
             .from(ordersTable)
             .select(selectCols)
@@ -278,7 +314,7 @@ export default function EstabelecimentoGerenciarPage({
               ordersTable === "adega_pedidos" ? r.adega_pedido_itens : r.pizza_pedido_itens;
             const parsedItems: ExtratoOrderItem[] = Array.isArray(rawItems)
               ? rawItems.map((it: any) => ({
-                  nome: String(it.nome_snapshot || it.nome || "Item"),
+                  nome: formatExtratoOrderItemName(it),
                   quantidade: Math.max(1, Number(it.quantidade || 1)),
                   preco_unitario: Number(it.preco_unitario || 0),
                   subtotal: Number(
@@ -298,6 +334,14 @@ export default function EstabelecimentoGerenciarPage({
               taxa_entrega:
                 r.taxa_entrega !== undefined && r.taxa_entrega !== null
                   ? Number(r.taxa_entrega)
+                  : null,
+              taxa_ubt_pct_aplicada:
+                r.taxa_ubt_pct_aplicada !== undefined && r.taxa_ubt_pct_aplicada !== null
+                  ? Number(r.taxa_ubt_pct_aplicada)
+                  : null,
+              taxa_ubt_valor:
+                r.taxa_ubt_valor !== undefined && r.taxa_ubt_valor !== null
+                  ? Number(r.taxa_ubt_valor)
                   : null,
               payment_method: r.payment_method ?? null,
               status: r.status ?? null,
@@ -1103,18 +1147,51 @@ export default function EstabelecimentoGerenciarPage({
                           Histórico recente de pedidos pagos da loja
                         </p>
                       </div>
-                      <span
-                        data-testid="estab-gerenciar-entradas-total"
-                        className="font-mono text-sm font-black text-[#00E676]"
-                      >
-                        R${" "}
-                        {paidEntries
-                          .reduce((acc, o) => acc + Number(o.total || 0), 0)
-                          .toLocaleString("pt-BR", {
-                            minimumFractionDigits: 2,
-                            maximumFractionDigits: 2,
-                          })}
-                      </span>
+                      <div className="text-right">
+                        <span
+                          data-testid="estab-gerenciar-entradas-total"
+                          className="font-mono text-sm font-black text-white block"
+                        >
+                          Bruto R${" "}
+                          {paidEntries
+                            .reduce((acc, o) => acc + Number(o.total || 0), 0)
+                            .toLocaleString("pt-BR", {
+                              minimumFractionDigits: 2,
+                              maximumFractionDigits: 2,
+                            })}
+                        </span>
+                        <span
+                          data-testid="estab-gerenciar-entradas-liquido"
+                          className="font-mono text-xs font-extrabold text-[#00E676] block"
+                        >
+                          Líq. R${" "}
+                          {paidEntries
+                            .reduce((acc, o) => {
+                              const freight = Number(o.taxa_entrega || 0);
+                              const productsSub =
+                                o.subtotal !== null && o.subtotal !== undefined
+                                  ? Number(o.subtotal)
+                                  : Math.max(0, Number(o.total || 0) - freight);
+                              const ubtFee =
+                                o.taxa_ubt_valor !== null &&
+                                o.taxa_ubt_valor !== undefined &&
+                                Number(o.taxa_ubt_valor) > 0
+                                  ? Number(o.taxa_ubt_valor)
+                                  : roundCurrency2(
+                                      productsSub *
+                                        ((o.taxa_ubt_pct_aplicada && Number(o.taxa_ubt_pct_aplicada) > 0
+                                          ? Number(o.taxa_ubt_pct_aplicada)
+                                          : split.ubtTotalFeePercent) /
+                                          100),
+                                    );
+                              return roundCurrency2(acc + Math.max(0, productsSub - ubtFee) + freight);
+                            }, 0)
+                            .toLocaleString("pt-BR", {
+                              minimumFractionDigits: 2,
+                              maximumFractionDigits: 2,
+                            })}
+                        </span>
+                      </div>
                     </div>
 
                     {paidEntries.length === 0 ? (
@@ -1134,6 +1211,27 @@ export default function EstabelecimentoGerenciarPage({
                                   entry.nfse?.status === "processing"
                                 ? "NFS-e pendente"
                                 : "Não emitida";
+
+                          const freight = Number(entry.taxa_entrega || 0);
+                          const productsSub =
+                            entry.subtotal !== null && entry.subtotal !== undefined
+                              ? Number(entry.subtotal)
+                              : Math.max(0, Number(entry.total || 0) - freight);
+                          const appliedPct =
+                            entry.taxa_ubt_pct_aplicada !== null &&
+                            entry.taxa_ubt_pct_aplicada !== undefined &&
+                            Number(entry.taxa_ubt_pct_aplicada) > 0
+                              ? Number(entry.taxa_ubt_pct_aplicada)
+                              : split.ubtTotalFeePercent;
+                          const ubtFee =
+                            entry.taxa_ubt_valor !== null &&
+                            entry.taxa_ubt_valor !== undefined &&
+                            Number(entry.taxa_ubt_valor) > 0
+                              ? roundCurrency2(Number(entry.taxa_ubt_valor))
+                              : roundCurrency2(productsSub * (appliedPct / 100));
+                          const netReceived = roundCurrency2(
+                            Math.max(0, productsSub - ubtFee) + freight,
+                          );
 
                           return (
                             <div
@@ -1162,12 +1260,55 @@ export default function EstabelecimentoGerenciarPage({
                                     })}
                                   </p>
                                 </div>
-                                <span className="font-mono font-extrabold text-[#00E676] shrink-0">
-                                  + R${" "}
-                                  {Number(entry.total || 0).toLocaleString("pt-BR", {
+                                <div className="text-right font-mono shrink-0">
+                                  <span className="font-extrabold text-[#00E676] block">
+                                    Líq. R${" "}
+                                    {netReceived.toLocaleString("pt-BR", {
+                                      minimumFractionDigits: 2,
+                                      maximumFractionDigits: 2,
+                                    })}
+                                  </span>
+                                  <span className="text-[10px] text-zinc-400 block">
+                                    Bruto R${" "}
+                                    {Number(entry.total || 0).toLocaleString("pt-BR", {
+                                      minimumFractionDigits: 2,
+                                      maximumFractionDigits: 2,
+                                    })}
+                                  </span>
+                                </div>
+                              </div>
+
+                              {/* Composição Bruto / Taxa UBT / Líquido recebido */}
+                              <div
+                                data-testid={`estab-extrato-split-${entry.id}`}
+                                className="rounded-lg bg-[#121215] border border-zinc-800/80 px-2.5 py-1.5 flex flex-wrap items-center justify-between gap-2 text-[10px] font-mono"
+                              >
+                                <span className="text-zinc-300">
+                                  Bruto:{" "}
+                                  <strong className="text-white">
+                                    R${" "}
+                                    {Number(entry.total || 0).toLocaleString("pt-BR", {
+                                      minimumFractionDigits: 2,
+                                      maximumFractionDigits: 2,
+                                    })}
+                                  </strong>
+                                </span>
+                                <span className="text-amber-300">
+                                  Taxa UBT ({formatSplitPercentPtBr(appliedPct)}): -R${" "}
+                                  {ubtFee.toLocaleString("pt-BR", {
                                     minimumFractionDigits: 2,
                                     maximumFractionDigits: 2,
                                   })}
+                                </span>
+                                <span className="text-[#00E676] font-bold">
+                                  Líquido recebido: R${" "}
+                                  {netReceived.toLocaleString("pt-BR", {
+                                    minimumFractionDigits: 2,
+                                    maximumFractionDigits: 2,
+                                  })}
+                                  {freight > 0
+                                    ? ` (incl. frete R$ ${freight.toFixed(2).replace(".", ",")})`
+                                    : ""}
                                 </span>
                               </div>
 

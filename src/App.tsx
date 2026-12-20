@@ -119,6 +119,8 @@ import AdminBarcosRoteirosPage from "./pages/admin/AdminBarcosRoteirosPage.tsx";
 import AdminBarcosReservasPage from "./pages/admin/AdminBarcosReservasPage.tsx";
 import AdminBarcosMapaPage from "./pages/admin/AdminBarcosMapaPage.tsx";
 import AdminPizzasProdutosPage from "./pages/admin/AdminPizzasProdutosPage.tsx";
+import AdminPizzasDashboardPage from "./pages/admin/AdminPizzasDashboardPage.tsx";
+import AdminPizzasEquipePage from "./pages/admin/AdminPizzasEquipePage.tsx";
 import PrestadorAdegaOnlinePage from "./pages/PrestadorAdegaOnlinePage.tsx";
 import PrestadorAdegaCardapioPage from "./pages/PrestadorAdegaCardapioPage.tsx";
 import PrestadorPizzaOnlinePage from "./pages/PrestadorPizzaOnlinePage.tsx";
@@ -425,9 +427,9 @@ const App = () => (
               <Route path="/admin/adegas/produtos" element={adminGuard(<AdminAdegasProdutosPage />, ["operator", "admin", "super_admin", "superadmin", "associacao", "associacao_lider"], undefined, "adegas")} />
               <Route path="/admin/adegas/colaboradores" element={adminGuard(<AdminAdegasEquipePage />, ["operator", "admin", "super_admin", "superadmin", "associacao", "associacao_lider"], undefined, "adegas")} />
               <Route path="/admin/pizzas" element={<Navigate to="/admin/pizzas/dashboard" replace />} />
-              <Route path="/admin/pizzas/dashboard" element={adminGuard(<AdminVerticalScaffoldDashboardPage categoria="pizzas" title="Pizzas" subtitle="Operação oficial e gestão de pizzarias em Ubatuba." providerTable="prestador_pizza" collaboratorsPath="/admin/pizzas/colaboradores" isLiveInApp ordersTable="pizza_pedidos" />, ["operator", "admin", "super_admin", "superadmin", "associacao", "associacao_lider"], undefined, "pizzas")} />
+              <Route path="/admin/pizzas/dashboard" element={adminGuard(<AdminPizzasDashboardPage />, ["operator", "admin", "super_admin", "superadmin", "associacao", "associacao_lider"], undefined, "pizzas")} />
               <Route path="/admin/pizzas/produtos" element={adminGuard(<AdminPizzasProdutosPage />, ["operator", "admin", "super_admin", "superadmin", "associacao", "associacao_lider"], undefined, "pizzas")} />
-              <Route path="/admin/pizzas/colaboradores" element={adminGuard(<AssociationCollaboratorsPanel categoria="pizzas" title="Equipe — Pizzas" />, ["operator", "admin", "super_admin", "superadmin", "associacao", "associacao_lider"], undefined, "pizzas")} />
+              <Route path="/admin/pizzas/colaboradores" element={adminGuard(<AdminPizzasEquipePage />, ["operator", "admin", "super_admin", "superadmin", "associacao", "associacao_lider"], undefined, "pizzas")} />
               <Route path="/admin/arte-cultura" element={<Navigate to="/admin/arte-cultura/dashboard" replace />} />
               <Route path="/admin/arte-cultura/dashboard" element={adminGuard(<AdminVerticalScaffoldDashboardPage categoria="arte_cultura" title="Arte & Cultura" subtitle="Agenda cultural aberta de Ubatuba · Zero intermediação financeira UBT (apoio 100% direto fora da plataforma)." providerTable="arte_cultura_organizacoes" collaboratorsPath="/admin/arte-cultura/colaboradores" isLiveInApp isSocialNonProfit />, ["operator", "admin", "super_admin", "superadmin", "associacao", "associacao_lider"], undefined, "arte_cultura")} />
               <Route path="/admin/arte-cultura/colaboradores" element={adminGuard(<AssociationCollaboratorsPanel categoria="arte_cultura" title="Equipe — Arte & Cultura" />, ["operator", "admin", "super_admin", "superadmin", "associacao", "associacao_lider"], undefined, "arte_cultura")} />

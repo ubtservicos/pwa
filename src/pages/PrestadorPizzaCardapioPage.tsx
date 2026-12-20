@@ -22,6 +22,8 @@ import {
 import { supabase } from "@/lib/supabase";
 import { HmlHeaderAvatarButton } from "@/components/hml/HmlHeaderAvatarButton";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
+import { useActivePlatformSplit } from "@/hooks/useActivePlatformSplit";
+import { grossToNetPrice } from "@/lib/splitPriceCalculator";
 import { resolveOperationalProviderScope } from "@/lib/establishmentProviderScope";
 import {
   PIZZA_TAMANHOS,
@@ -249,6 +251,7 @@ export default function PrestadorPizzaCardapioPage({
   const canToggleStock = menuAccessMode === "full" || menuAccessMode === "stock_only";
   const navigate = useNavigate();
   const user = useCurrentUser();
+  const split = useActivePlatformSplit();
 
   const [catalogItems, setCatalogItems] = useState<PizzaCatalogItem[]>([]);
   const [configs, setConfigs] = useState<PizzaCardapioConfigRow[]>([]);
@@ -1397,6 +1400,65 @@ export default function PrestadorPizzaCardapioPage({
                         </div>
                       )}
 
+                      {/* Resumo compacto de Preço Bruto / Líquido no modo Card resumido (recolhido) */}
+                      {!showDetails && (
+                        <div
+                          data-testid={`pizza-card-compact-price-${entry.uid}`}
+                          className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] font-mono pt-0.5"
+                        >
+                          {isSabor ? (() => {
+                            const effectiveSizes = entry.row.effectiveTamanhosDisponiveis;
+                            const visibleKeys =
+                              storeTamanhosAtivos && storeTamanhosAtivos.length > 0
+                                ? effectiveSizes.filter((k) => storeTamanhosAtivos.includes(k))
+                                : effectiveSizes;
+                            const finalKeys = visibleKeys.length > 0 ? visibleKeys : effectiveSizes;
+                            const refKey = finalKeys.includes("grande")
+                              ? "grande"
+                              : finalKeys[0] || "grande";
+                            const refGross = Number(
+                              entry.row.effectivePrecosTamanhos[refKey] ?? entry.row.effectivePreco ?? 0,
+                            );
+                            const refNet = grossToNetPrice(refGross, split.ubtTotalFeePercent);
+                            const sizeMeta = PIZZA_TAMANHOS.find((s) => s.key === refKey);
+                            return (
+                              <>
+                                <span className="text-zinc-400 text-[10px]">
+                                  {sizeMeta?.label || "Grande"}:
+                                </span>
+                                <span className="font-bold text-[#00E676]">
+                                  {formatBrl(refGross)}
+                                </span>
+                                <span
+                                  data-testid={`pizza-card-compact-net-${entry.uid}`}
+                                  className="text-[10px] font-semibold text-emerald-300"
+                                >
+                                  Líq. {formatBrl(refNet)}
+                                </span>
+                              </>
+                            );
+                          })() : (
+                            <>
+                              <span className="font-bold text-[#00E676]">
+                                {formatBrl(entry.row.preco)}
+                              </span>
+                              <span
+                                data-testid={`pizza-card-compact-net-${entry.uid}`}
+                                className="text-[10px] font-semibold text-emerald-300"
+                              >
+                                Líq.{" "}
+                                {formatBrl(
+                                  grossToNetPrice(
+                                    Number(entry.row.preco || 0),
+                                    split.ubtTotalFeePercent,
+                                  ),
+                                )}
+                              </span>
+                            </>
+                          )}
+                        </div>
+                      )}
+
                       {/* Descrição + Valores (Card completo ou quando expandido via accordion) */}
                       {showDetails && (
                         <div
@@ -1421,27 +1483,48 @@ export default function PrestadorPizzaCardapioPage({
                                     visibleKeys.length > 0 ? visibleKeys : effectiveSizes;
                                   return PIZZA_TAMANHOS.filter((sz) =>
                                     finalKeys.includes(sz.key),
-                                  ).map((sz) => (
-                                    <div
-                                      key={sz.key}
-                                      data-testid={`pizza-card-size-${entry.row.item.id}-${sz.key}`}
-                                      className="flex-1 min-w-[70px] rounded-lg bg-[#09090B] border border-zinc-800/90 px-2 py-1"
-                                    >
-                                      <span className="text-[9px] text-zinc-500 block">
-                                        {sz.label}
-                                      </span>
-                                      <span className="font-mono text-[11px] font-bold text-[#00E676]">
-                                        {formatBrl(entry.row.effectivePrecosTamanhos[sz.key])}
-                                      </span>
-                                    </div>
-                                  ));
+                                  ).map((sz) => {
+                                    const sizeGross = Number(
+                                      entry.row.effectivePrecosTamanhos[sz.key] || 0,
+                                    );
+                                    const sizeNet = grossToNetPrice(
+                                      sizeGross,
+                                      split.ubtTotalFeePercent,
+                                    );
+                                    return (
+                                      <div
+                                        key={sz.key}
+                                        data-testid={`pizza-card-size-${entry.row.item.id}-${sz.key}`}
+                                        className="flex-1 min-w-[78px] rounded-lg bg-[#09090B] border border-zinc-800/90 px-2 py-1"
+                                      >
+                                        <span className="text-[9px] text-zinc-500 block">
+                                          {sz.label}
+                                        </span>
+                                        <span className="font-mono text-[11px] font-bold text-[#00E676] block">
+                                          {formatBrl(sizeGross)}
+                                        </span>
+                                        <span
+                                          data-testid={`pizza-card-size-net-${entry.row.item.id}-${sz.key}`}
+                                          className="font-mono text-[9px] font-semibold text-emerald-300/90 block"
+                                        >
+                                          Líq. {formatBrl(sizeNet)}
+                                        </span>
+                                      </div>
+                                    );
+                                  });
                                 })()}
                               </div>
                               <p
                                 data-testid={`pizza-suggested-price-${entry.row.item.id}`}
                                 className="text-[10px] text-zinc-500 m-0 font-mono"
                               >
-                                Sugerido: {formatBrl(entry.row.item.preco_sugerido)}
+                                Sugerido: {formatBrl(entry.row.item.preco_sugerido)} · Líq.{" "}
+                                {formatBrl(
+                                  grossToNetPrice(
+                                    Number(entry.row.item.preco_sugerido || 0),
+                                    split.ubtTotalFeePercent,
+                                  ),
+                                )}
                               </p>
                             </>
                           )}
@@ -1453,9 +1536,23 @@ export default function PrestadorPizzaCardapioPage({
                                   {entry.row.descricao}
                                 </p>
                               )}
-                              <p className="font-mono text-xs font-bold text-[#00E676] m-0">
-                                {formatBrl(entry.row.preco)}
-                              </p>
+                              <div className="flex flex-wrap items-baseline gap-2">
+                                <p className="font-mono text-xs font-bold text-[#00E676] m-0">
+                                  {formatBrl(entry.row.preco)}
+                                </p>
+                                <span
+                                  data-testid={`pizza-card-net-${entry.uid}`}
+                                  className="font-mono text-[10px] font-semibold text-emerald-300"
+                                >
+                                  Líq.{" "}
+                                  {formatBrl(
+                                    grossToNetPrice(
+                                      Number(entry.row.preco || 0),
+                                      split.ubtTotalFeePercent,
+                                    ),
+                                  )}
+                                </span>
+                              </div>
                             </>
                           )}
 
@@ -1466,9 +1563,23 @@ export default function PrestadorPizzaCardapioPage({
                                   {entry.row.descricao}
                                 </p>
                               )}
-                              <p className="font-mono text-xs font-bold text-[#00E676] m-0">
-                                {formatBrl(entry.row.preco)}
-                              </p>
+                              <div className="flex flex-wrap items-baseline gap-2">
+                                <p className="font-mono text-xs font-bold text-[#00E676] m-0">
+                                  {formatBrl(entry.row.preco)}
+                                </p>
+                                <span
+                                  data-testid={`pizza-card-net-${entry.uid}`}
+                                  className="font-mono text-[10px] font-semibold text-emerald-300"
+                                >
+                                  Líq.{" "}
+                                  {formatBrl(
+                                    grossToNetPrice(
+                                      Number(entry.row.preco || 0),
+                                      split.ubtTotalFeePercent,
+                                    ),
+                                  )}
+                                </span>
+                              </div>
                             </>
                           )}
                         </div>
