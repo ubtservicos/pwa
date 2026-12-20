@@ -277,8 +277,8 @@ describe("v1.54.2 — Trava 'Em breve' na categoria Barcos (App Comprar, App Ven
 
     // SW v94
     const swSrc = fs.readFileSync(path.resolve(process.cwd(), "public/sw.js"), "utf8");
-    expect(swSrc).toContain("ubt-v95-prod-20261220");
-    expect(FEEDBACK_APP_VERSION).toBe("v1.54.3");
-    expect(FEEDBACK_SW_VERSION).toBe("v95");
+    expect(swSrc).toContain("ubt-v96-prod-20261220");
+    expect(FEEDBACK_APP_VERSION).toBe("v1.55.0");
+    expect(FEEDBACK_SW_VERSION).toBe("v96");
   });
 });

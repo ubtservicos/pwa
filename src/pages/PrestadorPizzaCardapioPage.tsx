@@ -3,6 +3,7 @@ import { useNavigate } from "react-router-dom";
 import {
   AlertTriangle,
   ArrowLeft,
+  Camera,
   ChevronDown,
   ChevronUp,
   Copy,
@@ -47,6 +48,11 @@ import {
   type StructuredPizzaItemKind,
   type StructuredPizzaModalMode,
 } from "@/components/menu/PizzaStructuredItemModal";
+import { MenuSmartImportModal } from "@/components/MenuSmartImportModal";
+import type {
+  DefaultCatalogCandidate,
+  MatchedImportedMenuItem,
+} from "@/lib/menuImportMatcher";
 
 export interface PrestadorPizzaCardapioPageProps {
   overrideProviderUid?: string;
@@ -301,6 +307,7 @@ export default function PrestadorPizzaCardapioPage({
   // Modal Resetar Cardápio Padrão
   const [showResetModal, setShowResetModal] = useState(false);
   const [resetting, setResetting] = useState(false);
+  const [showSmartImportModal, setShowSmartImportModal] = useState(false);
   const [effectiveProviderUid, setEffectiveProviderUid] = useState<string | null>(null);
 
   const loadMenu = useCallback(async () => {
@@ -1023,6 +1030,175 @@ export default function PrestadorPizzaCardapioPage({
     storeBebidas.length === 0 &&
     (selectedTypes.length === 0 || selectedTypes.includes("bebidas"));
 
+  const defaultPizzaImportCatalog = useMemo<DefaultCatalogCandidate[]>(() => {
+    const list: DefaultCatalogCandidate[] = [];
+    for (const c of catalogItems) {
+      if (c.prestador_id) continue;
+      list.push({
+        id: c.id,
+        nome: c.nome,
+        tipo_item:
+          c.secao === "bordas" ? "borda" : c.secao === "bebidas" ? "bebida" : "sabor",
+        categoria: c.secao,
+        descricao: c.descricao ?? null,
+        preco_sugerido: Number(c.preco_sugerido || 0),
+      });
+    }
+    return list;
+  }, [catalogItems]);
+
+  const handleApplyPizzaSmartImport = async (
+    selectedItems: MatchedImportedMenuItem[],
+  ): Promise<{ matchedSaved: number; newSaved: number }> => {
+    const targetOwnerUid = effectiveProviderUid || user?.uid;
+    if (!targetOwnerUid) throw new Error("Sessão da pizzaria não identificada.");
+
+    let matchedSaved = 0;
+    let newSaved = 0;
+    const nowIso = new Date().toISOString();
+
+    for (const item of selectedItems) {
+      const cleanName = item.nome.trim();
+      if (!cleanName) continue;
+
+      if (item.tipo_item === "borda") {
+        const price = Number(item.preco_unico ?? item.preco_grande ?? 0);
+        const { error } = await supabase.from("prestador_pizza_bordas").insert({
+          prestador_id: targetOwnerUid,
+          nome: cleanName,
+          descricao: item.descricao.trim() || null,
+          preco: Number(price.toFixed(2)),
+          ativo: true,
+          ordem_exibicao: 99,
+        });
+        if (error) throw error;
+        newSaved++;
+        continue;
+      }
+
+      if (item.tipo_item === "bebida" || item.tipo_item === "outro") {
+        const price = Number(item.preco_unico ?? item.preco_grande ?? 0);
+        const cat =
+          item.tipo_item === "outro"
+            ? "Outros"
+            : item.categoria.trim() || "Refrigerante";
+        const { error } = await supabase.from("prestador_pizza_bebidas").insert({
+          prestador_id: targetOwnerUid,
+          nome: cleanName,
+          descricao: item.descricao.trim() || null,
+          volume: item.volume.trim() || null,
+          categoria: cat,
+          preco: Number(price.toFixed(2)),
+          ativo: true,
+          em_estoque: true,
+          ordem_exibicao: 99,
+        });
+        if (error) throw error;
+        newSaved++;
+        continue;
+      }
+
+      // Sabor de pizza (Match Padrão ou Novo Sabor customizado)
+      const precosTamanhos: PizzaSizePricesMap = {};
+      const tamanhosDisp: PizzaTamanhoKey[] = [];
+      const candidatesSizes: ReadonlyArray<{ key: PizzaTamanhoKey; val: number | null }> = [
+        { key: "broto", val: item.preco_broto },
+        { key: "media", val: item.preco_media },
+        { key: "grande", val: item.preco_grande },
+        { key: "familia", val: item.preco_familia },
+      ];
+      for (const s of candidatesSizes) {
+        if (s.val !== null && s.val > 0) {
+          precosTamanhos[s.key] = Number(s.val.toFixed(2));
+          tamanhosDisp.push(s.key);
+        }
+      }
+      const fallbackMain =
+        precosTamanhos.grande ??
+        precosTamanhos.media ??
+        precosTamanhos.familia ??
+        precosTamanhos.broto ??
+        Number(item.preco_unico ?? 0);
+      if (tamanhosDisp.length === 0 && fallbackMain > 0) {
+        precosTamanhos.grande = Number(fallbackMain.toFixed(2));
+        tamanhosDisp.push("grande");
+      }
+
+      if (item.status === "MATCH_PADRAO" && item.matchedCatalogId) {
+        const { error } = await supabase.from("prestador_pizza_cardapio_config").upsert(
+          {
+            prestador_id: targetOwnerUid,
+            item_id: item.matchedCatalogId,
+            preco_venda: Number(fallbackMain.toFixed(2)),
+            precos_tamanhos: precosTamanhos,
+            tamanhos_disponiveis: tamanhosDisp.length > 0 ? tamanhosDisp : ["broto", "grande"],
+            descricao_custom: item.descricao.trim() || null,
+            ativo: true,
+            em_estoque: true,
+            updated_at: nowIso,
+          },
+          { onConflict: "prestador_id,item_id" },
+        );
+        if (error) throw error;
+        matchedSaved++;
+      } else {
+        const catLower = item.categoria.toLowerCase();
+        const secao = catLower.includes("doce")
+          ? "doces"
+          : catLower.includes("veg")
+            ? "vegetarianas"
+            : catLower.includes("especi")
+              ? "especiais"
+              : "tradicionais";
+        const ingPrincipal =
+          secao === "doces" ? "doces" : secao === "vegetarianas" ? "vegetais" : "queijos";
+
+        const { data: inserted, error: insErr } = await supabase
+          .from("pizza_catalogo_itens")
+          .insert({
+            prestador_id: targetOwnerUid,
+            secao,
+            ingrediente_principal: ingPrincipal,
+            nome: cleanName,
+            descricao: item.descricao.trim() || null,
+            preco_sugerido: Number(fallbackMain.toFixed(2)),
+            permite_meio_a_meio: true,
+            ativo_padrao: true,
+            ordem: 99,
+          })
+          .select("id")
+          .single();
+        if (insErr || !inserted?.id) {
+          throw insErr || new Error(`Falha ao cadastrar novo sabor "${cleanName}".`);
+        }
+
+        const { error: cfgErr } = await supabase.from("prestador_pizza_cardapio_config").upsert(
+          {
+            prestador_id: targetOwnerUid,
+            item_id: inserted.id,
+            nome_custom: cleanName,
+            descricao_custom: item.descricao.trim() || null,
+            preco_venda: Number(fallbackMain.toFixed(2)),
+            precos_tamanhos: precosTamanhos,
+            tamanhos_disponiveis: tamanhosDisp.length > 0 ? tamanhosDisp : ["broto", "grande"],
+            ativo: true,
+            em_estoque: true,
+            updated_at: nowIso,
+          },
+          { onConflict: "prestador_id,item_id" },
+        );
+        if (cfgErr) throw cfgErr;
+        newSaved++;
+      }
+    }
+
+    setFeedback(
+      `Importação concluída: ${matchedSaved} do Padrão + ${newSaved} novos salvos ✓`,
+    );
+    await loadMenu();
+    return { matchedSaved, newSaved };
+  };
+
   return (
     <div
       data-testid="prestador-pizza-cardapio-page"
@@ -1132,6 +1308,24 @@ export default function PrestadorPizzaCardapioPage({
               <span>Outros</span>
             </button>
           </div>
+        )}
+
+        {/* Ação de destaque: Importar Cardápio (Foto IA ou Planilha Excel/CSV) */}
+        {canEditPricesAndItems && (
+          <button
+            type="button"
+            data-testid="pizza-smart-import-btn"
+            onClick={() => setShowSmartImportModal(true)}
+            className="w-full py-2.5 px-3.5 rounded-xl bg-gradient-to-r from-[#00E676]/15 via-[#121215] to-amber-400/15 hover:border-[#00E676]/60 border border-[#00E676]/35 text-white font-sans text-xs font-bold flex items-center justify-between gap-2 cursor-pointer transition"
+          >
+            <span className="inline-flex items-center gap-2 min-w-0">
+              <Camera size={15} className="text-[#00E676] shrink-0" />
+              <span className="truncate">Importar Cardápio (Foto ou Excel)</span>
+            </span>
+            <span className="px-2 py-0.5 rounded-full bg-[#00E676]/20 text-[#00E676] text-[10px] font-extrabold shrink-0">
+              IA + XLSX
+            </span>
+          </button>
         )}
 
         {/* 2. CHIPS DE TIPO MULTI-SELECT ON/OFF (Sem chip "Todos") */}
@@ -1813,6 +2007,15 @@ export default function PrestadorPizzaCardapioPage({
           </div>
         </div>
       )}
+
+      {/* Modal Importação Inteligente (Foto IA ou Planilha Excel/CSV) */}
+      <MenuSmartImportModal
+        open={showSmartImportModal}
+        vertical="pizzas"
+        defaultCatalog={defaultPizzaImportCatalog}
+        onClose={() => setShowSmartImportModal(false)}
+        onApplyImport={handleApplyPizzaSmartImport}
+      />
     </div>
   );
 }

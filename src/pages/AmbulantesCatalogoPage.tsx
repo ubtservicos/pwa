@@ -2,6 +2,7 @@ import { useState, useEffect, useMemo, useCallback, useRef } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import {
   ArrowLeft,
+  Camera,
   Search,
   Plus,
   Minus,
@@ -36,6 +37,11 @@ import {
   type RawProviderMenuConfig,
   type ResolvedMenuNode,
 } from "@/lib/ambulanteMenuTree";
+import { MenuSmartImportModal } from "@/components/MenuSmartImportModal";
+import type {
+  DefaultCatalogCandidate,
+  MatchedImportedMenuItem,
+} from "@/lib/menuImportMatcher";
 export { CATEGORIAS_MACRO, slugify };
 
 const VISIBLE_APP_CATEGORIAS = CATEGORIAS_MACRO.filter(
@@ -161,6 +167,7 @@ export default function AmbulantesCatalogoPage() {
     | null
   >(null);
   const [resettingMenu, setResettingMenu] = useState(false);
+  const [showSmartImportModal, setShowSmartImportModal] = useState(false);
 
   // Catálogo padrão e estoque diário (compatibilidade com estoque_ambulante)
   const [products, setProducts] = useState<ProdutoPadrao[]>([]);
@@ -316,6 +323,121 @@ export default function AmbulantesCatalogoPage() {
       }),
     [rawTreeNodes, rawMenuConfigs, user.uid],
   );
+
+  // Candidatos do catálogo padrão de Ambulantes (itens nível 2 globais) para o motor de match
+  const defaultAmbulanteImportCatalog = useMemo<DefaultCatalogCandidate[]>(() => {
+    const catNameBySlug = new Map<string, string>();
+    for (const c of menuTree) {
+      catNameBySlug.set(c.categoriaSlug, c.nome);
+    }
+    return rawTreeNodes
+      .filter((n) => n.nivel === 2 && !n.prestador_id)
+      .map((n) => ({
+        id: n.id,
+        nome: n.nome,
+        tipo_item: "produto",
+        categoria: catNameBySlug.get(n.categoria_slug) || n.categoria_slug,
+        descricao: n.subtitulo ?? null,
+        preco_sugerido: Number(n.preco_sugerido || 0),
+      }));
+  }, [rawTreeNodes, menuTree]);
+
+  const handleApplyAmbulanteSmartImport = async (
+    selectedItems: MatchedImportedMenuItem[],
+  ): Promise<{ matchedSaved: number; newSaved: number }> => {
+    if (!user.uid) throw new Error("Faça login para importar itens no seu cardápio.");
+
+    let matchedSaved = 0;
+    let newSaved = 0;
+    const nowIso = new Date().toISOString();
+
+    const defaultCategory = menuTree.find((c) => !c.id.startsWith("fallback-")) || menuTree[0] || null;
+
+    const resolveCategoryForImport = (rawCategory: string) => {
+      const targetSlug = normalizeAmbulanteSlug(rawCategory);
+      if (targetSlug) {
+        const match = menuTree.find(
+          (c) =>
+            c.categoriaSlug === targetSlug ||
+            c.slug === targetSlug ||
+            normalizeAmbulanteSlug(c.nome).includes(targetSlug) ||
+            targetSlug.includes(normalizeAmbulanteSlug(c.nome)),
+        );
+        if (match) return match;
+      }
+      return defaultCategory;
+    };
+
+    for (const item of selectedItems) {
+      const cleanName = item.nome.trim();
+      if (!cleanName) continue;
+      const price = Number(item.preco_unico ?? 0);
+
+      if (item.status === "MATCH_PADRAO" && item.matchedCatalogId && !item.matchedCatalogId.startsWith("fallback-")) {
+        const { error } = await supabase.from("prestador_ambulante_menu_config").upsert(
+          {
+            prestador_id: user.uid,
+            node_id: item.matchedCatalogId,
+            subtitulo_custom: item.descricao.trim() || item.volume.trim() || null,
+            preco_venda: Number(price.toFixed(2)),
+            ativo: true,
+            updated_at: nowIso,
+          },
+          { onConflict: "prestador_id,node_id" },
+        );
+        if (error) throw error;
+        matchedSaved++;
+      } else {
+        const catNode = resolveCategoryForImport(item.categoria);
+        const catSlug =
+          catNode?.categoriaSlug || normalizeAmbulanteSlug(item.categoria) || "outros";
+        const baseSlug = normalizeAmbulanteSlug(cleanName) || `item-${Date.now()}`;
+        const uniqueSlug = `${baseSlug}-${Date.now().toString(36).slice(-4)}-${newSaved}`;
+
+        const { data: inserted, error: insErr } = await supabase
+          .from("ambulante_menu_tree")
+          .insert({
+            prestador_id: user.uid,
+            parent_id: catNode && !catNode.id.startsWith("fallback-") ? catNode.id : null,
+            categoria_slug: catSlug,
+            nivel: 2,
+            slug: uniqueSlug,
+            nome: cleanName,
+            subtitulo: item.descricao.trim() || item.volume.trim() || null,
+            tipo_selecao: "item",
+            preco_sugerido: Number(price.toFixed(2)),
+            ordem: 999,
+            obrigatorio: false,
+            modo_preco: "base",
+            ativo_padrao: true,
+          })
+          .select("id")
+          .single();
+        if (insErr || !inserted?.id) {
+          throw insErr || new Error(`Falha ao cadastrar "${cleanName}" no cardápio.`);
+        }
+
+        const { error: cfgErr } = await supabase.from("prestador_ambulante_menu_config").upsert(
+          {
+            prestador_id: user.uid,
+            node_id: inserted.id,
+            nome_custom: cleanName,
+            subtitulo_custom: item.descricao.trim() || item.volume.trim() || null,
+            preco_venda: Number(price.toFixed(2)),
+            ativo: true,
+            updated_at: nowIso,
+          },
+          { onConflict: "prestador_id,node_id" },
+        );
+        if (cfgErr) throw cfgErr;
+        newSaved++;
+      }
+    }
+
+    showToast(`Importação concluída: ${matchedSaved} do Padrão + ${newSaved} novos salvos!`);
+    await loadAllData();
+    return { matchedSaved, newSaved };
+  };
 
   // Categoria ativa com base no parâmetro de rota
   const activeCategoryNode = useMemo(() => {
@@ -939,6 +1061,23 @@ export default function AmbulantesCatalogoPage() {
               >
                 <FolderPlus size={15} />
                 Nova Categoria
+              </button>
+            </div>
+
+            <div className="mt-3.5">
+              <button
+                type="button"
+                data-testid="ambulante-smart-import-btn"
+                onClick={() => setShowSmartImportModal(true)}
+                className="w-full py-2.5 px-3.5 rounded-xl bg-gradient-to-r from-[#00E676]/15 via-[#09090B] to-amber-400/15 hover:border-[#00E676]/60 border border-[#00E676]/35 text-white font-sans text-xs font-bold flex items-center justify-between gap-2 cursor-pointer transition"
+              >
+                <span className="inline-flex items-center gap-2 min-w-0">
+                  <Camera size={15} className="text-[#00E676] shrink-0" />
+                  <span className="truncate">Importar Cardápio (Foto ou Excel)</span>
+                </span>
+                <span className="px-2 py-0.5 rounded-full bg-[#00E676]/20 text-[#00E676] text-[10px] font-extrabold shrink-0">
+                  IA + XLSX
+                </span>
               </button>
             </div>
 
@@ -2019,6 +2158,15 @@ export default function AmbulantesCatalogoPage() {
           </div>
         </div>
       )}
+
+      {/* Modal Importação Inteligente (Foto IA ou Planilha Excel/CSV) */}
+      <MenuSmartImportModal
+        open={showSmartImportModal}
+        vertical="ambulantes"
+        defaultCatalog={defaultAmbulanteImportCatalog}
+        onClose={() => setShowSmartImportModal(false)}
+        onApplyImport={handleApplyAmbulanteSmartImport}
+      />
 
       {/* BARRA FIXA DE AÇÃO NO RODAPÉ (acima de BottomNav 1500) */}
       <div

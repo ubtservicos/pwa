@@ -3,6 +3,7 @@ import { useNavigate } from "react-router-dom";
 import {
   AlertTriangle,
   ArrowLeft,
+  Camera,
   Check,
   ChevronDown,
   ChevronRight,
@@ -46,6 +47,11 @@ import {
   AdegaComboBuilderModal,
   type AdegaComboDraft,
 } from "@/components/menu/AdegaComboBuilderModal";
+import { MenuSmartImportModal } from "@/components/MenuSmartImportModal";
+import type {
+  DefaultCatalogCandidate,
+  MatchedImportedMenuItem,
+} from "@/lib/menuImportMatcher";
 
 export interface PrestadorAdegaCardapioPageProps {
   overrideProviderUid?: string;
@@ -114,7 +120,23 @@ export default function PrestadorAdegaCardapioPage({
   // Modal Resetar Cardápio Padrão (zero window.confirm)
   const [showResetModal, setShowResetModal] = useState(false);
   const [resetting, setResetting] = useState(false);
+  const [showSmartImportModal, setShowSmartImportModal] = useState(false);
   const [effectiveProviderUid, setEffectiveProviderUid] = useState<string | null>(null);
+
+  const defaultAdegaImportCatalog = useMemo<DefaultCatalogCandidate[]>(
+    () =>
+      catalogItems
+        .filter((c) => !c.prestador_id)
+        .map((c) => ({
+          id: c.id,
+          nome: c.nome,
+          tipo_item: "produto",
+          categoria: c.tipo_produto || c.secao,
+          descricao: c.descricao ?? null,
+          preco_sugerido: Number(c.preco_sugerido || 0),
+        })),
+    [catalogItems],
+  );
 
   const loadMenu = useCallback(async () => {
     const baseUid = overrideProviderUid || user?.uid;
@@ -724,26 +746,42 @@ export default function PrestadorAdegaCardapioPage({
           </div>
         )}
 
-        {/* Ações rápidas (+ Produto / + Combo) */}
+        {/* Ações rápidas (+ Produto / + Combo / Importar Foto ou Excel) */}
         {canEditPricesAndItems && (
-          <div className="grid grid-cols-2 gap-2">
+          <div className="space-y-2">
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                data-testid="adega-add-own-item-btn"
+                onClick={openAddOwnModal}
+                className="py-3 px-3 rounded-xl bg-[#00E676] hover:bg-[#00d36b] text-[#09090B] border-0 font-sans text-xs font-extrabold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
+              >
+                <Plus size={15} />
+                <span>+ Produto</span>
+              </button>
+              <button
+                type="button"
+                data-testid="adega-add-combo-btn"
+                onClick={openCreateComboModal}
+                className="py-3 px-3 rounded-xl bg-sky-400 hover:bg-sky-300 text-[#09090B] border-0 font-sans text-xs font-extrabold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
+              >
+                <Package size={15} />
+                <span>+ Combo</span>
+              </button>
+            </div>
             <button
               type="button"
-              data-testid="adega-add-own-item-btn"
-              onClick={openAddOwnModal}
-              className="py-3 px-3 rounded-xl bg-[#00E676] hover:bg-[#00d36b] text-[#09090B] border-0 font-sans text-xs font-extrabold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
+              data-testid="adega-smart-import-btn"
+              onClick={() => setShowSmartImportModal(true)}
+              className="w-full py-2.5 px-3.5 rounded-xl bg-gradient-to-r from-[#00E676]/15 via-[#121215] to-amber-400/15 hover:border-[#00E676]/60 border border-[#00E676]/35 text-white font-sans text-xs font-bold flex items-center justify-between gap-2 cursor-pointer transition"
             >
-              <Plus size={15} />
-              <span>+ Produto</span>
-            </button>
-            <button
-              type="button"
-              data-testid="adega-add-combo-btn"
-              onClick={openCreateComboModal}
-              className="py-3 px-3 rounded-xl bg-sky-400 hover:bg-sky-300 text-[#09090B] border-0 font-sans text-xs font-extrabold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
-            >
-              <Package size={15} />
-              <span>+ Combo</span>
+              <span className="inline-flex items-center gap-2 min-w-0">
+                <Camera size={15} className="text-[#00E676] shrink-0" />
+                <span className="truncate">Importar Cardápio (Foto ou Excel)</span>
+              </span>
+              <span className="px-2 py-0.5 rounded-full bg-[#00E676]/20 text-[#00E676] text-[10px] font-extrabold shrink-0">
+                IA + XLSX
+              </span>
             </button>
           </div>
         )}
@@ -1273,6 +1311,112 @@ export default function PrestadorAdegaCardapioPage({
           </div>
         </div>
       )}
+      {/* Modal Importação Inteligente (Foto IA ou Planilha Excel/CSV) */}
+      <MenuSmartImportModal
+        open={showSmartImportModal}
+        vertical="adegas"
+        defaultCatalog={defaultAdegaImportCatalog}
+        onClose={() => setShowSmartImportModal(false)}
+        onApplyImport={async (selectedItems: MatchedImportedMenuItem[]) => {
+          const targetUid = effectiveProviderUid || overrideProviderUid || user?.uid;
+          if (!targetUid) throw new Error("Sessão da adega não identificada.");
+          let matchedSaved = 0;
+          let newSaved = 0;
+          const nowIso = new Date().toISOString();
+
+          for (const item of selectedItems) {
+            const cleanName = item.nome.trim();
+            if (!cleanName) continue;
+            const fullName =
+              item.volume.trim() &&
+              !cleanName.toLowerCase().includes(item.volume.trim().toLowerCase())
+                ? `${cleanName} ${item.volume.trim()}`
+                : cleanName;
+            const price = Number(item.preco_unico ?? 0);
+            const normName = normalizeAdegaProductName(fullName);
+
+            if (item.status === "MATCH_PADRAO" && item.matchedCatalogId) {
+              const { error } = await supabase.from("prestador_adega_cardapio_config").upsert(
+                {
+                  prestador_id: targetUid,
+                  item_id: item.matchedCatalogId,
+                  produto_padrao_id: item.matchedCatalogId,
+                  nome_normalizado: normName,
+                  preco_venda: Number(price.toFixed(2)),
+                  ativo: true,
+                  em_estoque: true,
+                  updated_at: nowIso,
+                },
+                { onConflict: "prestador_id,item_id" },
+              );
+              if (error) throw error;
+              matchedSaved++;
+            } else {
+              const catLower = item.categoria.toLowerCase();
+              const secao: AdegaSecaoKey =
+                catLower.includes("nao alcool") ||
+                catLower.includes("não alcool") ||
+                catLower.includes("refri") ||
+                catLower.includes("agua") ||
+                catLower.includes("água") ||
+                catLower.includes("suco") ||
+                catLower.includes("energ")
+                  ? "nao_alcoolicos"
+                  : catLower.includes("tabac") || catLower.includes("cigar") || catLower.includes("essenc")
+                    ? "cigarros_tabacaria"
+                    : catLower.includes("gelo") || catLower.includes("carv") || catLower.includes("conven") || catLower.includes("petisc")
+                      ? "conveniencia"
+                      : "bebidas_alcoolicas";
+
+              const { data: inserted, error: insErr } = await supabase
+                .from("adega_catalogo_itens")
+                .insert({
+                  prestador_id: targetUid,
+                  secao,
+                  tipo_produto: item.categoria.trim() || "Diversos",
+                  marca: "Próprio",
+                  nome: fullName,
+                  nome_normalizado: normName,
+                  descricao: item.descricao.trim() || item.volume.trim() || null,
+                  preco_sugerido: Number(price.toFixed(2)),
+                  proibido_menores: secao === "bebidas_alcoolicas" || secao === "cigarros_tabacaria",
+                  suporta_temperatura: supportsTemperatureForSection(secao),
+                  is_combo: false,
+                  ativo_padrao: true,
+                  ordem: 999,
+                })
+                .select("id")
+                .single();
+              if (insErr || !inserted?.id) {
+                throw insErr || new Error(`Falha ao cadastrar "${fullName}".`);
+              }
+
+              const { error: cfgErr } = await supabase
+                .from("prestador_adega_cardapio_config")
+                .upsert(
+                  {
+                    prestador_id: targetUid,
+                    item_id: inserted.id,
+                    produto_padrao_id: null,
+                    nome_custom: fullName,
+                    nome_normalizado: normName,
+                    descricao_custom: item.descricao.trim() || null,
+                    preco_venda: Number(price.toFixed(2)),
+                    ativo: true,
+                    em_estoque: true,
+                    updated_at: nowIso,
+                  },
+                  { onConflict: "prestador_id,item_id" },
+                );
+              if (cfgErr) throw cfgErr;
+              newSaved++;
+            }
+          }
+
+          await loadMenu();
+          return { matchedSaved, newSaved };
+        }}
+      />
     </div>
   );
 }

@@ -497,6 +497,6 @@ describe("v1.54.1 — Categoria Barcos Fase 2 (App-Compras, App-Vendas sem Equip
 
     // Service Worker v93
     const swSrc = fs.readFileSync(path.resolve(process.cwd(), "public/sw.js"), "utf8");
-    expect(swSrc).toContain("ubt-v95-prod-20261220");
+    expect(swSrc).toContain("ubt-v96-prod-20261220");
   });
 });
