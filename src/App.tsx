@@ -113,6 +113,11 @@ import AdminVerticalScaffoldDashboardPage from "./pages/admin/AdminVerticalScaff
 import AdminAdegasProdutosPage from "./pages/admin/AdminAdegasProdutosPage.tsx";
 import AdminAdegasDashboardPage from "./pages/admin/AdminAdegasDashboardPage.tsx";
 import AdminAdegasEquipePage from "./pages/admin/AdminAdegasEquipePage.tsx";
+import AdminBarcosDashboardPage from "./pages/admin/AdminBarcosDashboardPage.tsx";
+import AdminBarcosEmbarcacoesPage from "./pages/admin/AdminBarcosEmbarcacoesPage.tsx";
+import AdminBarcosRoteirosPage from "./pages/admin/AdminBarcosRoteirosPage.tsx";
+import AdminBarcosReservasPage from "./pages/admin/AdminBarcosReservasPage.tsx";
+import AdminBarcosMapaPage from "./pages/admin/AdminBarcosMapaPage.tsx";
 import AdminPizzasProdutosPage from "./pages/admin/AdminPizzasProdutosPage.tsx";
 import PrestadorAdegaOnlinePage from "./pages/PrestadorAdegaOnlinePage.tsx";
 import PrestadorAdegaCardapioPage from "./pages/PrestadorAdegaCardapioPage.tsx";
@@ -421,6 +426,12 @@ const App = () => (
               <Route path="/admin/arte-cultura" element={<Navigate to="/admin/arte-cultura/dashboard" replace />} />
               <Route path="/admin/arte-cultura/dashboard" element={adminGuard(<AdminVerticalScaffoldDashboardPage categoria="arte_cultura" title="Arte & Cultura" subtitle="Agenda cultural aberta de Ubatuba · Zero intermediação financeira UBT (apoio 100% direto fora da plataforma)." providerTable="arte_cultura_organizacoes" collaboratorsPath="/admin/arte-cultura/colaboradores" isLiveInApp isSocialNonProfit />, ["operator", "admin", "super_admin", "superadmin", "associacao", "associacao_lider"], undefined, "arte_cultura")} />
               <Route path="/admin/arte-cultura/colaboradores" element={adminGuard(<AssociationCollaboratorsPanel categoria="arte_cultura" title="Equipe — Arte & Cultura" />, ["operator", "admin", "super_admin", "superadmin", "associacao", "associacao_lider"], undefined, "arte_cultura")} />
+              <Route path="/admin/barcos" element={adminGuard(<AdminBarcosDashboardPage />, ["operator", "admin", "super_admin", "superadmin"])} />
+              <Route path="/admin/barcos/dashboard" element={<Navigate to="/admin/barcos" replace />} />
+              <Route path="/admin/barcos/embarcacoes" element={adminGuard(<AdminBarcosEmbarcacoesPage />, ["operator", "admin", "super_admin", "superadmin"])} />
+              <Route path="/admin/barcos/roteiros" element={adminGuard(<AdminBarcosRoteirosPage />, ["operator", "admin", "super_admin", "superadmin"])} />
+              <Route path="/admin/barcos/reservas" element={adminGuard(<AdminBarcosReservasPage />, ["operator", "admin", "super_admin", "superadmin"])} />
+              <Route path="/admin/barcos/mapa-operacional" element={adminGuard(<AdminBarcosMapaPage />, ["operator", "admin", "super_admin", "superadmin"])} />
               <Route path="/admin/pets" element={<Navigate to="/admin/pets/dashboard" replace />} />
               <Route path="/admin/pets/dashboard" element={adminGuard(<AdminVerticalScaffoldDashboardPage categoria="pets" title="Pets" subtitle="Estrutura operacional e gestão de prestadores da vertical Pets em Ubatuba." providerTable="prestador_pet" collaboratorsPath="/admin/pets/colaboradores" />, ["operator", "admin", "super_admin", "superadmin", "associacao", "associacao_lider"], undefined, "pets")} />
               <Route path="/admin/pets/colaboradores" element={adminGuard(<AssociationCollaboratorsPanel categoria="pets" title="Equipe — Pets" />, ["operator", "admin", "super_admin", "superadmin", "associacao", "associacao_lider"], undefined, "pets")} />

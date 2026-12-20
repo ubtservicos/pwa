@@ -54,6 +54,7 @@ export type AdminGroupId =
   | "coleta_seletiva"
   | "adegas"
   | "arte_cultura"
+  | "barcos"
   | "pizzas"
   | "pets"
   | "casa_reparos"
@@ -631,6 +632,13 @@ const SISTEMA_PATHS = new Set([
 ]);
 
 const COCO_RESTRICTED_PATHS = new Set(["/admin/coco/captacao", "/admin/coco/config"]);
+const BARCOS_PATHS = new Set([
+  "/admin/barcos",
+  "/admin/barcos/embarcacoes",
+  "/admin/barcos/roteiros",
+  "/admin/barcos/reservas",
+  "/admin/barcos/mapa-operacional",
+]);
 
 export function canSeeAdminGroup(
   ctx: AccessContextData | null | undefined,
@@ -660,6 +668,9 @@ export function canSeeAdminGroup(
       return r === "super_admin" || r === "admin" || r === "moderador";
     case "wiki":
       return r === "super_admin" || r === "admin" || r === "marketing" || r === "moderador";
+    case "barcos":
+      // Categoria Barcos opera diretamente sem módulo de Equipe/Associação (somente admins globais)
+      return r === "super_admin" || r === "admin" || r === "operator";
     case "diaristas":
     case "mototaxi":
     case "carros":
@@ -726,6 +737,7 @@ export function canSeeAdminItem(
   if (FINANCEIRO_PATHS.has(path)) return canSeeAdminGroup(ctx, "financeiro");
   if (COMPLIANCE_PATHS.has(path)) return canSeeAdminGroup(ctx, "compliance");
   if (WIKI_PATHS.has(path)) return canSeeAdminGroup(ctx, "wiki");
+  if (BARCOS_PATHS.has(path)) return canSeeAdminGroup(ctx, "barcos");
 
   const cat = getCategoryFromAdminPath(path);
   if (cat) {

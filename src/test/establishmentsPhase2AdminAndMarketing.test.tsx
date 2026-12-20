@@ -226,12 +226,12 @@ describe("v1.33.1 — Release 2 Estabelecimentos (PJ): Menu Operações & Cadast
       "Feedback usuários",
     ]);
 
-    // Divisores + 11 categorias A→Z + Wiki intactos
+    // Divisores + 12 categorias A→Z (inclui Barcos em v1.54.0) + Wiki intactos
     expect(screen.getByTestId("admin-sidebar-divider-top")).toBeInTheDocument();
     expect(screen.getByTestId("admin-sidebar-divider-bottom")).toBeInTheDocument();
     const catSection = screen.getByTestId("admin-sidebar-categories-section");
     const catButtons = within(catSection).getAllByRole("button");
-    expect(catButtons).toHaveLength(11);
+    expect(catButtons).toHaveLength(12);
     expect(screen.getByRole("button", { name: /^Wiki/i })).toBeInTheDocument();
   });
 

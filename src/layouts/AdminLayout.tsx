@@ -48,6 +48,9 @@ import {
   Store,
   MessageSquareWarning,
   Package,
+  Anchor,
+  Compass,
+  Ship,
 } from "lucide-react";
 import { AdminToastProvider } from "@/components/admin/AdminToast";
 import { AdminVerticalActivationToggle } from "@/components/admin/AdminVerticalActivationToggle";
@@ -127,6 +130,14 @@ export const PIZZAS_NAV_ITEMS = [
 export const ARTE_CULTURA_NAV_ITEMS = [
   { icon: LayoutDashboard, label: "Dashboard", path: "/admin/arte-cultura/dashboard" },
   { icon: Users, label: "Equipe", path: "/admin/arte-cultura/colaboradores" },
+];
+
+export const BARCOS_NAV_ITEMS = [
+  { icon: LayoutDashboard, label: "Dashboard", path: "/admin/barcos" },
+  { icon: Ship, label: "Embarcações & KYC", path: "/admin/barcos/embarcacoes" },
+  { icon: Compass, label: "Roteiros & Combos", path: "/admin/barcos/roteiros" },
+  { icon: Calendar, label: "Reservas & Serviços", path: "/admin/barcos/reservas" },
+  { icon: MapPin, label: "Mapa Operacional", path: "/admin/barcos/mapa-operacional" },
 ];
 
 export const PETS_NAV_ITEMS = [
@@ -262,6 +273,10 @@ const sectionTitle = (path: string) => {
     const match = ARTE_CULTURA_NAV_ITEMS.find((n) => n.path === path);
     return match ? `Arte & Cultura › ${match.label}` : "Arte & Cultura";
   }
+  if (path.startsWith("/admin/barcos")) {
+    const match = BARCOS_NAV_ITEMS.find((n) => n.path === path);
+    return match ? `Barcos › ${match.label}` : "Barcos";
+  }
   if (path.startsWith("/admin/pets")) {
     const match = PETS_NAV_ITEMS.find((n) => n.path === path);
     return match ? `Pets › ${match.label}` : "Pets";
@@ -283,6 +298,7 @@ const sectionTitle = (path: string) => {
     ...AMBULANTES_NAV_ITEMS,
     ...ADEGAS_NAV_ITEMS,
     ...ARTE_CULTURA_NAV_ITEMS,
+    ...BARCOS_NAV_ITEMS,
     ...PIZZAS_NAV_ITEMS,
     ...PETS_NAV_ITEMS,
     ...CASA_REPAROS_NAV_ITEMS,
@@ -345,6 +361,7 @@ const Sidebar = ({
       | "coleta_seletiva"
       | "adegas"
       | "arte_cultura"
+      | "barcos"
       | "pizzas"
       | "pets"
       | "casa_reparos"
@@ -372,6 +389,7 @@ const Sidebar = ({
   const coletaItems = filterCategoryGroup("coleta_seletiva", COCO_NAV_ITEMS, "coco_cia");
   const adegasItems = filterCategoryGroup("adegas", ADEGAS_NAV_ITEMS);
   const arteCulturaItems = filterCategoryGroup("arte_cultura", ARTE_CULTURA_NAV_ITEMS);
+  const barcosItems = filterCategoryGroup("barcos", BARCOS_NAV_ITEMS);
   const pizzasItems = filterCategoryGroup("pizzas", PIZZAS_NAV_ITEMS);
   const petsItems = filterCategoryGroup("pets", PETS_NAV_ITEMS);
   const casaReparosItems = filterCategoryGroup("casa_reparos", CASA_REPAROS_NAV_ITEMS);
@@ -419,6 +437,7 @@ const Sidebar = ({
     coleta_seletiva: false,
     adegas: false,
     arte_cultura: false,
+    barcos: false,
     pizzas: false,
     pets: false,
     casa_reparos: false,
@@ -615,6 +634,7 @@ const Sidebar = ({
             { id: "adegas", title: "Adegas", Icon: Wine, items: adegasItems },
             { id: "ambulantes", title: "Ambulantes", Icon: ShoppingBag, items: ambulantesItems },
             { id: "arte_cultura", title: "Arte & Cultura", Icon: Palette, items: arteCulturaItems },
+            { id: "barcos", title: "Barcos", Icon: Anchor, items: barcosItems },
             { id: "carros", title: "Carros", Icon: Car, items: carrosItems },
             { id: "casa_reparos", title: "Casa & Reparos", Icon: Wrench, items: casaReparosItems, badge: "Em breve" },
             { id: "coleta_seletiva", title: "Coleta Seletiva", Icon: Recycle, items: coletaItems },
