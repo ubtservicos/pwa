@@ -8,7 +8,9 @@ import {
   ChevronRight,
   Copy,
   Edit3,
+  Flame,
   Loader2,
+  Package,
   Plus,
   RotateCcw,
   Search,
@@ -20,8 +22,10 @@ import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { resolveOperationalProviderScope } from "@/lib/establishmentProviderScope";
 import {
   ADEGA_SECOES,
+  computeAdegaComboSummary,
   formatBrl,
   mergeAdegaProviderMenu,
+  normalizeAdegaProductName,
   supportsTemperatureForSection,
   type AdegaCardapioConfigRow,
   type AdegaCatalogItem,
@@ -38,6 +42,10 @@ import {
   AdegaMenuWizardModal,
   type AdegaWizardDraft,
 } from "@/components/menu/AdegaMenuWizardModal";
+import {
+  AdegaComboBuilderModal,
+  type AdegaComboDraft,
+} from "@/components/menu/AdegaComboBuilderModal";
 
 export interface PrestadorAdegaCardapioPageProps {
   overrideProviderUid?: string;
@@ -78,21 +86,30 @@ export default function PrestadorAdegaCardapioPage({
   const [configs, setConfigs] = useState<AdegaCardapioConfigRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
-  const [activeSecao, setActiveSecao] = useState<"todas" | AdegaSecaoKey>("todas");
+  const [activeSecoes, setActiveSecoes] = useState<AdegaSecaoKey[]>([]);
+  const [onlyCombos, setOnlyCombos] = useState(false);
+  const [onlyPromos, setOnlyPromos] = useState(false);
+  const [sortOrder, setSortOrder] = useState<"az" | "za">("az");
   const [activeSubgrupo, setActiveSubgrupo] = useState<string>("todos");
   const [activeMarca, setActiveMarca] = useState<string>("todas");
-  const [collapsedGroups, setCollapsedGroups] = useState<Record<string, boolean>>({});
+  // Grupos iniciam SEMPRE FECHADOS por padrão (expansão sob toque ou automaticamente ao buscar)
+  const [expandedGroups, setExpandedGroups] = useState<Record<string, boolean>>({});
   const [search, setSearch] = useState("");
   const [priceDrafts, setPriceDrafts] = useState<Record<string, string>>({});
   const [promoPriceDrafts, setPromoPriceDrafts] = useState<Record<string, string>>({});
   const [busyItemId, setBusyItemId] = useState<string | null>(null);
 
-  // Modal-Wizard 3 Passos
+  // Modal-Wizard 3 Passos (Produto)
   const [showItemModal, setShowItemModal] = useState(false);
-  const [wizardTitle, setWizardTitle] = useState("Adicionar Item Próprio");
+  const [wizardTitle, setWizardTitle] = useState("Adicionar Produto");
   const [editingResolved, setEditingResolved] = useState<ResolvedAdegaProviderItem | null>(null);
   const [wizardDraft, setWizardDraft] = useState<AdegaWizardDraft>(() => buildEmptyStoreDraft());
   const [savingItem, setSavingItem] = useState(false);
+
+  // Modal Construtor de Combos (+ Combo)
+  const [showComboModal, setShowComboModal] = useState(false);
+  const [editingCombo, setEditingCombo] = useState<ResolvedAdegaProviderItem | null>(null);
+  const [savingCombo, setSavingCombo] = useState(false);
 
   // Modal Resetar Cardápio Padrão (zero window.confirm)
   const [showResetModal, setShowResetModal] = useState(false);
@@ -157,14 +174,26 @@ export default function PrestadorAdegaCardapioPage({
     [catalogItems, configs],
   );
 
-  // Filtros em cascata (Seção -> Subgrupo -> Marca)
+  // Filtros em cascata (Seções multi-select -> Subgrupo -> Marca)
+  const singleSecaoForTaxonomy: "todas" | AdegaSecaoKey =
+    activeSecoes.length === 1 ? activeSecoes[0] : "todas";
+
   const subgroupOptions = useMemo(
-    () => extractAdegaSubgroups(catalogItems, activeSecao),
-    [catalogItems, activeSecao],
+    () => extractAdegaSubgroups(catalogItems, singleSecaoForTaxonomy),
+    [catalogItems, singleSecaoForTaxonomy],
   );
   const brandOptions = useMemo(
-    () => extractAdegaBrands(catalogItems, activeSecao, activeSubgrupo),
-    [catalogItems, activeSecao, activeSubgrupo],
+    () => extractAdegaBrands(catalogItems, singleSecaoForTaxonomy, activeSubgrupo),
+    [catalogItems, singleSecaoForTaxonomy, activeSubgrupo],
+  );
+
+  const combosCount = useMemo(
+    () => mergedItems.filter((r) => r.effectiveIsCombo).length,
+    [mergedItems],
+  );
+  const promosCount = useMemo(
+    () => mergedItems.filter((r) => r.effectiveEmPromocao).length,
+    [mergedItems],
   );
 
   const filteredItems = useMemo(() => {
@@ -172,24 +201,43 @@ export default function PrestadorAdegaCardapioPage({
     const subKey = activeSubgrupo !== "todos" ? normalizeTaxonomyKey(activeSubgrupo) : null;
     const marcaKey = activeMarca !== "todas" ? normalizeTaxonomyKey(activeMarca) : null;
 
-    return mergedItems.filter((row) => {
-      if (activeSecao !== "todas" && row.item.secao !== activeSecao) return false;
+    const list = mergedItems.filter((row) => {
+      if (activeSecoes.length > 0 && !activeSecoes.includes(row.item.secao)) return false;
+      if (onlyCombos && !row.effectiveIsCombo) return false;
+      if (onlyPromos && !row.effectiveEmPromocao) return false;
       if (subKey && normalizeTaxonomyKey(row.item.tipo_produto) !== subKey) return false;
       if (marcaKey && normalizeTaxonomyKey(row.effectiveMarca) !== marcaKey) return false;
       if (!q) return true;
+      const comboText = row.effectiveComboItens.map((c) => c.nome).join(" ");
       return (
         row.effectiveNome.toLowerCase().includes(q) ||
         row.effectiveMarca.toLowerCase().includes(q) ||
         row.item.tipo_produto.toLowerCase().includes(q) ||
-        row.effectiveDescricao.toLowerCase().includes(q)
+        row.effectiveDescricao.toLowerCase().includes(q) ||
+        comboText.toLowerCase().includes(q)
       );
     });
-  }, [mergedItems, activeSecao, activeSubgrupo, activeMarca, search]);
 
-  const groupedBuckets = useMemo(
-    () => groupAdegaItemsBySubgroup(filteredItems, (row) => row.item.tipo_produto),
-    [filteredItems],
-  );
+    const sorted = [...list].sort((a, b) =>
+      sortOrder === "az"
+        ? a.effectiveNome.localeCompare(b.effectiveNome, "pt-BR")
+        : b.effectiveNome.localeCompare(a.effectiveNome, "pt-BR"),
+    );
+    return sorted;
+  }, [mergedItems, activeSecoes, onlyCombos, onlyPromos, activeSubgrupo, activeMarca, search, sortOrder]);
+
+  const groupedBuckets = useMemo(() => {
+    const buckets = groupAdegaItemsBySubgroup(filteredItems, (row) => row.item.tipo_produto);
+    return buckets.map((b) => ({
+      ...b,
+      activeCount: b.items.filter((i) => i.effectiveAtivo).length,
+      items: [...b.items].sort((a, bItem) =>
+        sortOrder === "az"
+          ? a.effectiveNome.localeCompare(bItem.effectiveNome, "pt-BR")
+          : bItem.effectiveNome.localeCompare(a.effectiveNome, "pt-BR"),
+      ),
+    }));
+  }, [filteredItems, sortOrder]);
 
   const upsertConfig = async (
     row: ResolvedAdegaProviderItem,
@@ -210,15 +258,18 @@ export default function PrestadorAdegaCardapioPage({
     setBusyItemId(row.item.id);
     setErrorMsg(null);
     try {
+      const resolvedNome =
+        patch.nome_custom !== undefined ? patch.nome_custom : row.effectiveNome;
       const payload = {
         prestador_id: targetOwnerUid,
         item_id: row.item.id,
+        produto_padrao_id: row.item.id,
+        nome_normalizado: normalizeAdegaProductName(resolvedNome || row.item.nome),
         preco_venda:
           patch.preco_venda !== undefined ? patch.preco_venda : row.effectivePreco,
         ativo: patch.ativo !== undefined ? patch.ativo : row.effectiveAtivo,
         em_estoque: row.effectiveEmEstoque,
-        nome_custom:
-          patch.nome_custom !== undefined ? patch.nome_custom : row.effectiveNome,
+        nome_custom: resolvedNome,
         marca_custom:
           patch.marca_custom !== undefined ? patch.marca_custom : row.effectiveMarca,
         descricao_custom:
@@ -285,16 +336,26 @@ export default function PrestadorAdegaCardapioPage({
   const openAddOwnModal = () => {
     setEditingResolved(null);
     const secInit: AdegaSecaoKey =
-      activeSecao === "todas" ? "bebidas_alcoolicas" : activeSecao;
+      activeSecoes.length === 1 ? activeSecoes[0] : "bebidas_alcoolicas";
     const base = buildEmptyStoreDraft(secInit);
     if (activeSubgrupo !== "todos") base.tipo_produto = activeSubgrupo;
     if (activeMarca !== "todas") base.marca = activeMarca;
-    setWizardTitle("Adicionar Item Próprio");
+    setWizardTitle("Adicionar Produto");
     setWizardDraft(base);
     setShowItemModal(true);
   };
 
+  const openCreateComboModal = () => {
+    setEditingCombo(null);
+    setShowComboModal(true);
+  };
+
   const openEditModal = (row: ResolvedAdegaProviderItem) => {
+    if (row.effectiveIsCombo && row.effectiveComboItens.length >= 2) {
+      setEditingCombo(row);
+      setShowComboModal(true);
+      return;
+    }
     setEditingResolved(row);
     setWizardTitle("Editar Item no Meu Cardápio");
     setWizardDraft({
@@ -413,6 +474,7 @@ export default function PrestadorAdegaCardapioPage({
             tipo_produto: resolved.tipo_produto.trim(),
             marca: resolved.marca.trim(),
             nome: resolved.nome.trim(),
+            nome_normalizado: normalizeAdegaProductName(resolved.nome),
             descricao: resolved.descricao.trim() || null,
             preco_sugerido: Number(parsed.toFixed(2)),
             proibido_menores: resolved.proibido_menores,
@@ -430,6 +492,8 @@ export default function PrestadorAdegaCardapioPage({
             {
               prestador_id: targetOwnerUid,
               item_id: inserted.id,
+              produto_padrao_id: inserted.id,
+              nome_normalizado: normalizeAdegaProductName(resolved.nome),
               preco_venda: Number(parsed.toFixed(2)),
               em_promocao: resolved.em_promocao,
               preco_promocional: validPromo,
@@ -449,6 +513,128 @@ export default function PrestadorAdegaCardapioPage({
       setErrorMsg(err?.message || "Erro ao salvar item no seu cardápio.");
     } finally {
       setSavingItem(false);
+    }
+  };
+
+  const handleSaveCombo = async (draft: AdegaComboDraft) => {
+    const targetOwnerUid = effectiveProviderUid || user?.uid;
+    if (!targetOwnerUid) return;
+    const parsedPrice = Number(draft.preco.replace(",", ".").trim());
+    const parsedPromoRaw = draft.preco_promocional.trim()
+      ? Number(draft.preco_promocional.replace(",", ".").trim())
+      : null;
+    const validPromo =
+      draft.em_promocao &&
+      parsedPromoRaw !== null &&
+      Number.isFinite(parsedPromoRaw) &&
+      parsedPromoRaw > 0 &&
+      parsedPromoRaw < parsedPrice
+        ? Number(parsedPromoRaw.toFixed(2))
+        : null;
+
+    setSavingCombo(true);
+    setErrorMsg(null);
+    try {
+      const normName = normalizeAdegaProductName(draft.nome);
+      if (editingCombo) {
+        if (editingCombo.isCustomOwn) {
+          const { error: catUpdErr } = await supabase
+            .from("adega_catalogo_itens")
+            .update({
+              nome: draft.nome.trim(),
+              nome_normalizado: normName,
+              descricao: draft.descricao.trim() || null,
+              proibido_menores: draft.proibido_menores,
+              suporta_temperatura: draft.oferece_temperatura,
+              is_combo: true,
+              combo_itens: draft.combo_itens,
+              updated_at: new Date().toISOString(),
+            })
+            .eq("id", editingCombo.item.id)
+            .eq("prestador_id", targetOwnerUid);
+          if (catUpdErr) throw catUpdErr;
+        }
+
+        const { error: cfgUpdErr } = await supabase
+          .from("prestador_adega_cardapio_config")
+          .upsert(
+            {
+              prestador_id: targetOwnerUid,
+              item_id: editingCombo.item.id,
+              produto_padrao_id: editingCombo.item.id,
+              nome_custom: draft.nome.trim(),
+              nome_normalizado: normName,
+              descricao_custom: draft.descricao.trim() || null,
+              preco_venda: Number(parsedPrice.toFixed(2)),
+              em_promocao: draft.em_promocao,
+              preco_promocional: validPromo,
+              is_combo: true,
+              combo_itens: draft.combo_itens,
+              oferece_temperatura: draft.oferece_temperatura,
+              ativo: true,
+              em_estoque: true,
+              updated_at: new Date().toISOString(),
+            },
+            { onConflict: "prestador_id,item_id" },
+          );
+        if (cfgUpdErr) throw cfgUpdErr;
+      } else {
+        const { data: inserted, error: insErr } = await supabase
+          .from("adega_catalogo_itens")
+          .insert({
+            prestador_id: targetOwnerUid,
+            secao: "bebidas_alcoolicas",
+            tipo_produto: "Combos",
+            marca: "Combo da Loja",
+            nome: draft.nome.trim(),
+            nome_normalizado: normName,
+            descricao: draft.descricao.trim() || null,
+            preco_sugerido: Number(parsedPrice.toFixed(2)),
+            proibido_menores: draft.proibido_menores,
+            suporta_temperatura: draft.oferece_temperatura,
+            is_combo: true,
+            combo_itens: draft.combo_itens,
+            ativo_padrao: true,
+            ordem: 10,
+          })
+          .select("*")
+          .single();
+        if (insErr) throw insErr;
+
+        if (inserted?.id) {
+          const { error: cfgErr } = await supabase
+            .from("prestador_adega_cardapio_config")
+            .upsert(
+              {
+                prestador_id: targetOwnerUid,
+                item_id: inserted.id,
+                produto_padrao_id: inserted.id,
+                nome_custom: draft.nome.trim(),
+                nome_normalizado: normName,
+                descricao_custom: draft.descricao.trim() || null,
+                preco_venda: Number(parsedPrice.toFixed(2)),
+                em_promocao: draft.em_promocao,
+                preco_promocional: validPromo,
+                is_combo: true,
+                combo_itens: draft.combo_itens,
+                oferece_temperatura: draft.oferece_temperatura,
+                ativo: true,
+                em_estoque: true,
+                updated_at: new Date().toISOString(),
+              },
+              { onConflict: "prestador_id,item_id" },
+            );
+          if (cfgErr) throw cfgErr;
+        }
+      }
+
+      setShowComboModal(false);
+      setEditingCombo(null);
+      await loadMenu();
+    } catch (err: any) {
+      setErrorMsg(err?.message || "Erro ao salvar combo no seu cardápio.");
+    } finally {
+      setSavingCombo(false);
     }
   };
 
@@ -538,69 +724,96 @@ export default function PrestadorAdegaCardapioPage({
           </div>
         )}
 
-        {/* Busca + Botão + Adicionar Item Próprio */}
-        <div className="space-y-2.5">
-          <div className="relative">
-            <Search size={15} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-zinc-500" />
-            <input
-              data-testid="adega-cardapio-search"
-              type="text"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Buscar cerveja, whisky, cigarro, snack..."
-              className="w-full h-11 pl-10 pr-4 rounded-xl bg-[#121215] border border-zinc-800 focus:border-[#00E676] text-xs text-white outline-none"
-            />
-          </div>
-
-          {canEditPricesAndItems && (
+        {/* Ações rápidas (+ Produto / + Combo) */}
+        {canEditPricesAndItems && (
+          <div className="grid grid-cols-2 gap-2">
             <button
               type="button"
               data-testid="adega-add-own-item-btn"
               onClick={openAddOwnModal}
-              className="w-full py-3 px-4 rounded-xl bg-[#00E676] hover:bg-[#00d36b] text-[#09090B] border-0 text-xs font-extrabold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
+              className="py-3 px-3 rounded-xl bg-[#00E676] hover:bg-[#00d36b] text-[#09090B] border-0 font-sans text-xs font-extrabold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
             >
               <Plus size={15} />
-              <span>Adicionar Item Próprio</span>
+              <span>+ Produto</span>
             </button>
-          )}
-        </div>
-
-        {/* Abas de Seção + Filtros em Cascata (Subgrupo → Marca) */}
-        <div className="space-y-2">
-          <div className="flex gap-2 overflow-x-auto no-scrollbar pb-1">
             <button
               type="button"
-              onClick={() => {
-                setActiveSecao("todas");
-                setActiveSubgrupo("todos");
-                setActiveMarca("todas");
-              }}
-              className={`px-3 py-1.5 rounded-full text-xs font-bold whitespace-nowrap border cursor-pointer ${
-                activeSecao === "todas"
-                  ? "bg-[#00E676] text-[#09090B] border-[#00E676]"
-                  : "bg-[#121215] text-zinc-300 border-zinc-800"
+              data-testid="adega-add-combo-btn"
+              onClick={openCreateComboModal}
+              className="py-3 px-3 rounded-xl bg-sky-400 hover:bg-sky-300 text-[#09090B] border-0 font-sans text-xs font-extrabold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
+            >
+              <Package size={15} />
+              <span>+ Combo</span>
+            </button>
+          </div>
+        )}
+
+        {/* Chips multi-select ON/OFF (Seções + Combos + Promoções) + Filtros em Cascata + Busca & OrderBy */}
+        <div className="space-y-2">
+          <div
+            data-testid="adega-store-chips-row"
+            className="flex gap-1.5 overflow-x-auto no-scrollbar pb-1"
+          >
+            {ADEGA_SECOES.map((sec) => {
+              const active = activeSecoes.includes(sec.key);
+              return (
+                <button
+                  key={sec.key}
+                  type="button"
+                  aria-pressed={active}
+                  data-testid={`adega-store-chip-${sec.key}`}
+                  onClick={() => {
+                    setActiveSecoes((prev) =>
+                      prev.includes(sec.key)
+                        ? prev.filter((s) => s !== sec.key)
+                        : [...prev, sec.key],
+                    );
+                    setActiveSubgrupo("todos");
+                    setActiveMarca("todas");
+                  }}
+                  className={`px-3 py-1.5 rounded-full text-xs whitespace-nowrap border cursor-pointer transition font-sans inline-flex items-center gap-1 shrink-0 ${
+                    active
+                      ? "bg-emerald-400 text-zinc-950 font-extrabold border-emerald-300"
+                      : "bg-zinc-900 text-zinc-200 border-zinc-800 hover:border-zinc-600 font-semibold"
+                  }`}
+                >
+                  {active && <Check size={11} className="stroke-[3]" />}
+                  <span>{sec.shortLabel}</span>
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="grid grid-cols-2 gap-2">
+            <button
+              type="button"
+              aria-pressed={onlyCombos}
+              data-testid="adega-store-chip-combos"
+              onClick={() => setOnlyCombos((v) => !v)}
+              className={`min-h-[36px] py-1.5 px-3 rounded-xl text-xs border cursor-pointer transition flex items-center justify-between gap-1.5 font-sans ${
+                onlyCombos
+                  ? "bg-emerald-400 text-zinc-950 font-extrabold border-emerald-300"
+                  : "bg-zinc-900 text-sky-200 border-sky-400/35 hover:bg-sky-500/15 font-bold"
               }`}
             >
-              Todas ({mergedItems.length})
+              <span className="truncate">🧊 Combos</span>
+              <span className="text-[11px] font-mono font-extrabold">{combosCount}</span>
             </button>
-            {ADEGA_SECOES.map((sec) => (
-              <button
-                key={sec.key}
-                type="button"
-                onClick={() => {
-                  setActiveSecao(sec.key);
-                  setActiveSubgrupo("todos");
-                  setActiveMarca("todas");
-                }}
-                className={`px-3 py-1.5 rounded-full text-xs font-bold whitespace-nowrap border cursor-pointer ${
-                  activeSecao === sec.key
-                    ? "bg-[#00E676] text-[#09090B] border-[#00E676]"
-                    : "bg-[#121215] text-zinc-300 border-zinc-800"
-                }`}
-              >
-                {sec.shortLabel}
-              </button>
-            ))}
+
+            <button
+              type="button"
+              aria-pressed={onlyPromos}
+              data-testid="adega-store-chip-promos"
+              onClick={() => setOnlyPromos((v) => !v)}
+              className={`min-h-[36px] py-1.5 px-3 rounded-xl text-xs border cursor-pointer transition flex items-center justify-between gap-1.5 font-sans ${
+                onlyPromos
+                  ? "bg-emerald-400 text-zinc-950 font-extrabold border-emerald-300"
+                  : "bg-zinc-900 text-amber-200 border-amber-500/35 hover:bg-amber-500/15 font-bold"
+              }`}
+            >
+              <span className="truncate">🔥 Promoções</span>
+              <span className="text-[11px] font-mono font-extrabold">{promosCount}</span>
+            </button>
           </div>
 
           <div className="grid grid-cols-2 gap-2">
@@ -635,9 +848,53 @@ export default function PrestadorAdegaCardapioPage({
               ))}
             </select>
           </div>
+
+          {/* Busca + OrderBy A-Z / Z-A */}
+          <div className="flex items-center gap-1.5">
+            <div className="relative flex-1 min-w-0">
+              <Search size={15} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-zinc-500" />
+              <input
+                data-testid="adega-cardapio-search"
+                type="text"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Buscar cerveja, combo, marca..."
+                className="w-full h-10 pl-10 pr-3 rounded-xl bg-[#121215] border border-zinc-800 focus:border-[#00E676] text-xs text-white outline-none"
+              />
+            </div>
+
+            <div className="inline-flex rounded-xl bg-[#121215] border border-zinc-800 p-0.5 shrink-0">
+              <button
+                type="button"
+                data-testid="adega-store-sort-az"
+                aria-pressed={sortOrder === "az"}
+                onClick={() => setSortOrder("az")}
+                className={`px-2.5 py-2 rounded-lg text-[11px] font-mono font-extrabold border-0 cursor-pointer transition ${
+                  sortOrder === "az"
+                    ? "bg-[#00E676] text-[#09090B]"
+                    : "bg-transparent text-zinc-400 hover:text-white"
+                }`}
+              >
+                A–Z
+              </button>
+              <button
+                type="button"
+                data-testid="adega-store-sort-za"
+                aria-pressed={sortOrder === "za"}
+                onClick={() => setSortOrder("za")}
+                className={`px-2.5 py-2 rounded-lg text-[11px] font-mono font-extrabold border-0 cursor-pointer transition ${
+                  sortOrder === "za"
+                    ? "bg-[#00E676] text-[#09090B]"
+                    : "bg-transparent text-zinc-400 hover:text-white"
+                }`}
+              >
+                Z–A
+              </button>
+            </div>
+          </div>
         </div>
 
-        {/* Lista Agrupada por Subgrupo (Colapsável com contador) */}
+        {/* Lista Agrupada por Subgrupo (Inicia FECHADA por padrão; abre sob clique ou automaticamente na busca) */}
         {loading ? (
           <div className="rounded-2xl bg-[#121215] border border-zinc-800 p-8 flex items-center justify-center gap-2 text-xs text-zinc-400">
             <Loader2 size={16} className="animate-spin text-[#00E676]" />
@@ -646,7 +903,8 @@ export default function PrestadorAdegaCardapioPage({
         ) : (
           <div className="space-y-3" data-testid="adega-cardapio-list">
             {groupedBuckets.map((bucket) => {
-              const isCollapsed = Boolean(collapsedGroups[bucket.key]);
+              const isSearching = search.trim().length > 0;
+              const isExpanded = isSearching || Boolean(expandedGroups[bucket.key]);
               return (
                 <div
                   key={bucket.key}
@@ -655,31 +913,35 @@ export default function PrestadorAdegaCardapioPage({
                 >
                   <button
                     type="button"
+                    aria-expanded={isExpanded}
                     data-testid={`adega-subgroup-toggle-${bucket.key}`}
                     onClick={() =>
-                      setCollapsedGroups((prev) => ({
+                      setExpandedGroups((prev) => ({
                         ...prev,
                         [bucket.key]: !prev[bucket.key],
                       }))
                     }
                     className="w-full px-3.5 py-2.5 rounded-xl bg-[#121215] border border-zinc-800 hover:border-zinc-700 flex items-center justify-between text-left cursor-pointer"
                   >
-                    <div className="flex items-center gap-2">
-                      {isCollapsed ? (
-                        <ChevronRight size={15} className="text-zinc-400" />
+                    <div className="flex items-center gap-2 min-w-0">
+                      {isExpanded ? (
+                        <ChevronDown size={15} className="text-[#00E676] shrink-0" />
                       ) : (
-                        <ChevronDown size={15} className="text-[#00E676]" />
+                        <ChevronRight size={15} className="text-zinc-400 shrink-0" />
                       )}
-                      <span className="font-display text-xs font-extrabold uppercase tracking-wider text-white">
+                      <span className="font-sans text-xs font-extrabold uppercase tracking-wider text-white truncate">
                         {bucket.label}
                       </span>
                     </div>
-                    <span className="px-2 py-0.5 rounded-full bg-[#00E676]/15 text-[#00E676] text-[10px] font-mono font-bold">
-                      {bucket.items.length} {bucket.items.length === 1 ? "item" : "itens"}
+                    <span
+                      data-testid={`adega-subgroup-count-${bucket.key}`}
+                      className="px-2 py-0.5 rounded-full bg-[#00E676]/15 text-[#00E676] text-[10px] font-mono font-bold shrink-0"
+                    >
+                      {bucket.activeCount}/{bucket.items.length} ativos
                     </span>
                   </button>
 
-                  {!isCollapsed && (
+                  {isExpanded && (
                     <div className="space-y-2.5">
                       {bucket.items.map((row) => (
                         <div
@@ -702,6 +964,16 @@ export default function PrestadorAdegaCardapioPage({
                                     Próprio
                                   </span>
                                 )}
+                                {row.effectiveIsCombo && (
+                                  <span className="px-1.5 py-0.5 rounded bg-sky-400/20 border border-sky-400/35 text-sky-200 text-[10px] font-extrabold">
+                                    🧊 Combo
+                                  </span>
+                                )}
+                                {row.effectiveEmPromocao && (
+                                  <span className="px-1.5 py-0.5 rounded bg-amber-400/20 border border-amber-400/35 text-amber-200 text-[10px] font-extrabold inline-flex items-center gap-0.5">
+                                    <Flame size={9} /> Promoção
+                                  </span>
+                                )}
                               </div>
                               <h3 className="font-sans text-sm font-bold text-white m-0 mt-0.5">
                                 {row.effectiveNome}
@@ -711,6 +983,22 @@ export default function PrestadorAdegaCardapioPage({
                                   {row.effectiveDescricao}
                                 </p>
                               )}
+                              {row.effectiveIsCombo && row.effectiveComboItens.length > 0 && (() => {
+                                const cs = computeAdegaComboSummary(
+                                  row.effectiveComboItens,
+                                  row.effectiveEmPromocao && row.effectivePrecoPromocional
+                                    ? row.effectivePrecoPromocional
+                                    : row.effectivePreco,
+                                );
+                                return (
+                                  <p className="text-[11px] text-sky-200 m-0 mt-1">
+                                    <strong className="text-sky-300">Combo:</strong> {cs.summaryText}
+                                    {cs.savingsAmount > 0
+                                      ? ` · Economia ${formatBrl(cs.savingsAmount)} (${cs.savingsPercent}% OFF)`
+                                      : ""}
+                                  </p>
+                                );
+                              })()}
                             </div>
 
                             <div className="flex items-center gap-1.5 shrink-0">
@@ -925,6 +1213,20 @@ export default function PrestadorAdegaCardapioPage({
         errorMsg={errorMsg}
         onClose={() => setShowItemModal(false)}
         onSubmit={handleSaveWizard}
+      />
+
+      {/* Modal Construtor de Combos (+ Combo) */}
+      <AdegaComboBuilderModal
+        isOpen={showComboModal}
+        editingCombo={editingCombo}
+        availableItems={mergedItems}
+        saving={savingCombo}
+        errorMsg={errorMsg}
+        onClose={() => {
+          setShowComboModal(false);
+          setEditingCombo(null);
+        }}
+        onSubmit={handleSaveCombo}
       />
 
       {/* Modal Dark Gamer/Bet Resetar Cardápio Padrão (zero window.confirm) */}

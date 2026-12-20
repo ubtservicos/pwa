@@ -500,9 +500,9 @@ describe("v1.52.4 — Côco & Cia 3 Abas Operacionais, Reordenação GPS c/ Hist
 
     const swSrc = fs.readFileSync(path.resolve(process.cwd(), "public/sw.js"), "utf8");
     const htmlSrc = fs.readFileSync(path.resolve(process.cwd(), "index.html"), "utf8");
-    expect(swSrc).toContain("ubt-v89-prod-20261217");
-    expect(htmlSrc).toContain("/sw.js?v=20261217_v89");
-    expect(FEEDBACK_APP_VERSION).toBe("v1.52.4");
-    expect(FEEDBACK_SW_VERSION).toBe("v89");
+    expect(swSrc).toContain("ubt-v90-prod-20261218");
+    expect(htmlSrc).toContain("/sw.js?v=20261218_v90");
+    expect(FEEDBACK_APP_VERSION).toBe("v1.53.0");
+    expect(FEEDBACK_SW_VERSION).toBe("v90");
   });
 });

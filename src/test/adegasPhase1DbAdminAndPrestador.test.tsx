@@ -249,6 +249,11 @@ describe("v1.28.0 — Release 1 Vertical Adegas: Seed Canônico, Admin /admin/ad
     );
 
     await waitFor(() => {
+      expect(screen.getByTestId("adega-subgroup-toggle-cerveja")).toBeTruthy();
+    });
+    // Grupos iniciam fechados por padrão na v1.53.0 — expandir sob toque
+    fireEvent.click(screen.getByTestId("adega-subgroup-toggle-cerveja"));
+    await waitFor(() => {
       expect(screen.getByTestId("adega-cardapio-sugerido-item-1").textContent).toContain("Sugerido: R$ 11,00");
     });
     expect(screen.getByTestId("adega-cardapio-sugerido-item-1").className).toContain("text-zinc-500");

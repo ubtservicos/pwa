@@ -2455,3 +2455,28 @@ Na **Fase 3**, o motor financeiro e o webhook de liquidação consultarão `publ
 - **4. Aba `Rota do dia` (`07.2025`) com Progresso Ao Vivo e Filtro por Bairro:**
   - Lista os bairros e turnos do dia da semana atual (`America/Sao_Paulo`) com contagem ao vivo (`X para coletar · Y coletados`) e filtro rápido em 1 toque para a aba `Coletar`.
 - **Service Worker & Testes:** SW atualizado para **`v89`** (`ubt-v89-prod-20261217` / `/sw.js?v=20261217_v89` / `feedbackContextTracker.ts` `v1.52.4`/`v89`) e nova suíte `src/test/v1524CocoTruck3TabsGpsReordering.test.tsx`.
+
+
+---
+
+### v1.53.0 — Fase 1 Redesign de Adegas Exclusivo em Homologação: Desbloqueio RLS Vitrine, App-Compras (Multi-select, OrderBy, Combos, Número Manual), App-Vendas (Accordions Fechados, Construtor de Combos, Preço Médio) e Extrato com Recibo, NFS-e PDF e WhatsApp (`v1.53.0-adegas-hml-unlock-compras-vendas-combos-and-extrato`)
+- **Trava Estrita de Ambiente:** aplicado **EXCLUSIVAMENTE em Homologação (`main` / `xqujubbqcfqxkfczbidq`)** — branch `prod` (`f2d81166`) e projeto Produção (`bfqidoduceusbqlnrsol`) **100% intocados**.
+- **1. Banco de Dados — Migration 100% DDL Pura (`20261218010000_adega_combos_itens_and_rls_unlock.sql` — SOMENTE HML):**
+  - Adicionadas colunas `combo_itens jsonb NOT NULL DEFAULT '[]'::jsonb`, `produto_padrao_id uuid` e `nome_normalizado text` em `public.prestador_adega_cardapio_config` (e `combo_itens` / `nome_normalizado` em `public.adega_catalogo_itens`) + índices para cálculo de preço médio;
+  - **Desbloqueio RLS da Vitrine (`prestador_adega_select_own_admin_or_public_online`):** causa raiz identificada da Premissa #2 (`prestador_adega` possuía apenas `user_id = auth.uid() OR is_admin()`, bloqueando clientes comuns como `#3 Cliente Morador` na vitrine `/app/adegas`). Alinhada em paridade exata com `prestador_pizza` (`OR (kyc_status = 'approved' AND online = true)`);
+  - Adicionadas políticas RLS de leitura para estabelecimentos em `adega_pedido_itens`, `nfse_emissoes` e `storage.objects` (`bucket_id = 'nfse-docs'`), viabilizando Recibo e download da DANFSe PDF diretamente no Extrato;
+  - Dry-run atômico `BEGIN; ... ROLLBACK;` (`DRY_RUN_EXIT=0`) + apply em HML (`APPLY_EXIT=0`).
+- **2. Ativação Operacional da `Teste Adega` Exclusiva HML (`scripts/hml/seed-hml-adega-ops.mjs`):**
+  - Script com trava fail-closed contra `bfqidoduceusbqlnrsol` e domínios de Produção garantindo `Teste Adega` ativa/online, `#5 Estabelecimento Adegas` (`gestao`) e `#6 Entregador Delivery` (`prestador`) vinculados, normalização de nomes, promoções ativas e **3 Combos estruturados** com `combo_itens` reais.
+- **3. App-Compras (`src/lib/adegasCatalog.ts`, `AdegaCatalogPage.tsx`, `AdegaCarrinhoPage.tsx`):**
+  - Chips **multi-select ON/OFF** combináveis (`Alcoólicas`, `Não Alcoólicas`, `Gelos & Churrasco`, `Snacks & Doces`, `Tabacaria` + `Promoções` e `Combos`), controle direto **`A–Z` / `Z–A`** + popover `Ordenar`, barra de busca na base do bloco de filtros;
+  - Cards com breakdown detalhado dos itens de **Combo** + badge automático de economia (`Economize R$ X · Y% OFF`) e badge **`Promoção`** (`de R$ X por R$ Y`);
+  - Carrinho (`AdegaCarrinhoPage.tsx`): campo explícito obrigatório **`Número * (manual)`** (`adega-numero-input`) aliado ao GPS (`reverseGeocode`) + complemento/referência.
+- **4. App-Vendas (`PrestadorAdegaCardapioPage.tsx`, `AdegaComboBuilderModal.tsx`, `AdegaMenuWizardModal.tsx`):**
+  - Grupos/accordions iniciam **FECHADOS por padrão** com contador `ativos/total`, expandindo sob clique ou automaticamente ao buscar;
+  - Chips multi-select ON/OFF (`Seções`, `Combos`, `Promoções`) + OrderBy **`A–Z` / `Z–A`**;
+  - Botão **`+ Combo`** ao lado de **`+ Produto`** abrindo `AdegaComboBuilderModal` (`max-h-[90dvh]`) com seletor de 2+ itens do próprio cardápio, soma automática dos itens avulsos, preço do combo, toggle Promoção e cálculo automático de economia (`Economize R$ X · Y% OFF`);
+  - Card de **Preço Médio nas Adegas da UBT** em tempo real na criação e edição (`AdegaMenuWizardModal.tsx`), com fallback `"Produto inédito — sem média cadastrada ainda"`.
+- **5. Extrato do Estabelecimento (`src/lib/establishmentReceipt.ts`, `EstabelecimentoGerenciarPage.tsx`):**
+  - Para cada pedido pago em `Gerenciar > Extrato`: **Modal de Recibo** completo (download `.txt` + impressão), botão **`Baixar NFS-e (PDF)`** via signed URL no bucket `nfse-docs` (ou badge discreto `NFS-e pendente` / `Não emitida`) e botão **`Enviar via WhatsApp`** abrindo `https://wa.me/55...` com resumo formatado + link/chave NFS-e (e toast amigável quando sem telefone).
+- **Service Worker & Testes:** SW atualizado para **`v90`** (`ubt-v90-prod-20261218` / `/sw.js?v=20261218_v90` / `feedbackContextTracker.ts` `v1.53.0`/`v90`) e nova suíte `src/test/v1530AdegasComprasVendasCombosAndExtrato.test.tsx`.

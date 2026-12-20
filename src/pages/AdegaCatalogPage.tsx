@@ -21,9 +21,12 @@ import { supabase } from "@/lib/supabase";
 import {
   ADEGA_SECOES,
   ADEGA_SECAO_LABELS,
+  computeAdegaComboSummary,
   formatBrl,
+  parseAdegaComboItems,
   resolveEffectiveAdegaPrice,
   supportsTemperatureForSection,
+  type AdegaComboItemEntry,
   type AdegaSecaoKey,
   type AdegaSortMode,
   type AdegaTemperatura,
@@ -49,6 +52,7 @@ interface ProviderVitrineItem {
   preco_promocional: number | null;
   preco_efetivo: number;
   is_combo: boolean;
+  combo_itens: AdegaComboItemEntry[];
   supportsTemperature: boolean;
   proibido_menores: boolean;
   ordem: number;
@@ -71,9 +75,9 @@ export default function AdegaCatalogPage() {
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
 
-  // Filtros e ordenação (3 linhas fixas)
+  // Filtros e ordenação (chips multi-select ON/OFF + Combos/Promoções + busca no rodapé do bloco)
   const [searchTerm, setSearchTerm] = useState("");
-  const [activeSecao, setActiveSecao] = useState<AdegaSecaoKey | null>(null);
+  const [activeSecoes, setActiveSecoes] = useState<AdegaSecaoKey[]>([]);
   const [onlyPromos, setOnlyPromos] = useState(false);
   const [onlyCombos, setOnlyCombos] = useState(false);
   const [sortMode, setSortMode] = useState<AdegaSortMode>("alfabetica");
@@ -122,7 +126,7 @@ export default function AdegaCatalogPage() {
         supabase
           .from("prestador_adega_cardapio_config")
           .select(
-            "item_id, nome_custom, marca_custom, descricao_custom, preco_venda, ativo, em_estoque, em_promocao, preco_promocional, is_combo, oferece_temperatura",
+            "item_id, nome_custom, marca_custom, descricao_custom, preco_venda, ativo, em_estoque, em_promocao, preco_promocional, is_combo, combo_itens, oferece_temperatura",
           )
           .eq("prestador_id", prestadorId)
           .eq("ativo", true)
@@ -177,7 +181,7 @@ export default function AdegaCatalogPage() {
       const { data: catalogRows, error: catErr } = await supabase
         .from("adega_catalogo_itens")
         .select(
-          "id, secao, tipo_produto, marca, nome, descricao, proibido_menores, ordem, suporta_temperatura, is_combo",
+          "id, secao, tipo_produto, marca, nome, descricao, proibido_menores, ordem, suporta_temperatura, is_combo, combo_itens",
         )
         .in("id", itemIds);
 
@@ -207,6 +211,10 @@ export default function AdegaCatalogPage() {
               ? Boolean(meta.suporta_temperatura)
               : supportsTemperatureForSection(secao);
 
+        const cfgComboItens = parseAdegaComboItems(cfg.combo_itens);
+        const metaComboItens = parseAdegaComboItems(meta.combo_itens);
+        const resolvedComboItens = cfgComboItens.length > 0 ? cfgComboItens : metaComboItens;
+
         vitrine.push({
           item_id: String(cfg.item_id),
           secao,
@@ -221,7 +229,8 @@ export default function AdegaCatalogPage() {
           em_promocao: emPromocao && precoEfetivo < precoVenda,
           preco_promocional: emPromocao && precoEfetivo < precoVenda ? precoEfetivo : null,
           preco_efetivo: precoEfetivo,
-          is_combo: Boolean(cfg.is_combo || meta.is_combo),
+          is_combo: Boolean(cfg.is_combo || meta.is_combo || resolvedComboItens.length >= 2),
+          combo_itens: resolvedComboItens,
           supportsTemperature: supportsTemp,
           proibido_menores: Boolean(meta.proibido_menores),
           ordem: Number(meta.ordem || 0),
@@ -275,11 +284,12 @@ export default function AdegaCatalogPage() {
   const visibleItems = useMemo(() => {
     const q = searchTerm.trim().toLowerCase();
     const filtered = items.filter((item) => {
-      if (activeSecao && item.secao !== activeSecao) return false;
+      if (activeSecoes.length > 0 && !activeSecoes.includes(item.secao)) return false;
       if (onlyPromos && !item.em_promocao) return false;
       if (onlyCombos && !item.is_combo) return false;
       if (q) {
-        const hay = `${item.nome} ${item.marca} ${item.tipo_produto} ${item.descricao}`.toLowerCase();
+        const comboNames = item.combo_itens.map((c) => c.nome).join(" ");
+        const hay = `${item.nome} ${item.marca} ${item.tipo_produto} ${item.descricao} ${comboNames}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
@@ -296,7 +306,7 @@ export default function AdegaCatalogPage() {
       sorted.sort((a, b) => b.preco_efetivo - a.preco_efetivo || a.nome.localeCompare(b.nome, "pt-BR"));
     }
     return sorted;
-  }, [items, activeSecao, onlyPromos, onlyCombos, searchTerm, sortMode]);
+  }, [items, activeSecoes, onlyPromos, onlyCombos, searchTerm, sortMode]);
 
   const syncCartToStorage = useCallback(
     (nextQuantities: Record<string, number>) => {
@@ -385,7 +395,9 @@ export default function AdegaCatalogPage() {
       setSearchTerm("");
       showToast(`Busca "${prevSearch}" limpa para mostrar ${label}`);
     }
-    setActiveSecao((prev) => (prev === secao ? null : secao));
+    setActiveSecoes((prev) =>
+      prev.includes(secao) ? prev.filter((s) => s !== secao) : [...prev, secao],
+    );
   };
 
   const handleTogglePromos = () => {
@@ -463,11 +475,89 @@ export default function AdegaCatalogPage() {
             )}
           </div>
 
-          {/* Barra Fixa de 3 Linhas */}
+          {/* Barra Fixa de Filtros (Padrão Pizzas: Chips multi-select ON/OFF + Combos/Promoções + Busca & OrderBy na base) */}
           {!loading && items.length > 0 && (
             <div data-testid="adega-fixed-filters" className="space-y-2 pt-0.5">
-              {/* Linha 1: Busca com foco chamativo + Botão Ordenar */}
-              <div className="flex items-center gap-2">
+              {/* Linha 1: Chips multi-select ON/OFF de Seção (SEM "Todos", .no-scrollbar) */}
+              {availableSections.length > 0 && (
+                <div
+                  data-testid="adega-section-chips-row"
+                  className="flex items-center gap-1.5 overflow-x-auto no-scrollbar scrollbar-none pb-0.5"
+                >
+                  {availableSections.map((sec) => {
+                    const active = activeSecoes.includes(sec.key);
+                    return (
+                      <button
+                        key={sec.key}
+                        type="button"
+                        aria-pressed={active}
+                        data-testid={`adega-chip-${sec.key}`}
+                        onClick={() => handleToggleSectionChip(sec.key, sec.shortLabel)}
+                        className={`min-h-[36px] py-1.5 px-3 whitespace-nowrap shrink-0 rounded-full text-xs border cursor-pointer transition inline-flex items-center gap-1.5 font-sans ${
+                          active
+                            ? "bg-emerald-400 text-zinc-950 font-extrabold border-emerald-300 shadow-[0_0_12px_rgba(52,211,153,0.3)]"
+                            : "bg-zinc-900 text-zinc-200 border-zinc-700/80 hover:border-zinc-500 font-semibold"
+                        }`}
+                      >
+                        {active && <Check size={12} className="stroke-[3]" />}
+                        <span>{sec.shortLabel}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+
+              {/* Linha 2: 2 Chips Liga/Desliga combináveis (Promoções & Combos) */}
+              <div data-testid="adega-promo-combo-grid" className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  aria-pressed={onlyPromos}
+                  data-testid="adega-filter-promos-btn"
+                  onClick={handleTogglePromos}
+                  className={`min-h-[38px] py-1.5 px-3 rounded-xl text-xs border transition cursor-pointer flex items-center justify-between gap-1.5 font-sans ${
+                    onlyPromos
+                      ? "bg-emerald-400 text-zinc-950 font-extrabold shadow-[0_0_14px_rgba(52,211,153,0.3)] border-emerald-300"
+                      : "bg-zinc-900 text-amber-200 border-amber-500/35 hover:bg-amber-500/15 font-bold"
+                  }`}
+                >
+                  <span className="truncate">🔥 Promoções</span>
+                  <span
+                    className={`text-[11px] font-mono font-extrabold px-1.5 py-0.5 rounded-md shrink-0 ${
+                      onlyPromos
+                        ? "bg-zinc-950/15 text-zinc-950"
+                        : "bg-amber-500/20 text-amber-200"
+                    }`}
+                  >
+                    {promoCount}
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  aria-pressed={onlyCombos}
+                  data-testid="adega-filter-combos-btn"
+                  onClick={handleToggleCombos}
+                  className={`min-h-[38px] py-1.5 px-3 rounded-xl text-xs border transition cursor-pointer flex items-center justify-between gap-1.5 font-sans ${
+                    onlyCombos
+                      ? "bg-emerald-400 text-zinc-950 font-extrabold shadow-[0_0_14px_rgba(52,211,153,0.3)] border-emerald-300"
+                      : "bg-zinc-900 text-sky-200 border-sky-400/35 hover:bg-sky-500/15 font-bold"
+                  }`}
+                >
+                  <span className="truncate">🧊 Combos</span>
+                  <span
+                    className={`text-[11px] font-mono font-extrabold px-1.5 py-0.5 rounded-md shrink-0 ${
+                      onlyCombos
+                        ? "bg-zinc-950/15 text-zinc-950"
+                        : "bg-sky-500/20 text-sky-200"
+                    }`}
+                  >
+                    {comboCount}
+                  </span>
+                </button>
+              </div>
+
+              {/* Linha 3 (base do bloco de filtros): Busca + OrderBy rápido A-Z / Z-A + Popover Ordenar */}
+              <div className="flex items-center gap-1.5">
                 <div
                   data-testid="adega-search-wrapper"
                   className={`relative flex-1 min-w-0 flex items-center rounded-xl border transition-all duration-150 bg-[#121215] focus-within:border-amber-400 focus-within:ring-2 focus-within:ring-amber-400/40 focus-within:bg-zinc-900/95 focus-within:shadow-[0_0_18px_rgba(251,191,36,0.22)] ${
@@ -478,7 +568,7 @@ export default function AdegaCatalogPage() {
                 >
                   <Search
                     size={15}
-                    className={`ml-3 shrink-0 pointer-events-none ${
+                    className={`ml-2.5 shrink-0 pointer-events-none ${
                       searchTerm.trim().length > 0 ? "text-amber-300" : "text-zinc-400"
                     }`}
                   />
@@ -504,6 +594,25 @@ export default function AdegaCatalogPage() {
                   )}
                 </div>
 
+                {/* Controle direto A-Z / Z-A */}
+                <button
+                  type="button"
+                  data-testid="adega-quick-sort-az-za-btn"
+                  aria-label={sortMode === "alfabetica_desc" ? "Ordenar A-Z" : "Ordenar Z-A"}
+                  onClick={() =>
+                    setSortMode((prev) =>
+                      prev === "alfabetica" ? "alfabetica_desc" : "alfabetica",
+                    )
+                  }
+                  className={`h-10 px-2.5 rounded-xl border text-[11px] font-mono font-extrabold cursor-pointer transition shrink-0 ${
+                    sortMode === "alfabetica" || sortMode === "alfabetica_desc"
+                      ? "bg-[#121215] text-emerald-300 border-emerald-400/45 hover:border-emerald-300"
+                      : "bg-[#121215] text-zinc-300 border-zinc-700 hover:border-zinc-500"
+                  }`}
+                >
+                  {sortMode === "alfabetica_desc" ? "Z–A" : "A–Z"}
+                </button>
+
                 <div ref={filterMenuRef} className="relative shrink-0">
                   <button
                     type="button"
@@ -511,7 +620,7 @@ export default function AdegaCatalogPage() {
                     aria-expanded={filterMenuOpen}
                     aria-haspopup="menu"
                     onClick={() => setFilterMenuOpen((prev) => !prev)}
-                    className={`h-10 px-3.5 rounded-xl border text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer transition ${
+                    className={`h-10 px-3 rounded-xl border text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer transition font-sans ${
                       hasCustomSort || filterMenuOpen
                         ? "bg-amber-400 text-zinc-950 border-amber-300 shadow-[0_0_12px_rgba(251,191,36,0.3)]"
                         : "bg-[#121215] text-zinc-100 border-zinc-700 hover:border-zinc-500"
@@ -563,84 +672,6 @@ export default function AdegaCatalogPage() {
                     </div>
                   )}
                 </div>
-              </div>
-
-              {/* Linha 2: Chips de Seção Liga/Desliga (SEM "Todos", .no-scrollbar) */}
-              {availableSections.length > 0 && (
-                <div
-                  data-testid="adega-section-chips-row"
-                  className="flex items-center gap-1.5 overflow-x-auto no-scrollbar scrollbar-none pb-0.5"
-                >
-                  {availableSections.map((sec) => {
-                    const active = activeSecao === sec.key;
-                    return (
-                      <button
-                        key={sec.key}
-                        type="button"
-                        aria-pressed={active}
-                        data-testid={`adega-chip-${sec.key}`}
-                        onClick={() => handleToggleSectionChip(sec.key, sec.shortLabel)}
-                        className={`min-h-[36px] py-1.5 px-3 whitespace-nowrap shrink-0 rounded-full text-xs border cursor-pointer transition inline-flex items-center gap-1.5 ${
-                          active
-                            ? "bg-emerald-400 text-zinc-950 font-extrabold border-emerald-300 shadow-[0_0_12px_rgba(52,211,153,0.3)]"
-                            : "bg-zinc-900 text-zinc-200 border-zinc-700/80 hover:border-zinc-500 font-semibold"
-                        }`}
-                      >
-                        {active && <Check size={12} className="stroke-[3]" />}
-                        <span>{sec.shortLabel}</span>
-                      </button>
-                    );
-                  })}
-                </div>
-              )}
-
-              {/* Linha 3: 2 Botões Liga/Desliga ABAIXO dos Chips (Promoções & Combos em grid-cols-2) */}
-              <div data-testid="adega-promo-combo-grid" className="grid grid-cols-2 gap-2">
-                <button
-                  type="button"
-                  aria-pressed={onlyPromos}
-                  data-testid="adega-filter-promos-btn"
-                  onClick={handleTogglePromos}
-                  className={`min-h-[40px] py-2 px-3 rounded-xl text-xs border transition cursor-pointer flex items-center justify-between gap-1.5 ${
-                    onlyPromos
-                      ? "bg-amber-400 text-zinc-950 font-extrabold shadow-[0_0_16px_rgba(251,191,36,0.35)] border-amber-300"
-                      : "bg-amber-500/10 text-amber-200 border-amber-500/35 hover:bg-amber-500/20 font-bold"
-                  }`}
-                >
-                  <span className="truncate">🔥 Promoções</span>
-                  <span
-                    className={`text-[11px] font-mono font-extrabold px-1.5 py-0.5 rounded-md shrink-0 ${
-                      onlyPromos
-                        ? "bg-zinc-950/15 text-zinc-950"
-                        : "bg-amber-500/20 text-amber-200"
-                    }`}
-                  >
-                    {promoCount}
-                  </span>
-                </button>
-
-                <button
-                  type="button"
-                  aria-pressed={onlyCombos}
-                  data-testid="adega-filter-combos-btn"
-                  onClick={handleToggleCombos}
-                  className={`min-h-[40px] py-2 px-3 rounded-xl text-xs border transition cursor-pointer flex items-center justify-between gap-1.5 ${
-                    onlyCombos
-                      ? "bg-amber-400 text-zinc-950 font-extrabold shadow-[0_0_16px_rgba(251,191,36,0.35)] border-amber-300"
-                      : "bg-amber-500/10 text-amber-200 border-amber-500/35 hover:bg-amber-500/20 font-bold"
-                  }`}
-                >
-                  <span className="truncate">🧊 Combos</span>
-                  <span
-                    className={`text-[11px] font-mono font-extrabold px-1.5 py-0.5 rounded-md shrink-0 ${
-                      onlyCombos
-                        ? "bg-zinc-950/15 text-zinc-950"
-                        : "bg-amber-500/20 text-amber-200"
-                    }`}
-                  >
-                    {comboCount}
-                  </span>
-                </button>
               </div>
             </div>
           )}
@@ -702,7 +733,7 @@ export default function AdegaCatalogPage() {
                 data-testid="adega-clear-search-empty-btn"
                 onClick={() => {
                   setSearchTerm("");
-                  setActiveSecao(null);
+                  setActiveSecoes([]);
                   setOnlyPromos(false);
                   setOnlyCombos(false);
                 }}
@@ -753,7 +784,7 @@ export default function AdegaCatalogPage() {
                               data-testid={`adega-badge-promo-${item.item_id}`}
                               className="px-1.5 py-0.5 rounded bg-amber-400/15 border border-amber-400/40 text-[10px] font-extrabold text-amber-300 inline-flex items-center gap-0.5"
                             >
-                              <Flame size={10} /> Promo
+                              <Flame size={10} /> Promoção
                             </span>
                           )}
                           {item.is_combo && (
@@ -778,13 +809,38 @@ export default function AdegaCatalogPage() {
                           </p>
                         )}
 
-                        <div className="flex items-baseline gap-2 pt-1">
+                        {item.is_combo && item.combo_itens.length > 0 && (() => {
+                          const comboSummary = computeAdegaComboSummary(
+                            item.combo_itens,
+                            item.preco_efetivo,
+                          );
+                          return (
+                            <div
+                              data-testid={`adega-combo-breakdown-${item.item_id}`}
+                              className="mt-1.5 rounded-xl bg-sky-500/8 border border-sky-400/25 px-2.5 py-2 space-y-1"
+                            >
+                              <p className="text-[11px] text-sky-100 m-0 leading-snug">
+                                <span className="font-extrabold text-sky-300">Contém: </span>
+                                {comboSummary.summaryText}
+                              </p>
+                              {comboSummary.savingsAmount > 0 && (
+                                <p className="text-[10px] font-mono font-extrabold text-[#00E676] m-0">
+                                  Economize {formatBrl(comboSummary.savingsAmount)} ·{" "}
+                                  {comboSummary.savingsPercent}% OFF (avulsos:{" "}
+                                  {formatBrl(comboSummary.itemsSum)})
+                                </p>
+                              )}
+                            </div>
+                          );
+                        })()}
+
+                        <div className="flex items-baseline gap-2 pt-1 flex-wrap">
                           {item.em_promocao && item.preco_promocional !== null && (
                             <span
                               data-testid={`adega-vitrine-old-price-${item.item_id}`}
                               className="text-xs font-mono text-zinc-500 line-through"
                             >
-                              {formatBrl(item.preco_venda)}
+                              de {formatBrl(item.preco_venda)}
                             </span>
                           )}
                           <p
@@ -793,6 +849,7 @@ export default function AdegaCatalogPage() {
                               item.em_promocao ? "text-amber-300" : "text-[#00E676]"
                             }`}
                           >
+                            {item.em_promocao && item.preco_promocional !== null ? "por " : ""}
                             {formatBrl(item.preco_efetivo)}
                           </p>
                         </div>

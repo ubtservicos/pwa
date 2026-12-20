@@ -58,6 +58,7 @@ export default function AdegaCarrinhoPage() {
 
   const [modalidade, setModalidade] = useState<"entrega" | "retirada">(defaultModalidade);
   const [enderecoEntrega, setEnderecoEntrega] = useState("");
+  const [numeroEntrega, setNumeroEntrega] = useState("");
   const [referenciaEntrega, setReferenciaEntrega] = useState("");
   const [observacoes, setObservacoes] = useState(() => cart?.observacoes || "");
   const [selectedPayMethod, setSelectedPayMethod] = useState<"pix" | "card">("pix");
@@ -76,6 +77,9 @@ export default function AdegaCarrinhoPage() {
     const savedLine = formatCanonicalAddressLine(prefill.address);
     if (savedLine) {
       setEnderecoEntrega((prev) => prev || savedLine);
+    }
+    if (prefill.address.numero) {
+      setNumeroEntrega((prev) => prev || String(prefill.address.numero));
     }
     if (prefill.address.complemento) {
       setReferenciaEntrega((prev) => prev || prefill.address.complemento);
@@ -194,9 +198,17 @@ export default function AdegaCarrinhoPage() {
       return;
     }
 
-    if (effectiveModalidade === "entrega" && !enderecoEntrega.trim()) {
-      setErrorMsg("Informe o endereço de entrega com número antes de finalizar o pedido.");
-      return;
+    if (effectiveModalidade === "entrega") {
+      if (!enderecoEntrega.trim()) {
+        setErrorMsg("Informe o endereço de entrega (rua e bairro) antes de finalizar o pedido.");
+        return;
+      }
+      const hasExplicitNumberInStreet =
+        /(?:,\s*(?:n[º°o.]?\s*)?\d+|\bn[º°o.]\s*\d+|\bs\/n\b)/i.test(enderecoEntrega);
+      if (!numeroEntrega.trim() && !hasExplicitNumberInStreet) {
+        setErrorMsg("Informe o número do imóvel para entrega (ou digite S/N).");
+        return;
+      }
     }
 
     if (hasAdultItems && !confirmed18) {
@@ -206,10 +218,17 @@ export default function AdegaCarrinhoPage() {
 
     setSubmitting(true);
     try {
+      const cleanNumber = numeroEntrega.trim();
+      const streetWithNumber =
+        cleanNumber &&
+        !enderecoEntrega.toLowerCase().includes(cleanNumber.toLowerCase())
+          ? `${enderecoEntrega.trim()}, nº ${cleanNumber}`
+          : enderecoEntrega.trim();
+
       const fullDeliveryAddress =
         effectiveModalidade === "entrega"
           ? [
-              enderecoEntrega.trim(),
+              streetWithNumber,
               referenciaEntrega.trim() ? `Ref: ${referenciaEntrega.trim()}` : "",
             ]
               .filter(Boolean)
@@ -528,18 +547,46 @@ export default function AdegaCarrinhoPage() {
                     type="text"
                     value={enderecoEntrega}
                     onChange={(e) => setEnderecoEntrega(e.target.value)}
-                    placeholder="Rua, número e bairro em Ubatuba"
+                    placeholder="Rua, bairro e cidade (ex.: Av. Iperoig, Centro, Ubatuba)"
                     className="w-full px-3.5 py-2.5 rounded-xl bg-[#09090B] border border-zinc-800 focus:border-[#00E676] text-sm text-white placeholder:text-zinc-500 outline-none"
                   />
 
-                  <input
-                    data-testid="adega-referencia-input"
-                    type="text"
-                    value={referenciaEntrega}
-                    onChange={(e) => setReferenciaEntrega(e.target.value)}
-                    placeholder="Complemento ou ponto de referência (opcional)"
-                    className="w-full px-3.5 py-2.5 rounded-xl bg-[#09090B] border border-zinc-800 focus:border-[#00E676] text-sm text-white placeholder:text-zinc-500 outline-none"
-                  />
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                    <div className="space-y-1">
+                      <label
+                        htmlFor="adega-numero-field"
+                        className="text-[11px] font-bold text-amber-300 block"
+                      >
+                        Número * (manual)
+                      </label>
+                      <input
+                        id="adega-numero-field"
+                        data-testid="adega-numero-input"
+                        type="text"
+                        value={numeroEntrega}
+                        onChange={(e) => setNumeroEntrega(e.target.value)}
+                        placeholder="Nº ou S/N"
+                        className="w-full px-3.5 py-2.5 rounded-xl bg-[#09090B] border border-amber-400/45 focus:border-[#00E676] text-sm font-mono text-white placeholder:text-zinc-500 outline-none"
+                      />
+                    </div>
+                    <div className="sm:col-span-2 space-y-1">
+                      <label
+                        htmlFor="adega-referencia-field"
+                        className="text-[11px] font-semibold text-zinc-400 block"
+                      >
+                        Complemento / Referência (opcional)
+                      </label>
+                      <input
+                        id="adega-referencia-field"
+                        data-testid="adega-referencia-input"
+                        type="text"
+                        value={referenciaEntrega}
+                        onChange={(e) => setReferenciaEntrega(e.target.value)}
+                        placeholder="Apto, bloco, portão ou referência"
+                        className="w-full px-3.5 py-2.5 rounded-xl bg-[#09090B] border border-zinc-800 focus:border-[#00E676] text-sm text-white placeholder:text-zinc-500 outline-none"
+                      />
+                    </div>
+                  </div>
                 </div>
               </div>
             ) : (
@@ -690,6 +737,12 @@ export default function AdegaCarrinhoPage() {
         gpsLoading={locatingGps}
         onConfirm={(confirmed) => {
           setEnderecoEntrega(confirmed.fullAddress);
+          if (confirmed.numero) {
+            setNumeroEntrega(confirmed.numero);
+          }
+          if (confirmed.complemento) {
+            setReferenciaEntrega((prev) => prev || confirmed.complemento);
+          }
           setGpsNotice(null);
           setGpsModalOpen(false);
           void syncCanonicalProfile({

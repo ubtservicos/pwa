@@ -1,10 +1,14 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import {
+  Download,
+  FileText,
   Loader2,
   LogOut,
+  MessageCircle,
   Pizza,
   Power,
+  Printer,
   Receipt,
   Save,
   Settings,
@@ -12,6 +16,7 @@ import {
   Truck,
   Users,
   Wine,
+  X,
 } from "lucide-react";
 import { toast } from "sonner";
 import { supabase } from "@/lib/supabase";
@@ -25,6 +30,14 @@ import {
 } from "@/lib/accessControl";
 import { isPreLaunchAllowedEmail } from "@/lib/preLaunchAllowlist";
 import { formatOrderStatusPtBr } from "@/lib/orderStatusPtBr";
+import {
+  buildOrderReceiptWhatsAppUrl,
+  downloadOrderReceiptTextFile,
+  formatPaymentMethodLabel,
+  type ExtratoNfseInfo,
+  type ExtratoOrderItem,
+  type ExtratoReceiptOrder,
+} from "@/lib/establishmentReceipt";
 import { PIZZA_TAMANHOS, type PizzaTamanhoKey } from "@/lib/pizzasCatalog";
 import { formatCategoryLabel, type EstablishmentRow } from "@/pages/admin/AdminEstabelecimentosPage";
 
@@ -51,14 +64,8 @@ interface TeamMemberSummary {
   telefone?: string | null;
 }
 
-interface PaidOrderEntry {
-  id: string;
-  total: number;
-  subtotal?: number | null;
-  taxa_entrega?: number | null;
-  payment_method?: string | null;
-  status?: string | null;
-  created_at: string;
+interface PaidOrderEntry extends ExtratoReceiptOrder {
+  tomador_id?: string | null;
 }
 
 export interface EstabelecimentoGerenciarPageProps {
@@ -99,6 +106,9 @@ export default function EstabelecimentoGerenciarPage({
   const [paidEntries, setPaidEntries] = useState<PaidOrderEntry[]>([]);
   const [loading, setLoading] = useState(true);
   const [savingOps, setSavingOps] = useState(false);
+  const [receiptModalOrder, setReceiptModalOrder] = useState<PaidOrderEntry | null>(null);
+  const [busyNfseOrderId, setBusyNfseOrderId] = useState<string | null>(null);
+  const [busyWhatsAppOrderId, setBusyWhatsAppOrderId] = useState<string | null>(null);
 
   // Estados editáveis de Operação (gestao e gerencia)
   const [fazEntrega, setFazEntrega] = useState(true);
@@ -177,14 +187,129 @@ export default function EstabelecimentoGerenciarPage({
       const loadPaidOrders = async (): Promise<{ data: PaidOrderEntry[] }> => {
         if (!targetUid || !ordersTable || !canViewFinancial) return { data: [] };
         try {
+          const selectCols =
+            ordersTable === "adega_pedidos"
+              ? "id, tomador_id, modalidade, endereco_entrega, total, subtotal, taxa_entrega, payment_method, status, created_at, adega_pedido_itens(nome_snapshot, quantidade, preco_unitario, subtotal, temperatura)"
+              : "id, tomador_id, modalidade, endereco_entrega, total, subtotal, taxa_entrega, payment_method, status, created_at, pizza_pedido_itens(nome_snapshot, quantidade, preco_unitario, subtotal)";
           const res = await (supabase as any)
             .from(ordersTable)
-            .select("id, total, subtotal, taxa_entrega, payment_method, status, created_at")
+            .select(selectCols)
             .eq("prestador_id", targetUid)
             .eq("payment_status", "paid")
             .order("created_at", { ascending: false })
             .limit(20);
-          return { data: Array.isArray(res?.data) ? (res.data as PaidOrderEntry[]) : [] };
+          const rows = Array.isArray(res?.data) ? res.data : [];
+          if (rows.length === 0) return { data: [] };
+
+          const orderIds = rows.map((r: any) => String(r.id)).filter(Boolean);
+          const customerIds = Array.from(
+            new Set(rows.map((r: any) => r.tomador_id).filter((uid: any): uid is string => Boolean(uid))),
+          );
+
+          const customerMap = new Map<string, { nome?: string | null; telefone?: string | null }>();
+          const nfseMap = new Map<string, ExtratoNfseInfo>();
+
+          await Promise.all([
+            customerIds.length > 0
+              ? (async () => {
+                  try {
+                    const [uRes, pRes] = await Promise.all([
+                      (supabase as any)
+                        .from("usuarios")
+                        .select("id, nome, telefone")
+                        .in("id", customerIds),
+                      (supabase as any)
+                        .from("profiles")
+                        .select("id, name, phone")
+                        .in("id", customerIds),
+                    ]);
+                    if (Array.isArray(pRes?.data)) {
+                      for (const p of pRes.data) {
+                        customerMap.set(String(p.id), {
+                          nome: p.name || null,
+                          telefone: p.phone || null,
+                        });
+                      }
+                    }
+                    if (Array.isArray(uRes?.data)) {
+                      for (const u of uRes.data) {
+                        const prev = customerMap.get(String(u.id)) || {};
+                        customerMap.set(String(u.id), {
+                          nome: u.nome || prev.nome || null,
+                          telefone: u.telefone || prev.telefone || null,
+                        });
+                      }
+                    }
+                  } catch {
+                    // fallback silencioso
+                  }
+                })()
+              : Promise.resolve(),
+            orderIds.length > 0
+              ? (async () => {
+                  try {
+                    const nfseRes = await (supabase as any)
+                      .from("nfse_emissoes")
+                      .select("id, origem_id, status, numero_nfse, chave_acesso, danfse_pdf_path")
+                      .in("origem_id", orderIds)
+                      .order("created_at", { ascending: false });
+                    if (Array.isArray(nfseRes?.data)) {
+                      for (const n of nfseRes.data) {
+                        const key = String(n.origem_id || "");
+                        if (!key || nfseMap.has(key)) continue;
+                        nfseMap.set(key, {
+                          id: String(n.id),
+                          status: String(n.status || "pending"),
+                          numero_nfse: n.numero_nfse ?? null,
+                          chave_acesso: n.chave_acesso ?? null,
+                          danfse_pdf_path: n.danfse_pdf_path ?? null,
+                        });
+                      }
+                    }
+                  } catch {
+                    // fallback silencioso
+                  }
+                })()
+              : Promise.resolve(),
+          ]);
+
+          const normalized: PaidOrderEntry[] = rows.map((r: any) => {
+            const rawItems =
+              ordersTable === "adega_pedidos" ? r.adega_pedido_itens : r.pizza_pedido_itens;
+            const parsedItems: ExtratoOrderItem[] = Array.isArray(rawItems)
+              ? rawItems.map((it: any) => ({
+                  nome: String(it.nome_snapshot || it.nome || "Item"),
+                  quantidade: Math.max(1, Number(it.quantidade || 1)),
+                  preco_unitario: Number(it.preco_unitario || 0),
+                  subtotal: Number(
+                    it.subtotal ?? Number(it.preco_unitario || 0) * Math.max(1, Number(it.quantidade || 1)),
+                  ),
+                  temperatura: it.temperatura ?? null,
+                }))
+              : [];
+            const cust = r.tomador_id ? customerMap.get(String(r.tomador_id)) : undefined;
+            return {
+              id: String(r.id),
+              tomador_id: r.tomador_id ?? null,
+              modalidade: r.modalidade ?? null,
+              endereco_entrega: r.endereco_entrega ?? null,
+              total: Number(r.total || 0),
+              subtotal: r.subtotal !== undefined && r.subtotal !== null ? Number(r.subtotal) : null,
+              taxa_entrega:
+                r.taxa_entrega !== undefined && r.taxa_entrega !== null
+                  ? Number(r.taxa_entrega)
+                  : null,
+              payment_method: r.payment_method ?? null,
+              status: r.status ?? null,
+              created_at: String(r.created_at),
+              customer_name: cust?.nome || null,
+              customer_phone: cust?.telefone || null,
+              items: parsedItems,
+              nfse: nfseMap.get(String(r.id)) || null,
+            };
+          });
+
+          return { data: normalized };
         } catch {
           return { data: [] };
         }
@@ -286,6 +411,70 @@ export default function EstabelecimentoGerenciarPage({
   useEffect(() => {
     void loadData();
   }, [loadData]);
+
+  const resolveNfseSignedUrl = useCallback(async (pdfPath?: string | null): Promise<string | null> => {
+    if (!pdfPath) return null;
+    try {
+      const { data, error } = await supabase.storage
+        .from("nfse-docs")
+        .createSignedUrl(pdfPath, 180);
+      if (error || !data?.signedUrl) return null;
+      return data.signedUrl;
+    } catch {
+      return null;
+    }
+  }, []);
+
+  const handleDownloadNfsePdf = useCallback(
+    async (entry: PaidOrderEntry) => {
+      if (!entry.nfse?.danfse_pdf_path) {
+        toast.info("DANFSe PDF ainda não disponível para este pedido.");
+        return;
+      }
+      setBusyNfseOrderId(entry.id);
+      try {
+        const signedUrl = await resolveNfseSignedUrl(entry.nfse.danfse_pdf_path);
+        if (!signedUrl) {
+          toast.error("Não foi possível gerar o link seguro da NFS-e (PDF).");
+          return;
+        }
+        window.open(signedUrl, "_blank", "noopener,noreferrer");
+      } finally {
+        setBusyNfseOrderId(null);
+      }
+    },
+    [resolveNfseSignedUrl],
+  );
+
+  const handleSendOrderWhatsApp = useCallback(
+    async (entry: PaidOrderEntry) => {
+      if (!entry.customer_phone) {
+        toast.info("Este comprador não possui telefone cadastrado para envio via WhatsApp.");
+        return;
+      }
+      setBusyWhatsAppOrderId(entry.id);
+      try {
+        const nfseUrl =
+          entry.nfse?.status === "authorized" && entry.nfse?.danfse_pdf_path
+            ? await resolveNfseSignedUrl(entry.nfse.danfse_pdf_path)
+            : null;
+        const waUrl = buildOrderReceiptWhatsAppUrl({
+          phone: entry.customer_phone,
+          storeName: establishment?.nome_fantasia || "Estabelecimento UBT",
+          order: entry,
+          nfseSignedUrl: nfseUrl,
+        });
+        if (!waUrl) {
+          toast.info("Telefone do comprador inválido para abertura no WhatsApp.");
+          return;
+        }
+        window.open(waUrl, "_blank", "noopener,noreferrer");
+      } finally {
+        setBusyWhatsAppOrderId(null);
+      }
+    },
+    [establishment?.nome_fantasia, resolveNfseSignedUrl],
+  );
 
   const handleToggleSize = (size: PizzaTamanhoKey) => {
     setTamanhosAtivos((prev) => {
@@ -933,40 +1122,110 @@ export default function EstabelecimentoGerenciarPage({
                         Nenhum pedido pago registrado ainda.
                       </p>
                     ) : (
-                      <div className="space-y-2">
-                        {paidEntries.map((entry) => (
-                          <div
-                            key={entry.id}
-                            data-testid={`estab-gerenciar-entrada-${entry.id}`}
-                            className="rounded-xl bg-[#09090B] border border-zinc-800 px-3 py-2.5 flex items-center justify-between gap-2 text-xs"
-                          >
-                            <div className="min-w-0">
-                              <p className="font-bold text-white m-0">
-                                Pedido #{entry.id.slice(0, 8).toUpperCase()}
-                              </p>
-                              <p className="text-[11px] text-zinc-400 m-0 mt-0.5">
-                                {entry.payment_method
-                                  ? String(entry.payment_method).toLowerCase().includes("pix")
-                                    ? "PIX"
-                                    : "Cartão"
-                                  : "Pago"}{" "}
-                                · {formatOrderStatusPtBr(entry.status)} ·{" "}
-                                {new Date(entry.created_at).toLocaleString("pt-BR", {
-                                  timeZone: "America/Sao_Paulo",
-                                  dateStyle: "short",
-                                  timeStyle: "short",
-                                })}
-                              </p>
+                      <div className="space-y-2.5">
+                        {paidEntries.map((entry) => {
+                          const nfseAuthorized =
+                            entry.nfse?.status === "authorized" &&
+                            Boolean(entry.nfse?.danfse_pdf_path);
+                          const nfseStatusLabel =
+                            entry.nfse?.status === "authorized"
+                              ? "NFS-e autorizada"
+                              : entry.nfse?.status === "pending" ||
+                                  entry.nfse?.status === "processing"
+                                ? "NFS-e pendente"
+                                : "Não emitida";
+
+                          return (
+                            <div
+                              key={entry.id}
+                              data-testid={`estab-gerenciar-entrada-${entry.id}`}
+                              className="rounded-xl bg-[#09090B] border border-zinc-800 p-3 space-y-2.5 text-xs"
+                            >
+                              <div className="flex items-start justify-between gap-2">
+                                <div className="min-w-0">
+                                  <p className="font-bold text-white m-0">
+                                    Pedido #{entry.id.slice(0, 8).toUpperCase()}
+                                    {entry.customer_name ? (
+                                      <span className="font-normal text-zinc-400">
+                                        {" "}
+                                        · {entry.customer_name}
+                                      </span>
+                                    ) : null}
+                                  </p>
+                                  <p className="text-[11px] text-zinc-400 m-0 mt-0.5">
+                                    {formatPaymentMethodLabel(entry.payment_method)} ·{" "}
+                                    {formatOrderStatusPtBr(entry.status)} ·{" "}
+                                    {new Date(entry.created_at).toLocaleString("pt-BR", {
+                                      timeZone: "America/Sao_Paulo",
+                                      dateStyle: "short",
+                                      timeStyle: "short",
+                                    })}
+                                  </p>
+                                </div>
+                                <span className="font-mono font-extrabold text-[#00E676] shrink-0">
+                                  + R${" "}
+                                  {Number(entry.total || 0).toLocaleString("pt-BR", {
+                                    minimumFractionDigits: 2,
+                                    maximumFractionDigits: 2,
+                                  })}
+                                </span>
+                              </div>
+
+                              {/* Ações do Extrato: Recibo, NFS-e (PDF) e Enviar via WhatsApp */}
+                              <div className="flex flex-wrap items-center gap-1.5 pt-2 border-t border-zinc-800/80">
+                                <button
+                                  type="button"
+                                  data-testid={`estab-extrato-receipt-btn-${entry.id}`}
+                                  onClick={() => setReceiptModalOrder(entry)}
+                                  className="px-2.5 py-1.5 rounded-lg bg-[#121215] hover:bg-zinc-800 border border-zinc-700 text-[11px] font-bold text-white inline-flex items-center gap-1 cursor-pointer transition font-sans"
+                                >
+                                  <Receipt size={12} className="text-amber-300" />
+                                  <span>Recibo</span>
+                                </button>
+
+                                {nfseAuthorized ? (
+                                  <button
+                                    type="button"
+                                    data-testid={`estab-extrato-nfse-btn-${entry.id}`}
+                                    disabled={busyNfseOrderId === entry.id}
+                                    onClick={() => void handleDownloadNfsePdf(entry)}
+                                    className="px-2.5 py-1.5 rounded-lg bg-amber-400/15 hover:bg-amber-400/25 border border-amber-400/45 text-[11px] font-extrabold text-amber-200 inline-flex items-center gap-1 cursor-pointer transition disabled:opacity-50 font-sans"
+                                  >
+                                    {busyNfseOrderId === entry.id ? (
+                                      <Loader2 size={12} className="animate-spin" />
+                                    ) : (
+                                      <FileText size={12} />
+                                    )}
+                                    <span>Baixar NFS-e (PDF)</span>
+                                  </button>
+                                ) : (
+                                  <span
+                                    data-testid={`estab-extrato-nfse-status-${entry.id}`}
+                                    className="px-2.5 py-1.5 rounded-lg bg-zinc-900 border border-zinc-800 text-[10px] font-semibold text-zinc-400 inline-flex items-center gap-1"
+                                  >
+                                    <FileText size={11} className="text-zinc-500" />
+                                    <span>{nfseStatusLabel}</span>
+                                  </span>
+                                )}
+
+                                <button
+                                  type="button"
+                                  data-testid={`estab-extrato-whatsapp-btn-${entry.id}`}
+                                  disabled={busyWhatsAppOrderId === entry.id}
+                                  onClick={() => void handleSendOrderWhatsApp(entry)}
+                                  className="px-2.5 py-1.5 rounded-lg bg-[#00E676]/15 hover:bg-[#00E676]/25 border border-[#00E676]/45 text-[11px] font-extrabold text-[#00E676] inline-flex items-center gap-1 cursor-pointer transition disabled:opacity-50 font-sans"
+                                >
+                                  {busyWhatsAppOrderId === entry.id ? (
+                                    <Loader2 size={12} className="animate-spin" />
+                                  ) : (
+                                    <MessageCircle size={12} />
+                                  )}
+                                  <span>Enviar via WhatsApp</span>
+                                </button>
+                              </div>
                             </div>
-                            <span className="font-mono font-extrabold text-[#00E676] shrink-0">
-                              + R${" "}
-                              {Number(entry.total || 0).toLocaleString("pt-BR", {
-                                minimumFractionDigits: 2,
-                                maximumFractionDigits: 2,
-                              })}
-                            </span>
-                          </div>
-                        ))}
+                          );
+                        })}
                       </div>
                     )}
                   </>
@@ -980,6 +1239,202 @@ export default function EstabelecimentoGerenciarPage({
           </>
         )}
       </div>
+
+      {/* Modal de Recibo Estruturado do Pedido (Dark Gamer/Bet mobile-first) */}
+      {receiptModalOrder && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          data-testid="estab-extrato-receipt-modal"
+          className="fixed inset-0 z-[2200] bg-black/80 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
+        >
+          <div className="w-full max-w-md max-h-[90dvh] flex flex-col overflow-hidden rounded-t-3xl sm:rounded-3xl bg-[#121215] border border-zinc-800 shadow-2xl">
+            <div className="shrink-0 px-5 py-4 border-b border-zinc-800 flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 min-w-0">
+                <Receipt size={18} className="text-amber-300 shrink-0" />
+                <div className="min-w-0">
+                  <h3 className="font-sans text-sm font-extrabold text-white m-0 truncate">
+                    Recibo do Pedido #{receiptModalOrder.id.slice(0, 8).toUpperCase()}
+                  </h3>
+                  <p className="text-[11px] text-zinc-400 m-0 truncate">
+                    {establishment?.nome_fantasia || "Estabelecimento UBT"}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                aria-label="Fechar recibo"
+                onClick={() => setReceiptModalOrder(null)}
+                className="w-8 h-8 rounded-xl bg-[#09090B] border border-zinc-800 text-zinc-300 hover:text-white flex items-center justify-center cursor-pointer shrink-0"
+              >
+                <X size={15} />
+              </button>
+            </div>
+
+            <div className="flex-1 min-h-0 overflow-y-auto px-5 py-4 space-y-4 text-xs">
+              <div className="rounded-xl bg-[#09090B] border border-zinc-800 p-3 space-y-1.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-zinc-400">Data / Hora</span>
+                  <span className="font-mono text-white">
+                    {new Date(receiptModalOrder.created_at).toLocaleString("pt-BR", {
+                      timeZone: "America/Sao_Paulo",
+                      dateStyle: "short",
+                      timeStyle: "short",
+                    })}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-zinc-400">Cliente</span>
+                  <span className="font-bold text-white">
+                    {receiptModalOrder.customer_name || "Cliente UBT"}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-zinc-400">Pagamento</span>
+                  <span className="font-bold text-[#00E676]">
+                    {formatPaymentMethodLabel(receiptModalOrder.payment_method)}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-zinc-400">Modalidade</span>
+                  <span className="text-white">
+                    {receiptModalOrder.modalidade === "retirada"
+                      ? "Retirada no balcão"
+                      : "Entrega"}
+                  </span>
+                </div>
+              </div>
+
+              <div className="rounded-xl bg-[#09090B] border border-zinc-800 p-3 space-y-2">
+                <p className="text-[11px] font-extrabold uppercase tracking-wider text-zinc-400 m-0">
+                  Itens / Combos
+                </p>
+                {receiptModalOrder.items && receiptModalOrder.items.length > 0 ? (
+                  <div className="space-y-1.5">
+                    {receiptModalOrder.items.map((it, idx) => (
+                      <div
+                        key={`${it.nome}-${idx}`}
+                        className="flex items-center justify-between gap-2 text-zinc-200"
+                      >
+                        <span className="min-w-0 truncate">
+                          {it.quantidade}x {it.nome}
+                          {it.temperatura === "gelada"
+                            ? " (Gelada)"
+                            : it.temperatura === "natural"
+                              ? " (Natural)"
+                              : ""}
+                        </span>
+                        <span className="font-mono text-white shrink-0">
+                          R${" "}
+                          {Number(it.subtotal || it.preco_unitario * it.quantidade).toLocaleString(
+                            "pt-BR",
+                            { minimumFractionDigits: 2, maximumFractionDigits: 2 },
+                          )}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <p className="text-zinc-400 m-0">
+                    Pedido #{receiptModalOrder.id.slice(0, 8).toUpperCase()}
+                  </p>
+                )}
+
+                <div className="pt-2 border-t border-zinc-800 space-y-1">
+                  <div className="flex items-center justify-between text-zinc-400">
+                    <span>Subtotal produtos</span>
+                    <span className="font-mono text-zinc-200">
+                      R${" "}
+                      {Number(
+                        receiptModalOrder.subtotal ??
+                          Math.max(
+                            0,
+                            Number(receiptModalOrder.total || 0) -
+                              Number(receiptModalOrder.taxa_entrega || 0),
+                          ),
+                      ).toLocaleString("pt-BR", {
+                        minimumFractionDigits: 2,
+                        maximumFractionDigits: 2,
+                      })}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between text-zinc-400">
+                    <span>Frete</span>
+                    <span className="font-mono text-zinc-200">
+                      R${" "}
+                      {Number(receiptModalOrder.taxa_entrega || 0).toLocaleString("pt-BR", {
+                        minimumFractionDigits: 2,
+                        maximumFractionDigits: 2,
+                      })}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between text-sm font-extrabold text-white pt-1">
+                    <span>Total Pago</span>
+                    <span className="font-mono text-[#00E676]">
+                      R${" "}
+                      {Number(receiptModalOrder.total || 0).toLocaleString("pt-BR", {
+                        minimumFractionDigits: 2,
+                        maximumFractionDigits: 2,
+                      })}
+                    </span>
+                  </div>
+                </div>
+              </div>
+
+              {receiptModalOrder.nfse?.status === "authorized" && (
+                <div className="rounded-xl bg-amber-400/10 border border-amber-400/35 p-3 space-y-1">
+                  <p className="text-[11px] font-extrabold text-amber-200 m-0">
+                    NFS-e Autorizada
+                    {receiptModalOrder.nfse.numero_nfse
+                      ? ` · Nº ${receiptModalOrder.nfse.numero_nfse}`
+                      : ""}
+                  </p>
+                  {receiptModalOrder.nfse.chave_acesso && (
+                    <p className="text-[10px] font-mono text-amber-100/80 break-all m-0">
+                      Chave: {receiptModalOrder.nfse.chave_acesso}
+                    </p>
+                  )}
+                </div>
+              )}
+            </div>
+
+            <div className="shrink-0 px-5 py-3.5 border-t border-zinc-800 bg-[#09090B]/90 flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  data-testid="estab-receipt-download-btn"
+                  onClick={() =>
+                    downloadOrderReceiptTextFile(
+                      receiptModalOrder,
+                      establishment?.nome_fantasia || "Estabelecimento UBT",
+                    )
+                  }
+                  className="px-3 py-2 rounded-xl bg-[#121215] hover:bg-zinc-800 border border-zinc-700 text-xs font-bold text-white inline-flex items-center gap-1.5 cursor-pointer font-sans"
+                >
+                  <Download size={13} />
+                  <span>Baixar</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => window.print()}
+                  className="px-3 py-2 rounded-xl bg-[#121215] hover:bg-zinc-800 border border-zinc-700 text-xs font-bold text-zinc-200 inline-flex items-center gap-1.5 cursor-pointer font-sans"
+                >
+                  <Printer size={13} />
+                  <span>Imprimir</span>
+                </button>
+              </div>
+              <button
+                type="button"
+                onClick={() => void handleSendOrderWhatsApp(receiptModalOrder)}
+                className="px-3.5 py-2 rounded-xl bg-[#00E676] hover:bg-[#00d36b] text-[#09090B] border-0 text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer font-sans"
+              >
+                <MessageCircle size={13} />
+                <span>WhatsApp</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

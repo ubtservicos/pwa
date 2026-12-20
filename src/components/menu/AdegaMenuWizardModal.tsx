@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import {
+  BarChart3,
   Check,
   ChevronLeft,
   ChevronRight,
@@ -11,11 +12,15 @@ import {
   Wine,
   X,
 } from "lucide-react";
+import { supabase } from "@/lib/supabase";
 import {
   ADEGA_SECOES,
   ADEGA_SECAO_LABELS,
+  computeAdegaAveragePrice,
   formatBrl,
+  normalizeAdegaProductName,
   supportsTemperatureForSection,
+  type AdegaAveragePriceStats,
   type AdegaCatalogItem,
   type AdegaSecaoKey,
 } from "@/lib/adegasCatalog";
@@ -80,6 +85,13 @@ export function AdegaMenuWizardModal({
   const [creatingNewTipo, setCreatingNewTipo] = useState(false);
   const [creatingNewMarca, setCreatingNewMarca] = useState(false);
   const [localError, setLocalError] = useState<string | null>(null);
+  const [avgStats, setAvgStats] = useState<AdegaAveragePriceStats>({
+    average: null,
+    count: 0,
+    min: null,
+    max: null,
+  });
+  const [loadingAvg, setLoadingAvg] = useState(false);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -89,6 +101,66 @@ export function AdegaMenuWizardModal({
     setCreatingNewMarca(false);
     setLocalError(null);
   }, [isOpen, initialDraft]);
+
+  // Consulta o Preço Médio vigente nas Adegas da plataforma (Criação e Edição)
+  useEffect(() => {
+    if (!isOpen || mode !== "store") return;
+    const normName = normalizeAdegaProductName(draft.nome);
+    const targetItemId = draft.id || null;
+    if (!targetItemId && normName.length < 3) {
+      setAvgStats({ average: null, count: 0, min: null, max: null });
+      setLoadingAvg(false);
+      return;
+    }
+
+    let cancelled = false;
+    const timer = window.setTimeout(async () => {
+      setLoadingAvg(true);
+      try {
+        const prices: number[] = [];
+        if (targetItemId) {
+          const res = await supabase
+            .from("prestador_adega_cardapio_config")
+            .select("preco_venda")
+            .eq("item_id", targetItemId)
+            .eq("ativo", true);
+          if (!res.error && Array.isArray(res.data)) {
+            for (const r of res.data as Array<{ preco_venda?: number }>) {
+              if (Number(r.preco_venda) > 0) prices.push(Number(r.preco_venda));
+            }
+          }
+        }
+        if (prices.length === 0 && normName.length >= 3) {
+          const resByNorm = await supabase
+            .from("prestador_adega_cardapio_config")
+            .select("preco_venda")
+            .eq("nome_normalizado", normName)
+            .eq("ativo", true);
+          if (!resByNorm.error && Array.isArray(resByNorm.data)) {
+            for (const r of resByNorm.data as Array<{ preco_venda?: number }>) {
+              if (Number(r.preco_venda) > 0) prices.push(Number(r.preco_venda));
+            }
+          }
+        }
+        if (!cancelled) {
+          setAvgStats(computeAdegaAveragePrice(prices));
+        }
+      } catch {
+        if (!cancelled) {
+          setAvgStats({ average: null, count: 0, min: null, max: null });
+        }
+      } finally {
+        if (!cancelled) {
+          setLoadingAvg(false);
+        }
+      }
+    }, 220);
+
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [isOpen, mode, draft.id, draft.nome]);
 
   const subgroupOptions = useMemo(
     () => extractAdegaSubgroups(catalogItems, draft.secao),
@@ -584,6 +656,41 @@ export function AdegaMenuWizardModal({
 
           {/* PASSO 3 — PREÇOS & PRÉVIA AO VIVO */}
           <div className={step === 3 ? "space-y-4" : "hidden"} data-testid="adega-wizard-step-3">
+            {mode === "store" && (
+              <div
+                data-testid="adega-wizard-avg-price-card"
+                className="rounded-2xl bg-[#09090B] border border-zinc-800 px-3.5 py-2.5 flex items-center justify-between gap-3"
+              >
+                <div className="flex items-center gap-2 min-w-0">
+                  <BarChart3 size={15} className="text-amber-300 shrink-0" />
+                  <div className="min-w-0">
+                    <p className="text-[11px] font-bold text-zinc-300 m-0">
+                      Preço Médio nas Adegas da UBT
+                    </p>
+                    <p className="text-[11px] text-zinc-400 m-0">
+                      {loadingAvg ? (
+                        "Calculando média vigente..."
+                      ) : avgStats.average !== null ? (
+                        <>
+                          Média:{" "}
+                          <strong className="font-mono text-amber-300">
+                            {formatBrl(avgStats.average)}
+                          </strong>{" "}
+                          ({avgStats.count} {avgStats.count === 1 ? "oferta ativa" : "ofertas ativas"}
+                          {avgStats.min !== null && avgStats.max !== null && avgStats.min !== avgStats.max
+                            ? ` · ${formatBrl(avgStats.min)} a ${formatBrl(avgStats.max)}`
+                            : ""}
+                          )
+                        </>
+                      ) : (
+                        "Produto inédito — sem média cadastrada ainda"
+                      )}
+                    </p>
+                  </div>
+                </div>
+              </div>
+            )}
+
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <label className="block space-y-1">
                 <span className="text-xs font-extrabold text-white">
