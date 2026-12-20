@@ -393,8 +393,8 @@ describe("v1.48.1 — Fix 404 & Loop /login↔/admin, Avatar Header, Seu link no
 
     const swSrc = readFileSync(resolve(process.cwd(), "public/sw.js"), "utf-8");
     const htmlSrc = readFileSync(resolve(process.cwd(), "index.html"), "utf-8");
-    expect(swSrc).toContain("ubt-v93-prod-20261220");
-    expect(htmlSrc).toContain("sw.js?v=20261220_v93");
+    expect(swSrc).toContain("ubt-v94-prod-20261220");
+    expect(htmlSrc).toContain("sw.js?v=20261220_v94");
   });
 
   it("7. v1.48.2 — AdminFeedbacksPage: headers compactos whitespace-nowrap, filtro multi-select ON/OFF (2 tipos simultâneos) e botão 'Responder via WhatsApp'", async () => {

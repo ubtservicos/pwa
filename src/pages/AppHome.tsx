@@ -68,7 +68,7 @@ const ALL_SERVICES: Array<ServiceItem & { vertical?: VerticalKey }> = [
   { label: "Adegas", Icon: Wine, to: "/app/adegas", available: true, vertical: "adegas" },
   { label: "Pizzas", Icon: Pizza, to: "/app/pizzas", available: true, vertical: "pizzas" },
   { label: "Arte & Cultura", Icon: Palette, to: "/app/arte-cultura", available: true, vertical: "arte_cultura", socialImpact: true },
-  { label: "Barcos", Icon: Anchor, to: "/app/barcos", available: true, vertical: "barcos" },
+  { label: "Barcos", Icon: Anchor, to: "/app/barcos", available: false, vertical: "barcos" },
   { label: "Beleza", Icon: Scissors, available: false },
   { label: "Casa & Reparos", Icon: Wrench, available: false },
   { label: "Esportes & Bem-estar", Icon: Dumbbell, available: false },

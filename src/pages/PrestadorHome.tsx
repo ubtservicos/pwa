@@ -950,7 +950,7 @@ const PrestadorHome = () => {
                 paused: !arteCulturaEnabled,
                 hideToggle: true,
               },
-              hasBarco && {
+              hasBarco && barcosEnabled && {
                 key: "barco",
                 label: "Barcos",
                 subtitle: isBarcoPending ? "KYC Náutico em análise" : "Operação, Roteiros, Táxi Boat & Encomendas",
@@ -1366,14 +1366,14 @@ const PrestadorHome = () => {
                 subtitle: "Divulgar eventos culturais (gratuito)",
                 to: "/app/prestador/arte-cultura/eventos",
               },
-              !hasBarco && {
+              (!hasBarco || !barcosEnabled) && {
                 key: "barcos",
                 label: "Barcos",
                 Icon: Anchor,
                 available: barcosEnabled,
-                isPending: isBarcoPending,
+                isPending: barcosEnabled ? isBarcoPending : false,
                 subtitle: "Passeios, Táxi Boat e Encomendas Marítimas",
-                to: "/app/vender/barcos",
+                to: barcosEnabled ? "/app/vender/barcos" : null,
               },
               {
                 key: "beleza",

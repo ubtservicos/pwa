@@ -444,10 +444,10 @@ describe("v1.52.3 — Côco & Cia Real-Time Field WakeLock, No-Flood GPS & Admin
   it("5. Contratos estáticos: SW v88, v1.52.3, zero window.alert/confirm e zero .from/.rpc().catch()", () => {
     const swSrc = fs.readFileSync(path.resolve(process.cwd(), "public/sw.js"), "utf8");
     const htmlSrc = fs.readFileSync(path.resolve(process.cwd(), "index.html"), "utf8");
-    expect(swSrc).toContain("ubt-v93-prod-20261220");
-    expect(htmlSrc).toContain("/sw.js?v=20261220_v93");
-    expect(FEEDBACK_APP_VERSION).toBe("v1.54.1");
-    expect(FEEDBACK_SW_VERSION).toBe("v93");
+    expect(swSrc).toContain("ubt-v94-prod-20261220");
+    expect(htmlSrc).toContain("/sw.js?v=20261220_v94");
+    expect(FEEDBACK_APP_VERSION).toBe("v1.54.2");
+    expect(FEEDBACK_SW_VERSION).toBe("v94");
 
     for (const rel of [
       "src/hooks/useGeolocation.ts",

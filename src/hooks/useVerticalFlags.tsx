@@ -32,6 +32,7 @@ export interface VerticalFlagsContextValue {
 }
 
 const NEW_COMING_SOON_KEYS = new Set<VerticalKey>([
+  "barcos",
   "beleza",
   "casa_reparos",
   "esportes_bem_estar",

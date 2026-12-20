@@ -429,13 +429,13 @@ describe("v1.25.0 — Reset de Cardápio Padrão + Micro-UX Grupo/Opção + De M
       "Adegas",
       "Ambulantes",
       "Arte & Cultura",
-      "Barcos",
       "Carros",
       "Côco & Cia",
       "Mototaxi",
       "Pizzas",
     ]);
     expect(prodList.filter((s) => !s.available).map((s) => s.label)).toEqual([
+      "Barcos",
       "Beleza",
       "Casa & Reparos",
       "Diaristas",
@@ -453,7 +453,6 @@ describe("v1.25.0 — Reset de Cardápio Padrão + Micro-UX Grupo/Opção + De M
       "Adegas",
       "Ambulantes",
       "Arte & Cultura",
-      "Barcos",
       "Carros",
       "Côco & Cia",
       "Diaristas",
@@ -461,6 +460,7 @@ describe("v1.25.0 — Reset de Cardápio Padrão + Micro-UX Grupo/Opção + De M
       "Pizzas",
     ]);
     expect(hmlList.filter((s) => !s.available).map((s) => s.label)).toEqual([
+      "Barcos",
       "Beleza",
       "Casa & Reparos",
       "Esportes & Bem-estar",
