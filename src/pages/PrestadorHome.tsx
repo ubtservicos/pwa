@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import {
+  Anchor,
   Bike,
   Car,
   ChevronRight,
@@ -232,6 +233,7 @@ const PrestadorHome = () => {
     adega: boolean;
     pizza: boolean;
     arteCultura: boolean;
+    barco: boolean;
     loaded: boolean;
   }>({
     mototaxi: false,
@@ -242,6 +244,7 @@ const PrestadorHome = () => {
     adega: false,
     pizza: false,
     arteCultura: false,
+    barco: false,
     loaded: false,
   });
   const [motoDbStatus, setMotoDbStatus] = useState<string | null>(null);
@@ -251,6 +254,7 @@ const PrestadorHome = () => {
   const [adegaKycStatus, setAdegaKycStatus] = useState<string | null>(null);
   const [pizzaKycStatus, setPizzaKycStatus] = useState<string | null>(null);
   const [arteCulturaKycStatus, setArteCulturaKycStatus] = useState<string | null>(null);
+  const [barcoKycStatus, setBarcoKycStatus] = useState<string | null>(null);
   const [adegaProviderUid, setAdegaProviderUid] = useState<string | null>(null);
   const [pizzaProviderUid, setPizzaProviderUid] = useState<string | null>(null);
   const [adegaEstabRole, setAdegaEstabRole] = useState<string | null>(null);
@@ -265,6 +269,7 @@ const PrestadorHome = () => {
   const adegasEnabled = isVerticalActive("adegas");
   const pizzasEnabled = isVerticalActive("pizzas");
   const arteCulturaEnabled = isVerticalActive("arte_cultura");
+  const barcosEnabled = isVerticalActive("barcos");
   const cocoEnabled = isVerticalActive("coco_cia");
   const belezaEnabled = isVerticalActive("beleza");
   const casaReparosEnabled = isVerticalActive("casa_reparos");
@@ -285,6 +290,8 @@ const PrestadorHome = () => {
   const isPizzaPending = pizzaKycStatus === "pending";
   const hasArteCultura = !!registeredServices.arteCultura;
   const isArteCulturaPending = arteCulturaKycStatus === "pending";
+  const hasBarco = !!registeredServices.barco;
+  const isBarcoPending = barcoKycStatus === "pending";
   const hasCoco = !!registeredServices.coco || isCocoCollectorAccount(accessCtx);
 
   const [pedidosAmbulante, setPedidosAmbulante] = useState<any[]>([]);
@@ -308,6 +315,7 @@ const PrestadorHome = () => {
           { data: adegaPerfil },
           { data: pizzaPerfil },
           { data: artePerfil },
+          barcoBoatsRes,
           adegaEstabRes,
           pizzaEstabRes,
         ] = await Promise.all([
@@ -328,6 +336,14 @@ const PrestadorHome = () => {
           supabase.from("prestador_adega").select("user_id, kyc_status, online").eq("user_id", user.uid).maybeSingle(),
           supabase.from("prestador_pizza").select("user_id, kyc_status, online").eq("user_id", user.uid).maybeSingle(),
           supabase.from("arte_cultura_organizacoes").select("user_id, kyc_status").eq("user_id", user.uid).maybeSingle(),
+          Promise.resolve()
+            .then(() =>
+              supabase
+                .from("barco_embarcacoes")
+                .select("id, kyc_status, is_online")
+                .eq("prestador_id", user.uid),
+            )
+            .catch(() => ({ data: [] })),
           typeof (supabase as any).rpc === "function"
             ? Promise.resolve()
                 .then(() =>
@@ -425,6 +441,15 @@ const PrestadorHome = () => {
           artePerfil?.kyc_status === "approved" ||
             artePerfil?.kyc_status === "pending",
         );
+        const barcoRows = Array.isArray((barcoBoatsRes as any)?.data)
+          ? ((barcoBoatsRes as any).data as Array<{ kyc_status?: string; is_online?: boolean }>)
+          : [];
+        const hasBar = barcoRows.length > 0;
+        const resolvedBarcoStatus = barcoRows.some((b) => b.kyc_status === "approved")
+          ? "approved"
+          : barcoRows.some((b) => b.kyc_status === "pending")
+            ? "pending"
+            : barcoRows[0]?.kyc_status ?? null;
         setMotoDbStatus(motoPerfil?.kyc_status ?? null);
         setCarroDbStatus(carroPerfil?.kyc_status ?? null);
         setAmbDbStatus(ambPerfil?.kyc_status ?? null);
@@ -432,6 +457,7 @@ const PrestadorHome = () => {
         setAdegaKycStatus(adegaPerfil?.kyc_status ?? null);
         setPizzaKycStatus(pizzaPerfil?.kyc_status ?? null);
         setArteCulturaKycStatus(artePerfil?.kyc_status ?? null);
+        setBarcoKycStatus(resolvedBarcoStatus);
         // Botão Côco & Cia só aparece para usuários efetivamente cadastrados e ativos em coco_colaboradores
         const hasCc = Boolean(cocoColab);
 
@@ -461,6 +487,7 @@ const PrestadorHome = () => {
           adega: hasAdg,
           pizza: hasPiz,
           arteCultura: hasArte,
+          barco: hasBar,
           loaded: true,
         });
 
@@ -923,6 +950,17 @@ const PrestadorHome = () => {
                 paused: !arteCulturaEnabled,
                 hideToggle: true,
               },
+              hasBarco && {
+                key: "barco",
+                label: "Barcos",
+                subtitle: isBarcoPending ? "KYC Náutico em análise" : "Operação, Roteiros, Táxi Boat & Encomendas",
+                Icon: Anchor,
+                to: "/app/vender/barcos",
+                available: true,
+                pending: isBarcoPending,
+                paused: !barcosEnabled,
+                hideToggle: true,
+              },
               hasCarro && {
                 key: "carro",
                 label: "Carros",
@@ -1115,7 +1153,7 @@ const PrestadorHome = () => {
             </div>
           ))}
 
-          {registeredServices.loaded && !registeredServices.mototaxi && !hasCarro && !hasAmbulante && !hasDiarista && !hasAdega && !hasPizza && !hasArteCultura && !registeredServices.coco && (
+          {registeredServices.loaded && !registeredServices.mototaxi && !hasCarro && !hasAmbulante && !hasDiarista && !hasAdega && !hasPizza && !hasArteCultura && !hasBarco && !registeredServices.coco && (
             <div className="text-center py-6">
               <p className="font-sans text-[14px]" style={{ color: theme.muted }}>Você ainda não configurou nenhum serviço.</p>
             </div>
@@ -1328,6 +1366,15 @@ const PrestadorHome = () => {
                 subtitle: "Divulgar eventos culturais (gratuito)",
                 to: "/app/prestador/arte-cultura/eventos",
               },
+              !hasBarco && {
+                key: "barcos",
+                label: "Barcos",
+                Icon: Anchor,
+                available: barcosEnabled,
+                isPending: isBarcoPending,
+                subtitle: "Passeios, Táxi Boat e Encomendas Marítimas",
+                to: "/app/vender/barcos",
+              },
               {
                 key: "beleza",
                 label: "Beleza",
@@ -1385,6 +1432,10 @@ const PrestadorHome = () => {
                 if (!available) return;
                 if (activeRule && activeRule.blockRequests) {
                   handleServiceNavigate(to || "/app/prestador/home");
+                  return;
+                }
+                if (key === "barcos" && to) {
+                  handleServiceNavigate(to);
                   return;
                 }
                 if (isPending && to) {

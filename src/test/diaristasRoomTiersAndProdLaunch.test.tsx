@@ -346,6 +346,7 @@ describe("v1.32.0 — Reformulação Diaristas (5 Faixas por Quartos + Legenda m
       "Adegas",
       "Ambulantes",
       "Arte & Cultura",
+      "Barcos",
       "Carros",
       "Côco & Cia",
       "Diaristas",

@@ -133,6 +133,8 @@ import PizzaCarrinhoPage from "./pages/PizzaCarrinhoPage.tsx";
 import PizzaPedidoPage from "./pages/PizzaPedidoPage.tsx";
 import ArteCulturaDiscoveryPage from "./pages/ArteCulturaDiscoveryPage.tsx";
 import PrestadorArteCulturaEventosPage from "./pages/prestador/PrestadorArteCulturaEventosPage.tsx";
+import BarcosDiscoveryPage from "./pages/BarcosDiscoveryPage.tsx";
+import PrestadorBarcosPage from "./pages/prestador/PrestadorBarcosPage.tsx";
 import EstabelecimentoHomePage from "./pages/estabelecimento/EstabelecimentoHomePage.tsx";
 import EstabelecimentoGerenciarPage from "./pages/estabelecimento/EstabelecimentoGerenciarPage.tsx";
 import EstabelecimentoCardapioPage from "./pages/estabelecimento/EstabelecimentoCardapioPage.tsx";
@@ -315,6 +317,9 @@ const App = () => (
                 <Route path="/app/prestador/pizzas/cardapio" element={<ProviderActivationGate verticalName="Pizzas" returnTo="/app/prestador/pizzas/cardapio" kycCategory="pizzas"><PrestadorPizzaCardapioPage /></ProviderActivationGate>} />
                 <Route path="/app/arte-cultura" element={<VerticalRouteGuard vertical="arte_cultura" redirectTo="/app/home"><ArteCulturaDiscoveryPage /></VerticalRouteGuard>} />
                 <Route path="/app/prestador/arte-cultura/eventos" element={<VerticalRouteGuard vertical="arte_cultura" redirectTo="/app/home"><PrestadorArteCulturaEventosPage /></VerticalRouteGuard>} />
+                <Route path="/app/barcos" element={<VerticalRouteGuard vertical="barcos" redirectTo="/app/home"><BarcosDiscoveryPage /></VerticalRouteGuard>} />
+                <Route path="/app/vender/barcos" element={<VerticalRouteGuard vertical="barcos" redirectTo="/app/home"><PrestadorBarcosPage /></VerticalRouteGuard>} />
+                <Route path="/app/prestador/barcos" element={<VerticalRouteGuard vertical="barcos" redirectTo="/app/home"><PrestadorBarcosPage /></VerticalRouteGuard>} />
                 <Route path="/app/prestador/diaristas/servico/:id" element={<VerticalRouteGuard vertical="diaristas" redirectTo="/app/home"><ProviderActivationGate verticalName="Diaristas" returnTo="/app/prestador/diaristas/agenda"><DiaristaGerenciarPage /></ProviderActivationGate></VerticalRouteGuard>} />
                 <Route path="/app/config" element={<ConfigIndexPage />} />
                 <Route path="/app/config/perfil" element={<ConfigPerfilPage />} />

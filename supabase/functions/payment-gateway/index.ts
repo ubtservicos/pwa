@@ -3,7 +3,7 @@ import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 
 type MpEnvironment = "sandbox" | "production";
 type PaymentRoute = "seller_oauth_split" | "platform_fallback";
-type ServiceType = "mototaxi" | "carro" | "diarista" | "ambulante" | "adega" | "pizza";
+type ServiceType = "mototaxi" | "carro" | "diarista" | "ambulante" | "adega" | "pizza" | "barcos";
 type RideServiceType = "mototaxi" | "carro";
 
 const RIDE_TABLE_BY_SERVICE: Record<RideServiceType, "mototaxi_corridas" | "carro_corridas"> = {
@@ -588,6 +588,7 @@ function normalizeServiceType(value: unknown): ServiceType {
   if (service === "ambulante" || service === "delivery") return "ambulante";
   if (service === "adega" || service === "adegas") return "adega";
   if (service === "pizza" || service === "pizzas" || service === "pizzaria" || service === "pizzarias") return "pizza";
+  if (service === "barco" || service === "barcos" || service === "barco_reserva") return "barcos";
   throw new HttpError(400, "invalid_service_type", "service_type não suportado.");
 }
 
@@ -1820,6 +1821,7 @@ async function handlePayment(req: Request, body: Record<string, any>, customerId
     "create_diarista_pix_charge",
     "create_adega_pix_charge",
     "create_pizza_pix_charge",
+    "create_barco_pix_charge",
     "create_ride_pix_charge",
   ].includes(action);
   const rawRequestedAmount = body.base_amount ?? body.baseAmount ?? body.transaction_amount ?? body.amount;
@@ -1835,9 +1837,11 @@ async function handlePayment(req: Request, body: Record<string, any>, customerId
             ? (body.service_type ?? body.serviceType ?? "adega")
             : action === "create_pizza_pix_charge"
               ? (body.service_type ?? body.serviceType ?? "pizza")
-              : (body.service_type ?? body.serviceType ?? body.order_type ?? body.orderType);
+              : action === "create_barco_pix_charge"
+                ? (body.service_type ?? body.serviceType ?? "barcos")
+                : (body.service_type ?? body.serviceType ?? body.order_type ?? body.orderType);
   const serviceType = normalizeServiceType(inferredServiceType);
-  const isDeliveryOrderService = serviceType === "adega" || serviceType === "pizza";
+  const isDeliveryOrderService = serviceType === "adega" || serviceType === "pizza" || serviceType === "barcos";
   const hasExplicitAmount =
     rawRequestedAmount !== undefined &&
     rawRequestedAmount !== null &&
@@ -1847,18 +1851,18 @@ async function handlePayment(req: Request, body: Record<string, any>, customerId
     : validateAmount(rawRequestedAmount);
   const rideTable = isRideServiceType(serviceType) ? RIDE_TABLE_BY_SERVICE[serviceType] : null;
   const serviceId = assertUuid(
-    body.service_id ?? body.serviceId ?? body.agendamento_id ?? body.pedido_id ?? body.order_id,
+    body.service_id ?? body.serviceId ?? body.agendamento_id ?? body.pedido_id ?? body.reserva_id ?? body.order_id,
     "service_id",
   );
   const providerIdRaw = optionalUuid(body.provider_id ?? body.providerId, "provider_id");
-  let providerId = (serviceType === "ambulante" || serviceType === "adega" || serviceType === "pizza") && providerIdRaw
+  let providerId = (serviceType === "ambulante" || serviceType === "adega" || serviceType === "pizza" || serviceType === "barcos") && providerIdRaw
     ? providerIdRaw
-    : (serviceType === "ambulante" || serviceType === "adega" || serviceType === "pizza")
+    : (serviceType === "ambulante" || serviceType === "adega" || serviceType === "pizza" || serviceType === "barcos")
       ? ""
       : assertUuid(body.provider_id ?? body.providerId, "provider_id");
   const paymentAttempt = resolvePaymentAttemptId(
     body,
-    isDeliveryOrderService && (action === "create_pizza_pix_charge" || action === "create_adega_pix_charge"),
+    isDeliveryOrderService && (action === "create_pizza_pix_charge" || action === "create_adega_pix_charge" || action === "create_barco_pix_charge"),
   );
   const paymentAttemptId = paymentAttempt.id;
   const entityId = optionalUuid(body.entity_id ?? body.entityId, "entity_id");
@@ -1877,7 +1881,9 @@ async function handlePayment(req: Request, body: Record<string, any>, customerId
             ? `Pedido UBT Adegas ${shortRideId}`
             : serviceType === "pizza"
               ? `Pedido UBT Pizzas ${shortRideId}`
-              : `Serviço UBT ${serviceType}`;
+              : serviceType === "barcos"
+                ? `Reserva UBT Barcos ${shortRideId}`
+                : `Serviço UBT ${serviceType}`;
   const description = String(body.description || defaultDescription).trim().slice(0, 250);
   const paymentMethodId = String(body.payment_method_id || (body.card_token ? "master" : "pix")).trim().toLowerCase();
   const explicitPaymentMethod = String(body.payment_method || "").trim().toLowerCase();
@@ -2256,6 +2262,105 @@ async function handlePayment(req: Request, body: Record<string, any>, customerId
         payerAuth?.user?.email ||
         payerProfile?.email ||
         `tomador+${pizzaPedido.tomador_id.slice(0, 8)}@ubtservicos.com.br`,
+      ).trim().toLowerCase();
+      const payerName = String(payerProfile?.nome || payerAuth?.user?.user_metadata?.full_name || "Cliente UBT").trim();
+      const [payerFirstName = "Cliente", ...payerLastParts] = payerName.split(/\s+/).filter(Boolean);
+      const payerCpf = String(payerProfile?.cpf || payerAuth?.user?.user_metadata?.cpf || "").replace(/\D/g, "");
+      payerSource = {
+        ...body,
+        payer_email: resolvedEmail,
+        payer_first_name: body.payer_first_name || payerFirstName || "Cliente",
+        payer_last_name: body.payer_last_name || payerLastParts.join(" ") || "UBT",
+        payer_identification: body.payer_identification || (payerCpf.length === 11 ? { type: "CPF", number: payerCpf } : undefined),
+      };
+    }
+  } else if (serviceType === "barcos") {
+    const { data: barcoReserva, error: barcoErr } = await adminClient()
+      .from("barco_reservas")
+      .select("id, tomador_id, prestador_id, status, payment_status, valor_bruto, tipo_servico, delivery_pin, pix_copy_paste, mp_payment_id")
+      .eq("id", serviceId)
+      .maybeSingle();
+    if (barcoErr) {
+      throw new HttpError(503, "booking_lookup_failed", "Não foi possível validar a reserva de Barcos antes da cobrança.");
+    }
+    if (!barcoReserva) {
+      throw new HttpError(404, "booking_not_found", "Reserva de Barcos não encontrada.");
+    }
+    if (barcoReserva.tomador_id !== customerId) {
+      throw new HttpError(403, "customer_not_assigned", "Somente o passageiro/remetente titular pode realizar este pagamento.");
+    }
+    if (!providerId && barcoReserva.prestador_id) {
+      providerId = assertUuid(barcoReserva.prestador_id, "provider_id");
+    } else if (!providerId) {
+      throw new HttpError(400, "missing_provider_id", "A reserva de Barcos não possui comandante vinculado.");
+    }
+    if (barcoReserva.prestador_id && providerId !== barcoReserva.prestador_id) {
+      throw new HttpError(403, "provider_mismatch", "O comandante informado não corresponde à reserva.");
+    }
+    if (providerInitiatedRidePix && paymentMethodId !== "pix") {
+      throw new HttpError(400, "invalid_provider_pix_charge", "A cobrança via create_barco_pix_charge aceita apenas Pix.");
+    }
+
+    const { data: existingApproved } = await adminClient()
+      .from("pagamentos_split")
+      .select("id, transaction_id, gateway_payment_id, total_amount, base_amount, provider_amount, payment_method")
+      .in("service_type", ["barcos", "barco"])
+      .eq("service_id", serviceId)
+      .in("status", ["approved", "paid", "confirmed", "captured"])
+      .maybeSingle();
+
+    if (barcoReserva.payment_status === "paid" || existingApproved) {
+      const settledMethod = String(existingApproved?.payment_method || normalizedMethodCategory || "pix");
+      return json(req, {
+        success: true,
+        already_paid: true,
+        status: "approved",
+        payment_id: existingApproved?.gateway_payment_id || barcoReserva.mp_payment_id || null,
+        transaction_id: existingApproved?.transaction_id || null,
+        delivery_pin: barcoReserva.delivery_pin || null,
+        payment: {
+          id: existingApproved?.gateway_payment_id || barcoReserva.mp_payment_id || null,
+          status: "approved",
+          payment_method_id: settledMethod,
+          transaction_amount: Number(existingApproved?.total_amount ?? barcoReserva.valor_bruto ?? 0),
+        },
+      }, 200);
+    }
+
+    if (barcoReserva.status === "cancelled") {
+      throw new HttpError(409, "booking_cancelled", "Reservas canceladas não podem ser pagas.");
+    }
+
+    const canonicalBaseAmount = validateAmount(Number(barcoReserva.valor_bruto ?? 0));
+    const chargeCalc = computeCanonicalCharge(canonicalBaseAmount);
+    const canonicalFeeAmount = chargeCalc.cardFeeAmount;
+    const canonicalTotalAmount = chargeCalc.chargedAmount;
+
+    if (requestedAmount !== null) {
+      const matchesTotal = Math.abs(canonicalTotalAmount - requestedAmount) <= 0.05;
+      const matchesBase = Math.abs(canonicalBaseAmount - requestedAmount) <= 0.02;
+      if (!matchesTotal && !matchesBase) {
+        throw new HttpError(409, "booking_amount_mismatch", "O valor da cobrança diverge do total registrado na reserva de Barcos.");
+      }
+    }
+
+    baseAmount = canonicalBaseAmount;
+    deliveryFreightAmount = 0;
+    feeAmount = canonicalFeeAmount;
+    amount = canonicalTotalAmount;
+    effectiveTomadorId = barcoReserva.tomador_id;
+
+    if (providerInitiatedRidePix || !body.payer_email) {
+      const [{ data: payerAuth }, { data: payerProfile }] = await Promise.all([
+        adminClient().auth.admin.getUserById(barcoReserva.tomador_id),
+        adminClient().from("usuarios").select("nome, email, cpf").eq("id", barcoReserva.tomador_id).maybeSingle(),
+      ]);
+      const resolvedEmail = String(
+        body.payer_email ||
+        body.payer?.email ||
+        payerAuth?.user?.email ||
+        payerProfile?.email ||
+        `tomador+${barcoReserva.tomador_id.slice(0, 8)}@ubtservicos.com.br`,
       ).trim().toLowerCase();
       const payerName = String(payerProfile?.nome || payerAuth?.user?.user_metadata?.full_name || "Cliente UBT").trim();
       const [payerFirstName = "Cliente", ...payerLastParts] = payerName.split(/\s+/).filter(Boolean);
@@ -2950,6 +3055,51 @@ async function handlePayment(req: Request, body: Record<string, any>, customerId
     }
   }
 
+  if (serviceType === "barcos" && mpStatus === "approved") {
+    const paidNowIso = new Date().toISOString();
+    const { data: currentBooking } = await adminClient()
+      .from("barco_reservas")
+      .select("status, delivery_pin")
+      .eq("id", serviceId)
+      .maybeSingle();
+    const nextStatus = currentBooking?.status === "pending_payment" ? "confirmed" : currentBooking?.status || "confirmed";
+    const ensuredPin =
+      currentBooking?.delivery_pin && /^\d{4}$/.test(String(currentBooking.delivery_pin))
+        ? String(currentBooking.delivery_pin)
+        : String(Math.floor(1000 + Math.random() * 9000));
+    const { error } = await adminClient().from("barco_reservas").update({
+      status: nextStatus,
+      payment_status: "paid",
+      payment_method: normalizedMethodCategory,
+      mp_payment_id: String(mpResult.data.id),
+      delivery_pin: ensuredPin,
+      taxa_ubt_pct_aplicada: split.taxa_ubt_pct_aplicada,
+      taxa_ubt_valor: split.application_fee,
+      valor_liquido_prestador: split.prestador_amount,
+      updated_at: paidNowIso,
+    }).eq("id", serviceId);
+    if (error) console.error("[payment-gateway] barco_reservas status update failed", error.message);
+  }
+
+  if (serviceType === "barcos" && normalizedMethodCategory === "pix") {
+    const pixCopyPasteBarco = String(mpResult.data?.point_of_interaction?.transaction_data?.qr_code || "").trim();
+    if (pixCopyPasteBarco) {
+      const { error: barcoPixErr } = await adminClient()
+        .from("barco_reservas")
+        .update({
+          payment_method: "pix",
+          pix_copy_paste: pixCopyPasteBarco,
+          mp_payment_id: String(mpResult.data.id),
+          taxa_ubt_pct_aplicada: split.taxa_ubt_pct_aplicada,
+          taxa_ubt_valor: split.application_fee,
+          valor_liquido_prestador: split.prestador_amount,
+          updated_at: new Date().toISOString(),
+        })
+        .eq("id", serviceId);
+      if (barcoPixErr) console.error("[payment-gateway] barco_reservas pix persist failed", barcoPixErr.message);
+    }
+  }
+
   const txData = mpResult.data?.point_of_interaction?.transaction_data;
   const targetPixTable = rideTable ||
     (serviceType === "ambulante"
@@ -3082,14 +3232,17 @@ async function handleCheckRidePixStatus(
             ? "adega"
             : action === "check_pizza_pix_status"
               ? "pizza"
-              : "mototaxi");
+              : action === "check_barco_pix_status"
+                ? "barcos"
+                : "mototaxi");
   const normalizedService = normalizeServiceType(rawServiceType);
   const isAmbulante = normalizedService === "ambulante";
   const isDiarista = normalizedService === "diarista";
   const isAdega = normalizedService === "adega";
   const isPizza = normalizedService === "pizza";
-  if (!isRideServiceType(normalizedService) && !isAmbulante && !isDiarista && !isAdega && !isPizza) {
-    throw new HttpError(400, "invalid_service_type", "Verificação de Pix suporta apenas mototaxi, carro, ambulante, diarista, adega ou pizza.");
+  const isBarcos = normalizedService === "barcos";
+  if (!isRideServiceType(normalizedService) && !isAmbulante && !isDiarista && !isAdega && !isPizza && !isBarcos) {
+    throw new HttpError(400, "invalid_service_type", "Verificação de Pix suporta apenas mototaxi, carro, ambulante, diarista, adega, pizza ou barcos.");
   }
   const rideTable = isAmbulante
     ? "pedidos"
@@ -3099,9 +3252,11 @@ async function handleCheckRidePixStatus(
         ? "adega_pedidos"
         : isPizza
           ? "pizza_pedidos"
-          : RIDE_TABLE_BY_SERVICE[normalizedService];
+          : isBarcos
+            ? "barco_reservas"
+            : RIDE_TABLE_BY_SERVICE[normalizedService];
   const serviceId = assertUuid(
-    body.service_id ?? body.serviceId ?? body.ride_id ?? body.pedido_id ?? body.agendamento_id,
+    body.service_id ?? body.serviceId ?? body.ride_id ?? body.pedido_id ?? body.agendamento_id ?? body.reserva_id,
     "service_id",
   );
 
@@ -3111,7 +3266,9 @@ async function handleCheckRidePixStatus(
       ? "id, tomador_id, diarista_id, status, valor_total, pix_payment_id, pix_transaction_id, pix_charge_status"
       : (isAdega || isPizza)
         ? "id, tomador_id, prestador_id, status, payment_status, total, mp_payment_id"
-        : "id, tomador_id, prestador_id, status, final_price, estimated_price, pix_payment_id, pix_transaction_id, pix_charge_status";
+        : isBarcos
+          ? "id, tomador_id, prestador_id, status, payment_status, valor_bruto, mp_payment_id, delivery_pin"
+          : "id, tomador_id, prestador_id, status, final_price, estimated_price, pix_payment_id, pix_transaction_id, pix_charge_status";
 
   const { data: ride, error: rideErr } = await adminClient()
     .from(rideTable)
@@ -3157,8 +3314,8 @@ async function handleCheckRidePixStatus(
     throw new HttpError(403, "forbidden", "Você não tem permissão para consultar o pagamento deste serviço.");
   }
 
-  if (ride.status === "paid" || ((isAdega || isPizza) && ride.payment_status === "paid")) {
-    return json(req, { success: true, status: "approved", paid: true, payment_status: "paid", ride_status: (isAdega || isPizza) ? ride.status : "paid" }, 200);
+  if (ride.status === "paid" || ((isAdega || isPizza || isBarcos) && ride.payment_status === "paid")) {
+    return json(req, { success: true, status: "approved", paid: true, payment_status: "paid", ride_status: (isAdega || isPizza || isBarcos) ? ride.status : "paid" }, 200);
   }
 
   const paymentId = String(ride.pix_payment_id || ride.mp_payment_id || body.payment_id || "").trim();
@@ -3247,6 +3404,22 @@ async function handleCheckRidePixStatus(
           payment_status: "paid",
           payment_method: "pix",
           mp_payment_id: paymentId,
+          updated_at: nowIso,
+        })
+        .eq("id", ride.id);
+    } else if (isBarcos) {
+      const ensuredPin =
+        ride.delivery_pin && /^\d{4}$/.test(String(ride.delivery_pin))
+          ? String(ride.delivery_pin)
+          : String(Math.floor(1000 + Math.random() * 9000));
+      await adminClient()
+        .from("barco_reservas")
+        .update({
+          status: ride.status === "pending_payment" ? "confirmed" : ride.status,
+          payment_status: "paid",
+          payment_method: "pix",
+          mp_payment_id: paymentId,
+          delivery_pin: ensuredPin,
           updated_at: nowIso,
         })
         .eq("id", ride.id);
@@ -3800,6 +3973,223 @@ async function handleSimulateHmlDiaristaPixApproval(
   }, 200);
 }
 
+/**
+ * Simulador Seguro de Aprovação PIX para Barcos — EXCLUSIVO HOMOLOGAÇÃO (v1.54.1).
+ * Trava Fail-Closed contra Produção (bfqidoduceusbqlnrsol -> HTTP 403 forbidden_in_production).
+ */
+async function handleSimulateHmlBarcoPixApproval(
+  req: Request,
+  body: Record<string, any>,
+  userId: string,
+): Promise<Response> {
+  const supabaseUrl = (Deno.env.get("SUPABASE_URL") || "").trim().toLowerCase();
+  const nfseAmbiente = (Deno.env.get("NFSE_AMBIENTE") || "").trim().toLowerCase();
+  const mpEnv = paymentEnvironment();
+  if (
+    supabaseUrl.includes("bfqidoduceusbqlnrsol") ||
+    !supabaseUrl.includes("xqujubbqcfqxkfczbidq") ||
+    nfseAmbiente !== "homologacao" ||
+    mpEnv !== "sandbox"
+  ) {
+    throw new HttpError(
+      403,
+      "forbidden_in_production",
+      "Simulação de aprovação PIX de Barcos é estritamente proibida fora de Homologação.",
+    );
+  }
+
+  const reservaId = assertUuid(
+    body.reserva_id ?? body.pedido_id ?? body.order_id ?? body.service_id,
+    "reserva_id",
+  );
+  const { data: booking, error: bookingErr } = await adminClient()
+    .from("barco_reservas")
+    .select("id, tomador_id, prestador_id, valor_bruto, status, payment_status, mp_payment_id, delivery_pin")
+    .eq("id", reservaId)
+    .maybeSingle();
+
+  if (bookingErr || !booking) {
+    throw new HttpError(404, "booking_not_found", "Reserva de Barcos não encontrada.");
+  }
+
+  const isBookingOwner = String(booking.tomador_id || "") === String(userId || "");
+  if (!isBookingOwner) {
+    const [{ data: uRow }, { data: pRow }] = await Promise.all([
+      adminClient().from("usuarios").select("role, email").eq("id", userId).maybeSingle(),
+      adminClient().from("profiles").select("role, email").eq("id", userId).maybeSingle(),
+    ]);
+    const roleU = String(uRow?.role || "").trim().toLowerCase();
+    const roleP = String(pRow?.role || "").trim().toLowerCase();
+    const email = String(uRow?.email || pRow?.email || "").trim().toLowerCase();
+    const isSuperAdmin =
+      roleU === "super_admin" ||
+      roleP === "super_admin" ||
+      email === "fepasantander@gmail.com";
+    if (!isSuperAdmin) {
+      throw new HttpError(
+        403,
+        "forbidden_order_owner",
+        "Você só pode simular o pagamento PIX da sua própria reserva em Homologação.",
+      );
+    }
+  }
+
+  if (String(booking.status || "").toLowerCase() === "cancelled") {
+    throw new HttpError(409, "booking_cancelled", "Não é possível aprovar uma reserva cancelada.");
+  }
+
+  const ensuredPin =
+    booking.delivery_pin && /^\d{4}$/.test(String(booking.delivery_pin))
+      ? String(booking.delivery_pin)
+      : String(Math.floor(1000 + Math.random() * 9000));
+
+  if (booking.payment_status === "paid") {
+    return json(req, {
+      ok: true,
+      success: true,
+      simulated: true,
+      already_paid: true,
+      payment_status: "paid",
+      status: booking.status,
+      delivery_pin: ensuredPin,
+    }, 200);
+  }
+
+  const nowIso = new Date().toISOString();
+  const simPaymentId = String(booking.mp_payment_id || `hml_sim_pix_barco_${reservaId.slice(0, 8)}_${Date.now()}`);
+  const valorBruto = roundMoney(Math.max(0, Number(booking.valor_bruto || 0)));
+  const platformSettings = await fetchPlatformFinancialSettings();
+  const { config } = await fetchSplitConfig(platformSettings);
+  const split = calculateSplitAmounts(
+    valorBruto,
+    config,
+    0,
+    0,
+    platformSettings.ubtTotalFeePercent,
+    0,
+  );
+
+  const { data: existingSplit } = await adminClient()
+    .from("pagamentos_split")
+    .select("id, transaction_id")
+    .in("service_type", ["barcos", "barco"])
+    .eq("service_id", reservaId)
+    .order("created_at", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+
+  let splitRowId: string | null = existingSplit?.id ? String(existingSplit.id) : null;
+  let splitTxId: string | null = existingSplit?.transaction_id ? String(existingSplit.transaction_id) : null;
+
+  if (splitRowId) {
+    await adminClient()
+      .from("pagamentos_split")
+      .update({
+        status: "approved",
+        payment_method: "pix",
+        gateway_payment_id: simPaymentId,
+        gateway_status: "approved",
+        gateway_status_detail: "hml_simulated_pix_accredited",
+        updated_at: nowIso,
+      })
+      .eq("id", splitRowId);
+  } else {
+    const txId = `hml-sim-pix-barco-${reservaId.slice(0, 8)}-${Date.now()}`;
+    const { data: insertedSplit, error: insErr } = await adminClient()
+      .from("pagamentos_split")
+      .insert({
+        transaction_id: txId,
+        idempotency_key: txId,
+        service_type: "barcos",
+        service_id: reservaId,
+        tomador_id: booking.tomador_id,
+        provider_id: booking.prestador_id,
+        payment_method: "pix",
+        payment_route: "platform_fallback",
+        environment: "sandbox",
+        base_amount: split.base_amount,
+        subtotal_produtos: split.subtotal_produtos,
+        taxa_entrega: 0,
+        taxa_ubt_pct_aplicada: split.taxa_ubt_pct_aplicada,
+        card_fee_amount: 0,
+        card_fee_percent_applied: 0,
+        payment_method_fee_pct: 0,
+        payment_method_fee_amount: 0,
+        charged_amount: split.total_amount,
+        total_amount: split.total_amount,
+        provider_amount: split.prestador_amount,
+        ubt_amount: split.ubt_amount,
+        entity_amount: split.comunidade_amount,
+        prize_worker_amount: split.premio_trabalhador,
+        prize_consumer_amount: split.premio_consumidor,
+        godparent_tomador_amount: split.padrinho_tomador_amount,
+        godparent_prestador_amount: split.padrinho_prestador_amount,
+        godparent_amount: split.padrinho_amount,
+        application_fee_amount: split.application_fee,
+        platform_collected_amount: split.total_amount,
+        provider_payout_status: "pending",
+        provider_payout_amount: split.prestador_amount,
+        refunded_amount: 0,
+        gateway_payment_id: simPaymentId,
+        gateway_status: "approved",
+        gateway_status_detail: "hml_simulated_pix_accredited",
+        status: "approved",
+        updated_at: nowIso,
+      })
+      .select("id, transaction_id")
+      .maybeSingle();
+
+    if (insErr) {
+      throw new HttpError(503, "split_simulation_failed", `Falha ao registrar split simulado de Barcos: ${insErr.message}`);
+    }
+    splitRowId = insertedSplit?.id ? String(insertedSplit.id) : null;
+    splitTxId = insertedSplit?.transaction_id ? String(insertedSplit.transaction_id) : txId;
+  }
+
+  await populateSplitLedgerSafe({
+    pagamentoId: splitRowId,
+    transactionId: splitTxId,
+  });
+
+  const nextStatus = booking.status === "pending_payment" ? "confirmed" : booking.status;
+  await adminClient()
+    .from("barco_reservas")
+    .update({
+      status: nextStatus,
+      payment_status: "paid",
+      payment_method: "pix",
+      mp_payment_id: simPaymentId,
+      delivery_pin: ensuredPin,
+      taxa_ubt_pct_aplicada: split.taxa_ubt_pct_aplicada,
+      taxa_ubt_valor: split.application_fee,
+      valor_liquido_prestador: split.prestador_amount,
+      updated_at: nowIso,
+    })
+    .eq("id", reservaId);
+
+  await logAuditEvent("hml_simulated_pix_approval", "approved", {
+    service_type: "barcos",
+    service_id: reservaId,
+    payment_id: simPaymentId,
+    simulated_by: userId,
+    nfse_ambiente: nfseAmbiente,
+  });
+
+  return json(req, {
+    ok: true,
+    success: true,
+    simulated: true,
+    environment: "homologacao",
+    payment_status: "paid",
+    status: nextStatus,
+    payment_id: simPaymentId,
+    delivery_pin: ensuredPin,
+    taxa_ubt_pct_aplicada: split.taxa_ubt_pct_aplicada,
+    taxa_ubt_valor: split.application_fee,
+    valor_liquido_prestador: split.prestador_amount,
+  }, 200);
+}
+
 serve(async (req: Request): Promise<Response> => {
   if (req.method === "OPTIONS") {
     return new Response(null, { status: 204, headers: corsHeaders(req) });
@@ -3842,7 +4232,7 @@ serve(async (req: Request): Promise<Response> => {
     if (["delete_saved_card", "wallet_delete_card"].includes(action)) {
       return await handleDeleteSavedCard(req, body, userId);
     }
-    if (["check_mototaxi_pix_status", "check_carro_pix_status", "check_ambulante_pix_status", "check_diarista_pix_status", "check_adega_pix_status", "check_pizza_pix_status", "check_ride_pix_status", "verify_pix_payment"].includes(action)) {
+    if (["check_mototaxi_pix_status", "check_carro_pix_status", "check_ambulante_pix_status", "check_diarista_pix_status", "check_adega_pix_status", "check_pizza_pix_status", "check_barco_pix_status", "check_ride_pix_status", "verify_pix_payment"].includes(action)) {
       return await handleCheckRidePixStatus(req, body, userId);
     }
     if (action === "simulate_hml_pizza_pix_approval") {
@@ -3854,7 +4244,10 @@ serve(async (req: Request): Promise<Response> => {
     if (action === "simulate_hml_diarista_pix_approval") {
       return await handleSimulateHmlDiaristaPixApproval(req, body, userId);
     }
-    if (["create_payment_intent", "checkout", "create_mototaxi_pix_charge", "create_carro_pix_charge", "create_ambulante_pix_charge", "create_diarista_pix_charge", "create_adega_pix_charge", "create_pizza_pix_charge", "create_ride_pix_charge"].includes(action)) {
+    if (action === "simulate_hml_barco_pix_approval") {
+      return await handleSimulateHmlBarcoPixApproval(req, body, userId);
+    }
+    if (["create_payment_intent", "checkout", "create_mototaxi_pix_charge", "create_carro_pix_charge", "create_ambulante_pix_charge", "create_diarista_pix_charge", "create_adega_pix_charge", "create_pizza_pix_charge", "create_barco_pix_charge", "create_ride_pix_charge"].includes(action)) {
       return await handlePayment(req, body, userId);
     }
     throw new HttpError(400, "unknown_action", `Ação não reconhecida: ${action}`);

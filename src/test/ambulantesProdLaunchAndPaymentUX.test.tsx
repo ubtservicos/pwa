@@ -145,7 +145,7 @@ describe("v1.22.0 — Ambulantes em Produção, Ordenação Alfabética, 'O que 
     const activeLabels = visible.filter((s) => s.available).map((s) => s.label);
     const soonLabels = visible.filter((s) => !s.available).map((s) => s.label);
 
-    expect(activeLabels).toEqual(["Adegas", "Ambulantes", "Arte & Cultura", "Carros", "Côco & Cia", "Diaristas", "Mototaxi", "Pizzas"]);
+    expect(activeLabels).toEqual(["Adegas", "Ambulantes", "Arte & Cultura", "Barcos", "Carros", "Côco & Cia", "Diaristas", "Mototaxi", "Pizzas"]);
     expect(soonLabels).toEqual([
       "Beleza",
       "Casa & Reparos",

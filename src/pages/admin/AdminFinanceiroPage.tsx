@@ -45,6 +45,7 @@ type ActiveTab = "geral" | "split" | "categories" | "entities";
 type FinancialCategory =
   | "Pizzas"
   | "Adegas"
+  | "Barcos"
   | "Mototáxi"
   | "Carros"
   | "Diarista"
@@ -91,6 +92,7 @@ const CANONICAL_CATEGORIES: ReadonlyArray<{
 }> = [
   { name: "Pizzas", color: "#F97316", bg: "rgba(249,115,22,0.12)" },
   { name: "Adegas", color: "#EC4899", bg: "rgba(236,72,153,0.12)" },
+  { name: "Barcos", color: "#38BDF8", bg: "rgba(56,189,248,0.12)" },
   { name: "Mototáxi", color: "#2B6EE8", bg: "rgba(43,110,232,0.10)" },
   { name: "Carros", color: "#06B6D4", bg: "rgba(6,182,212,0.12)" },
   { name: "Diarista", color: "#0DB87E", bg: "rgba(13,184,126,0.10)" },
@@ -102,6 +104,7 @@ const CANONICAL_CATEGORIES: ReadonlyArray<{
 const CATEGORY_STYLE_MAP: Record<FinancialCategory, { color: string; bg: string }> = {
   Pizzas: { color: "#F97316", bg: "rgba(249,115,22,0.12)" },
   Adegas: { color: "#EC4899", bg: "rgba(236,72,153,0.12)" },
+  Barcos: { color: "#38BDF8", bg: "rgba(56,189,248,0.12)" },
   Mototáxi: { color: "#2B6EE8", bg: "rgba(43,110,232,0.10)" },
   Carros: { color: "#06B6D4", bg: "rgba(6,182,212,0.12)" },
   Diarista: { color: "#0DB87E", bg: "rgba(13,184,126,0.10)" },
@@ -115,6 +118,7 @@ export function mapServiceTypeToCategory(serviceType?: string | null): Financial
   const s = String(serviceType || "").trim().toLowerCase();
   if (s === "pizza" || s === "pizzas" || s === "pizzaria") return "Pizzas";
   if (s === "adega" || s === "adegas") return "Adegas";
+  if (s === "barco" || s === "barcos" || s === "barco_reserva") return "Barcos";
   if (s === "mototaxi" || s === "mototaxista" || s === "mototaxistas") return "Mototáxi";
   if (s === "carro" || s === "carros") return "Carros";
   if (s === "diarista" || s === "diaristas") return "Diarista";

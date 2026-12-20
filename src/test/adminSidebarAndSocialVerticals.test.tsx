@@ -200,6 +200,7 @@ describe("v1.30.0 — Sidebar Admin com Divisores + 11 Categorias A→Z + Arte &
       "Adegas",
       "Ambulantes",
       "Arte & Cultura",
+      "Barcos",
       "Carros",
       "Côco & Cia",
       "Mototaxi",

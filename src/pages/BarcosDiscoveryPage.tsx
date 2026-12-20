@@ -1,0 +1,1889 @@
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { useNavigate } from "react-router-dom";
+import { AdvancedMarker } from "@vis.gl/react-google-maps";
+import {
+  Anchor,
+  ArrowLeft,
+  ArrowUpDown,
+  Calendar,
+  CheckCircle2,
+  Clock,
+  Compass,
+  Copy,
+  CreditCard,
+  Download,
+  FileText,
+  KeyRound,
+  Loader2,
+  MapPin,
+  Minus,
+  Navigation,
+  Package,
+  Plus,
+  QrCode,
+  Radio,
+  RefreshCw,
+  Search,
+  Ship,
+  Sparkles,
+  Users,
+  X,
+} from "lucide-react";
+import { toast } from "sonner";
+import { supabase } from "@/lib/supabase";
+import { useCurrentUser } from "@/hooks/useCurrentUser";
+import CheckoutUniversal from "@/components/Payment/CheckoutUniversal";
+import UBTMap, { UBATUBA_CENTER, isValidLatLng } from "@/components/UBTMap";
+import { HmlHeaderAvatarButton } from "@/components/hml/HmlHeaderAvatarButton";
+import { isHomologacaoEnv } from "@/lib/hmlOnlyGate";
+import {
+  BARCO_RESERVA_STATUS_LABELS,
+  BARCO_TIPO_SERVICO_LABELS,
+  BOAT_TYPES,
+  UBATUBA_BOARDING_POINTS,
+  calculateBarcoBookingPrice,
+  evaluatePasseioQuorum,
+  formatBarcoBrl,
+  getBoatTypeEmoji,
+  getBoatTypeLabel,
+  type BarcoEmbarcacaoRow,
+  type BarcoReservaRow,
+  type BarcoRoteiroCombo,
+  type BarcoRoteiroRow,
+  type BarcoTipoKey,
+} from "@/lib/barcosCatalog";
+import {
+  buildOrderReceiptText,
+  downloadOrderReceiptTextFile,
+  type ExtratoNfseInfo,
+  type ExtratoReceiptOrder,
+} from "@/lib/establishmentReceipt";
+
+type BuyerTabKey = "passeios" | "taxi_boat" | "encomenda" | "minhas_reservas";
+type SortKey = "price_asc" | "name_asc" | "name_desc";
+
+interface SlotOccupancy {
+  booked_passengers: number;
+  has_private_group: boolean;
+  has_partial_bookings: boolean;
+  active_bookings: number;
+}
+
+interface BuyerReserva extends BarcoReservaRow {
+  boat?: BarcoEmbarcacaoRow | null;
+  route_titulo?: string | null;
+  nfse?: ExtratoNfseInfo | null;
+}
+
+const UBATUBA_DESTINOS_NAUTICOS = [
+  "Ilha Anchieta",
+  "Ilha das Couves",
+  "Ilha do Prumirim",
+  "Praia das Sete Fontes",
+  "Praia do Cedro do Sul",
+  "Praia da Almada",
+  "Ilha do Mar Virado",
+  "Saco da Ribeira",
+  "Cais do Itaguá",
+  "Picinguaba",
+] as const;
+
+function todayIsoBr(): string {
+  const now = new Date();
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, "0");
+  const d = String(now.getDate()).padStart(2, "0");
+  return `${y}-${m}-${d}`;
+}
+
+export default function BarcosDiscoveryPage() {
+  const navigate = useNavigate();
+  const currentUser = useCurrentUser();
+  const isHml = isHomologacaoEnv();
+
+  const [activeTab, setActiveTab] = useState<BuyerTabKey>("passeios");
+  const [loading, setLoading] = useState(true);
+  const [uid, setUid] = useState<string>("");
+
+  const [boats, setBoats] = useState<BarcoEmbarcacaoRow[]>([]);
+  const [routes, setRoutes] = useState<BarcoRoteiroRow[]>([]);
+  const [myBookings, setMyBookings] = useState<BuyerReserva[]>([]);
+
+  // Filtros Aba Passeios (chips ON/OFF multi-select)
+  const [search, setSearch] = useState("");
+  const [sortBy, setSortBy] = useState<SortKey>("price_asc");
+  const [typeFilters, setTypeFilters] = useState<BarcoTipoKey[]>([]);
+  const [pierFilters, setPierFilters] = useState<string[]>([]);
+  const [onlyCombo, setOnlyCombo] = useState(false);
+  const [onlyPrivate, setOnlyPrivate] = useState(false);
+
+  // Modal Reserva de Passeio
+  const [bookingRoute, setBookingRoute] = useState<BarcoRoteiroRow | null>(null);
+  const [bookingDate, setBookingDate] = useState<string>(() => todayIsoBr());
+  const [bookingTime, setBookingTime] = useState<string>("09:00");
+  const [slotOccupancy, setSlotOccupancy] = useState<SlotOccupancy>({
+    booked_passengers: 0,
+    has_private_group: false,
+    has_partial_bookings: false,
+    active_bookings: 0,
+  });
+  const [loadingOccupancy, setLoadingOccupancy] = useState(false);
+  const [priceMode, setPriceMode] = useState<"individual" | "combo" | "grupo_fechado">("individual");
+  const [indivQty, setIndivQty] = useState<number>(2);
+  const [selectedComboId, setSelectedComboId] = useState<string>("");
+  const [bookingNotes, setBookingNotes] = useState("");
+  const [creatingBooking, setCreatingBooking] = useState(false);
+
+  // Aba Táxi Boat
+  const [taxiOrigem, setTaxiOrigem] = useState<string>(UBATUBA_BOARDING_POINTS[0].nome);
+  const [taxiDestino, setTaxiDestino] = useState<string>(UBATUBA_DESTINOS_NAUTICOS[1]);
+  const [taxiDestinoCustom, setTaxiDestinoCustom] = useState("");
+  const [taxiQuando, setTaxiQuando] = useState<"agora" | "agendar">("agora");
+  const [taxiData, setTaxiData] = useState<string>(() => todayIsoBr());
+  const [taxiHorario, setTaxiHorario] = useState<string>("10:00");
+  const [taxiPax, setTaxiPax] = useState<number>(2);
+
+  // Aba Encomendas Marítimas
+  const [encOrigem, setEncOrigem] = useState<string>(UBATUBA_BOARDING_POINTS[4].nome);
+  const [encDestino, setEncDestino] = useState<string>("Ilha das Couves");
+  const [encDescricao, setEncDescricao] = useState("");
+  const [encPesoKg, setEncPesoKg] = useState("5");
+  const [encDestNome, setEncDestNome] = useState("");
+  const [encDestTel, setEncDestTel] = useState("");
+
+  // Modal Pagamento (PIX + Simulador HML + CheckoutUniversal Cartão)
+  const [payingBooking, setPayingBooking] = useState<BuyerReserva | null>(null);
+  const [payTab, setPayTab] = useState<"pix" | "card">("pix");
+  const [pixLoading, setPixLoading] = useState(false);
+  const [pixCode, setPixCode] = useState<string>("");
+  const [pixQrBase64, setPixQrBase64] = useState<string>("");
+  const [pixSimulating, setPixSimulating] = useState(false);
+  const [payError, setPayError] = useState<string | null>(null);
+
+  // Modal Recibo Comprador
+  const [receiptBooking, setReceiptBooking] = useState<BuyerReserva | null>(null);
+
+  const boatById = useMemo(() => {
+    const map = new Map<string, BarcoEmbarcacaoRow>();
+    for (const b of boats) map.set(b.id, b);
+    return map;
+  }, [boats]);
+
+  const loadCatalogAndBookings = useCallback(async (silent = false) => {
+    if (!silent) setLoading(true);
+    try {
+      let resolvedUid = currentUser?.uid || "";
+      if (!resolvedUid && typeof supabase?.auth?.getUser === "function") {
+        const uRes = await supabase.auth.getUser();
+        resolvedUid = uRes?.data?.user?.id || "";
+      }
+      setUid(resolvedUid);
+
+      const [boatsRes, routesRes, myBookingsRes] = await Promise.all([
+        supabase
+          .from("barco_embarcacoes")
+          .select("*")
+          .eq("kyc_status", "approved")
+          .order("is_online", { ascending: false })
+          .order("nome_embarcacao", { ascending: true }),
+        supabase
+          .from("barco_roteiros")
+          .select("*")
+          .eq("ativo", true)
+          .order("destaque", { ascending: false })
+          .order("created_at", { ascending: false }),
+        resolvedUid
+          ? supabase
+              .from("barco_reservas")
+              .select("*")
+              .eq("tomador_id", resolvedUid)
+              .order("created_at", { ascending: false })
+              .limit(100)
+          : Promise.resolve({ data: [], error: null }),
+      ]);
+
+      const loadedBoats = Array.isArray(boatsRes.data)
+        ? (boatsRes.data as unknown as BarcoEmbarcacaoRow[])
+        : [];
+      const loadedRoutes = Array.isArray(routesRes.data)
+        ? (routesRes.data as unknown as BarcoRoteiroRow[])
+        : [];
+      const rawBookings = Array.isArray(myBookingsRes.data)
+        ? (myBookingsRes.data as unknown as BarcoReservaRow[])
+        : [];
+
+      const bMap = new Map(loadedBoats.map((b) => [b.id, b]));
+      const rMap = new Map(loadedRoutes.map((r) => [r.id, r]));
+
+      // Buscar NFS-e das minhas reservas pagas
+      const nfseMap = new Map<string, ExtratoNfseInfo>();
+      const bIds = rawBookings.map((b) => b.id);
+      if (bIds.length > 0) {
+        try {
+          const nRes = await supabase
+            .from("nfse_emissoes")
+            .select("id, origem_id, status, numero_nfse, chave_acesso, danfse_pdf_path")
+            .in("origem_id", bIds);
+          if (Array.isArray(nRes.data)) {
+            for (const row of nRes.data as any[]) {
+              nfseMap.set(String(row.origem_id), {
+                id: String(row.id),
+                status: String(row.status || "pending"),
+                numero_nfse: row.numero_nfse ?? null,
+                chave_acesso: row.chave_acesso ?? null,
+                danfse_pdf_path: row.danfse_pdf_path ?? null,
+              });
+            }
+          }
+        } catch {
+          // non-blocking
+        }
+      }
+
+      setBoats(loadedBoats);
+      setRoutes(loadedRoutes);
+      setMyBookings(
+        rawBookings.map((b) => ({
+          ...b,
+          boat: b.embarcacao_id ? bMap.get(b.embarcacao_id) ?? null : null,
+          route_titulo: b.roteiro_id ? rMap.get(b.roteiro_id)?.titulo ?? null : null,
+          nfse: nfseMap.get(b.id) ?? null,
+        })),
+      );
+    } catch (err: any) {
+      toast.error(err?.message || "Erro ao carregar vitrine de Barcos.");
+    } finally {
+      if (!silent) setLoading(false);
+    }
+  }, [currentUser?.uid]);
+
+  useEffect(() => {
+    void loadCatalogAndBookings(false);
+  }, [loadCatalogAndBookings]);
+
+  // Realtime em barco_embarcacoes + barco_reservas para acompanhar embarque/navegação ao vivo
+  useEffect(() => {
+    if (!uid || typeof (supabase as any).channel !== "function") return;
+    const ch = supabase
+      .channel(`buyer-barcos-live-${uid}`)
+      .on(
+        "postgres_changes",
+        { event: "*", schema: "public", table: "barco_reservas", filter: `tomador_id=eq.${uid}` },
+        () => void loadCatalogAndBookings(true),
+      )
+      .on(
+        "postgres_changes",
+        { event: "UPDATE", schema: "public", table: "barco_embarcacoes" },
+        () => void loadCatalogAndBookings(true),
+      )
+      .subscribe();
+    return () => {
+      if (typeof (supabase as any).removeChannel === "function") {
+        void supabase.removeChannel(ch);
+      }
+    };
+  }, [uid, loadCatalogAndBookings]);
+
+  // Consulta ocupação / quórum ao vivo quando abre ou muda data/horário de um roteiro
+  useEffect(() => {
+    if (!bookingRoute || !bookingDate) return;
+    let active = true;
+    const fetchOcc = async () => {
+      setLoadingOccupancy(true);
+      try {
+        if (typeof (supabase as any).rpc === "function") {
+          const { data } = await supabase.rpc("get_barco_roteiro_slot_occupancy", {
+            p_roteiro_id: bookingRoute.id,
+            p_data_agendada: bookingDate,
+            p_horario_agendado: bookingTime || null,
+          });
+          if (active && data && typeof data === "object") {
+            const rec = data as any;
+            setSlotOccupancy({
+              booked_passengers: Number(rec.booked_passengers || 0),
+              has_private_group: Boolean(rec.has_private_group),
+              has_partial_bookings: Boolean(rec.has_partial_bookings),
+              active_bookings: Number(rec.active_bookings || 0),
+            });
+            return;
+          }
+        }
+        if (active) {
+          setSlotOccupancy({
+            booked_passengers: 0,
+            has_private_group: false,
+            has_partial_bookings: false,
+            active_bookings: 0,
+          });
+        }
+      } catch {
+        // fallback silencioso
+      } finally {
+        if (active) setLoadingOccupancy(false);
+      }
+    };
+    void fetchOcc();
+    return () => {
+      active = false;
+    };
+  }, [bookingRoute?.id, bookingDate, bookingTime]);
+
+  // Lista filtrada de Passeios
+  const visibleRoutes = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    const list = routes.filter((r) => {
+      const boat = boatById.get(r.embarcacao_id);
+      if (!boat) return false;
+      if (typeFilters.length > 0 && !typeFilters.includes(boat.tipo_embarcacao)) return false;
+      if (pierFilters.length > 0 && !pierFilters.includes(r.ponto_embarque)) return false;
+      const activeCombos = (r.combos || []).filter((c) => c.ativo !== false);
+      if (onlyCombo && activeCombos.length === 0) return false;
+      if (onlyPrivate && !r.aceita_grupo_fechado) return false;
+      if (q) {
+        const hay = `${r.titulo} ${r.ponto_embarque} ${boat.nome_embarcacao} ${(r.paradas || [])
+          .map((p) => p.nome)
+          .join(" ")}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+
+    const getMinPrice = (r: BarcoRoteiroRow) => {
+      const candidates: number[] = [];
+      if (r.aceita_individual && r.preco_individual) candidates.push(Number(r.preco_individual));
+      if (r.aceita_grupo_fechado && r.preco_grupo_fechado) candidates.push(Number(r.preco_grupo_fechado));
+      for (const c of r.combos || []) {
+        if (c.ativo !== false && c.preco_bruto > 0) candidates.push(Number(c.preco_bruto));
+      }
+      return candidates.length > 0 ? Math.min(...candidates) : 999999;
+    };
+
+    return [...list].sort((a, b) => {
+      if (sortBy === "price_asc") return getMinPrice(a) - getMinPrice(b);
+      if (sortBy === "name_asc") return a.titulo.localeCompare(b.titulo, "pt-BR");
+      return b.titulo.localeCompare(a.titulo, "pt-BR");
+    });
+  }, [routes, boatById, typeFilters, pierFilters, onlyCombo, onlyPrivate, search, sortBy]);
+
+  const availablePiers = useMemo(() => {
+    const set = new Set<string>();
+    for (const r of routes) if (r.ponto_embarque) set.add(r.ponto_embarque);
+    return Array.from(set).sort((a, b) => a.localeCompare(b, "pt-BR"));
+  }, [routes]);
+
+  const taxiBoats = useMemo(
+    () =>
+      boats.filter(
+        (b) => b.aceita_taxi_boat && (b.capacidade_max_passageiros || 1) >= taxiPax,
+      ),
+    [boats, taxiPax],
+  );
+
+  const encomendaBoats = useMemo(
+    () => boats.filter((b) => b.aceita_encomenda),
+    [boats],
+  );
+
+  const openRouteBookingModal = (r: BarcoRoteiroRow) => {
+    setBookingRoute(r);
+    setBookingDate(todayIsoBr());
+    const firstTime = Array.isArray(r.horarios_saida) && r.horarios_saida[0] ? r.horarios_saida[0] : "09:00";
+    setBookingTime(firstTime);
+    setBookingNotes("");
+    const activeCombos = (r.combos || []).filter((c) => c.ativo !== false);
+    setSelectedComboId(activeCombos[0]?.id || "");
+    if (r.aceita_individual) {
+      setPriceMode("individual");
+      setIndivQty(Math.min(2, r.max_passageiros || 2));
+    } else if (activeCombos.length > 0) {
+      setPriceMode("combo");
+    } else {
+      setPriceMode("grupo_fechado");
+    }
+  };
+
+  // Cálculo ao vivo da reserva do passeio no modal
+  const bookingQuorum = useMemo(() => {
+    if (!bookingRoute) return null;
+    return evaluatePasseioQuorum(
+      slotOccupancy.booked_passengers,
+      bookingRoute.min_passageiros,
+      bookingRoute.max_passageiros,
+    );
+  }, [bookingRoute, slotOccupancy.booked_passengers]);
+
+  const activeBookingCombos: BarcoRoteiroCombo[] = useMemo(
+    () => (bookingRoute?.combos || []).filter((c) => c.ativo !== false),
+    [bookingRoute],
+  );
+
+  const selectedCombo = useMemo(
+    () => activeBookingCombos.find((c) => c.id === selectedComboId) ?? activeBookingCombos[0] ?? null,
+    [activeBookingCombos, selectedComboId],
+  );
+
+  const bookingPriceSummary = useMemo(() => {
+    if (!bookingRoute) return null;
+    return calculateBarcoBookingPrice({
+      mode: priceMode,
+      passengers: priceMode === "grupo_fechado" ? bookingRoute.max_passageiros : indivQty,
+      precoIndividual: bookingRoute.preco_individual,
+      precoGrupoFechado: bookingRoute.preco_grupo_fechado,
+      combo: selectedCombo,
+    });
+  }, [bookingRoute, priceMode, indivQty, selectedCombo]);
+
+  const openPaymentForBooking = (booking: BuyerReserva) => {
+    setPayingBooking(booking);
+    setPayTab("pix");
+    setPixCode((booking as any).pix_copy_paste || "");
+    setPixQrBase64("");
+    setPayError(null);
+  };
+
+  // Criar reserva de Passeio e abrir checkout
+  const handleCreatePasseioBooking = async () => {
+    if (!bookingRoute || !bookingPriceSummary || !uid) {
+      toast.error("Faça login para reservar.");
+      return;
+    }
+    const boat = boatById.get(bookingRoute.embarcacao_id);
+    if (!boat) return;
+    if (slotOccupancy.has_private_group) {
+      toast.error("Esta saída já está reservada como Grupo Fechado.");
+      return;
+    }
+    if (priceMode === "grupo_fechado" && slotOccupancy.has_partial_bookings) {
+      toast.error("Já existem reservas parciais nesta saída; escolha Individual ou Combo.");
+      return;
+    }
+    const remaining = bookingQuorum?.remainingSeats ?? bookingRoute.max_passageiros;
+    if (bookingPriceSummary.passengersCount > remaining) {
+      toast.error(`Restam apenas ${remaining} vaga(s) nesta saída.`);
+      return;
+    }
+    if (bookingPriceSummary.totalBruto <= 0) {
+      toast.error("Preço da modalidade selecionada inválido.");
+      return;
+    }
+
+    setCreatingBooking(true);
+    try {
+      const shortCode = `BRC-${Math.floor(1000 + Math.random() * 9000)}`;
+      const { data, error } = await supabase
+        .from("barco_reservas")
+        .insert({
+          codigo_curto: shortCode,
+          tipo_servico: "passeio",
+          embarcacao_id: boat.id,
+          roteiro_id: bookingRoute.id,
+          prestador_id: bookingRoute.prestador_id,
+          tomador_id: uid,
+          data_agendada: bookingDate,
+          horario_agendado: bookingTime,
+          modalidade_preco: priceMode,
+          combo_nome: priceMode === "combo" ? selectedCombo?.nome || null : null,
+          qtd_passageiros: bookingPriceSummary.passengersCount,
+          origem_local: bookingRoute.ponto_embarque,
+          destino_local: bookingRoute.titulo,
+          valor_bruto: bookingPriceSummary.totalBruto,
+          status: "pending_payment",
+          payment_status: "pending",
+          observacoes: bookingNotes.trim() || null,
+        })
+        .select("*")
+        .single();
+
+      if (error) throw error;
+      const created: BuyerReserva = {
+        ...(data as unknown as BarcoReservaRow),
+        boat,
+        route_titulo: bookingRoute.titulo,
+      };
+      setBookingRoute(null);
+      openPaymentForBooking(created);
+      void loadCatalogAndBookings(true);
+    } catch (err: any) {
+      toast.error(err?.message || "Erro ao criar reserva.");
+    } finally {
+      setCreatingBooking(false);
+    }
+  };
+
+  // Criar reserva de Táxi Boat
+  const handleCreateTaxiBoat = async (boat: BarcoEmbarcacaoRow) => {
+    if (!uid) {
+      toast.error("Faça login para solicitar Táxi Boat.");
+      return;
+    }
+    const dest = taxiDestino === "__custom__" ? taxiDestinoCustom.trim() : taxiDestino;
+    if (!dest) {
+      toast.error("Informe o destino desejado.");
+      return;
+    }
+    const amount = Number(boat.tarifa_base_taxi_boat || 120);
+    setCreatingBooking(true);
+    try {
+      const nowTime = new Date().toTimeString().slice(0, 5);
+      const { data, error } = await supabase
+        .from("barco_reservas")
+        .insert({
+          codigo_curto: `TXB-${Math.floor(1000 + Math.random() * 9000)}`,
+          tipo_servico: "taxi_boat",
+          embarcacao_id: boat.id,
+          roteiro_id: null,
+          prestador_id: boat.prestador_id,
+          tomador_id: uid,
+          data_agendada: taxiQuando === "agora" ? todayIsoBr() : taxiData,
+          horario_agendado: taxiQuando === "agora" ? nowTime : taxiHorario,
+          modalidade_preco: "taxi_boat",
+          qtd_passageiros: taxiPax,
+          origem_local: taxiOrigem,
+          destino_local: dest,
+          valor_bruto: amount,
+          status: "pending_payment",
+          payment_status: "pending",
+        })
+        .select("*")
+        .single();
+      if (error) throw error;
+      openPaymentForBooking({ ...(data as unknown as BarcoReservaRow), boat });
+      void loadCatalogAndBookings(true);
+    } catch (err: any) {
+      toast.error(err?.message || "Erro ao chamar Táxi Boat.");
+    } finally {
+      setCreatingBooking(false);
+    }
+  };
+
+  // Criar Encomenda Marítima
+  const handleCreateEncomenda = async (boat: BarcoEmbarcacaoRow) => {
+    if (!uid) {
+      toast.error("Faça login para contratar envio marítimo.");
+      return;
+    }
+    if (!encDescricao.trim() || !encDestNome.trim()) {
+      toast.error("Informe a descrição do pacote e o nome do destinatário.");
+      return;
+    }
+    const amount = Number(boat.tarifa_base_encomenda || 65);
+    setCreatingBooking(true);
+    try {
+      const { data, error } = await supabase
+        .from("barco_reservas")
+        .insert({
+          codigo_curto: `ENC-${Math.floor(1000 + Math.random() * 9000)}`,
+          tipo_servico: "encomenda",
+          embarcacao_id: boat.id,
+          roteiro_id: null,
+          prestador_id: boat.prestador_id,
+          tomador_id: uid,
+          data_agendada: todayIsoBr(),
+          horario_agendado: new Date().toTimeString().slice(0, 5),
+          modalidade_preco: "encomenda",
+          qtd_passageiros: 1,
+          origem_local: encOrigem,
+          destino_local: encDestino,
+          encomenda_descricao: encDescricao.trim(),
+          encomenda_peso_kg: Number(encPesoKg) || null,
+          encomenda_destinatario_nome: encDestNome.trim(),
+          encomenda_destinatario_telefone: encDestTel.trim() || null,
+          valor_bruto: amount,
+          status: "pending_payment",
+          payment_status: "pending",
+        })
+        .select("*")
+        .single();
+      if (error) throw error;
+      openPaymentForBooking({ ...(data as unknown as BarcoReservaRow), boat });
+      void loadCatalogAndBookings(true);
+    } catch (err: any) {
+      toast.error(err?.message || "Erro ao criar encomenda marítima.");
+    } finally {
+      setCreatingBooking(false);
+    }
+  };
+
+  // Gerar PIX real no payment-gateway
+  const handleGeneratePix = async () => {
+    if (!payingBooking) return;
+    setPixLoading(true);
+    setPayError(null);
+    try {
+      const { data, error } = await supabase.functions.invoke("payment-gateway", {
+        body: {
+          action: "create_barco_pix_charge",
+          service_type: "barcos",
+          service_id: payingBooking.id,
+          provider_id: payingBooking.prestador_id,
+          payment_method: "pix",
+          payment_method_id: "pix",
+          base_amount: Number(payingBooking.valor_bruto),
+          transaction_amount: Number(payingBooking.valor_bruto),
+          payment_attempt_id: crypto.randomUUID(),
+        },
+      });
+      if (error) throw error;
+      if (!data?.success) {
+        throw new Error(data?.message || data?.error || "Não foi possível gerar o PIX.");
+      }
+      if (data.already_paid || data.status === "approved") {
+        toast.success("Reserva paga com sucesso!");
+        setPayingBooking(null);
+        setActiveTab("minhas_reservas");
+        void loadCatalogAndBookings(true);
+        return;
+      }
+      setPixCode(String(data.pix?.qr_code || ""));
+      setPixQrBase64(String(data.pix?.qr_code_base64 || ""));
+      toast.success("QR Code PIX gerado! Copie o código ou simule em HML.");
+    } catch (err: any) {
+      setPayError(err?.message || "Erro ao gerar cobrança PIX.");
+    } finally {
+      setPixLoading(false);
+    }
+  };
+
+  // Simular Pagamento PIX (EXCLUSIVO HML — bloqueado com 403 no servidor em Produção)
+  const handleSimulateHmlPix = async () => {
+    if (!payingBooking || !isHml) return;
+    setPixSimulating(true);
+    setPayError(null);
+    try {
+      const { data, error } = await supabase.functions.invoke("payment-gateway", {
+        body: {
+          action: "simulate_hml_barco_pix_approval",
+          reserva_id: payingBooking.id,
+          service_id: payingBooking.id,
+        },
+      });
+      if (error) throw error;
+      if (!data?.success) {
+        throw new Error(data?.message || data?.error || "Falha na simulação PIX HML.");
+      }
+      toast.success(
+        `Pagamento PIX (HML) aprovado! PIN: ${data.delivery_pin || "gerado"}`,
+      );
+      setPayingBooking(null);
+      setActiveTab("minhas_reservas");
+      void loadCatalogAndBookings(true);
+    } catch (err: any) {
+      setPayError(err?.message || "Erro ao simular pagamento PIX (HML).");
+    } finally {
+      setPixSimulating(false);
+    }
+  };
+
+  const activeBookingsCount = useMemo(
+    () =>
+      myBookings.filter((b) =>
+        ["confirmed", "waiting_min_passengers", "boarding", "in_progress"].includes(b.status),
+      ).length,
+    [myBookings],
+  );
+
+  return (
+    <div
+      data-testid="barcos-discovery-page"
+      className="min-h-[100dvh] bg-[#09090B] text-white font-sans pb-28"
+    >
+      {/* Header com respiro superior livre da pílula Informar Problemas */}
+      <header className="sticky top-0 z-30 bg-[#09090B]/95 backdrop-blur-md border-b border-zinc-800 px-4 pt-12 sm:pt-5 pb-3">
+        <div className="max-w-3xl mx-auto flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <button
+              type="button"
+              onClick={() => navigate("/app/home")}
+              aria-label="Voltar para Comprar"
+              className="w-9 h-9 rounded-xl bg-[#121215] border border-zinc-800 flex items-center justify-center text-zinc-200 cursor-pointer shrink-0"
+            >
+              <ArrowLeft size={16} />
+            </button>
+            <div className="min-w-0">
+              <div className="flex items-center gap-1.5">
+                <Anchor size={15} className="text-[#00E676] shrink-0" />
+                <h1 className="font-sans text-base font-extrabold text-white m-0 truncate">
+                  Barcos · Ubatuba
+                </h1>
+              </div>
+              <p className="text-[11px] text-zinc-400 m-0 truncate">
+                Passeios, Táxi Boat e Encomendas Marítimas
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              data-testid="barcos-comprar-my-bookings-btn"
+              onClick={() => setActiveTab("minhas_reservas")}
+              className={`px-3 h-9 rounded-xl text-xs font-sans font-extrabold border cursor-pointer inline-flex items-center gap-1.5 ${
+                activeTab === "minhas_reservas"
+                  ? "bg-[#00E676] text-[#09090B] border-[#00E676]"
+                  : "bg-[#121215] text-zinc-100 border-zinc-800"
+              }`}
+            >
+              <Calendar size={13} />
+              <span className="hidden xs:inline">Minhas Reservas</span>
+              <span className="xs:hidden">Reservas</span>
+              {activeBookingsCount > 0 && (
+                <span className="px-1.5 py-0.5 rounded-full bg-amber-400 text-zinc-950 text-[10px] font-black leading-none">
+                  {activeBookingsCount}
+                </span>
+              )}
+            </button>
+            <HmlHeaderAvatarButton />
+          </div>
+        </div>
+
+        {/* 3 Abas Principais */}
+        <div className="max-w-3xl mx-auto mt-3 flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+          {(
+            [
+              { key: "passeios", label: "Passeios", Icon: Compass },
+              { key: "taxi_boat", label: "Táxi Boat", Icon: Ship },
+              { key: "encomenda", label: "Encomendas", Icon: Package },
+            ] as const
+          ).map(({ key, label, Icon }) => {
+            const active = activeTab === key;
+            return (
+              <button
+                key={key}
+                type="button"
+                data-testid={`barcos-comprar-tab-${key}`}
+                onClick={() => setActiveTab(key)}
+                className={`flex-1 min-w-[100px] px-3.5 py-2 rounded-xl text-xs font-sans font-extrabold whitespace-nowrap inline-flex items-center justify-center gap-1.5 border cursor-pointer transition ${
+                  active
+                    ? "bg-[#00E676] text-[#09090B] border-[#00E676]"
+                    : "bg-[#121215] text-zinc-300 border-zinc-800"
+                }`}
+              >
+                <Icon size={13} />
+                <span>{label}</span>
+              </button>
+            );
+          })}
+        </div>
+      </header>
+
+      <main className="max-w-3xl mx-auto px-4 pt-4 space-y-4">
+        {loading ? (
+          <div className="rounded-2xl bg-[#121215] border border-zinc-800 p-10 flex items-center justify-center gap-2 text-xs text-zinc-400">
+            <Loader2 size={16} className="animate-spin text-[#00E676]" />
+            <span>Carregando embarcações e roteiros de Ubatuba...</span>
+          </div>
+        ) : (
+          <>
+            {/* ============================================================
+                ABA 1: PASSEIOS
+               ============================================================ */}
+            {activeTab === "passeios" && (
+              <div className="space-y-3.5" data-testid="barcos-comprar-passeios-panel">
+                {/* Busca + Ordenar */}
+                <div className="flex items-center gap-2">
+                  <div className="relative flex-1">
+                    <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-zinc-500" />
+                    <input
+                      data-testid="barcos-comprar-search-input"
+                      type="text"
+                      value={search}
+                      onChange={(e) => setSearch(e.target.value)}
+                      placeholder="Buscar ilha, praia, roteiro ou barco..."
+                      className="w-full h-10 pl-9 pr-3 rounded-xl bg-[#121215] border border-zinc-800 focus:border-[#00E676] text-xs text-white outline-none"
+                    />
+                  </div>
+                  <button
+                    type="button"
+                    data-testid="barcos-comprar-sort-btn"
+                    onClick={() =>
+                      setSortBy((prev) =>
+                        prev === "price_asc" ? "name_asc" : prev === "name_asc" ? "name_desc" : "price_asc",
+                      )
+                    }
+                    className="h-10 px-3 rounded-xl bg-[#121215] border border-zinc-800 text-xs font-bold text-zinc-200 inline-flex items-center gap-1.5 cursor-pointer shrink-0"
+                  >
+                    <ArrowUpDown size={13} className="text-[#00E676]" />
+                    <span>
+                      {sortBy === "price_asc" ? "Menor preço" : sortBy === "name_asc" ? "A–Z" : "Z–A"}
+                    </span>
+                  </button>
+                </div>
+
+                {/* Chips ON/OFF: Tipo de Embarcação + Modalidades */}
+                <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+                  <button
+                    type="button"
+                    data-testid="barcos-filter-combo"
+                    aria-pressed={onlyCombo}
+                    onClick={() => setOnlyCombo((v) => !v)}
+                    className={`px-3 py-1.5 rounded-full text-xs whitespace-nowrap shrink-0 border cursor-pointer transition ${
+                      onlyCombo
+                        ? "bg-amber-400 text-zinc-950 font-extrabold border-amber-300"
+                        : "bg-[#121215] text-amber-200 border-amber-400/35 font-semibold"
+                    }`}
+                  >
+                    ✨ Com Combo
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="barcos-filter-private"
+                    aria-pressed={onlyPrivate}
+                    onClick={() => setOnlyPrivate((v) => !v)}
+                    className={`px-3 py-1.5 rounded-full text-xs whitespace-nowrap shrink-0 border cursor-pointer transition ${
+                      onlyPrivate
+                        ? "bg-sky-400 text-zinc-950 font-extrabold border-sky-300"
+                        : "bg-[#121215] text-sky-200 border-sky-400/35 font-semibold"
+                    }`}
+                  >
+                    🔒 Grupo Fechado
+                  </button>
+                  {BOAT_TYPES.map((bt) => {
+                    const active = typeFilters.includes(bt.key);
+                    return (
+                      <button
+                        key={bt.key}
+                        type="button"
+                        data-testid={`barcos-filter-type-${bt.key}`}
+                        aria-pressed={active}
+                        onClick={() =>
+                          setTypeFilters((prev) =>
+                            prev.includes(bt.key) ? prev.filter((k) => k !== bt.key) : [...prev, bt.key],
+                          )
+                        }
+                        className={`px-3 py-1.5 rounded-full text-xs whitespace-nowrap shrink-0 border cursor-pointer transition ${
+                          active
+                            ? "bg-[#00E676] text-[#09090B] font-extrabold border-[#00E676]"
+                            : "bg-[#121215] text-zinc-300 border-zinc-800 font-semibold"
+                        }`}
+                      >
+                        {bt.emoji} {bt.label}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {/* Chips Ponto de Embarque */}
+                {availablePiers.length > 0 && (
+                  <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+                    {availablePiers.map((pier) => {
+                      const active = pierFilters.includes(pier);
+                      return (
+                        <button
+                          key={pier}
+                          type="button"
+                          aria-pressed={active}
+                          onClick={() =>
+                            setPierFilters((prev) =>
+                              prev.includes(pier) ? prev.filter((p) => p !== pier) : [...prev, pier],
+                            )
+                          }
+                          className={`px-2.5 py-1 rounded-full text-[11px] whitespace-nowrap shrink-0 border cursor-pointer ${
+                            active
+                              ? "bg-white text-zinc-950 font-extrabold border-white"
+                              : "bg-[#09090B] text-zinc-400 border-zinc-800 font-semibold"
+                          }`}
+                        >
+                          ⚓ {pier}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+
+                {visibleRoutes.length === 0 ? (
+                  <div className="rounded-2xl bg-[#121215] border border-zinc-800 p-8 text-center text-xs text-zinc-500">
+                    Nenhum roteiro encontrado para os filtros aplicados.
+                  </div>
+                ) : (
+                  <div className="space-y-3">
+                    {visibleRoutes.map((r) => {
+                      const boat = boatById.get(r.embarcacao_id);
+                      const activeCombos = (r.combos || []).filter((c) => c.ativo !== false);
+                      const fromPrice = r.aceita_individual && r.preco_individual
+                        ? r.preco_individual
+                        : activeCombos[0]?.preco_bruto ?? r.preco_grupo_fechado ?? 0;
+
+                      return (
+                        <article
+                          key={r.id}
+                          data-testid={`barcos-route-card-${r.id}`}
+                          className="rounded-2xl bg-[#121215] border border-zinc-800 p-4 space-y-3"
+                        >
+                          <div className="flex items-start justify-between gap-3">
+                            <div className="min-w-0">
+                              <div className="flex items-center gap-1.5 flex-wrap">
+                                {boat && (
+                                  <span className="px-2 py-0.5 rounded-md bg-zinc-900 border border-zinc-700 text-[10px] font-bold text-zinc-200">
+                                    {getBoatTypeEmoji(boat.tipo_embarcacao)}{" "}
+                                    {getBoatTypeLabel(boat.tipo_embarcacao)} · {boat.nome_embarcacao}
+                                  </span>
+                                )}
+                                {activeCombos.length > 0 && (
+                                  <span className="px-2 py-0.5 rounded-full bg-amber-400/15 border border-amber-400/35 text-amber-200 text-[10px] font-extrabold">
+                                    Combo disponível
+                                  </span>
+                                )}
+                                {r.aceita_grupo_fechado && (
+                                  <span className="px-2 py-0.5 rounded-full bg-sky-500/15 border border-sky-500/35 text-sky-200 text-[10px] font-extrabold">
+                                    Privativo
+                                  </span>
+                                )}
+                              </div>
+                              <h2 className="font-sans text-base font-extrabold text-white m-0 mt-1.5">
+                                {r.titulo}
+                              </h2>
+                              <p className="text-xs text-zinc-400 m-0 mt-1">
+                                <MapPin size={11} className="inline mr-1 text-[#00E676]" />
+                                {r.ponto_embarque} ·{" "}
+                                <Clock size={11} className="inline mx-1 text-zinc-500" />
+                                {Math.round((r.duracao_minutos || 240) / 60)}h ·{" "}
+                                <Users size={11} className="inline mx-1 text-zinc-500" />
+                                {r.min_passageiros}–{r.max_passageiros} pax
+                              </p>
+                            </div>
+
+                            <div className="text-right shrink-0">
+                              <span className="text-[10px] text-zinc-400 block">A partir de</span>
+                              <strong className="font-mono text-base font-extrabold text-[#00E676]">
+                                {formatBarcoBrl(fromPrice)}
+                              </strong>
+                            </div>
+                          </div>
+
+                          {Array.isArray(r.paradas) && r.paradas.length > 0 && (
+                            <p className="text-[11px] text-zinc-300 m-0">
+                              Paradas: {r.paradas.map((p) => p.nome).join(" → ")}
+                            </p>
+                          )}
+
+                          <button
+                            type="button"
+                            data-testid={`barcos-open-route-btn-${r.id}`}
+                            onClick={() => openRouteBookingModal(r)}
+                            className="w-full h-10 rounded-xl bg-[#00E676] text-[#09090B] font-sans text-xs font-extrabold border-0 cursor-pointer"
+                          >
+                            Escolher Data &amp; Reservar
+                          </button>
+                        </article>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* ============================================================
+                ABA 2: TÁXI BOAT
+               ============================================================ */}
+            {activeTab === "taxi_boat" && (
+              <div className="space-y-4" data-testid="barcos-comprar-taxi-panel">
+                <section className="rounded-2xl bg-[#121215] border border-zinc-800 p-4 space-y-3">
+                  <h2 className="font-sans text-sm font-extrabold text-white m-0">
+                    Travessia Rápida · Táxi Boat
+                  </h2>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    <label className="block space-y-1">
+                      <span className="text-xs font-bold text-zinc-300">Origem (Píer / Praia)</span>
+                      <select
+                        value={taxiOrigem}
+                        onChange={(e) => setTaxiOrigem(e.target.value)}
+                        className="w-full h-10 px-3 rounded-xl bg-[#09090B] border border-zinc-700 text-xs text-white outline-none"
+                      >
+                        {UBATUBA_BOARDING_POINTS.map((p) => (
+                          <option key={p.id} value={p.nome}>
+                            {p.nome}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+
+                    <label className="block space-y-1">
+                      <span className="text-xs font-bold text-zinc-300">Destino (Ilha / Praia)</span>
+                      <select
+                        value={taxiDestino}
+                        onChange={(e) => setTaxiDestino(e.target.value)}
+                        className="w-full h-10 px-3 rounded-xl bg-[#09090B] border border-zinc-700 text-xs text-white outline-none"
+                      >
+                        {UBATUBA_DESTINOS_NAUTICOS.map((d) => (
+                          <option key={d} value={d}>
+                            {d}
+                          </option>
+                        ))}
+                        <option value="__custom__">Outro destino...</option>
+                      </select>
+                      {taxiDestino === "__custom__" && (
+                        <input
+                          type="text"
+                          value={taxiDestinoCustom}
+                          onChange={(e) => setTaxiDestinoCustom(e.target.value)}
+                          placeholder="Digite a praia ou ilha"
+                          className="w-full h-9 px-3 mt-1 rounded-xl bg-[#09090B] border border-zinc-700 text-xs text-white outline-none"
+                        />
+                      )}
+                    </label>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-2.5 items-end">
+                    <div className="space-y-1">
+                      <span className="text-xs font-bold text-zinc-300 block">Quando</span>
+                      <div className="grid grid-cols-2 gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => setTaxiQuando("agora")}
+                          className={`h-10 rounded-xl text-xs font-extrabold border cursor-pointer ${
+                            taxiQuando === "agora"
+                              ? "bg-[#00E676] text-[#09090B] border-[#00E676]"
+                              : "bg-[#09090B] text-zinc-300 border-zinc-800"
+                          }`}
+                        >
+                          Agora
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setTaxiQuando("agendar")}
+                          className={`h-10 rounded-xl text-xs font-extrabold border cursor-pointer ${
+                            taxiQuando === "agendar"
+                              ? "bg-[#00E676] text-[#09090B] border-[#00E676]"
+                              : "bg-[#09090B] text-zinc-300 border-zinc-800"
+                          }`}
+                        >
+                          Agendar
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="space-y-1">
+                      <span className="text-xs font-bold text-zinc-300 block">Passageiros</span>
+                      <div className="h-10 px-2 rounded-xl bg-[#09090B] border border-zinc-700 flex items-center justify-between">
+                        <button
+                          type="button"
+                          onClick={() => setTaxiPax((v) => Math.max(1, v - 1))}
+                          className="w-7 h-7 rounded-lg bg-zinc-900 text-white flex items-center justify-center border-0 cursor-pointer"
+                        >
+                          <Minus size={13} />
+                        </button>
+                        <span className="font-mono text-sm font-extrabold text-white">{taxiPax}</span>
+                        <button
+                          type="button"
+                          onClick={() => setTaxiPax((v) => Math.min(30, v + 1))}
+                          className="w-7 h-7 rounded-lg bg-zinc-900 text-white flex items-center justify-center border-0 cursor-pointer"
+                        >
+                          <Plus size={13} />
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+
+                  {taxiQuando === "agendar" && (
+                    <div className="grid grid-cols-2 gap-2.5">
+                      <input
+                        type="date"
+                        value={taxiData}
+                        onChange={(e) => setTaxiData(e.target.value)}
+                        className="h-10 px-3 rounded-xl bg-[#09090B] border border-zinc-700 text-xs text-white outline-none"
+                      />
+                      <input
+                        type="time"
+                        value={taxiHorario}
+                        onChange={(e) => setTaxiHorario(e.target.value)}
+                        className="h-10 px-3 rounded-xl bg-[#09090B] border border-zinc-700 text-xs text-white outline-none"
+                      />
+                    </div>
+                  )}
+                </section>
+
+                <div className="space-y-3">
+                  {taxiBoats.length === 0 ? (
+                    <div className="rounded-2xl bg-[#121215] border border-zinc-800 p-8 text-center text-xs text-zinc-500">
+                      Nenhuma embarcação compatível com {taxiPax} passageiros disponível para Táxi Boat.
+                    </div>
+                  ) : (
+                    taxiBoats.map((boat) => (
+                      <div
+                        key={boat.id}
+                        className="rounded-2xl bg-[#121215] border border-zinc-800 p-4 space-y-3"
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-1.5 flex-wrap">
+                              {boat.is_online && (
+                                <span className="px-2 py-0.5 rounded-full bg-[#00E676]/15 border border-[#00E676]/45 text-[#00E676] text-[10px] font-extrabold inline-flex items-center gap-1">
+                                  <Radio size={10} /> Online agora
+                                </span>
+                              )}
+                              <span className="text-[11px] text-zinc-400">
+                                {getBoatTypeEmoji(boat.tipo_embarcacao)} {getBoatTypeLabel(boat.tipo_embarcacao)}
+                              </span>
+                            </div>
+                            <h3 className="font-sans text-sm font-extrabold text-white m-0 mt-1">
+                              {boat.nome_embarcacao}
+                            </h3>
+                            <p className="text-xs text-zinc-400 m-0">
+                              Base: {boat.ponto_embarque_principal || "Ubatuba"} · Até {boat.capacidade_max_passageiros} pax
+                            </p>
+                          </div>
+                          <div className="text-right shrink-0">
+                            <span className="text-[10px] text-zinc-400 block">Tarifa estimada</span>
+                            <strong className="font-mono text-base font-extrabold text-[#00E676]">
+                              {formatBarcoBrl(boat.tarifa_base_taxi_boat || 120)}
+                            </strong>
+                          </div>
+                        </div>
+
+                        <button
+                          type="button"
+                          data-testid={`barcos-call-taxi-btn-${boat.id}`}
+                          disabled={creatingBooking}
+                          onClick={() => void handleCreateTaxiBoat(boat)}
+                          className="w-full h-10 rounded-xl bg-[#00E676] text-[#09090B] font-sans text-xs font-extrabold border-0 cursor-pointer"
+                        >
+                          Chamar / Reservar Táxi Boat
+                        </button>
+                      </div>
+                    ))
+                  )}
+                </div>
+              </div>
+            )}
+
+            {/* ============================================================
+                ABA 3: ENCOMENDAS MARÍTIMAS
+               ============================================================ */}
+            {activeTab === "encomenda" && (
+              <div className="space-y-4" data-testid="barcos-comprar-encomenda-panel">
+                <section className="rounded-2xl bg-[#121215] border border-zinc-800 p-4 space-y-3">
+                  <h2 className="font-sans text-sm font-extrabold text-white m-0">
+                    Envio Marítimo de Encomendas
+                  </h2>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    <label className="block space-y-1">
+                      <span className="text-xs font-bold text-zinc-300">Origem (Píer / Praia)</span>
+                      <select
+                        value={encOrigem}
+                        onChange={(e) => setEncOrigem(e.target.value)}
+                        className="w-full h-10 px-3 rounded-xl bg-[#09090B] border border-zinc-700 text-xs text-white outline-none"
+                      >
+                        {UBATUBA_BOARDING_POINTS.map((p) => (
+                          <option key={p.id} value={p.nome}>
+                            {p.nome}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <label className="block space-y-1">
+                      <span className="text-xs font-bold text-zinc-300">Destino (Ilha / Praia)</span>
+                      <input
+                        type="text"
+                        value={encDestino}
+                        onChange={(e) => setEncDestino(e.target.value)}
+                        className="w-full h-10 px-3 rounded-xl bg-[#09090B] border border-zinc-700 text-xs text-white outline-none"
+                      />
+                    </label>
+                    <label className="block space-y-1 sm:col-span-2">
+                      <span className="text-xs font-bold text-zinc-300">Descrição do Pacote *</span>
+                      <input
+                        data-testid="barcos-encomenda-desc-input"
+                        type="text"
+                        value={encDescricao}
+                        onChange={(e) => setEncDescricao(e.target.value)}
+                        placeholder="Ex.: Caixa térmica com mantimentos / peças náuticas"
+                        className="w-full h-10 px-3 rounded-xl bg-[#09090B] border border-zinc-700 text-xs text-white outline-none"
+                      />
+                    </label>
+                    <label className="block space-y-1">
+                      <span className="text-xs font-bold text-zinc-300">Peso estimado (kg)</span>
+                      <input
+                        type="number"
+                        min={0.5}
+                        step={0.5}
+                        value={encPesoKg}
+                        onChange={(e) => setEncPesoKg(e.target.value)}
+                        className="w-full h-10 px-3 rounded-xl bg-[#09090B] border border-zinc-700 text-xs font-mono text-white outline-none"
+                      />
+                    </label>
+                    <label className="block space-y-1">
+                      <span className="text-xs font-bold text-zinc-300">Nome do Destinatário *</span>
+                      <input
+                        data-testid="barcos-encomenda-dest-nome-input"
+                        type="text"
+                        value={encDestNome}
+                        onChange={(e) => setEncDestNome(e.target.value)}
+                        placeholder="Quem recebe no destino"
+                        className="w-full h-10 px-3 rounded-xl bg-[#09090B] border border-zinc-700 text-xs text-white outline-none"
+                      />
+                    </label>
+                    <label className="block space-y-1 sm:col-span-2">
+                      <span className="text-xs font-bold text-zinc-300">WhatsApp do Destinatário</span>
+                      <input
+                        type="tel"
+                        value={encDestTel}
+                        onChange={(e) => setEncDestTel(e.target.value)}
+                        placeholder="(12) 99999-0000"
+                        className="w-full h-10 px-3 rounded-xl bg-[#09090B] border border-zinc-700 text-xs text-white outline-none"
+                      />
+                    </label>
+                  </div>
+                </section>
+
+                <div className="space-y-3">
+                  {encomendaBoats.length === 0 ? (
+                    <div className="rounded-2xl bg-[#121215] border border-zinc-800 p-8 text-center text-xs text-zinc-500">
+                      Nenhuma embarcação habilitada para Encomendas Marítimas no momento.
+                    </div>
+                  ) : (
+                    encomendaBoats.map((boat) => (
+                      <div
+                        key={boat.id}
+                        className="rounded-2xl bg-[#121215] border border-zinc-800 p-4 space-y-3"
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <div>
+                            <div className="flex items-center gap-1.5">
+                              {boat.is_online && (
+                                <span className="px-2 py-0.5 rounded-full bg-[#00E676]/15 border border-[#00E676]/45 text-[#00E676] text-[10px] font-extrabold">
+                                  Online agora
+                                </span>
+                              )}
+                              <span className="text-[11px] text-zinc-400">
+                                {getBoatTypeEmoji(boat.tipo_embarcacao)} {getBoatTypeLabel(boat.tipo_embarcacao)}
+                              </span>
+                            </div>
+                            <h3 className="font-sans text-sm font-extrabold text-white m-0 mt-1">
+                              {boat.nome_embarcacao}
+                            </h3>
+                            <p className="text-xs text-zinc-400 m-0">
+                              Base: {boat.ponto_embarque_principal || "Ubatuba"} · Confirmação por PIN de 4 dígitos
+                            </p>
+                          </div>
+                          <strong className="font-mono text-base font-extrabold text-amber-300">
+                            {formatBarcoBrl(boat.tarifa_base_encomenda || 65)}
+                          </strong>
+                        </div>
+
+                        <button
+                          type="button"
+                          data-testid={`barcos-send-encomenda-btn-${boat.id}`}
+                          disabled={creatingBooking}
+                          onClick={() => void handleCreateEncomenda(boat)}
+                          className="w-full h-10 rounded-xl bg-amber-400 text-zinc-950 font-sans text-xs font-extrabold border-0 cursor-pointer"
+                        >
+                          Contratar Envio Marítimo
+                        </button>
+                      </div>
+                    ))
+                  )}
+                </div>
+              </div>
+            )}
+
+            {/* ============================================================
+                MINHAS RESERVAS (ACOMPANHAMENTO + PIN + MAPA AO VIVO)
+               ============================================================ */}
+            {activeTab === "minhas_reservas" && (
+              <div className="space-y-3" data-testid="barcos-comprar-minhas-reservas-panel">
+                <div className="flex items-center justify-between">
+                  <h2 className="font-sans text-base font-extrabold text-white m-0">
+                    Minhas Reservas Náuticas
+                  </h2>
+                  <button
+                    type="button"
+                    onClick={() => void loadCatalogAndBookings(false)}
+                    className="px-2.5 py-1.5 rounded-xl bg-[#121215] border border-zinc-800 text-xs text-[#00E676] inline-flex items-center gap-1 cursor-pointer"
+                  >
+                    <RefreshCw size={12} /> Atualizar
+                  </button>
+                </div>
+
+                {myBookings.length === 0 ? (
+                  <div className="rounded-2xl bg-[#121215] border border-zinc-800 p-8 text-center text-xs text-zinc-500">
+                    Você ainda não fez nenhuma reserva de Barcos.
+                  </div>
+                ) : (
+                  myBookings.map((b) => {
+                    const liveTracking =
+                      (b.status === "boarding" || b.status === "in_progress") &&
+                      b.boat &&
+                      isValidLatLng(b.boat.lat, b.boat.lng);
+
+                    return (
+                      <div
+                        key={b.id}
+                        data-testid={`barcos-my-booking-card-${b.id}`}
+                        className="rounded-2xl bg-[#121215] border border-zinc-800 p-4 space-y-3"
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-1.5 flex-wrap">
+                              <span className="px-2 py-0.5 rounded-md bg-sky-500/15 border border-sky-500/35 text-sky-200 text-[10px] font-extrabold">
+                                {BARCO_TIPO_SERVICO_LABELS[b.tipo_servico]}
+                              </span>
+                              <span className="px-2 py-0.5 rounded-full bg-zinc-900 border border-zinc-700 text-[10px] font-bold text-zinc-200">
+                                {BARCO_RESERVA_STATUS_LABELS[b.status]}
+                              </span>
+                            </div>
+                            <h3 className="font-sans text-sm font-extrabold text-white m-0 mt-1">
+                              {b.route_titulo || `${b.origem_local || "Ubatuba"} → ${b.destino_local || ""}`}
+                            </h3>
+                            <p className="text-xs text-zinc-400 m-0">
+                              {b.boat?.nome_embarcacao || "Embarcação UBT"} · {b.data_agendada}
+                              {b.horario_agendado ? ` às ${b.horario_agendado}` : ""} · {b.qtd_passageiros} pax
+                            </p>
+                          </div>
+                          <strong className="font-mono text-sm font-extrabold text-[#00E676] shrink-0">
+                            {formatBarcoBrl(b.valor_bruto)}
+                          </strong>
+                        </div>
+
+                        {/* PIN de 4 dígitos destacado para o passageiro/destinatário */}
+                        {b.delivery_pin && b.payment_status === "paid" && b.status !== "completed" && (
+                          <div
+                            data-testid={`barcos-my-booking-pin-${b.id}`}
+                            className="rounded-xl bg-[#00E676]/10 border border-[#00E676]/40 px-3.5 py-2.5 flex items-center justify-between gap-2"
+                          >
+                            <div className="text-xs text-[#00E676]">
+                              <span className="font-extrabold inline-flex items-center gap-1">
+                                <KeyRound size={13} /> Seu PIN de Confirmação
+                              </span>
+                              <p className="text-[11px] text-zinc-300 m-0">
+                                Informe ao comandante ao concluir o serviço/entrega.
+                              </p>
+                            </div>
+                            <span className="font-mono text-xl font-black tracking-widest text-[#00E676]">
+                              {b.delivery_pin}
+                            </span>
+                          </div>
+                        )}
+
+                        {/* Mapa ao Vivo durante Embarque / Navegação */}
+                        {liveTracking && b.boat && (
+                          <div className="rounded-xl overflow-hidden border border-zinc-800 h-44">
+                            <UBTMap
+                              defaultCenter={{
+                                lat: Number(b.boat.lat),
+                                lng: Number(b.boat.lng),
+                              }}
+                              defaultZoom={13}
+                              style={{ width: "100%", height: "100%" }}
+                            >
+                              <AdvancedMarker
+                                position={{
+                                  lat: Number(b.boat.lat),
+                                  lng: Number(b.boat.lng),
+                                }}
+                              >
+                                <div className="px-2.5 py-1 rounded-full bg-[#00E676] text-[#09090B] text-[11px] font-extrabold shadow-lg">
+                                  {getBoatTypeEmoji(b.boat.tipo_embarcacao)} {b.boat.nome_embarcacao}
+                                </div>
+                              </AdvancedMarker>
+                            </UBTMap>
+                          </div>
+                        )}
+
+                        <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-zinc-800">
+                          {b.payment_status !== "paid" && b.status === "pending_payment" && (
+                            <button
+                              type="button"
+                              onClick={() => openPaymentForBooking(b)}
+                              className="px-4 py-2 rounded-xl bg-[#00E676] text-[#09090B] font-sans text-xs font-extrabold border-0 cursor-pointer"
+                            >
+                              Pagar Agora
+                            </button>
+                          )}
+                          {b.payment_status === "paid" && (
+                            <button
+                              type="button"
+                              onClick={() => setReceiptBooking(b)}
+                              className="px-3 py-1.5 rounded-xl bg-[#09090B] border border-zinc-700 text-xs font-bold text-zinc-200 inline-flex items-center gap-1.5 cursor-pointer"
+                            >
+                              <FileText size={12} /> Recibo
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })
+                )}
+              </div>
+            )}
+          </>
+        )}
+      </main>
+
+      {/* =====================================================================
+          MODAL BOTTOM-SHEET: RESERVAR PASSEIO (INDIVIDUAL / COMBO / GRUPO)
+         ===================================================================== */}
+      {bookingRoute && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          data-testid="barcos-booking-modal"
+          className="fixed inset-0 z-[2200] bg-black/80 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
+        >
+          <div className="w-full max-w-lg max-h-[90dvh] flex flex-col overflow-hidden rounded-t-3xl sm:rounded-3xl bg-[#121215] border border-zinc-800 shadow-2xl">
+            <div className="shrink-0 px-5 py-4 border-b border-zinc-800 flex items-center justify-between gap-2">
+              <div className="min-w-0">
+                <h3 className="font-sans text-base font-extrabold text-white m-0 truncate">
+                  {bookingRoute.titulo}
+                </h3>
+                <p className="text-[11px] text-zinc-400 m-0">
+                  Embarque: {bookingRoute.ponto_embarque} · {bookingRoute.min_passageiros}–{bookingRoute.max_passageiros} pax
+                </p>
+              </div>
+              <button
+                type="button"
+                aria-label="Fechar"
+                onClick={() => setBookingRoute(null)}
+                className="w-8 h-8 rounded-xl bg-[#09090B] border border-zinc-800 text-zinc-300 flex items-center justify-center cursor-pointer"
+              >
+                <X size={15} />
+              </button>
+            </div>
+
+            <div className="flex-1 min-h-0 overflow-y-auto px-5 py-4 space-y-4">
+              {/* Data & Horário */}
+              <div className="grid grid-cols-2 gap-2.5">
+                <label className="block space-y-1">
+                  <span className="text-xs font-bold text-zinc-300">Data</span>
+                  <input
+                    data-testid="barcos-booking-date-input"
+                    type="date"
+                    min={todayIsoBr()}
+                    value={bookingDate}
+                    onChange={(e) => setBookingDate(e.target.value)}
+                    className="w-full h-10 px-3 rounded-xl bg-[#09090B] border border-zinc-700 text-xs text-white outline-none"
+                  />
+                </label>
+                <label className="block space-y-1">
+                  <span className="text-xs font-bold text-zinc-300">Horário de Saída</span>
+                  <select
+                    data-testid="barcos-booking-time-select"
+                    value={bookingTime}
+                    onChange={(e) => setBookingTime(e.target.value)}
+                    className="w-full h-10 px-3 rounded-xl bg-[#09090B] border border-zinc-700 text-xs font-mono text-white outline-none"
+                  >
+                    {(bookingRoute.horarios_saida?.length ? bookingRoute.horarios_saida : ["09:00"]).map((h) => (
+                      <option key={h} value={h}>
+                        {h}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              </div>
+
+              {/* Status de Vagas & Quórum ao Vivo */}
+              {bookingQuorum && (
+                <div
+                  data-testid="barcos-booking-quorum-banner"
+                  className={`rounded-xl px-3.5 py-2.5 text-xs border flex items-center justify-between gap-2 ${
+                    slotOccupancy.has_private_group || bookingQuorum.isFull
+                      ? "bg-rose-500/10 border-rose-500/40 text-rose-200"
+                      : bookingQuorum.quorumMet
+                        ? "bg-[#00E676]/10 border-[#00E676]/35 text-[#00E676]"
+                        : "bg-amber-400/10 border-amber-400/35 text-amber-200"
+                  }`}
+                >
+                  <span className="font-bold">
+                    {loadingOccupancy
+                      ? "Consultando vagas..."
+                      : slotOccupancy.has_private_group
+                        ? "Saída lotada (Grupo Fechado)"
+                        : `${bookingQuorum.remainingSeats} vaga(s) restante(s)`}
+                  </span>
+                  <span className="text-[11px]">
+                    {bookingQuorum.quorumMet
+                      ? "Mínimo confirmado ✅"
+                      : `Faltam ${bookingQuorum.missingForMin} para mínimo`}
+                  </span>
+                </div>
+              )}
+
+              {/* Seletor de Modalidade: Individual | Combo | Grupo Fechado */}
+              <div className="space-y-2">
+                <span className="text-xs font-extrabold text-zinc-200 block">
+                  Modalidade de Cobrança
+                </span>
+                <div className="grid grid-cols-3 gap-1.5">
+                  {bookingRoute.aceita_individual && (
+                    <button
+                      type="button"
+                      data-testid="barcos-mode-individual"
+                      onClick={() => setPriceMode("individual")}
+                      className={`py-2.5 px-2 rounded-xl text-xs font-sans font-extrabold border cursor-pointer ${
+                        priceMode === "individual"
+                          ? "bg-[#00E676] text-[#09090B] border-[#00E676]"
+                          : "bg-[#09090B] text-zinc-300 border-zinc-800"
+                      }`}
+                    >
+                      Individual
+                    </button>
+                  )}
+                  {activeBookingCombos.length > 0 && (
+                    <button
+                      type="button"
+                      data-testid="barcos-mode-combo"
+                      onClick={() => setPriceMode("combo")}
+                      className={`py-2.5 px-2 rounded-xl text-xs font-sans font-extrabold border cursor-pointer ${
+                        priceMode === "combo"
+                          ? "bg-amber-400 text-zinc-950 border-amber-300"
+                          : "bg-[#09090B] text-amber-200 border-amber-400/35"
+                      }`}
+                    >
+                      ✨ Combo
+                    </button>
+                  )}
+                  {bookingRoute.aceita_grupo_fechado && (
+                    <button
+                      type="button"
+                      data-testid="barcos-mode-grupo_fechado"
+                      disabled={slotOccupancy.has_partial_bookings || slotOccupancy.has_private_group}
+                      onClick={() => setPriceMode("grupo_fechado")}
+                      className={`py-2.5 px-2 rounded-xl text-xs font-sans font-extrabold border cursor-pointer disabled:opacity-40 ${
+                        priceMode === "grupo_fechado"
+                          ? "bg-sky-400 text-zinc-950 border-sky-300"
+                          : "bg-[#09090B] text-sky-200 border-sky-400/35"
+                      }`}
+                    >
+                      Grupo Fechado
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              {/* Detalhes por Modalidade */}
+              {priceMode === "individual" && (
+                <div className="rounded-xl bg-[#09090B] border border-zinc-800 p-3.5 flex items-center justify-between">
+                  <div>
+                    <p className="text-xs font-extrabold text-white m-0">Quantidade de Passageiros</p>
+                    <p className="text-[11px] text-zinc-400 m-0">
+                      {formatBarcoBrl(bookingRoute.preco_individual)} por pessoa
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-2.5">
+                    <button
+                      type="button"
+                      data-testid="barcos-indiv-minus"
+                      onClick={() => setIndivQty((q) => Math.max(1, q - 1))}
+                      className="w-8 h-8 rounded-lg bg-zinc-900 border border-zinc-700 text-white flex items-center justify-center cursor-pointer"
+                    >
+                      <Minus size={14} />
+                    </button>
+                    <span
+                      data-testid="barcos-indiv-qty"
+                      className="font-mono text-base font-extrabold text-white w-6 text-center"
+                    >
+                      {indivQty}
+                    </span>
+                    <button
+                      type="button"
+                      data-testid="barcos-indiv-plus"
+                      onClick={() =>
+                        setIndivQty((q) =>
+                          Math.min(
+                            bookingQuorum?.remainingSeats || bookingRoute.max_passageiros,
+                            q + 1,
+                          ),
+                        )
+                      }
+                      className="w-8 h-8 rounded-lg bg-zinc-900 border border-zinc-700 text-white flex items-center justify-center cursor-pointer"
+                    >
+                      <Plus size={14} />
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {priceMode === "combo" && (
+                <div className="space-y-2">
+                  {activeBookingCombos.map((c) => {
+                    const calc = calculateBarcoBookingPrice({
+                      mode: "combo",
+                      precoIndividual: bookingRoute.preco_individual,
+                      combo: c,
+                    });
+                    const chosen = (selectedCombo?.id || "") === c.id;
+                    return (
+                      <button
+                        key={c.id}
+                        type="button"
+                        data-testid={`barcos-combo-option-${c.id}`}
+                        onClick={() => setSelectedComboId(c.id)}
+                        className={`w-full text-left rounded-xl p-3 border cursor-pointer transition ${
+                          chosen
+                            ? "bg-amber-400/15 border-amber-400"
+                            : "bg-[#09090B] border-zinc-800"
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-xs font-extrabold text-white">
+                            <Sparkles size={12} className="inline mr-1 text-amber-300" />
+                            {c.nome} ({c.qtd_passageiros} passageiros)
+                          </span>
+                          <strong className="font-mono text-sm text-amber-300">
+                            {formatBarcoBrl(c.preco_bruto)}
+                          </strong>
+                        </div>
+                        {calc.savingsAmount > 0 && (
+                          <p className="text-[11px] font-mono font-bold text-[#00E676] m-0 mt-1">
+                            Economize {formatBarcoBrl(calc.savingsAmount)} · {calc.savingsPercent}% OFF
+                          </p>
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+
+              {priceMode === "grupo_fechado" && (
+                <div className="rounded-xl bg-sky-500/10 border border-sky-500/35 p-3.5 text-xs text-sky-100 space-y-1">
+                  <p className="font-extrabold m-0">
+                    Embarcação Privativa (até {bookingRoute.max_passageiros} passageiros)
+                  </p>
+                  <p className="text-[11px] text-sky-200/80 m-0">
+                    Reserva exclusiva da embarcação para o seu grupo nesta saída.
+                  </p>
+                </div>
+              )}
+
+              <label className="block space-y-1">
+                <span className="text-xs font-bold text-zinc-300">Observações (opcional)</span>
+                <input
+                  type="text"
+                  value={bookingNotes}
+                  onChange={(e) => setBookingNotes(e.target.value)}
+                  placeholder="Ex.: Crianças a bordo, equipamento de mergulho..."
+                  className="w-full h-10 px-3 rounded-xl bg-[#09090B] border border-zinc-700 text-xs text-white outline-none"
+                />
+              </label>
+            </div>
+
+            {/* Rodapé CTA com Total */}
+            <div className="shrink-0 px-5 py-4 border-t border-zinc-800 bg-[#09090B] flex items-center justify-between gap-3">
+              <div>
+                <span className="text-[10px] text-zinc-400 block">
+                  Total ({bookingPriceSummary?.passengersCount || 1} pax)
+                </span>
+                <strong
+                  data-testid="barcos-booking-total-price"
+                  className="font-mono text-lg font-extrabold text-[#00E676]"
+                >
+                  {formatBarcoBrl(bookingPriceSummary?.totalBruto || 0)}
+                </strong>
+              </div>
+              <button
+                type="button"
+                data-testid="barcos-booking-confirm-pay-btn"
+                disabled={creatingBooking || slotOccupancy.has_private_group}
+                onClick={() => void handleCreatePasseioBooking()}
+                className="px-5 h-11 rounded-xl bg-[#00E676] text-[#09090B] font-sans text-xs font-extrabold border-0 cursor-pointer disabled:opacity-45"
+              >
+                {creatingBooking ? "Reservando..." : "Reservar e Pagar"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* =====================================================================
+          MODAL PAGAMENTO: PIX (COM SIMULADOR HML) + CARTÃO (CHECKOUTUNIVERSAL)
+         ===================================================================== */}
+      {payingBooking && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          data-testid="barcos-payment-modal"
+          className="fixed inset-0 z-[2250] bg-black/85 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
+        >
+          <div className="w-full max-w-lg max-h-[90dvh] flex flex-col overflow-hidden rounded-t-3xl sm:rounded-3xl bg-[#121215] border border-zinc-800 shadow-2xl">
+            <div className="shrink-0 px-5 py-4 border-b border-zinc-800 flex items-center justify-between">
+              <div>
+                <h3 className="font-sans text-base font-extrabold text-white m-0">
+                  Pagamento da Reserva · {formatBarcoBrl(payingBooking.valor_bruto)}
+                </h3>
+                <p className="text-[11px] text-zinc-400 m-0">
+                  {BARCO_TIPO_SERVICO_LABELS[payingBooking.tipo_servico]} · #{payingBooking.codigo_curto || payingBooking.id.slice(0, 6).toUpperCase()}
+                </p>
+              </div>
+              <button
+                type="button"
+                aria-label="Fechar"
+                onClick={() => setPayingBooking(null)}
+                className="w-8 h-8 rounded-xl bg-[#09090B] border border-zinc-800 text-zinc-300 flex items-center justify-center cursor-pointer"
+              >
+                <X size={15} />
+              </button>
+            </div>
+
+            <div className="flex-1 min-h-0 overflow-y-auto px-5 py-4 space-y-4">
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  data-testid="barcos-pay-tab-pix"
+                  onClick={() => setPayTab("pix")}
+                  className={`h-10 rounded-xl text-xs font-sans font-extrabold border cursor-pointer inline-flex items-center justify-center gap-1.5 ${
+                    payTab === "pix"
+                      ? "bg-[#00E676] text-[#09090B] border-[#00E676]"
+                      : "bg-[#09090B] text-zinc-300 border-zinc-800"
+                  }`}
+                >
+                  <QrCode size={14} /> PIX (0% taxa)
+                </button>
+                <button
+                  type="button"
+                  data-testid="barcos-pay-tab-card"
+                  onClick={() => setPayTab("card")}
+                  className={`h-10 rounded-xl text-xs font-sans font-extrabold border cursor-pointer inline-flex items-center justify-center gap-1.5 ${
+                    payTab === "card"
+                      ? "bg-[#00E676] text-[#09090B] border-[#00E676]"
+                      : "bg-[#09090B] text-zinc-300 border-zinc-800"
+                  }`}
+                >
+                  <CreditCard size={14} /> Cartão
+                </button>
+              </div>
+
+              {payError && (
+                <div className="rounded-xl bg-rose-500/10 border border-rose-500/40 p-3 text-xs text-rose-200 font-bold">
+                  {payError}
+                </div>
+              )}
+
+              {payTab === "pix" ? (
+                <div className="space-y-3">
+                  {!pixCode ? (
+                    <button
+                      type="button"
+                      data-testid="barcos-generate-pix-btn"
+                      disabled={pixLoading}
+                      onClick={() => void handleGeneratePix()}
+                      className="w-full h-11 rounded-xl bg-[#00E676] text-[#09090B] font-sans text-xs font-extrabold border-0 cursor-pointer inline-flex items-center justify-center gap-2"
+                    >
+                      {pixLoading ? <Loader2 size={15} className="animate-spin" /> : <QrCode size={15} />}
+                      <span>Gerar QR Code PIX ({formatBarcoBrl(payingBooking.valor_bruto)})</span>
+                    </button>
+                  ) : (
+                    <div className="rounded-2xl bg-[#09090B] border border-zinc-800 p-4 space-y-3 text-center">
+                      {pixQrBase64 && (
+                        <img
+                          src={`data:image/png;base64,${pixQrBase64}`}
+                          alt="QR Code PIX"
+                          className="w-44 h-44 mx-auto rounded-xl bg-white p-2"
+                        />
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          void navigator.clipboard?.writeText(pixCode);
+                          toast.success("Código PIX Copia e Cola copiado!");
+                        }}
+                        className="w-full h-10 rounded-xl bg-zinc-900 border border-zinc-700 text-xs font-bold text-white inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                      >
+                        <Copy size={13} /> Copiar PIX Copia e Cola
+                      </button>
+                    </div>
+                  )}
+
+                  {/* Simulador PIX EXCLUSIVO HOMOLOGAÇÃO (bloqueado fail-closed em Produção) */}
+                  {isHml && (
+                    <button
+                      type="button"
+                      data-testid="barcos-simulate-hml-pix-btn"
+                      disabled={pixSimulating}
+                      onClick={() => void handleSimulateHmlPix()}
+                      className="w-full h-11 rounded-xl bg-amber-400/20 hover:bg-amber-400/30 border border-amber-400/60 text-amber-200 font-sans text-xs font-extrabold cursor-pointer inline-flex items-center justify-center gap-2"
+                    >
+                      {pixSimulating ? <Loader2 size={15} className="animate-spin" /> : <CheckCircle2 size={15} />}
+                      <span>🧪 Simular Pagamento PIX (Somente HML)</span>
+                    </button>
+                  )}
+                </div>
+              ) : (
+                <CheckoutUniversal
+                  amount={Number(payingBooking.valor_bruto)}
+                  providerId={payingBooking.prestador_id}
+                  providerName={payingBooking.boat?.nome_embarcacao || "Barcos UBT"}
+                  serviceType="barcos"
+                  serviceId={payingBooking.id}
+                  metadata={{
+                    origem_tipo: "barco_reserva",
+                    tipo_servico: payingBooking.tipo_servico,
+                  }}
+                  onSuccess={() => {
+                    toast.success("Pagamento com cartão aprovado! Reserva confirmada.");
+                    setPayingBooking(null);
+                    setActiveTab("minhas_reservas");
+                    void loadCatalogAndBookings(true);
+                  }}
+                  onError={(msg) => setPayError(msg)}
+                />
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL RECIBO COMPRADOR */}
+      {receiptBooking && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-[2250] bg-black/80 backdrop-blur-sm flex items-center justify-center p-4"
+        >
+          <div className="w-full max-w-md max-h-[90dvh] flex flex-col overflow-hidden rounded-3xl bg-[#121215] border border-zinc-800 shadow-2xl">
+            <div className="shrink-0 px-5 py-4 border-b border-zinc-800 flex items-center justify-between">
+              <h3 className="font-sans text-base font-extrabold text-white m-0">Recibo</h3>
+              <button
+                type="button"
+                aria-label="Fechar"
+                onClick={() => setReceiptBooking(null)}
+                className="w-8 h-8 rounded-xl bg-[#09090B] border border-zinc-800 text-zinc-300 flex items-center justify-center cursor-pointer"
+              >
+                <X size={15} />
+              </button>
+            </div>
+            <div className="flex-1 min-h-0 overflow-y-auto px-5 py-4">
+              {(() => {
+                const order: ExtratoReceiptOrder = {
+                  id: receiptBooking.id,
+                  total: Number(receiptBooking.valor_bruto || 0),
+                  subtotal: Number(receiptBooking.valor_bruto || 0),
+                  taxa_entrega: 0,
+                  payment_method: (receiptBooking as any).payment_method || "pix",
+                  status: receiptBooking.status,
+                  modalidade: BARCO_TIPO_SERVICO_LABELS[receiptBooking.tipo_servico],
+                  created_at: receiptBooking.created_at,
+                  customer_name: currentUser?.name || "Passageiro UBT",
+                  nfse: receiptBooking.nfse || null,
+                };
+                const txt = buildOrderReceiptText(
+                  order,
+                  receiptBooking.boat?.nome_embarcacao || "Barcos UBT",
+                );
+                return (
+                  <div className="space-y-3">
+                    <pre className="p-3 rounded-xl bg-[#09090B] border border-zinc-800 text-[11px] font-mono text-zinc-200 whitespace-pre-wrap m-0">
+                      {txt}
+                    </pre>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        downloadOrderReceiptTextFile(
+                          order,
+                          receiptBooking.boat?.nome_embarcacao || "Barcos UBT",
+                        )
+                      }
+                      className="w-full h-10 rounded-xl bg-[#00E676] text-[#09090B] font-sans text-xs font-extrabold border-0 inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                    >
+                      <Download size={13} /> Baixar Recibo (.txt)
+                    </button>
+                  </div>
+                );
+              })()}
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

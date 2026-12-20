@@ -69,9 +69,11 @@ DECLARE
 BEGIN
   SELECT id INTO v_founder_uid FROM auth.users WHERE lower(email) = 'fepasantander@gmail.com' LIMIT 1;
   SELECT id INTO v_cliente_uid FROM auth.users WHERE lower(email) = 'hml.cliente@ubt.com.br' LIMIT 1;
-  SELECT id INTO v_cap1_uid FROM auth.users WHERE lower(email) = 'hml.mototaxi@ubt.com.br' LIMIT 1;
-  SELECT id INTO v_cap2_uid FROM auth.users WHERE lower(email) = 'hml.carro@ubt.com.br' LIMIT 1;
-  SELECT id INTO v_cap3_uid FROM auth.users WHERE lower(email) = 'hml.ambulante@ubt.com.br' LIMIT 1;
+  -- Persona #10 (hml.ambulante@ubt.com.br) é titular das duas embarcações aprovadas (Caiçara Express 28 e Flecha das Couves)
+  SELECT id INTO v_cap1_uid FROM auth.users WHERE lower(email) = 'hml.ambulante@ubt.com.br' LIMIT 1;
+  v_cap2_uid := v_cap1_uid;
+  -- Persona #9 (hml.carro@ubt.com.br) é titular da Chatinha Maré Mansa (KYC pendente para teste Admin)
+  SELECT id INTO v_cap3_uid FROM auth.users WHERE lower(email) = 'hml.carro@ubt.com.br' LIMIT 1;
 
   v_cap1_uid := COALESCE(v_cap1_uid, v_founder_uid);
   v_cap2_uid := COALESCE(v_cap2_uid, v_cap1_uid);
@@ -108,7 +110,8 @@ BEGIN
     ) RETURNING id INTO v_lancha_id;
   ELSE
     UPDATE public.barco_embarcacoes
-       SET is_online = true,
+       SET prestador_id = v_cap1_uid,
+           is_online = true,
            kyc_status = 'approved',
            modalidade_ativa = 'passeio',
            lat = -23.5042,
@@ -144,7 +147,8 @@ BEGIN
     ) RETURNING id INTO v_voadeira_id;
   ELSE
     UPDATE public.barco_embarcacoes
-       SET is_online = true,
+       SET prestador_id = v_cap2_uid,
+           is_online = true,
            kyc_status = 'approved',
            modalidade_ativa = 'taxi_boat',
            lat = -23.3774,
@@ -223,6 +227,10 @@ BEGIN
       ),
       true, true
     ) RETURNING id INTO v_roteiro_anchieta_id;
+  ELSE
+    UPDATE public.barco_roteiros
+       SET prestador_id = v_cap1_uid, updated_at = now()
+     WHERE id = v_roteiro_anchieta_id;
   END IF;
 
   -- ROTEIRO 2: Ilha das Couves Expresso (Voadeira Flecha das Couves)
@@ -267,7 +275,18 @@ BEGIN
       ),
       true, true
     ) RETURNING id INTO v_roteiro_couves_id;
+  ELSE
+    UPDATE public.barco_roteiros
+       SET prestador_id = v_cap2_uid, updated_at = now()
+     WHERE id = v_roteiro_couves_id;
   END IF;
+
+  -- Garantir que as reservas demo pertençam à Persona #10 (hml.ambulante@ubt.com.br)
+  UPDATE public.barco_reservas
+     SET prestador_id = v_cap1_uid,
+         data_agendada = CURRENT_DATE,
+         updated_at = now()
+   WHERE codigo_curto IN ('BRC-PAS01', 'BRC-TAX01', 'BRC-ENC01');
 
   -- RESERVAS DE DEMONSTRAÇÃO (1 passeio, 1 taxi_boat, 1 encomenda)
   IF NOT EXISTS (SELECT 1 FROM public.barco_reservas WHERE codigo_curto = 'BRC-PAS01') THEN
@@ -342,7 +361,7 @@ const tmpSqlPath = path.resolve(
 fs.writeFileSync(tmpSqlPath, sql, "utf-8");
 
 try {
-  execSync(`npx supabase db query --remote --yes -f "${tmpSqlPath}"`, {
+  execSync(`npx supabase db query --linked --yes -f "${tmpSqlPath}"`, {
     stdio: "inherit",
   });
 } finally {

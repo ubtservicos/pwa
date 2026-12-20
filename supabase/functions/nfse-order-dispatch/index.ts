@@ -14,9 +14,9 @@ function round2(value: number): number {
 }
 
 function normalizeOrderCategory(raw: unknown): {
-  serviceType: "pizza" | "adega" | "diarista";
-  categoriaPlural: "pizzas" | "adegas" | "diaristas";
-  ordersTable: "pizza_pedidos" | "adega_pedidos" | "diarista_agendamentos";
+  serviceType: "pizza" | "adega" | "diarista" | "barcos";
+  categoriaPlural: "pizzas" | "adegas" | "diaristas" | "barcos";
+  ordersTable: "pizza_pedidos" | "adega_pedidos" | "diarista_agendamentos" | "barco_reservas";
 } {
   const clean = String(raw || "").trim().toLowerCase();
   if (clean === "pizza" || clean === "pizzas" || clean === "pizzaria" || clean === "pizzarias") {
@@ -28,14 +28,17 @@ function normalizeOrderCategory(raw: unknown): {
   if (clean === "diarista" || clean === "diaristas") {
     return { serviceType: "diarista", categoriaPlural: "diaristas", ordersTable: "diarista_agendamentos" };
   }
-  throw new NfseHttpError(400, "invalid_categoria", "Categoria suportada: 'pizzas', 'adegas' ou 'diaristas'.");
+  if (clean === "barco" || clean === "barcos" || clean === "barco_reserva") {
+    return { serviceType: "barcos", categoriaPlural: "barcos", ordersTable: "barco_reservas" };
+  }
+  throw new NfseHttpError(400, "invalid_categoria", "Categoria suportada: 'pizzas', 'adegas', 'diaristas' ou 'barcos'.");
 }
 
 async function resolveCallerAuthorization(
   req: Request,
   supabaseAdmin: any,
   order: { prestador_id: string | null; entregador_user_id: string | null; tomador_id: string | null },
-  serviceType: "pizza" | "adega" | "diarista",
+  serviceType: "pizza" | "adega" | "diarista" | "barcos",
 ): Promise<{ mode: "service_role" | "super_admin" | "operator"; userId: string | null }> {
   const authHeader = (req.headers.get("authorization") || "").trim();
   const token = authHeader.replace(/^Bearer\s+/i, "").trim();
@@ -136,9 +139,12 @@ serve(async (req: Request): Promise<Response> => {
     }
 
     const isDiarista = serviceType === "diarista";
+    const isBarcos = serviceType === "barcos";
     const selectCols = isDiarista
       ? "id, tomador_id, diarista_id, valor_base, valor_materiais, taxa_produtos, valor_total, status, payment_status, taxa_ubt_pct_aplicada, taxa_ubt_valor, nfse_emissao_id, nfse_dispatch_status"
-      : "id, tomador_id, prestador_id, entregador_user_id, modalidade, subtotal, taxa_entrega, total, status, payment_status, taxa_ubt_pct_aplicada, taxa_ubt_valor, nfse_emissao_id, nfse_dispatch_status";
+      : isBarcos
+        ? "id, tomador_id, prestador_id, tipo_servico, valor_bruto, status, payment_status, taxa_ubt_pct_aplicada, taxa_ubt_valor, nfse_emissao_id, nfse_dispatch_status"
+        : "id, tomador_id, prestador_id, entregador_user_id, modalidade, subtotal, taxa_entrega, total, status, payment_status, taxa_ubt_pct_aplicada, taxa_ubt_valor, nfse_emissao_id, nfse_dispatch_status";
 
     const { data: rawOrder, error: orderErr } = await supabaseAdmin
       .from(ordersTable)
@@ -170,7 +176,24 @@ serve(async (req: Request): Promise<Response> => {
           nfse_emissao_id: rawOrder.nfse_emissao_id,
           nfse_dispatch_status: rawOrder.nfse_dispatch_status,
         }
-      : rawOrder;
+      : isBarcos
+        ? {
+            id: rawOrder.id,
+            tomador_id: rawOrder.tomador_id,
+            prestador_id: rawOrder.prestador_id ?? null,
+            entregador_user_id: null,
+            modalidade: rawOrder.tipo_servico || "passeio",
+            subtotal: Number(rawOrder.valor_bruto ?? 0),
+            taxa_entrega: 0,
+            total: Number(rawOrder.valor_bruto ?? 0),
+            status: rawOrder.status,
+            payment_status: rawOrder.payment_status,
+            taxa_ubt_pct_aplicada: rawOrder.taxa_ubt_pct_aplicada,
+            taxa_ubt_valor: rawOrder.taxa_ubt_valor,
+            nfse_emissao_id: rawOrder.nfse_emissao_id,
+            nfse_dispatch_status: rawOrder.nfse_dispatch_status,
+          }
+        : rawOrder;
 
     await resolveCallerAuthorization(req, supabaseAdmin, order, serviceType);
 
@@ -386,7 +409,7 @@ serve(async (req: Request): Promise<Response> => {
       },
       body: JSON.stringify({
         idempotency_key: idempotencyKey,
-        origem_tipo: `${serviceType}_pedido`,
+        origem_tipo: isBarcos ? "barco_reserva" : `${serviceType}_pedido`,
         origem_id: order.id,
         categoria: categoriaPlural,
         tomador_tipo: "cpf",

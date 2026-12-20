@@ -19,6 +19,7 @@ export type VerticalKey =
   | "adegas"
   | "pizzas"
   | "arte_cultura"
+  | "barcos"
   | "pets"
   | "beleza"
   | "casa_reparos"
@@ -28,6 +29,7 @@ export const ALL_VERTICAL_KEYS: VerticalKey[] = [
   "adegas",
   "ambulantes",
   "arte_cultura",
+  "barcos",
   "beleza",
   "carros",
   "casa_reparos",
@@ -43,6 +45,7 @@ export const VERTICAL_DEFAULT_LABELS: Record<VerticalKey, string> = {
   adegas: "Adegas",
   ambulantes: "Ambulantes",
   arte_cultura: "Arte & Cultura",
+  barcos: "Barcos",
   beleza: "Beleza",
   carros: "Carros",
   casa_reparos: "Casa & Reparos",
@@ -84,6 +87,9 @@ export function normalizeVerticalKey(raw: string): VerticalKey {
     case "arte_cultura":
     case "arte-cultura":
       return "arte_cultura";
+    case "barco":
+    case "barcos":
+      return "barcos";
     case "pet":
     case "pets":
       return "pets";
@@ -195,6 +201,7 @@ const OVERRIDE_ENV_MAP: Record<VerticalKey, string> = {
   adegas: "VITE_ENABLE_ADEGAS",
   pizzas: "VITE_ENABLE_PIZZAS",
   arte_cultura: "VITE_ENABLE_ARTE_CULTURA",
+  barcos: "VITE_ENABLE_BARCOS",
   pets: "VITE_ENABLE_PETS",
   beleza: "VITE_ENABLE_BELEZA",
   casa_reparos: "VITE_ENABLE_CASA_REPAROS",
@@ -269,6 +276,7 @@ export function getVerticalFlags(ctx?: VerticalEnvContext): Record<VerticalKey, 
     adegas: isVerticalEnabled("adegas", ctx),
     pizzas: isVerticalEnabled("pizzas", ctx),
     arte_cultura: isVerticalEnabled("arte_cultura", ctx),
+    barcos: isVerticalEnabled("barcos", ctx),
     pets: isVerticalEnabled("pets", ctx),
     beleza: isVerticalEnabled("beleza", ctx),
     casa_reparos: isVerticalEnabled("casa_reparos", ctx),

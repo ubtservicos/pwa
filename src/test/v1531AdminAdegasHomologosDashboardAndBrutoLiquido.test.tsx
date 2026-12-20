@@ -635,7 +635,7 @@ describe("v1.53.1 — Fase 2 Adegas (Admin Padrão + Novos/Homólogos, Equipe, D
 
     const swSrc = fs.readFileSync(path.resolve(process.cwd(), "public/sw.js"), "utf8");
     const htmlSrc = fs.readFileSync(path.resolve(process.cwd(), "index.html"), "utf8");
-    expect(swSrc).toContain("ubt-v92-prod-20261220");
-    expect(htmlSrc).toContain("/sw.js?v=20261220_v92");
+    expect(swSrc).toContain("ubt-v93-prod-20261220");
+    expect(htmlSrc).toContain("/sw.js?v=20261220_v93");
   });
 });
