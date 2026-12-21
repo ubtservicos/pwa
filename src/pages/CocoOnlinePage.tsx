@@ -1358,33 +1358,18 @@ const CocoOnlinePage = () => {
                 data-testid={`coco-tab-${tab.key}`}
                 aria-selected={active}
                 onClick={() => setActiveTab(tab.key)}
+                className="font-sans font-semibold tracking-normal text-[11px] leading-tight whitespace-nowrap px-2 py-2 rounded-[10px] inline-flex items-center justify-center gap-1 cursor-pointer transition-all"
                 style={{
-                  padding: "9px 6px",
-                  borderRadius: 10,
                   border: active ? "1px solid #00E676" : "1px solid transparent",
                   background: active ? "#00E676" : "transparent",
                   color: active ? "#09090B" : "#D1D5DB",
-                  fontFamily: "Syne",
-                  fontSize: 11,
-                  fontWeight: 800,
-                  cursor: "pointer",
-                  display: "inline-flex",
-                  alignItems: "center",
-                  justifyContent: "center",
-                  gap: 5,
-                  whiteSpace: "nowrap",
-                  transition: "all 0.15s ease",
                 }}
               >
-                <span>{tab.label}</span>
+                <span className="truncate">{tab.label}</span>
                 <span
                   data-testid={`coco-tab-count-${tab.key}`}
+                  className="font-mono text-[10px] font-bold px-1.5 py-0.5 rounded-full shrink-0"
                   style={{
-                    fontFamily: "monospace",
-                    fontSize: 10,
-                    fontWeight: 800,
-                    padding: "1px 6px",
-                    borderRadius: 999,
                     background: active ? "rgba(9,9,11,0.18)" : "rgba(255,255,255,0.08)",
                     color: active ? "#09090B" : "#00E676",
                   }}
@@ -1534,6 +1519,7 @@ const CocoOnlinePage = () => {
                   type="button"
                   disabled={confirmingPontoId === selectedPonto.id}
                   onClick={() => void handleManualConfirmCollection(selectedPonto)}
+                  className="font-sans font-semibold text-sm tracking-normal"
                   style={{
                     flex: 1,
                     padding: "10px 12px",
@@ -1541,9 +1527,6 @@ const CocoOnlinePage = () => {
                     background: "#00E676",
                     border: "none",
                     color: "#09090B",
-                    fontFamily: "Syne",
-                    fontSize: 12,
-                    fontWeight: 800,
                     cursor: confirmingPontoId === selectedPonto.id ? "wait" : "pointer",
                     display: "inline-flex",
                     alignItems: "center",
@@ -1858,6 +1841,7 @@ const CocoOnlinePage = () => {
                             e.stopPropagation();
                             void handleManualConfirmCollection(p);
                           }}
+                          className="font-sans font-semibold text-sm tracking-normal"
                           style={{
                             width: "100%",
                             minHeight: 42,
@@ -1866,9 +1850,6 @@ const CocoOnlinePage = () => {
                             background: isSavingThis ? "rgba(0,230,118,0.45)" : "#00E676",
                             border: "none",
                             color: "#09090B",
-                            fontFamily: "Syne",
-                            fontSize: 13,
-                            fontWeight: 800,
                             cursor: isSavingThis ? "wait" : "pointer",
                             display: "inline-flex",
                             alignItems: "center",

@@ -2539,3 +2539,10 @@ Na **Fase 3**, o motor financeiro e o webhook de liquidação consultarão `publ
 - **Motor Unificado de Match no Cardápio Padrão (`src/lib/menuImportMatcher.ts`):** cruza itens extraídos contra o catálogo default da vertical (`pizza_catalogo_itens`, `adega_catalogo_itens`, `ambulante_menu_tree`), deduplica sobreposições e classifica cada item em `MATCH_PADRAO` ou `NOVO_ITEM`.
 - **Modal Unificado `MenuSmartImportModal.tsx` integrado às 3 verticais (`PrestadorPizzaCardapioPage.tsx`, `PrestadorAdegaCardapioPage.tsx` e `AmbulantesCatalogoPage.tsx`):** abas `Foto do Cardápio` (câmera/galeria com compressão `<canvas>` 1600px) e `Planilha Excel / CSV`, tela de revisão com placar `Do Padrão · Itens Novos · Selecionados`, alternador `Vincular ao Padrão` / `Adicionar como Novo`, preços **Bruto e Líquido ao vivo** via `useActivePlatformSplit()`/`grossToNetPrice`, modo seguro (soma/atualiza sem apagar itens atuais) e gravação real em lote (em Adegas, itens novos gravam `produto_padrao_id = null` + `nome_normalizado` integrando direto em `Admin > Adegas > Cardápio > Novos`).
 - **Zero migration SQL (100% compatível com schema real), zero alteração em `prod`/`bfqidoduceusbqlnrsol`.**
+
+---
+
+### Release `v1.55.1-home-online-badge-and-coco-tabs-typography` (2026-12-21 · HML + PROD `v1.55.1-prod-release` · SW `v97`)
+- **Home (`AppHome.tsx`):** removido o contador `"N online"` (e indicador de contagem) nos cards sociais de **`Arte & Cultura`** e **`Côco & Cia`**, preservando-o intacto nas demais verticais ativas (Carros, Mototaxi, Pizzas, Adegas, Ambulantes, Diaristas).
+- **Prestador Côco & Cia (`CocoOnlinePage.tsx`):** substituída a fonte `Syne` esticada por `font-sans font-semibold tracking-normal text-[11px] leading-tight whitespace-nowrap` nas 3 abas (`Coletar`, `Coletados`, `Rota do dia`) com badges `text-[10px] px-1.5 py-0.5 shrink-0`, e aplicada `font-sans font-semibold text-sm tracking-normal` no CTA `✓ Confirmar coleta`.
+- **100% frontend (0 migrations SQL, 0 deploys de Edge Functions, 0 escritas em banco).**

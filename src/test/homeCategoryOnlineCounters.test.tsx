@@ -180,8 +180,12 @@ describe("v1.47.1 — Contador discreto de prestadores/estabelecimentos online n
     expect(screen.getByTestId("app-service-online-count-diaristas")).toHaveTextContent("2 online");
     expect(screen.getByTestId("app-service-online-count-ambulantes")).toHaveTextContent("1 online");
     expect(screen.getByTestId("app-service-online-count-carros")).toHaveTextContent("0 online");
-    expect(screen.getByTestId("app-service-online-count-coco-cia")).toHaveTextContent("1 online");
-    expect(screen.getByTestId("app-service-online-count-arte-cultura")).toHaveTextContent("0 online");
+
+    // v1.55.1: Arte & Cultura e Côco & Cia NÃO devem exibir contador "N online"
+    expect(screen.queryByTestId("app-service-online-count-coco-cia")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("app-service-online-count-arte-cultura")).not.toBeInTheDocument();
+    expect(screen.getByTestId("app-service-card-coco-cia").textContent?.toLowerCase()).not.toContain("online");
+    expect(screen.getByTestId("app-service-card-arte-cultura").textContent?.toLowerCase()).not.toContain("online");
 
     // Verticais "Em breve" NÃO devem renderizar contador de online
     expect(screen.queryByTestId("app-service-online-count-beleza")).not.toBeInTheDocument();
@@ -260,7 +264,7 @@ describe("v1.47.1 — Contador discreto de prestadores/estabelecimentos online n
 
     const swSrc = fs.readFileSync(path.resolve(process.cwd(), "public/sw.js"), "utf8");
     const htmlSrc = fs.readFileSync(path.resolve(process.cwd(), "index.html"), "utf8");
-    expect(swSrc).toContain("ubt-v96-prod-20261220");
-    expect(htmlSrc).toContain("sw.js?v=20261220_v96");
+    expect(swSrc).toContain("ubt-v97-prod-20261221");
+    expect(htmlSrc).toContain("sw.js?v=20261221_v97");
   });
 });

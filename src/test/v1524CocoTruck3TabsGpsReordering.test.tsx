@@ -422,6 +422,20 @@ describe("v1.52.4 — Côco & Cia 3 Abas Operacionais, Reordenação GPS c/ Hist
       expect(screen.getByTestId("coco-tab-count-rota")).toHaveTextContent("2");
     });
 
+    // v1.55.1: Tipografia limpa font-sans nas 3 abas + CTA Confirmar coleta (sem Syne esticada)
+    for (const tabId of ["coco-tab-coletar", "coco-tab-coletados", "coco-tab-rota"]) {
+      const tabEl = screen.getByTestId(tabId);
+      expect(tabEl.className).toContain("font-sans");
+      expect(tabEl.className).toContain("font-semibold");
+      expect(tabEl.className).toContain("text-[11px]");
+      expect(tabEl.style.fontFamily).not.toContain("Syne");
+    }
+    const confirmCta = screen.getByTestId("coco-manual-confirm-btn-pt-near");
+    expect(confirmCta.className).toContain("font-sans");
+    expect(confirmCta.className).toContain("font-semibold");
+    expect(confirmCta.className).toContain("text-sm");
+    expect(confirmCta.style.fontFamily).not.toContain("Syne");
+
     fireEvent.click(screen.getByTestId("coco-tab-rota"));
 
     await waitFor(() => {
@@ -500,9 +514,9 @@ describe("v1.52.4 — Côco & Cia 3 Abas Operacionais, Reordenação GPS c/ Hist
 
     const swSrc = fs.readFileSync(path.resolve(process.cwd(), "public/sw.js"), "utf8");
     const htmlSrc = fs.readFileSync(path.resolve(process.cwd(), "index.html"), "utf8");
-    expect(swSrc).toContain("ubt-v96-prod-20261220");
-    expect(htmlSrc).toContain("/sw.js?v=20261220_v96");
-    expect(FEEDBACK_APP_VERSION).toBe("v1.55.0");
-    expect(FEEDBACK_SW_VERSION).toBe("v96");
+    expect(swSrc).toContain("ubt-v97-prod-20261221");
+    expect(htmlSrc).toContain("/sw.js?v=20261221_v97");
+    expect(FEEDBACK_APP_VERSION).toBe("v1.55.1");
+    expect(FEEDBACK_SW_VERSION).toBe("v97");
   });
 });

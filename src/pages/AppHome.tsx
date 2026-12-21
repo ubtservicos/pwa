@@ -680,7 +680,9 @@ const AppHome = () => {
               .replace(/[\u0300-\u036f]/g, "")
               .replace(/[^a-z0-9]+/g, "-")
               .replace(/(^-|-$)/g, "");
-            const onlineCount = available
+            const showOnlineCounter =
+              available && vertical !== "arte_cultura" && vertical !== "coco_cia";
+            const onlineCount = showOnlineCounter
               ? getOnlineCountForVertical(onlineProviderCounts, vertical)
               : null;
             return (
@@ -735,7 +737,7 @@ const AppHome = () => {
                 >
                   {label}
                 </span>
-                {available && (
+                {showOnlineCounter && (
                   <span
                     data-testid={`app-service-online-count-${cardSlug}`}
                     data-online-state={
