@@ -1,27 +1,41 @@
 import { useState, useEffect, useMemo } from "react";
-import { useNavigate } from "react-router-dom";
-import { ArrowLeft, Search, Clock, Check, X } from "lucide-react";
+import { useNavigate, useSearchParams } from "react-router-dom";
+import { ArrowLeft, Search, Clock, Check, X, Anchor } from "lucide-react";
 import { Card, Avatar, Pill } from "@/components/admin/ui";
 import { useAdminToast } from "@/components/admin/AdminToast";
 import { useTableSort } from "@/hooks/useTableSort";
 import { SortableTableHeader } from "@/components/admin/SortableTableHeader";
 import { supabase } from "@/lib/supabase";
+import {
+  BARCO_KYC_DOC_DEFINITIONS,
+  BARCO_KYC_NON_RESTRICTIVE_NOTICE,
+  normalizeBarcoKycDocsStatus,
+} from "@/lib/barcosCatalog";
 
-type KycPendingVertical = "mototaxi" | "carro" | "ambulante" | "diarista" | "arte_cultura";
+type KycPendingVertical = "mototaxi" | "carro" | "ambulante" | "diarista" | "arte_cultura" | "barcos";
 
 export default function AdminKycListPage() {
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
   const toast = useAdminToast();
   const [users, setUsers] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [q, setQ] = useState("");
-  const [verticalFilter, setVerticalFilter] = useState<"all" | KycPendingVertical>("all");
+  const initialParamVertical = searchParams.get("vertical") as KycPendingVertical | null;
+  const [verticalFilter, setVerticalFilter] = useState<"all" | KycPendingVertical>(
+    initialParamVertical &&
+      ["mototaxi", "carro", "ambulante", "diarista", "arte_cultura", "barcos"].includes(
+        initialParamVertical,
+      )
+      ? initialParamVertical
+      : "all",
+  );
 
   const fetchPendingKycs = async () => {
     setLoading(true);
     try {
-      // 1. Fetch pending mototaxi, carros, ambulantes, diaristas & arte_cultura records directly from SSOT
-      const [motoRes, carroRes, ambRes, diaRes, arteRes, profilesRes, usersRes] = await Promise.all([
+      // 1. Fetch pending mototaxi, carros, ambulantes, diaristas, arte_cultura & barcos records directly from SSOT
+      const [motoRes, carroRes, ambRes, diaRes, arteRes, barcosRes, profilesRes, usersRes] = await Promise.all([
         supabase
           .from("prestador_mototaxi")
           .select("*")
@@ -46,6 +60,10 @@ export default function AdminKycListPage() {
           .from("arte_cultura_organizacoes")
           .select("*")
           .eq("kyc_status", "pending")
+          .order("created_at", { ascending: false }),
+        supabase
+          .from("barco_embarcacoes")
+          .select("*")
           .order("created_at", { ascending: false }),
         supabase
           .from("profiles")
@@ -131,7 +149,30 @@ export default function AdminKycListPage() {
       const mappedAmbulantes = (ambRes.data || []).map((amb: any) => mapCandidate(amb, "ambulante"));
       const mappedDiaristas = (diaRes.data || []).map((dia: any) => mapCandidate(dia, "diarista"));
       const mappedArteCultura = (arteRes.data || []).map((arte: any) => mapCandidate(arte, "arte_cultura"));
+      const mappedBarcos = (barcosRes?.data || [])
+        .filter((b: any) => b.kyc_status === "pending" || !b.kyc_aprovado_em)
+        .map((boat: any) => {
+          const profile = profilesMap.get(boat.prestador_id);
+          const usuario = usuariosMap.get(boat.prestador_id);
+          const docs = normalizeBarcoKycDocsStatus(boat);
+          return {
+            id: boat.id,
+            boatId: boat.id,
+            userId: boat.prestador_id,
+            vertical: "barcos" as KycPendingVertical,
+            name: boat.nome_embarcacao || usuario?.nome || profile?.name || "Embarcação UBT",
+            captainName: usuario?.nome || profile?.name || "Comandante UBT",
+            role: usuario?.role || profile?.role || "prestador",
+            email: usuario?.email || profile?.phone || "—",
+            createdAt: boat.created_at || boat.updated_at || new Date().toISOString(),
+            kycStatus: boat.kyc_status || "pending",
+            category: "Barcos",
+            barcoDocs: docs,
+            inscricaoCapitania: boat.inscricao_capitania || null,
+          };
+        });
       const combined = [
+        ...mappedBarcos,
         ...mappedArteCultura,
         ...mappedDiaristas,
         ...mappedAmbulantes,
@@ -159,6 +200,35 @@ export default function AdminKycListPage() {
     vertical: KycPendingVertical,
     status: "approved" | "rejected",
   ) => {
+    if (vertical === "barcos") {
+      try {
+        const nowIso = new Date().toISOString();
+        const isApproved = status === "approved";
+        const payload: Record<string, any> = {
+          kyc_status: status,
+          updated_at: nowIso,
+        };
+        if (isApproved) {
+          payload.kyc_aprovado_em = nowIso;
+        }
+        const { error: barcoErr } = await supabase
+          .from("barco_embarcacoes")
+          .update(payload)
+          .eq("id", id);
+        if (barcoErr) throw barcoErr;
+        toast.show(
+          isApproved
+            ? "Documentação náutica (Barcos) conferida e aprovada!"
+            : "Documentação náutica (Barcos) sinalizada para revisão.",
+        );
+        setUsers((prev) => prev.filter((u) => !(u.id === id && u.vertical === "barcos")));
+      } catch (e) {
+        console.error("Erro ao atualizar KYC de Barcos:", e);
+        toast.show("Erro ao atualizar conferência documental de Barcos.");
+      }
+      return;
+    }
+
     if (vertical === "arte_cultura") {
       try {
         const isApproved = status === "approved";
@@ -390,6 +460,7 @@ export default function AdminKycListPage() {
             <option value="all">Todas Categorias</option>
             <option value="ambulante">Ambulantes</option>
             <option value="arte_cultura">Arte &amp; Cultura</option>
+            <option value="barcos">Barcos</option>
             <option value="carro">Carros</option>
             <option value="diarista">Diaristas</option>
             <option value="mototaxi">Mototaxi</option>
@@ -417,6 +488,52 @@ export default function AdminKycListPage() {
           </div>
         </div>
       </div>
+
+      {/* Chips rápidos por categoria (inclui Barcos centralizado em Operações & Cadastro) */}
+      <div className="flex flex-wrap items-center gap-2 mb-4" data-testid="admin-kyc-category-chips">
+        {(
+          [
+            { key: "all", label: "Todas" },
+            { key: "barcos", label: "Barcos" },
+            { key: "ambulante", label: "Ambulantes" },
+            { key: "arte_cultura", label: "Arte & Cultura" },
+            { key: "carro", label: "Carros" },
+            { key: "diarista", label: "Diaristas" },
+            { key: "mototaxi", label: "Mototaxi" },
+          ] as const
+        ).map((chip) => {
+          const active = verticalFilter === chip.key;
+          return (
+            <button
+              key={chip.key}
+              type="button"
+              data-testid={`admin-kyc-chip-${chip.key}`}
+              onClick={() => setVerticalFilter(chip.key)}
+              className={`px-3 py-1.5 rounded-full text-xs font-sans font-semibold border cursor-pointer transition ${
+                active
+                  ? "bg-[#00E676] text-[#09090B] border-[#00E676]"
+                  : "bg-[#121215] text-zinc-300 border-zinc-800 hover:border-zinc-600"
+              }`}
+            >
+              {chip.label}
+            </button>
+          );
+        })}
+      </div>
+
+      {/* Nota explícita não restritiva quando há embarcações Barcos visíveis */}
+      {(verticalFilter === "barcos" || filtered.some((u) => u.vertical === "barcos")) && (
+        <div
+          data-testid="admin-kyc-barcos-nonrestrictive-note"
+          className="mb-4 rounded-xl bg-sky-500/10 border border-sky-400/35 px-4 py-3 text-xs text-sky-200 flex items-start gap-2.5"
+        >
+          <Anchor size={16} className="text-sky-300 shrink-0 mt-0.5" />
+          <div>
+            <strong className="text-white">Barcos — Documentação Informativa / Não Restritiva:</strong>{" "}
+            {BARCO_KYC_NON_RESTRICTIVE_NOTICE}
+          </div>
+        </div>
+      )}
 
       <Card style={{ padding: 0, overflow: "hidden" }}>
         {filtered.length === 0 ? (
@@ -477,9 +594,11 @@ export default function AdminKycListPage() {
                     data-testid={`admin-kyc-row-${u.vertical}-${u.id}`}
                     onClick={() =>
                       navigate(
-                        u.vertical === "arte_cultura"
-                          ? `/admin/clientes/${u.id}`
-                          : `/admin/kyc/${u.id}?vertical=${u.vertical}`,
+                        u.vertical === "barcos"
+                          ? "/admin/barcos/embarcacoes"
+                          : u.vertical === "arte_cultura"
+                            ? `/admin/clientes/${u.id}`
+                            : `/admin/kyc/${u.id}?vertical=${u.vertical}`,
                       )
                     }
                     style={{ borderBottom: "1px solid var(--admin-border)", transition: "background 100ms", cursor: "pointer" }}
@@ -496,6 +615,29 @@ export default function AdminKycListPage() {
                           {u.vertical === "arte_cultura" && u.tipoAtuacao && (
                             <div style={{ fontFamily: "DM Sans", fontSize: 11, color: "var(--admin-muted)" }}>
                               {u.tipoAtuacao === "artista_solo" ? "Artista Solo" : u.tipoAtuacao}
+                            </div>
+                          )}
+                          {u.vertical === "barcos" && u.barcoDocs && (
+                            <div
+                              data-testid={`admin-kyc-barcos-docs-${u.id}`}
+                              className="mt-1.5 flex flex-wrap gap-1"
+                            >
+                              {BARCO_KYC_DOC_DEFINITIONS.map((docDef) => {
+                                const entry = u.barcoDocs[docDef.key];
+                                const attached = Boolean(entry?.url);
+                                return (
+                                  <span
+                                    key={docDef.key}
+                                    className={`px-1.5 py-0.5 rounded text-[10px] font-sans font-semibold border ${
+                                      attached
+                                        ? "bg-[#00E676]/15 border-[#00E676]/40 text-[#00E676]"
+                                        : "bg-zinc-900 border-zinc-700 text-zinc-400"
+                                    }`}
+                                  >
+                                    {docDef.shortLabel}: {attached ? "Anexado" : "Não possui"}
+                                  </span>
+                                );
+                              })}
                             </div>
                           )}
                         </div>

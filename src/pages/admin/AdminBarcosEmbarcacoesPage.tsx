@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { useNavigate } from "react-router-dom";
 import {
   Anchor,
   Check,
@@ -39,6 +40,7 @@ interface BoatWithCaptain extends BarcoEmbarcacaoRow {
 }
 
 export default function AdminBarcosEmbarcacoesPage() {
+  const navigate = useNavigate();
   const currentUser = useCurrentUser();
   const [boats, setBoats] = useState<BoatWithCaptain[]>([]);
   const [loading, setLoading] = useState(true);
@@ -270,15 +272,24 @@ export default function AdminBarcosEmbarcacoesPage() {
           <div>
             <div className="flex flex-wrap items-center gap-2">
               <h1 className="font-sans text-xl font-bold text-white m-0">
-                Barcos — Embarcações &amp; KYC Náutico
+                Barcos — Embarcações / Frota
               </h1>
               <span className="px-2.5 py-0.5 rounded-full text-[10px] font-mono font-bold bg-[#00E676]/15 text-[#00E676] border border-[#00E676]/35">
                 {boats.length} embarcação(ões)
               </span>
             </div>
             <p className="text-xs text-zinc-400 mt-1 m-0">
-              Conferência de TIE/TIEM, habilitação náutica, lotação (mín–máx passageiros) e tarifas base.
+              Gestão operacional de frota, lotação (mín–máx passageiros), modalidades ativas e tarifas.
             </p>
+            <button
+              type="button"
+              data-testid="admin-barcos-open-kyc-link"
+              onClick={() => navigate("/admin/kyc-pendentes?vertical=barcos")}
+              className="mt-2 inline-flex items-center gap-1.5 text-[11px] font-sans font-semibold text-emerald-300 hover:text-[#00E676] underline bg-transparent border-0 p-0 cursor-pointer"
+            >
+              <FileCheck2 size={13} />
+              <span>Conferir documentos em Operações &amp; Cadastro &gt; KYC</span>
+            </button>
           </div>
         </div>
 

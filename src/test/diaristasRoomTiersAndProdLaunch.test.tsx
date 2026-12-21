@@ -346,6 +346,7 @@ describe("v1.32.0 — Reformulação Diaristas (5 Faixas por Quartos + Legenda m
       "Adegas",
       "Ambulantes",
       "Arte & Cultura",
+      "Barcos",
       "Carros",
       "Côco & Cia",
       "Diaristas",
@@ -353,7 +354,6 @@ describe("v1.32.0 — Reformulação Diaristas (5 Faixas por Quartos + Legenda m
       "Pizzas",
     ]);
     expect(visible.filter((s) => !s.available).map((s) => s.label)).toEqual([
-      "Barcos",
       "Beleza",
       "Casa & Reparos",
       "Esportes & Bem-estar",

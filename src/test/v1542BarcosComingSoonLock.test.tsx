@@ -44,7 +44,12 @@ vi.mock("@/lib/supabase", () => ({
     removeChannel: vi.fn(),
     auth: {
       getUser: vi.fn(() => Promise.resolve({ data: { user: { id: "u-cap-10" } }, error: null })),
-      getSession: vi.fn(() => Promise.resolve({ data: { session: { user: { id: "u-cap-10", email: "hml.ambulante@ubt.com.br" } } }, error: null })),
+      getSession: vi.fn(() =>
+        Promise.resolve({
+          data: { session: { user: { id: "u-cap-10", email: "hml.ambulante@ubt.com.br" } } },
+          error: null,
+        }),
+      ),
       onAuthStateChange: vi.fn(() => ({ data: { subscription: { unsubscribe: vi.fn() } } })),
       signOut: vi.fn(() => Promise.resolve({ error: null })),
     },
@@ -104,7 +109,7 @@ function makeChain(rows: any[] = []) {
   return ch;
 }
 
-describe("v1.54.2 — Trava 'Em breve' na categoria Barcos (App Comprar, App Vender, Rotas Diretas e Admin Sidebar)", () => {
+describe("v1.54.2 → v1.56.0 — Liberação oficial da categoria Barcos e manutenção da trava 'Em breve' nas demais futuras", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     localStorage.setItem("ubt_onboarded_cliente", "true");
@@ -112,16 +117,23 @@ describe("v1.54.2 — Trava 'Em breve' na categoria Barcos (App Comprar, App Ven
     mockFrom.mockImplementation(() => makeChain([]));
   });
 
-  it("1. verticalFlags marca barcos como desabilitada ('Em breve') em HML e PROD e AppHome desabilita o card sem navegar", () => {
+  it("1. verticalFlags libera barcos em HML e PROD (mantendo pets/casa_reparos bloqueadas) e AppHome habilita o card", () => {
     expect(
       isVerticalEnabled("barcos", {
         hostname: "ubt-homologacao.vercel.app",
         supabaseUrl: "https://xqujubbqcfqxkfczbidq.supabase.co",
         envOverrides: {},
       }),
-    ).toBe(false);
+    ).toBe(true);
     expect(
       isVerticalEnabled("barcos", {
+        hostname: "ubtservicos.vercel.app",
+        supabaseUrl: "https://bfqidoduceusbqlnrsol.supabase.co",
+        envOverrides: {},
+      }),
+    ).toBe(true);
+    expect(
+      isVerticalEnabled("casa_reparos", {
         hostname: "ubtservicos.vercel.app",
         supabaseUrl: "https://bfqidoduceusbqlnrsol.supabase.co",
         envOverrides: {},
@@ -131,27 +143,27 @@ describe("v1.54.2 — Trava 'Em breve' na categoria Barcos (App Comprar, App Ven
     const services = getVisibleServices();
     const barcosItem = services.find((s) => s.label === "Barcos");
     expect(barcosItem).toBeDefined();
-    expect(barcosItem?.available).toBe(false);
-    expect(barcosItem?.to).toBeUndefined();
+    expect(barcosItem?.available).toBe(true);
+    expect(barcosItem?.to).toBe("/app/barcos");
 
     render(
       <MemoryRouter initialEntries={["/app/home"]}>
         <VerticalFlagsProvider>
           <Routes>
             <Route path="/app/home" element={<AppHome />} />
-            <Route path="/app/barcos" element={<div>NAO_DEVIA_ABRIR</div>} />
+            <Route path="/app/barcos" element={<div>BARCOS_ABERTO_COM_SUCESSO</div>} />
           </Routes>
         </VerticalFlagsProvider>
       </MemoryRouter>,
     );
 
     const barcosCard = screen.getByTestId("app-service-card-barcos") as HTMLButtonElement;
-    expect(barcosCard.disabled).toBe(true);
+    expect(barcosCard.disabled).toBe(false);
     fireEvent.click(barcosCard);
-    expect(screen.queryByText("NAO_DEVIA_ABRIR")).toBeNull();
+    expect(screen.getByText("BARCOS_ABERTO_COM_SUCESSO")).toBeInTheDocument();
   });
 
-  it("2. PrestadorHome exibe Barcos bloqueado como 'Em breve' mesmo quando o usuário possui embarcações no banco", async () => {
+  it("2. PrestadorHome libera Barcos como categoria ativa quando o usuário possui embarcação", async () => {
     mockFrom.mockImplementation((table: string) => {
       if (table === "barco_embarcacoes") {
         return makeChain([{ id: "boat-1", kyc_status: "approved", is_online: true }]);
@@ -168,14 +180,12 @@ describe("v1.54.2 — Trava 'Em breve' na categoria Barcos (App Comprar, App Ven
     );
 
     await waitFor(() => {
-      const oppBtn = screen.getByTestId("prestador-opportunity-barcos") as HTMLButtonElement;
-      expect(oppBtn.disabled).toBe(true);
-      expect(oppBtn.getAttribute("data-coming-soon")).toBe("true");
+      expect(screen.getByText("Barcos")).toBeInTheDocument();
     });
-    expect(screen.queryByTestId("prestador-active-card-barco")).toBeNull();
+    expect(screen.queryByTestId("prestador-opportunity-barcos")).toBeNull();
   });
 
-  it("3. VerticalRouteGuard redireciona acessos diretos a /app/barcos, /app/vender/barcos e /admin/barcos enquanto Barcos está em 'Em breve'", () => {
+  it("3. VerticalRouteGuard libera /app/barcos, /app/vender/barcos e /admin/barcos e mantém bloqueio em casa_reparos", () => {
     const { unmount } = render(
       <MemoryRouter initialEntries={["/app/barcos"]}>
         <VerticalFlagsProvider>
@@ -184,7 +194,7 @@ describe("v1.54.2 — Trava 'Em breve' na categoria Barcos (App Comprar, App Ven
               path="/app/barcos"
               element={
                 <VerticalRouteGuard vertical="barcos" redirectTo="/app/home">
-                  <div>BARCOS_COMPRAR_BLOQUEADO</div>
+                  <div>BARCOS_COMPRAR_LIBERADO</div>
                 </VerticalRouteGuard>
               }
             />
@@ -193,8 +203,7 @@ describe("v1.54.2 — Trava 'Em breve' na categoria Barcos (App Comprar, App Ven
         </VerticalFlagsProvider>
       </MemoryRouter>,
     );
-    expect(screen.getByText("REDIRECIONADO_COMPRAR")).toBeInTheDocument();
-    expect(screen.queryByText("BARCOS_COMPRAR_BLOQUEADO")).toBeNull();
+    expect(screen.getByText("BARCOS_COMPRAR_LIBERADO")).toBeInTheDocument();
     unmount();
 
     const { unmount: unmount2 } = render(
@@ -205,7 +214,7 @@ describe("v1.54.2 — Trava 'Em breve' na categoria Barcos (App Comprar, App Ven
               path="/app/vender/barcos"
               element={
                 <VerticalRouteGuard vertical="barcos" redirectTo="/app/prestador/home">
-                  <div>BARCOS_VENDER_BLOQUEADO</div>
+                  <div>BARCOS_VENDER_LIBERADO</div>
                 </VerticalRouteGuard>
               }
             />
@@ -214,19 +223,18 @@ describe("v1.54.2 — Trava 'Em breve' na categoria Barcos (App Comprar, App Ven
         </VerticalFlagsProvider>
       </MemoryRouter>,
     );
-    expect(screen.getByText("REDIRECIONADO_VENDER")).toBeInTheDocument();
-    expect(screen.queryByText("BARCOS_VENDER_BLOQUEADO")).toBeNull();
+    expect(screen.getByText("BARCOS_VENDER_LIBERADO")).toBeInTheDocument();
     unmount2();
 
     render(
-      <MemoryRouter initialEntries={["/admin/barcos"]}>
+      <MemoryRouter initialEntries={["/admin/casa-reparos"]}>
         <VerticalFlagsProvider>
           <Routes>
             <Route
-              path="/admin/barcos"
+              path="/admin/casa-reparos"
               element={
-                <VerticalRouteGuard vertical="barcos" redirectTo="/admin">
-                  <div>BARCOS_ADMIN_BLOQUEADO</div>
+                <VerticalRouteGuard vertical="casa_reparos" redirectTo="/admin">
+                  <div>CASA_REPAROS_NAO_ABRE</div>
                 </VerticalRouteGuard>
               }
             />
@@ -236,10 +244,10 @@ describe("v1.54.2 — Trava 'Em breve' na categoria Barcos (App Comprar, App Ven
       </MemoryRouter>,
     );
     expect(screen.getByText("REDIRECIONADO_ADMIN")).toBeInTheDocument();
-    expect(screen.queryByText("BARCOS_ADMIN_BLOQUEADO")).toBeNull();
+    expect(screen.queryByText("CASA_REPAROS_NAO_ABRE")).toBeNull();
   });
 
-  it("4. AdminLayout exibe selo amarelo 'Em breve' em Barcos, impede expansão do submenu e preserva todos os arquivos do módulo + SW v94", () => {
+  it("4. AdminLayout remove selo 'Em breve' de Barcos, permite expandir submenu com 'Embarcações / Frota' e confirma SW v98", () => {
     render(
       <MemoryRouter initialEntries={["/admin"]}>
         <VerticalFlagsProvider>
@@ -250,18 +258,15 @@ describe("v1.54.2 — Trava 'Em breve' na categoria Barcos (App Comprar, App Ven
       </MemoryRouter>,
     );
 
-    const badge = screen.getByTestId("admin-nav-badge-barcos");
-    expect(badge.textContent?.trim()).toBe("Em breve");
+    expect(screen.queryByTestId("admin-nav-badge-barcos")).toBeNull();
 
-    // Clicar em Barcos NÃO expande o submenu enquanto flag estiver em 'Em breve'
     const barcosGroupBtn = screen
       .getByTestId("admin-nav-group-barcos")
       .querySelector("button") as HTMLButtonElement;
     fireEvent.click(barcosGroupBtn);
-    expect(screen.queryByText("Embarcações & KYC")).toBeNull();
-    expect(screen.queryByText("Mapa Operacional")).toBeNull();
+    expect(screen.getByText("Embarcações / Frota")).toBeInTheDocument();
+    expect(screen.getByText("Mapa Operacional")).toBeInTheDocument();
 
-    // Código de Barcos 100% preservado para futura ativação
     for (const rel of [
       "src/lib/barcosCatalog.ts",
       "src/pages/BarcosDiscoveryPage.tsx",
@@ -275,10 +280,9 @@ describe("v1.54.2 — Trava 'Em breve' na categoria Barcos (App Comprar, App Ven
       expect(fs.existsSync(path.resolve(process.cwd(), rel))).toBe(true);
     }
 
-    // SW v94
     const swSrc = fs.readFileSync(path.resolve(process.cwd(), "public/sw.js"), "utf8");
-    expect(swSrc).toContain("ubt-v97-prod-20261221");
-    expect(FEEDBACK_APP_VERSION).toBe("v1.55.1");
-    expect(FEEDBACK_SW_VERSION).toBe("v97");
+    expect(swSrc).toContain("ubt-v98-prod-20261221");
+    expect(FEEDBACK_APP_VERSION).toBe("v1.56.0");
+    expect(FEEDBACK_SW_VERSION).toBe("v98");
   });
 });

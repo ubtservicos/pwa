@@ -157,6 +157,104 @@ export interface BarcoRoteiroCombo {
   ativo: boolean;
 }
 
+export const BARCO_ITENS_INCLUSOS_OPTIONS = [
+  "Máscara & Snorkel",
+  "Cooler com gelo",
+  "Som a bordo",
+  "Churrasqueira",
+  "Banheiro",
+  "Guia local",
+  "Coletes inclusos",
+  "Água mineral",
+  "Ducha de água doce",
+] as const;
+
+export type BarcoKycDocKey =
+  | "tie_tiem"
+  | "habilitacao"
+  | "seguro_dpem_passageiros"
+  | "coletes_embarcacao"
+  | "alvara_turismo";
+
+export interface BarcoKycDocDefinition {
+  key: BarcoKycDocKey;
+  label: string;
+  shortLabel: string;
+  description: string;
+}
+
+export const BARCO_KYC_DOC_DEFINITIONS: readonly BarcoKycDocDefinition[] = [
+  {
+    key: "tie_tiem",
+    label: "TIE / TIEM (Título de Inscrição de Embarcação)",
+    shortLabel: "TIE / TIEM",
+    description: "Documento da Capitania dos Portos da embarcação.",
+  },
+  {
+    key: "habilitacao",
+    label: "Habilitação do Comandante (CIR / Aquaviário / Arrais / Mestre)",
+    shortLabel: "Habilitação",
+    description: "Carteira náutica do condutor responsável.",
+  },
+  {
+    key: "seguro_dpem_passageiros",
+    label: "Seguro DPEM / Seguro de Passageiros",
+    shortLabel: "Seguro DPEM",
+    description: "Apólice de cobertura náutica ou passageiros.",
+  },
+  {
+    key: "coletes_embarcacao",
+    label: "Fotos dos Coletes Salva-Vidas e da Embarcação",
+    shortLabel: "Coletes & Barco",
+    description: "Registro visual dos itens de salvatagem e embarcação.",
+  },
+  {
+    key: "alvara_turismo",
+    label: "Alvará Municipal / Cadastro de Turismo (Ubatuba)",
+    shortLabel: "Alvará Turismo",
+    description: "Cadastro turístico ou licença municipal de embarque.",
+  },
+];
+
+export const BARCO_KYC_NON_RESTRICTIVE_NOTICE =
+  'Estes documentos são opcionais e NÃO bloqueiam seu cadastro nem sua operação na plataforma. Você pode anexar o que possuir ou marcar "Não possui" — a regularidade náutica permanece sob responsabilidade do comandante.';
+
+export interface BarcoKycDocEntry {
+  url?: string | null;
+  nao_possui?: boolean;
+}
+
+export type BarcoKycDocsStatusMap = Partial<Record<BarcoKycDocKey, BarcoKycDocEntry>>;
+
+export type BarcoCancelamentoTipo =
+  | "mau_tempo"
+  | "quorum_insuficiente"
+  | "cliente"
+  | "comandante";
+
+export interface BarcoEncomendaDimensoesCm {
+  comprimento: number;
+  largura: number;
+  altura: number;
+}
+
+export interface BarcoRotaTarifaRow {
+  id: string;
+  embarcacao_id: string;
+  prestador_id: string;
+  origem_local: string;
+  destino_local: string;
+  tempo_estimado_min?: number | null;
+  aceita_taxi_boat: boolean;
+  preco_taxi_boat?: number | null;
+  aceita_encomenda: boolean;
+  preco_encomenda?: number | null;
+  observacoes?: string | null;
+  ativo: boolean;
+  created_at?: string;
+  updated_at?: string;
+}
+
 export interface BarcoEmbarcacaoRow {
   id: string;
   prestador_id: string;
@@ -174,6 +272,11 @@ export interface BarcoEmbarcacaoRow {
   kyc_observacoes?: string | null;
   kyc_aprovado_em?: string | null;
   kyc_aprovado_por?: string | null;
+  kyc_docs_status?: BarcoKycDocsStatusMap | null;
+  prazo_antecedencia_horas?: number | null;
+  cancel_full_hours?: number | null;
+  cancel_partial_hours?: number | null;
+  cancel_partial_pct?: number | null;
   aceita_passeio: boolean;
   aceita_taxi_boat: boolean;
   aceita_encomenda: boolean;
@@ -200,6 +303,7 @@ export interface BarcoRoteiroRow {
   ponto_embarque_lat?: number | null;
   ponto_embarque_lng?: number | null;
   paradas: BarcoRoteiroParada[];
+  itens_inclusos?: string[];
   duracao_minutos: number;
   horarios_saida: string[];
   dias_semana: string[];
@@ -221,6 +325,7 @@ export interface BarcoReservaRow {
   tipo_servico: BarcoTipoServico;
   embarcacao_id?: string | null;
   roteiro_id?: string | null;
+  rota_tarifa_id?: string | null;
   prestador_id: string;
   tomador_id: string;
   data_agendada: string;
@@ -238,6 +343,13 @@ export interface BarcoReservaRow {
   encomenda_peso_kg?: number | null;
   encomenda_destinatario_nome?: string | null;
   encomenda_destinatario_telefone?: string | null;
+  encomenda_fotos?: string[] | null;
+  encomenda_dimensoes_cm?: BarcoEncomendaDimensoesCm | null;
+  cancelamento_tipo?: BarcoCancelamentoTipo | null;
+  cancelamento_motivo?: string | null;
+  reembolso_pct_aplicado?: number | null;
+  reagendamento_solicitado?: boolean | null;
+  saida_autorizada_sem_quorum?: boolean | null;
   valor_bruto: number;
   taxa_ubt_valor?: number | null;
   valor_liquido_prestador?: number | null;
@@ -443,4 +555,266 @@ export function formatBoatGpsStatus(
         ? "Sinal GPS parado (>2 min)"
         : "GPS ativo",
   };
+}
+
+export interface BarcoCancellationPolicy {
+  cancelFullHours: number;
+  cancelPartialHours: number;
+  cancelPartialPct: number;
+}
+
+export const DEFAULT_BARCO_ADVANCE_HOURS = 2;
+export const DEFAULT_BARCO_CANCELLATION_POLICY: BarcoCancellationPolicy = {
+  cancelFullHours: 24,
+  cancelPartialHours: 12,
+  cancelPartialPct: 50,
+};
+
+export function resolveBarcoCancellationPolicy(
+  boat?: Pick<
+    BarcoEmbarcacaoRow,
+    "cancel_full_hours" | "cancel_partial_hours" | "cancel_partial_pct"
+  > | null,
+): BarcoCancellationPolicy {
+  const full = Math.max(
+    0,
+    Number.isFinite(Number(boat?.cancel_full_hours))
+      ? Number(boat?.cancel_full_hours)
+      : DEFAULT_BARCO_CANCELLATION_POLICY.cancelFullHours,
+  );
+  const partialRaw = Math.max(
+    0,
+    Number.isFinite(Number(boat?.cancel_partial_hours))
+      ? Number(boat?.cancel_partial_hours)
+      : DEFAULT_BARCO_CANCELLATION_POLICY.cancelPartialHours,
+  );
+  const partial = Math.min(full, partialRaw);
+  const pct = Math.max(
+    0,
+    Math.min(
+      100,
+      Number.isFinite(Number(boat?.cancel_partial_pct))
+        ? Number(boat?.cancel_partial_pct)
+        : DEFAULT_BARCO_CANCELLATION_POLICY.cancelPartialPct,
+    ),
+  );
+  return {
+    cancelFullHours: full,
+    cancelPartialHours: partial,
+    cancelPartialPct: pct,
+  };
+}
+
+function parseScheduledDepartureMs(dataAgendada: string, horarioAgendado?: string | null): number | null {
+  if (!dataAgendada) return null;
+  const timeClean = String(horarioAgendado || "09:00").trim();
+  const match = timeClean.match(/^(\d{1,2}):(\d{2})/);
+  const hh = match ? match[1].padStart(2, "0") : "09";
+  const mm = match ? match[2] : "00";
+  // Fuso horário de Ubatuba (America/Sao_Paulo = -03:00)
+  const iso = `${dataAgendada}T${hh}:${mm}:00-03:00`;
+  const ts = new Date(iso).getTime();
+  return Number.isFinite(ts) ? ts : null;
+}
+
+export interface BarcoAdvanceWindowResult {
+  allowed: boolean;
+  hoursRemaining: number;
+  minHours: number;
+  reason: string | null;
+}
+
+/**
+ * Avalia se uma saída de passeio ainda está dentro da antecedência mínima exigida pela embarcação.
+ */
+export function evaluateBarcoAdvanceWindow(
+  dataAgendada: string,
+  horarioAgendado?: string | null,
+  prazoAntecedenciaHoras?: number | null,
+  nowMs: number = Date.now(),
+): BarcoAdvanceWindowResult {
+  const minHours = Math.max(
+    0,
+    Number.isFinite(Number(prazoAntecedenciaHoras))
+      ? Number(prazoAntecedenciaHoras)
+      : DEFAULT_BARCO_ADVANCE_HOURS,
+  );
+  const departureMs = parseScheduledDepartureMs(dataAgendada, horarioAgendado);
+  if (departureMs === null) {
+    return { allowed: true, hoursRemaining: minHours, minHours, reason: null };
+  }
+  const hoursRemaining = (departureMs - nowMs) / 3_600_000;
+  if (hoursRemaining < minHours) {
+    return {
+      allowed: false,
+      hoursRemaining: Math.round(hoursRemaining * 10) / 10,
+      minHours,
+      reason: `Reserva encerrada: exige antecedência mínima de ${minHours}h antes da saída.`,
+    };
+  }
+  return {
+    allowed: true,
+    hoursRemaining: Math.round(hoursRemaining * 10) / 10,
+    minHours,
+    reason: null,
+  };
+}
+
+export interface BarcoCancellationRefundResult {
+  refundPercent: number;
+  hoursBeforeDeparture: number | null;
+  ruleLabel: string;
+}
+
+/**
+ * Calcula o percentual de estorno conforme tipo de cancelamento e regras da embarcação.
+ * - Mau tempo ou quórum insuficiente => 100% de reembolso garantido (sem penalidade ao comandante).
+ * - Cliente => aplica janela cancelFullHours (100%) / cancelPartialHours (cancelPartialPct) / 0%.
+ */
+export function evaluateBarcoCancellationRefund(
+  dataAgendada: string,
+  horarioAgendado: string | null | undefined,
+  policyInput?: Pick<
+    BarcoEmbarcacaoRow,
+    "cancel_full_hours" | "cancel_partial_hours" | "cancel_partial_pct"
+  > | BarcoCancellationPolicy | null,
+  cancelTipo: BarcoCancelamentoTipo = "cliente",
+  nowMs: number = Date.now(),
+): BarcoCancellationRefundResult {
+  if (cancelTipo === "mau_tempo") {
+    return {
+      refundPercent: 100,
+      hoursBeforeDeparture: null,
+      ruleLabel: "Mau tempo / Marinha — Reembolso 100% garantido ou reagendamento sem penalidade",
+    };
+  }
+  if (cancelTipo === "quorum_insuficiente" || cancelTipo === "comandante") {
+    return {
+      refundPercent: 100,
+      hoursBeforeDeparture: null,
+      ruleLabel: "Cancelamento pelo comandante / quórum insuficiente — Reembolso 100%",
+    };
+  }
+
+  const policy: BarcoCancellationPolicy =
+    policyInput && "cancelFullHours" in policyInput
+      ? policyInput
+      : resolveBarcoCancellationPolicy(policyInput as any);
+
+  const departureMs = parseScheduledDepartureMs(dataAgendada, horarioAgendado);
+  const hoursBefore = departureMs !== null ? (departureMs - nowMs) / 3_600_000 : 999;
+
+  if (hoursBefore >= policy.cancelFullHours) {
+    return {
+      refundPercent: 100,
+      hoursBeforeDeparture: Math.round(hoursBefore * 10) / 10,
+      ruleLabel: `Cancelamento com ≥ ${policy.cancelFullHours}h de antecedência — Reembolso 100%`,
+    };
+  }
+  if (hoursBefore >= policy.cancelPartialHours) {
+    return {
+      refundPercent: policy.cancelPartialPct,
+      hoursBeforeDeparture: Math.round(hoursBefore * 10) / 10,
+      ruleLabel: `Cancelamento entre ${policy.cancelPartialHours}h e ${policy.cancelFullHours}h — Reembolso ${policy.cancelPartialPct}%`,
+    };
+  }
+  return {
+    refundPercent: 0,
+    hoursBeforeDeparture: Math.round(hoursBefore * 10) / 10,
+    ruleLabel: `Cancelamento com menos de ${policy.cancelPartialHours}h — Sem estorno (0%)`,
+  };
+}
+
+export function formatBarcoCancellationPolicySummary(
+  boat?: Pick<
+    BarcoEmbarcacaoRow,
+    "cancel_full_hours" | "cancel_partial_hours" | "cancel_partial_pct"
+  > | null,
+): string {
+  const p = resolveBarcoCancellationPolicy(boat);
+  return `Reembolso de 100% até ${p.cancelFullHours}h antes · ${p.cancelPartialPct}% entre ${p.cancelPartialHours}h e ${p.cancelFullHours}h · sem estorno com menos de ${p.cancelPartialHours}h · cancelamento por mau tempo garante reagendamento ou estorno 100%.`;
+}
+
+export function normalizeBarcoKycDocsStatus(
+  boat?: Pick<
+    BarcoEmbarcacaoRow,
+    "kyc_docs_status" | "documento_embarcacao_url" | "documento_habilitacao_url" | "fotos_embarcacao"
+  > | null,
+): Record<BarcoKycDocKey, { url: string | null; nao_possui: boolean }> {
+  const raw = (boat?.kyc_docs_status && typeof boat.kyc_docs_status === "object"
+    ? boat.kyc_docs_status
+    : {}) as BarcoKycDocsStatusMap;
+
+  const firstFoto =
+    Array.isArray(boat?.fotos_embarcacao) && boat!.fotos_embarcacao.length > 0
+      ? boat!.fotos_embarcacao[0]
+      : null;
+
+  return {
+    tie_tiem: {
+      url: raw.tie_tiem?.url || boat?.documento_embarcacao_url || null,
+      nao_possui: Boolean(raw.tie_tiem?.nao_possui),
+    },
+    habilitacao: {
+      url: raw.habilitacao?.url || boat?.documento_habilitacao_url || null,
+      nao_possui: Boolean(raw.habilitacao?.nao_possui),
+    },
+    seguro_dpem_passageiros: {
+      url: raw.seguro_dpem_passageiros?.url || null,
+      nao_possui: Boolean(raw.seguro_dpem_passageiros?.nao_possui),
+    },
+    coletes_embarcacao: {
+      url: raw.coletes_embarcacao?.url || firstFoto || null,
+      nao_possui: Boolean(raw.coletes_embarcacao?.nao_possui),
+    },
+    alvara_turismo: {
+      url: raw.alvara_turismo?.url || null,
+      nao_possui: Boolean(raw.alvara_turismo?.nao_possui),
+    },
+  };
+}
+
+export interface BarcoEncomendaValidationInput {
+  fotos: string[];
+  comprimentoCm: number;
+  larguraCm: number;
+  alturaCm: number;
+  pesoKg: number;
+  descricao: string;
+  destinatarioNome: string;
+  destinatarioTelefone: string;
+}
+
+/**
+ * Valida obrigatoriedade de fotos + dimensões (C×L×A cm) + peso (kg) + destinatário em Encomendas Marítimas.
+ */
+export function validateBarcoEncomendaPayload(
+  input: BarcoEncomendaValidationInput,
+): { valid: boolean; errors: string[] } {
+  const errors: string[] = [];
+  if (!Array.isArray(input.fotos) || input.fotos.filter(Boolean).length === 0) {
+    errors.push("Anexe pelo menos 1 foto da encomenda.");
+  }
+  if (!Number.isFinite(input.comprimentoCm) || input.comprimentoCm <= 0) {
+    errors.push("Informe o comprimento (cm) maior que zero.");
+  }
+  if (!Number.isFinite(input.larguraCm) || input.larguraCm <= 0) {
+    errors.push("Informe a largura (cm) maior que zero.");
+  }
+  if (!Number.isFinite(input.alturaCm) || input.alturaCm <= 0) {
+    errors.push("Informe a altura (cm) maior que zero.");
+  }
+  if (!Number.isFinite(input.pesoKg) || input.pesoKg <= 0) {
+    errors.push("Informe o peso estimado (kg) maior que zero.");
+  }
+  if (!String(input.descricao || "").trim()) {
+    errors.push("Descreva o conteúdo da encomenda.");
+  }
+  if (!String(input.destinatarioNome || "").trim()) {
+    errors.push("Informe o nome do destinatário.");
+  }
+  if (!String(input.destinatarioTelefone || "").trim()) {
+    errors.push("Informe o WhatsApp do destinatário.");
+  }
+  return { valid: errors.length === 0, errors };
 }

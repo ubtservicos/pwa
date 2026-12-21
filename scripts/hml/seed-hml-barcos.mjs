@@ -114,6 +114,17 @@ BEGIN
            is_online = true,
            kyc_status = 'approved',
            modalidade_ativa = 'passeio',
+           prazo_antecedencia_horas = 2,
+           cancel_full_hours = 24,
+           cancel_partial_hours = 12,
+           cancel_partial_pct = 50,
+           kyc_docs_status = jsonb_build_object(
+             'tie_tiem', jsonb_build_object('url', 'https://xqujubbqcfqxkfczbidq.supabase.co/storage/v1/object/public/kyc-documents/barcos/demo-tie-lancha.pdf', 'nao_possui', false),
+             'habilitacao', jsonb_build_object('url', 'https://xqujubbqcfqxkfczbidq.supabase.co/storage/v1/object/public/kyc-documents/barcos/demo-hab-mestre.pdf', 'nao_possui', false),
+             'coletes_embarcacao', jsonb_build_object('url', 'https://xqujubbqcfqxkfczbidq.supabase.co/storage/v1/object/public/kyc-documents/barcos/demo-coletes.jpg', 'nao_possui', false),
+             'seguro_dpem_passageiros', jsonb_build_object('url', NULL, 'nao_possui', true),
+             'alvara_turismo', jsonb_build_object('url', NULL, 'nao_possui', true)
+           ),
            lat = -23.5042,
            lng = -45.1258,
            gps_updated_at = now(),
@@ -229,7 +240,9 @@ BEGIN
     ) RETURNING id INTO v_roteiro_anchieta_id;
   ELSE
     UPDATE public.barco_roteiros
-       SET prestador_id = v_cap1_uid, updated_at = now()
+       SET prestador_id = v_cap1_uid,
+           itens_inclusos = '["Coletes inclusos","Cooler com gelo","Snorkel","Água mineral"]'::jsonb,
+           updated_at = now()
      WHERE id = v_roteiro_anchieta_id;
   END IF;
 
@@ -277,9 +290,66 @@ BEGIN
     ) RETURNING id INTO v_roteiro_couves_id;
   ELSE
     UPDATE public.barco_roteiros
-       SET prestador_id = v_cap2_uid, updated_at = now()
+       SET prestador_id = v_cap2_uid,
+           itens_inclusos = '["Coletes inclusos","Cooler com gelo","Som a bordo"]'::jsonb,
+           updated_at = now()
      WHERE id = v_roteiro_couves_id;
   END IF;
+
+  -- ROTAS & TARIFAS OFICIAIS HML (TÁXI BOAT & ENCOMENDAS — v1.56.0)
+  IF NOT EXISTS (
+    SELECT 1 FROM public.barco_rotas_tarifas
+     WHERE embarcacao_id = v_lancha_id
+       AND lower(origem_local) = lower('Cais do Itaguá')
+       AND lower(destino_local) = lower('Ilha Anchieta')
+  ) THEN
+    INSERT INTO public.barco_rotas_tarifas (
+      embarcacao_id, prestador_id, origem_local, destino_local,
+      tempo_estimado_min, aceita_taxi_boat, preco_taxi_boat,
+      aceita_encomenda, preco_encomenda, observacoes, ativo
+    ) VALUES (
+      v_lancha_id, v_cap1_uid, 'Cais do Itaguá', 'Ilha Anchieta',
+      25, true, 180.00, true, 75.00, 'Travessia direta em lancha rápida', true
+    );
+  END IF;
+
+  IF NOT EXISTS (
+    SELECT 1 FROM public.barco_rotas_tarifas
+     WHERE embarcacao_id = v_voadeira_id
+       AND lower(origem_local) = lower('Prumirim')
+       AND lower(destino_local) = lower('Ilha do Prumirim')
+  ) THEN
+    INSERT INTO public.barco_rotas_tarifas (
+      embarcacao_id, prestador_id, origem_local, destino_local,
+      tempo_estimado_min, aceita_taxi_boat, preco_taxi_boat,
+      aceita_encomenda, preco_encomenda, observacoes, ativo
+    ) VALUES (
+      v_voadeira_id, v_cap2_uid, 'Prumirim', 'Ilha do Prumirim',
+      10, true, 90.00, true, 45.00, 'Travessia expressa de voadeira', true
+    );
+  END IF;
+
+  IF NOT EXISTS (
+    SELECT 1 FROM public.barco_rotas_tarifas
+     WHERE embarcacao_id = v_voadeira_id
+       AND lower(origem_local) = lower('Picinguaba')
+       AND lower(destino_local) = lower('Ilha das Couves')
+  ) THEN
+    INSERT INTO public.barco_rotas_tarifas (
+      embarcacao_id, prestador_id, origem_local, destino_local,
+      tempo_estimado_min, aceita_taxi_boat, preco_taxi_boat,
+      aceita_encomenda, preco_encomenda, observacoes, ativo
+    ) VALUES (
+      v_voadeira_id, v_cap2_uid, 'Picinguaba', 'Ilha das Couves',
+      15, true, 120.00, true, 65.00, 'Travessia tradicional Picinguaba → Ilha das Couves', true
+    );
+  END IF;
+
+  -- Atualizar dimensões exemplo na encomenda HML
+  UPDATE public.barco_reservas
+     SET encomenda_dimensoes_cm = '{"comprimento":45,"largura":32,"altura":28}'::jsonb
+   WHERE codigo_curto = 'BRC-ENC01'
+     AND encomenda_dimensoes_cm IS NULL;
 
   -- Garantir que as reservas demo pertençam à Persona #10 (hml.ambulante@ubt.com.br)
   UPDATE public.barco_reservas

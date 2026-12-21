@@ -229,7 +229,6 @@ export function isVerticalEnabled(
   if (rawOverride === "false" || rawOverride === "0") return false;
 
   if (
-    canonical === "barcos" ||
     canonical === "pets" ||
     canonical === "beleza" ||
     canonical === "casa_reparos" ||

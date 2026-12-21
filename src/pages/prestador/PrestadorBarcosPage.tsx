@@ -5,11 +5,13 @@ import {
   Anchor,
   ArrowLeft,
   CheckCircle2,
+  CloudRain,
   Compass,
   Copy,
   Download,
   Edit3,
   ExternalLink,
+  Eye,
   FileText,
   KeyRound,
   Loader2,
@@ -22,6 +24,7 @@ import {
   Radio,
   Receipt,
   RefreshCw,
+  Route,
   ShieldCheck,
   Ship,
   Sparkles,
@@ -44,23 +47,33 @@ import {
   roundCurrency2,
 } from "@/lib/splitPriceCalculator";
 import {
+  BARCO_ITENS_INCLUSOS_OPTIONS,
+  BARCO_KYC_DOC_DEFINITIONS,
+  BARCO_KYC_NON_RESTRICTIVE_NOTICE,
   BARCO_KYC_STATUS_LABELS,
   BARCO_MODALIDADE_ATIVA_LABELS,
   BARCO_RESERVA_STATUS_LABELS,
   BARCO_TIPO_SERVICO_LABELS,
   BOAT_TYPES,
+  DEFAULT_BARCO_ADVANCE_HOURS,
+  DEFAULT_BARCO_CANCELLATION_POLICY,
   DIAS_SEMANA_BARCOS,
   HABILITACAO_OPTIONS,
   UBATUBA_BOARDING_POINTS,
   calculateBarcoBookingPrice,
   evaluatePasseioQuorum,
   formatBarcoBrl,
+  formatBarcoCancellationPolicySummary,
   formatBoatGpsStatus,
   getBoatTypeEmoji,
   getBoatTypeLabel,
+  normalizeBarcoKycDocsStatus,
   type BarcoEmbarcacaoRow,
+  type BarcoKycDocKey,
+  type BarcoKycDocsStatusMap,
   type BarcoModalidadeAtiva,
   type BarcoReservaRow,
+  type BarcoRotaTarifaRow,
   type BarcoRoteiroCombo,
   type BarcoRoteiroRow,
   type BarcoTipoKey,
@@ -73,7 +86,7 @@ import {
   type ExtratoReceiptOrder,
 } from "@/lib/establishmentReceipt";
 
-type SellerTabKey = "operacao" | "roteiros" | "kyc" | "extrato";
+type SellerTabKey = "operacao" | "roteiros" | "rotas" | "kyc" | "extrato";
 type OpsSubFilter = "hoje" | "proximos" | "taxi_boat" | "encomenda" | "finalizados";
 
 interface ComboFormRow {
@@ -128,6 +141,7 @@ export default function PrestadorBarcosPage() {
   const [boats, setBoats] = useState<BarcoEmbarcacaoRow[]>([]);
   const [selectedBoatId, setSelectedBoatId] = useState<string>("");
   const [routes, setRoutes] = useState<BarcoRoteiroRow[]>([]);
+  const [rotasTarifas, setRotasTarifas] = useState<BarcoRotaTarifaRow[]>([]);
   const [bookings, setBookings] = useState<EnrichedReserva[]>([]);
 
   // GPS + Wake Lock
@@ -160,6 +174,20 @@ export default function PrestadorBarcosPage() {
   const [boatAceitaEncomenda, setBoatAceitaEncomenda] = useState(false);
   const [boatTarifaTaxi, setBoatTarifaTaxi] = useState("120,00");
   const [boatTarifaEncomenda, setBoatTarifaEncomenda] = useState("60,00");
+  // Regras configuráveis (Antecedência & Cancelamento) + 5 docs não restritivos
+  const [boatAdvanceHours, setBoatAdvanceHours] = useState(String(DEFAULT_BARCO_ADVANCE_HOURS));
+  const [boatCancelFullHours, setBoatCancelFullHours] = useState(
+    String(DEFAULT_BARCO_CANCELLATION_POLICY.cancelFullHours),
+  );
+  const [boatCancelPartialHours, setBoatCancelPartialHours] = useState(
+    String(DEFAULT_BARCO_CANCELLATION_POLICY.cancelPartialHours),
+  );
+  const [boatCancelPartialPct, setBoatCancelPartialPct] = useState(
+    String(DEFAULT_BARCO_CANCELLATION_POLICY.cancelPartialPct),
+  );
+  const [boatKycDocs, setBoatKycDocs] = useState<
+    Record<BarcoKycDocKey, { url: string | null; nao_possui: boolean }>
+  >(() => normalizeBarcoKycDocsStatus(null));
   const [savingBoat, setSavingBoat] = useState(false);
   const [uploadingField, setUploadingField] = useState<string | null>(null);
 
@@ -170,6 +198,10 @@ export default function PrestadorBarcosPage() {
   const [routeDescricao, setRouteDescricao] = useState("");
   const [routePonto, setRoutePonto] = useState<string>(UBATUBA_BOARDING_POINTS[0].nome);
   const [routeParadasText, setRouteParadasText] = useState("");
+  const [routeItensInclusos, setRouteItensInclusos] = useState<string[]>([
+    "Coletes inclusos",
+    "Cooler com gelo",
+  ]);
   const [routeDuracao, setRouteDuracao] = useState("240");
   const [routeHorarios, setRouteHorarios] = useState("09:00, 13:30");
   const [routeDias, setRouteDias] = useState<string[]>(["sex", "sab", "dom"]);
@@ -182,6 +214,30 @@ export default function PrestadorBarcosPage() {
   const [routeCombos, setRouteCombos] = useState<ComboFormRow[]>([]);
   const [savingRoute, setSavingRoute] = useState(false);
   const [deleteRouteTarget, setDeleteRouteTarget] = useState<BarcoRoteiroRow | null>(null);
+
+  // Modal Rota/Tarifa CRUD (Táxi Boat & Encomendas)
+  const [rotaTarifaModalOpen, setRotaTarifaModalOpen] = useState(false);
+  const [editingRotaTarifaId, setEditingRotaTarifaId] = useState<string | null>(null);
+  const [rtOrigem, setRtOrigem] = useState<string>(UBATUBA_BOARDING_POINTS[0].nome);
+  const [rtDestino, setRtDestino] = useState("Ilha Anchieta");
+  const [rtTempoMin, setRtTempoMin] = useState("25");
+  const [rtAceitaTaxi, setRtAceitaTaxi] = useState(true);
+  const [rtPrecoTaxi, setRtPrecoTaxi] = useState("180,00");
+  const [rtAceitaEnc, setRtAceitaEnc] = useState(true);
+  const [rtPrecoEnc, setRtPrecoEnc] = useState("65,00");
+  const [rtObs, setRtObs] = useState("");
+  const [savingRotaTarifa, setSavingRotaTarifa] = useState(false);
+  const [deleteRotaTarifaTarget, setDeleteRotaTarifaTarget] = useState<BarcoRotaTarifaRow | null>(null);
+
+  // Modais de Quórum & Mau Tempo + Preview de Foto de Encomenda
+  const [quorumActionModal, setQuorumActionModal] = useState<{
+    booking: EnrichedReserva;
+    mode: "proceed" | "cancel";
+  } | null>(null);
+  const [weatherModalBooking, setWeatherModalBooking] = useState<EnrichedReserva | null>(null);
+  const [weatherMotivo, setWeatherMotivo] = useState("Aviso de ressaca / chuva forte / Marinha");
+  const [processingOpsDecision, setProcessingOpsDecision] = useState(false);
+  const [previewPhotoUrl, setPreviewPhotoUrl] = useState<string | null>(null);
 
   // Modal PIN Conclusão
   const [pinModalBooking, setPinModalBooking] = useState<EnrichedReserva | null>(null);
@@ -216,6 +272,11 @@ export default function PrestadorBarcosPage() {
       setBoatAceitaEncomenda(false);
       setBoatTarifaTaxi("120,00");
       setBoatTarifaEncomenda("60,00");
+      setBoatAdvanceHours(String(DEFAULT_BARCO_ADVANCE_HOURS));
+      setBoatCancelFullHours(String(DEFAULT_BARCO_CANCELLATION_POLICY.cancelFullHours));
+      setBoatCancelPartialHours(String(DEFAULT_BARCO_CANCELLATION_POLICY.cancelPartialHours));
+      setBoatCancelPartialPct(String(DEFAULT_BARCO_CANCELLATION_POLICY.cancelPartialPct));
+      setBoatKycDocs(normalizeBarcoKycDocsStatus(null));
       return;
     }
     setBoatNome(boat.nome_embarcacao || "");
@@ -241,6 +302,17 @@ export default function PrestadorBarcosPage() {
     setBoatTarifaEncomenda(
       boat.tarifa_base_encomenda ? formatBrlInputValue(boat.tarifa_base_encomenda) : "60,00",
     );
+    setBoatAdvanceHours(String(boat.prazo_antecedencia_horas ?? DEFAULT_BARCO_ADVANCE_HOURS));
+    setBoatCancelFullHours(
+      String(boat.cancel_full_hours ?? DEFAULT_BARCO_CANCELLATION_POLICY.cancelFullHours),
+    );
+    setBoatCancelPartialHours(
+      String(boat.cancel_partial_hours ?? DEFAULT_BARCO_CANCELLATION_POLICY.cancelPartialHours),
+    );
+    setBoatCancelPartialPct(
+      String(boat.cancel_partial_pct ?? DEFAULT_BARCO_CANCELLATION_POLICY.cancelPartialPct),
+    );
+    setBoatKycDocs(normalizeBarcoKycDocsStatus(boat));
   }, []);
 
   const loadAll = useCallback(async (silent = false) => {
@@ -259,7 +331,7 @@ export default function PrestadorBarcosPage() {
         return;
       }
 
-      const [boatsRes, routesRes, bookingsRes] = await Promise.all([
+      const [boatsRes, routesRes, rotasTarifasRes, bookingsRes] = await Promise.all([
         supabase
           .from("barco_embarcacoes")
           .select("*")
@@ -267,6 +339,11 @@ export default function PrestadorBarcosPage() {
           .order("created_at", { ascending: true }),
         supabase
           .from("barco_roteiros")
+          .select("*")
+          .eq("prestador_id", resolvedUid)
+          .order("created_at", { ascending: false }),
+        (supabase as any)
+          .from("barco_rotas_tarifas")
           .select("*")
           .eq("prestador_id", resolvedUid)
           .order("created_at", { ascending: false }),
@@ -285,9 +362,13 @@ export default function PrestadorBarcosPage() {
       const loadedRoutes = Array.isArray(routesRes.data)
         ? (routesRes.data as unknown as BarcoRoteiroRow[])
         : [];
+      const loadedRotasTarifas = Array.isArray(rotasTarifasRes?.data)
+        ? (rotasTarifasRes.data as BarcoRotaTarifaRow[])
+        : [];
       const rawBookings = Array.isArray(bookingsRes.data)
         ? (bookingsRes.data as unknown as BarcoReservaRow[])
         : [];
+      setRotasTarifas(loadedRotasTarifas);
 
       // Enriquecer clientes + NFS-e
       const buyerIds = Array.from(new Set(rawBookings.map((b) => b.tomador_id).filter(Boolean)));
@@ -361,7 +442,7 @@ export default function PrestadorBarcosPage() {
         const nextSelected =
           loadedBoats.find((b) => b.id === selectedBoatId) ?? loadedBoats[0];
         setSelectedBoatId(nextSelected.id);
-        setIsOnlineLocal(Boolean(nextSelected.is_online && nextSelected.kyc_status === "approved"));
+        setIsOnlineLocal(Boolean(nextSelected.is_online && nextSelected.kyc_status !== "rejected"));
         setModalidadeAtiva((nextSelected.modalidade_ativa as BarcoModalidadeAtiva) || "disponivel");
         setLastGpsSentAt(nextSelected.gps_updated_at || null);
         if (!creatingNewBoat) syncBoatForm(nextSelected);
@@ -381,7 +462,7 @@ export default function PrestadorBarcosPage() {
   useEffect(() => {
     if (!creatingNewBoat && selectedBoat) {
       syncBoatForm(selectedBoat);
-      setIsOnlineLocal(Boolean(selectedBoat.is_online && selectedBoat.kyc_status === "approved"));
+      setIsOnlineLocal(Boolean(selectedBoat.is_online && selectedBoat.kyc_status !== "rejected"));
       setModalidadeAtiva((selectedBoat.modalidade_ativa as BarcoModalidadeAtiva) || "disponivel");
       setLastGpsSentAt(selectedBoat.gps_updated_at || null);
     }
@@ -496,8 +577,8 @@ export default function PrestadorBarcosPage() {
 
   const handleToggleOnline = async () => {
     if (!selectedBoat) return;
-    if (selectedBoat.kyc_status !== "approved") {
-      toast.error("Sua embarcação precisa estar com KYC Náutico aprovado para ficar online.");
+    if (selectedBoat.kyc_status === "rejected") {
+      toast.error("Esta embarcação foi sinalizada pelo Admin. Revise os dados na aba Gestão & Docs.");
       return;
     }
     const nextOnline = !isOnlineLocal;
@@ -546,10 +627,10 @@ export default function PrestadorBarcosPage() {
     toast.success(`Status operacional: ${BARCO_MODALIDADE_ATIVA_LABELS[nextMod]}`);
   };
 
-  // Upload de documento KYC / foto da embarcação para bucket kyc-documents
+  // Upload de documento KYC (5 itens não restritivos) ou foto adicional para bucket kyc-documents
   const handleUploadFile = async (
     file: File | null | undefined,
-    kind: "tie" | "habilitacao" | "foto",
+    kind: BarcoKycDocKey | "foto",
   ) => {
     if (!file || !uid) return;
     setUploadingField(kind);
@@ -563,15 +644,35 @@ export default function PrestadorBarcosPage() {
 
       const { data: pubData } = supabase.storage.from("kyc-documents").getPublicUrl(filePath);
       const url = pubData?.publicUrl || filePath;
-      if (kind === "tie") setBoatDocEmbarcacao(url);
-      else if (kind === "habilitacao") setBoatDocHabilitacao(url);
-      else setBoatFotos((prev) => [...prev, url]);
+      if (kind === "foto") {
+        setBoatFotos((prev) => [...prev, url]);
+      } else {
+        setBoatKycDocs((prev) => ({
+          ...prev,
+          [kind]: { url, nao_possui: false },
+        }));
+        if (kind === "tie_tiem") setBoatDocEmbarcacao(url);
+        else if (kind === "habilitacao") setBoatDocHabilitacao(url);
+        else if (kind === "coletes_embarcacao") setBoatFotos((prev) => (prev.includes(url) ? prev : [...prev, url]));
+      }
       toast.success("Arquivo enviado com sucesso!");
     } catch (err: any) {
       toast.error(err?.message || "Erro ao enviar arquivo para o Storage.");
     } finally {
       setUploadingField(null);
     }
+  };
+
+  const handleToggleKycNaoPossui = (key: BarcoKycDocKey, checked: boolean) => {
+    setBoatKycDocs((prev) => ({
+      ...prev,
+      [key]: {
+        url: checked ? null : prev[key]?.url ?? null,
+        nao_possui: checked,
+      },
+    }));
+    if (checked && key === "tie_tiem") setBoatDocEmbarcacao("");
+    if (checked && key === "habilitacao") setBoatDocHabilitacao("");
   };
 
   const handleSaveBoatKyc = async () => {
@@ -582,9 +683,45 @@ export default function PrestadorBarcosPage() {
     }
     const minP = Math.max(1, Number.parseInt(boatMinPax || "1", 10) || 1);
     const maxP = Math.max(minP, Number.parseInt(boatMaxPax || String(minP), 10) || minP);
+    const advanceHrs = Math.max(
+      0,
+      Math.min(72, Number.parseInt(boatAdvanceHours || String(DEFAULT_BARCO_ADVANCE_HOURS), 10) || 0),
+    );
+    const fullHrs = Math.max(
+      0,
+      Number.parseInt(boatCancelFullHours || String(DEFAULT_BARCO_CANCELLATION_POLICY.cancelFullHours), 10) || 0,
+    );
+    const partialHrs = Math.max(
+      0,
+      Number.parseInt(boatCancelPartialHours || String(DEFAULT_BARCO_CANCELLATION_POLICY.cancelPartialHours), 10) || 0,
+    );
+    const partialPct = Math.max(
+      0,
+      Math.min(
+        100,
+        Number.parseInt(boatCancelPartialPct || String(DEFAULT_BARCO_CANCELLATION_POLICY.cancelPartialPct), 10) || 0,
+      ),
+    );
+    if (fullHrs < partialHrs) {
+      toast.error("A janela de reembolso 100% deve ser maior ou igual à janela de reembolso parcial.");
+      return;
+    }
+
     const resolvedPonto = boatPonto === "__custom__" ? boatPontoLivre.trim() || "Ubatuba" : boatPonto;
     const taxiVal = parseBrlNumberInput(boatTarifaTaxi);
     const encVal = parseBrlNumberInput(boatTarifaEncomenda);
+
+    const kycDocsPayload: BarcoKycDocsStatusMap = {};
+    for (const def of BARCO_KYC_DOC_DEFINITIONS) {
+      const entry = boatKycDocs[def.key] || { url: null, nao_possui: false };
+      kycDocsPayload[def.key] = {
+        url: entry.nao_possui ? null : entry.url || null,
+        nao_possui: Boolean(entry.nao_possui),
+      };
+    }
+
+    const resolvedTieUrl = kycDocsPayload.tie_tiem?.url || boatDocEmbarcacao || null;
+    const resolvedHabUrl = kycDocsPayload.habilitacao?.url || boatDocHabilitacao || null;
 
     setSavingBoat(true);
     try {
@@ -597,32 +734,38 @@ export default function PrestadorBarcosPage() {
         inscricao_capitania: boatInscricao.trim() || null,
         categoria_habilitacao: boatHabilitacao || null,
         ponto_embarque_principal: resolvedPonto,
-        documento_embarcacao_url: boatDocEmbarcacao || null,
-        documento_habilitacao_url: boatDocHabilitacao || null,
+        documento_embarcacao_url: resolvedTieUrl,
+        documento_habilitacao_url: resolvedHabUrl,
         fotos_embarcacao: boatFotos,
         aceita_passeio: boatAceitaPasseio,
         aceita_taxi_boat: boatAceitaTaxi,
         aceita_encomenda: boatAceitaEncomenda,
         tarifa_base_taxi_boat: boatAceitaTaxi && Number.isFinite(taxiVal) && taxiVal > 0 ? roundCurrency2(taxiVal) : null,
         tarifa_base_encomenda: boatAceitaEncomenda && Number.isFinite(encVal) && encVal > 0 ? roundCurrency2(encVal) : null,
+        prazo_antecedencia_horas: advanceHrs,
+        cancel_full_hours: fullHrs,
+        cancel_partial_hours: partialHrs,
+        cancel_partial_pct: partialPct,
+        kyc_docs_status: kycDocsPayload,
         updated_at: new Date().toISOString(),
       };
 
       if (creatingNewBoat || !selectedBoat) {
-        payload.kyc_status = "pending";
+        // Documentos não restritivos: embarcação já nasce liberada para operar (kyc_status='approved')
+        // e permanece com kyc_aprovado_em=null para conferência opcional em Operações & Cadastro > KYC.
+        payload.kyc_status = "approved";
         const { data, error } = await supabase
           .from("barco_embarcacoes")
           .insert(payload)
           .select("*")
           .single();
         if (error) throw error;
-        toast.success("Embarcação cadastrada! KYC Náutico enviado para análise do Admin.");
+        toast.success("Embarcação cadastrada e liberada para operar! Documentos salvos para conferência.");
         setCreatingNewBoat(false);
         if (data?.id) setSelectedBoatId(String(data.id));
       } else {
-        // Se estava reprovado, reenvio volta para pending
         if (selectedBoat.kyc_status === "rejected") {
-          payload.kyc_status = "pending";
+          payload.kyc_status = "approved";
           payload.kyc_observacoes = null;
         }
         const { error } = await supabase
@@ -630,7 +773,7 @@ export default function PrestadorBarcosPage() {
           .update(payload)
           .eq("id", selectedBoat.id);
         if (error) throw error;
-        toast.success("Dados da embarcação e KYC Náutico atualizados!");
+        toast.success("Embarcação, regras de reserva e documentação atualizadas!");
       }
       await loadAll(true);
     } catch (err: any) {
@@ -651,6 +794,9 @@ export default function PrestadorBarcosPage() {
       setRoutePonto(route.ponto_embarque || selectedBoat?.ponto_embarque_principal || UBATUBA_BOARDING_POINTS[0].nome);
       setRouteParadasText(
         Array.isArray(route.paradas) ? route.paradas.map((p) => p.nome).join(", ") : "",
+      );
+      setRouteItensInclusos(
+        Array.isArray(route.itens_inclusos) ? route.itens_inclusos : [],
       );
       setRouteDuracao(String(route.duracao_minutos || 240));
       setRouteHorarios(
@@ -685,6 +831,7 @@ export default function PrestadorBarcosPage() {
       setRouteDescricao("");
       setRoutePonto(selectedBoat?.ponto_embarque_principal || UBATUBA_BOARDING_POINTS[0].nome);
       setRouteParadasText("Ilha Anchieta, Praia das Sete Fontes");
+      setRouteItensInclusos(["Coletes inclusos", "Cooler com gelo"]);
       setRouteDuracao("240");
       setRouteHorarios("09:00, 13:30");
       setRouteDias(["qui", "sex", "sab", "dom"]);
@@ -753,6 +900,7 @@ export default function PrestadorBarcosPage() {
         ponto_embarque_lat: pier?.lat ?? selectedBoat.lat ?? null,
         ponto_embarque_lng: pier?.lng ?? selectedBoat.lng ?? null,
         paradas,
+        itens_inclusos: routeItensInclusos,
         duracao_minutos: Math.max(30, Number.parseInt(routeDuracao || "240", 10) || 240),
         horarios_saida: horarios.length > 0 ? horarios : ["09:00"],
         dias_semana: routeDias.length > 0 ? routeDias : ["sab", "dom"],
@@ -813,6 +961,7 @@ export default function PrestadorBarcosPage() {
       ponto_embarque_lat: route.ponto_embarque_lat,
       ponto_embarque_lng: route.ponto_embarque_lng,
       paradas: route.paradas,
+      itens_inclusos: Array.isArray(route.itens_inclusos) ? route.itens_inclusos : [],
       duracao_minutos: route.duracao_minutos,
       horarios_saida: route.horarios_saida,
       dias_semana: route.dias_semana,
@@ -846,6 +995,210 @@ export default function PrestadorBarcosPage() {
     toast.success("Roteiro excluído.");
     setDeleteRouteTarget(null);
     void loadAll(true);
+  };
+
+  // CRUD de Rotas & Tarifas (Táxi Boat / Encomendas)
+  const openRotaTarifaModal = (rt?: BarcoRotaTarifaRow) => {
+    if (rt) {
+      setEditingRotaTarifaId(rt.id);
+      setRtOrigem(rt.origem_local || UBATUBA_BOARDING_POINTS[0].nome);
+      setRtDestino(rt.destino_local || "");
+      setRtTempoMin(String(rt.tempo_estimado_min || 25));
+      setRtAceitaTaxi(Boolean(rt.aceita_taxi_boat));
+      setRtPrecoTaxi(
+        rt.preco_taxi_boat ? formatBrlInputValue(rt.preco_taxi_boat) : "180,00",
+      );
+      setRtAceitaEnc(Boolean(rt.aceita_encomenda));
+      setRtPrecoEnc(
+        rt.preco_encomenda ? formatBrlInputValue(rt.preco_encomenda) : "65,00",
+      );
+      setRtObs(rt.observacoes || "");
+    } else {
+      setEditingRotaTarifaId(null);
+      setRtOrigem(selectedBoat?.ponto_embarque_principal || UBATUBA_BOARDING_POINTS[0].nome);
+      setRtDestino("Ilha Anchieta");
+      setRtTempoMin("25");
+      setRtAceitaTaxi(true);
+      setRtPrecoTaxi("180,00");
+      setRtAceitaEnc(true);
+      setRtPrecoEnc("65,00");
+      setRtObs("");
+    }
+    setRotaTarifaModalOpen(true);
+  };
+
+  const handleSaveRotaTarifa = async () => {
+    if (!selectedBoat || !uid) return;
+    if (!rtOrigem.trim() || !rtDestino.trim()) {
+      toast.error("Informe a origem e o destino da rota.");
+      return;
+    }
+    if (!rtAceitaTaxi && !rtAceitaEnc) {
+      toast.error("Ative ao menos Táxi Boat ou Encomendas nesta rota.");
+      return;
+    }
+    const taxiVal = parseBrlNumberInput(rtPrecoTaxi);
+    const encVal = parseBrlNumberInput(rtPrecoEnc);
+    if (rtAceitaTaxi && (!Number.isFinite(taxiVal) || taxiVal <= 0)) {
+      toast.error("Informe o preço bruto de Táxi Boat para esta rota.");
+      return;
+    }
+    if (rtAceitaEnc && (!Number.isFinite(encVal) || encVal <= 0)) {
+      toast.error("Informe o preço bruto de Encomenda para esta rota.");
+      return;
+    }
+
+    setSavingRotaTarifa(true);
+    try {
+      const payload = {
+        embarcacao_id: selectedBoat.id,
+        prestador_id: uid,
+        origem_local: rtOrigem.trim(),
+        destino_local: rtDestino.trim(),
+        tempo_estimado_min: Math.max(5, Number.parseInt(rtTempoMin || "20", 10) || 20),
+        aceita_taxi_boat: rtAceitaTaxi,
+        preco_taxi_boat: rtAceitaTaxi ? roundCurrency2(taxiVal) : null,
+        aceita_encomenda: rtAceitaEnc,
+        preco_encomenda: rtAceitaEnc ? roundCurrency2(encVal) : null,
+        observacoes: rtObs.trim() || null,
+        updated_at: new Date().toISOString(),
+      };
+      if (editingRotaTarifaId) {
+        const { error } = await (supabase as any)
+          .from("barco_rotas_tarifas")
+          .update(payload)
+          .eq("id", editingRotaTarifaId);
+        if (error) throw error;
+        toast.success("Rota & tarifa atualizada!");
+      } else {
+        const { error } = await (supabase as any)
+          .from("barco_rotas_tarifas")
+          .insert({ ...payload, ativo: true });
+        if (error) throw error;
+        toast.success("Nova rota publicada para Táxi Boat / Encomendas!");
+      }
+      setRotaTarifaModalOpen(false);
+      await loadAll(true);
+    } catch (err: any) {
+      toast.error(err?.message || "Erro ao salvar rota.");
+    } finally {
+      setSavingRotaTarifa(false);
+    }
+  };
+
+  const handleToggleRotaTarifaAtivo = async (rt: BarcoRotaTarifaRow) => {
+    const next = !rt.ativo;
+    const { error } = await (supabase as any)
+      .from("barco_rotas_tarifas")
+      .update({ ativo: next, updated_at: new Date().toISOString() })
+      .eq("id", rt.id);
+    if (error) {
+      toast.error(error.message);
+      return;
+    }
+    toast.success(next ? "Rota ativada na vitrine." : "Rota pausada.");
+    void loadAll(true);
+  };
+
+  const handleConfirmDeleteRotaTarifa = async () => {
+    if (!deleteRotaTarifaTarget) return;
+    const { error } = await (supabase as any)
+      .from("barco_rotas_tarifas")
+      .delete()
+      .eq("id", deleteRotaTarifaTarget.id);
+    if (error) {
+      toast.error(error.message);
+      return;
+    }
+    toast.success("Rota removida.");
+    setDeleteRotaTarifaTarget(null);
+    void loadAll(true);
+  };
+
+  // Decisão do Comandante sobre Quórum Insuficiente
+  const handleConfirmQuorumDecision = async () => {
+    if (!quorumActionModal) return;
+    const { booking, mode } = quorumActionModal;
+    setProcessingOpsDecision(true);
+    try {
+      const nowIso = new Date().toISOString();
+      if (mode === "proceed") {
+        const { error } = await supabase
+          .from("barco_reservas")
+          .update({
+            saida_autorizada_sem_quorum: true,
+            status: "confirmed",
+            updated_at: nowIso,
+          } as any)
+          .eq("id", booking.id);
+        if (error) throw error;
+        toast.success("Saída confirmada pelo comandante mesmo abaixo do quórum mínimo!");
+      } else {
+        const { error } = await supabase
+          .from("barco_reservas")
+          .update({
+            status: "cancelled",
+            cancelamento_tipo: "quorum_insuficiente",
+            cancelamento_motivo: "Saída cancelada por quórum insuficiente (reembolso integral 100%).",
+            reembolso_pct_aplicado: 100,
+            updated_at: nowIso,
+          } as any)
+          .eq("id", booking.id);
+        if (error) throw error;
+        toast.success("Saída cancelada por quórum insuficiente — reembolso 100% registrado.");
+      }
+      setQuorumActionModal(null);
+      void loadAll(true);
+    } catch (err: any) {
+      toast.error(err?.message || "Erro ao registrar decisão de quórum.");
+    } finally {
+      setProcessingOpsDecision(false);
+    }
+  };
+
+  // Cancelamento ou Reagendamento por Mau Tempo (Força Maior = 100% sem penalidade)
+  const handleConfirmWeatherAction = async (mode: "reschedule" | "refund") => {
+    if (!weatherModalBooking) return;
+    setProcessingOpsDecision(true);
+    try {
+      const nowIso = new Date().toISOString();
+      const motivo =
+        weatherMotivo.trim() || "Condições climáticas / segurança náutica (Força Maior)";
+      if (mode === "reschedule") {
+        const { error } = await supabase
+          .from("barco_reservas")
+          .update({
+            cancelamento_tipo: "mau_tempo",
+            cancelamento_motivo: motivo,
+            reembolso_pct_aplicado: 100,
+            reagendamento_solicitado: true,
+            updated_at: nowIso,
+          } as any)
+          .eq("id", weatherModalBooking.id);
+        if (error) throw error;
+        toast.success("Reagendamento por Mau Tempo registrado (sem penalidade).");
+      } else {
+        const { error } = await supabase
+          .from("barco_reservas")
+          .update({
+            status: "cancelled",
+            cancelamento_tipo: "mau_tempo",
+            cancelamento_motivo: motivo,
+            reembolso_pct_aplicado: 100,
+            reagendamento_solicitado: false,
+            updated_at: nowIso,
+          } as any)
+          .eq("id", weatherModalBooking.id);
+        if (error) throw error;
+        toast.success("Cancelamento por Mau Tempo registrado com reembolso integral (100%).");
+      }
+      setWeatherModalBooking(null);
+      void loadAll(true);
+    } catch (err: any) {
+      toast.error(err?.message || "Erro ao registrar ação de Mau Tempo.");
+    } finally {
+      setProcessingOpsDecision(false);
+    }
   };
 
   // Ações operacionais na fila de reservas
@@ -991,6 +1344,14 @@ export default function PrestadorBarcosPage() {
     [routes, selectedBoat?.id],
   );
 
+  const boatRotasTarifas = useMemo(
+    () =>
+      selectedBoat
+        ? rotasTarifas.filter((rt) => rt.embarcacao_id === selectedBoat.id)
+        : rotasTarifas,
+    [rotasTarifas, selectedBoat?.id],
+  );
+
   const paidBookings = useMemo(
     () =>
       bookings.filter(
@@ -1111,7 +1472,7 @@ export default function PrestadorBarcosPage() {
           </div>
         )}
 
-        {/* 4 Abas Limpas (ZERO aba de Equipe) */}
+        {/* 5 Abas Limpas (ZERO aba de Equipe) */}
         <div
           data-testid="barcos-vender-tabs"
           className="max-w-3xl mx-auto mt-3 flex items-center gap-1.5 overflow-x-auto no-scrollbar"
@@ -1120,7 +1481,8 @@ export default function PrestadorBarcosPage() {
             [
               { key: "operacao", label: "Operação", Icon: Radio },
               { key: "roteiros", label: "Roteiros", Icon: Compass },
-              { key: "kyc", label: "Embarcação & KYC", Icon: Ship },
+              { key: "rotas", label: "Rotas", Icon: Route },
+              { key: "kyc", label: "Gestão & Docs", Icon: Ship },
               { key: "extrato", label: "Extrato", Icon: Receipt },
             ] as const
           ).map(({ key, label, Icon }) => {
@@ -1131,9 +1493,9 @@ export default function PrestadorBarcosPage() {
                 type="button"
                 data-testid={`barcos-vender-tab-${key}`}
                 onClick={() => setActiveTab(key)}
-                className={`px-3.5 py-2 rounded-xl text-xs font-sans font-extrabold whitespace-nowrap shrink-0 inline-flex items-center gap-1.5 border cursor-pointer transition ${
+                className={`px-3.5 py-2 rounded-xl text-xs font-sans font-semibold tracking-normal whitespace-nowrap shrink-0 inline-flex items-center gap-1.5 border cursor-pointer transition ${
                   active
-                    ? "bg-[#00E676] text-[#09090B] border-[#00E676]"
+                    ? "bg-[#00E676] text-[#09090B] border-[#00E676] font-extrabold"
                     : "bg-[#121215] text-zinc-300 border-zinc-800 hover:border-zinc-600"
                 }`}
               >
@@ -1192,16 +1554,16 @@ export default function PrestadorBarcosPage() {
                             </h2>
                           </div>
                           <p className="text-[11px] text-zinc-400 mt-0.5 m-0">
-                            {selectedBoat.kyc_status === "approved"
-                              ? "Ative para transmitir GPS ao vivo e receber Táxi Boat e Encomendas."
-                              : `KYC Náutico: ${BARCO_KYC_STATUS_LABELS[selectedBoat.kyc_status]} (aguarde aprovação para ficar online).`}
+                            {selectedBoat.kyc_status !== "rejected"
+                              ? "Ative para transmitir GPS ao vivo e receber Passeios, Táxi Boat e Encomendas."
+                              : `Documentação sinalizada (${BARCO_KYC_STATUS_LABELS[selectedBoat.kyc_status]}): revise na aba Gestão & Docs.`}
                           </p>
                         </div>
 
                         <button
                           type="button"
                           data-testid="barcos-vender-online-toggle"
-                          disabled={selectedBoat.kyc_status !== "approved"}
+                          disabled={selectedBoat.kyc_status === "rejected"}
                           onClick={handleToggleOnline}
                           className={`px-4 py-2.5 rounded-xl font-sans text-xs font-extrabold border-0 cursor-pointer transition shrink-0 disabled:opacity-45 disabled:cursor-not-allowed ${
                             isOnlineLocal
@@ -1344,43 +1706,125 @@ export default function PrestadorBarcosPage() {
                                   </div>
                                 </div>
 
-                                {/* Selo de Quórum em Passeios */}
+                                {/* Selo de Quórum em Passeios + Decisão do Comandante */}
                                 {quorum && (
                                   <div
-                                    className={`rounded-xl px-3 py-2 text-[11px] font-bold border flex items-center justify-between gap-2 ${
-                                      quorum.quorumMet
+                                    className={`rounded-xl px-3 py-2 text-[11px] font-bold border space-y-2 ${
+                                      quorum.quorumMet || b.saida_autorizada_sem_quorum
                                         ? "bg-[#00E676]/10 border-[#00E676]/35 text-[#00E676]"
                                         : "bg-amber-400/10 border-amber-400/35 text-amber-200"
                                     }`}
                                   >
-                                    <span className="inline-flex items-center gap-1.5">
-                                      <Users size={12} />
-                                      Quórum: {quorum.confirmedPassengers} / {quorum.maxPassengers} passageiros
-                                    </span>
-                                    <span>
-                                      {quorum.quorumMet
-                                        ? "Mínimo atingido ✅"
-                                        : `Faltam ${quorum.missingForMin} pax`}
-                                    </span>
+                                    <div className="flex items-center justify-between gap-2">
+                                      <span className="inline-flex items-center gap-1.5">
+                                        <Users size={12} />
+                                        Quórum: {quorum.confirmedPassengers} / {quorum.maxPassengers} passageiros
+                                      </span>
+                                      <span>
+                                        {quorum.quorumMet
+                                          ? "Mínimo atingido ✅"
+                                          : b.saida_autorizada_sem_quorum
+                                            ? "Saída liberada pelo comandante ✅"
+                                            : `Faltam ${quorum.missingForMin} pax`}
+                                      </span>
+                                    </div>
+                                    {!quorum.quorumMet &&
+                                      !b.saida_autorizada_sem_quorum &&
+                                      b.status !== "cancelled" &&
+                                      b.status !== "completed" && (
+                                        <div className="flex flex-wrap items-center gap-2 pt-1 border-t border-amber-400/20">
+                                          <button
+                                            type="button"
+                                            data-testid={`barcos-quorum-proceed-btn-${b.id}`}
+                                            onClick={() =>
+                                              setQuorumActionModal({ booking: b, mode: "proceed" })
+                                            }
+                                            className="flex-1 min-w-[130px] px-2.5 py-1.5 rounded-lg bg-[#00E676] text-[#09090B] font-sans text-[11px] font-extrabold border-0 cursor-pointer"
+                                          >
+                                            Confirmar saída mesmo assim
+                                          </button>
+                                          <button
+                                            type="button"
+                                            data-testid={`barcos-quorum-cancel-btn-${b.id}`}
+                                            onClick={() =>
+                                              setQuorumActionModal({ booking: b, mode: "cancel" })
+                                            }
+                                            className="flex-1 min-w-[130px] px-2.5 py-1.5 rounded-lg bg-rose-500/20 border border-rose-500/40 text-rose-200 font-sans text-[11px] font-bold cursor-pointer"
+                                          >
+                                            Cancelar e reembolsar 100%
+                                          </button>
+                                        </div>
+                                      )}
                                   </div>
                                 )}
 
-                                {/* Detalhes de Encomenda Marítima */}
+                                {/* Badge de Cancelamento / Mau Tempo */}
+                                {(b.cancelamento_tipo || b.reagendamento_solicitado) && (
+                                  <div className="rounded-xl bg-sky-500/10 border border-sky-500/35 px-3 py-2 text-[11px] text-sky-200 flex flex-wrap items-center justify-between gap-2">
+                                    <span className="font-bold inline-flex items-center gap-1.5">
+                                      <CloudRain size={12} />
+                                      {b.cancelamento_tipo === "mau_tempo"
+                                        ? b.reagendamento_solicitado
+                                          ? "Reagendamento por Mau Tempo (sem penalidade)"
+                                          : "Cancelado por Mau Tempo (Reembolso 100%)"
+                                        : b.cancelamento_tipo === "quorum_insuficiente"
+                                          ? "Cancelado por quórum insuficiente (Reembolso 100%)"
+                                          : `Cancelamento (${b.reembolso_pct_aplicado ?? 0}% reembolso)`}
+                                    </span>
+                                    {b.cancelamento_motivo && (
+                                      <span className="text-zinc-300 text-[10px]">
+                                        {b.cancelamento_motivo}
+                                      </span>
+                                    )}
+                                  </div>
+                                )}
+
+                                {/* Detalhes de Encomenda Marítima (Fotos + Dimensões + Peso) */}
                                 {b.tipo_servico === "encomenda" && (
-                                  <div className="rounded-xl bg-[#09090B] border border-zinc-800 p-2.5 text-[11px] text-zinc-300 space-y-0.5">
-                                    <p className="m-0 font-bold text-amber-200 inline-flex items-center gap-1">
+                                  <div
+                                    data-testid={`barcos-vender-encomenda-details-${b.id}`}
+                                    className="rounded-xl bg-[#09090B] border border-zinc-800 p-2.5 text-[11px] text-zinc-300 space-y-2"
+                                  >
+                                    <p className="m-0 font-bold text-amber-200 inline-flex items-center gap-1 flex-wrap">
                                       <Package size={12} /> {b.encomenda_descricao || "Volume marítimo"}
                                       {b.encomenda_peso_kg ? ` · ${b.encomenda_peso_kg} kg` : ""}
+                                      {b.encomenda_dimensoes_cm && (
+                                        <span className="font-mono text-zinc-300">
+                                          · {b.encomenda_dimensoes_cm.comprimento}×{b.encomenda_dimensoes_cm.largura}×{b.encomenda_dimensoes_cm.altura} cm
+                                        </span>
+                                      )}
                                     </p>
                                     {b.encomenda_destinatario_nome && (
                                       <p className="m-0 text-zinc-400">
                                         Destinatário: {b.encomenda_destinatario_nome}
                                       </p>
                                     )}
+                                    {Array.isArray(b.encomenda_fotos) && b.encomenda_fotos.length > 0 && (
+                                      <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pt-0.5">
+                                        {b.encomenda_fotos.map((url, fIdx) => (
+                                          <button
+                                            key={`${b.id}-foto-${fIdx}`}
+                                            type="button"
+                                            onClick={() => setPreviewPhotoUrl(url)}
+                                            className="relative w-12 h-12 rounded-lg overflow-hidden border border-zinc-700 bg-zinc-900 shrink-0 p-0 cursor-pointer group"
+                                            aria-label={`Ver foto ${fIdx + 1} da encomenda`}
+                                          >
+                                            <img
+                                              src={url}
+                                              alt={`Encomenda ${fIdx + 1}`}
+                                              className="w-full h-full object-cover"
+                                            />
+                                            <span className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 flex items-center justify-center transition">
+                                              <Eye size={12} className="text-white" />
+                                            </span>
+                                          </button>
+                                        ))}
+                                      </div>
+                                    )}
                                   </div>
                                 )}
 
-                                {/* Botões Operacionais + WhatsApp */}
+                                {/* Botões Operacionais + Mau Tempo + WhatsApp */}
                                 <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-zinc-800">
                                   {(b.status === "confirmed" || b.status === "waiting_min_passengers") && (
                                     <button
@@ -1415,6 +1859,20 @@ export default function PrestadorBarcosPage() {
                                     >
                                       <KeyRound size={13} />
                                       <span>Concluir com PIN</span>
+                                    </button>
+                                  )}
+                                  {b.status !== "completed" && b.status !== "cancelled" && (
+                                    <button
+                                      type="button"
+                                      data-testid={`barcos-weather-cancel-btn-${b.id}`}
+                                      onClick={() => {
+                                        setWeatherModalBooking(b);
+                                        setWeatherMotivo("Aviso de ressaca / chuva forte / Marinha");
+                                      }}
+                                      className="h-9 px-3 rounded-xl bg-sky-500/15 border border-sky-500/40 text-sky-200 font-sans text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                                    >
+                                      <CloudRain size={13} />
+                                      <span>Mau Tempo</span>
                                     </button>
                                   )}
                                   {waLink && (
@@ -1533,6 +1991,19 @@ export default function PrestadorBarcosPage() {
                           </div>
                         </div>
 
+                        {Array.isArray(r.itens_inclusos) && r.itens_inclusos.length > 0 && (
+                          <div className="flex flex-wrap gap-1.5">
+                            {r.itens_inclusos.map((item) => (
+                              <span
+                                key={`${r.id}-inc-${item}`}
+                                className="px-2 py-0.5 rounded-full bg-[#00E676]/10 border border-[#00E676]/30 text-[#00E676] text-[10px] font-bold"
+                              >
+                                ✓ {item}
+                              </span>
+                            ))}
+                          </div>
+                        )}
+
                         <div className="flex items-center justify-end gap-2 pt-2 border-t border-zinc-800">
                           <button
                             type="button"
@@ -1564,7 +2035,126 @@ export default function PrestadorBarcosPage() {
             )}
 
             {/* ============================================================
-                ABA 3: EMBARCAÇÃO & KYC NÁUTICO
+                ABA 3: ROTAS & TARIFAS (TÁXI BOAT & ENCOMENDAS)
+               ============================================================ */}
+            {activeTab === "rotas" && (
+              <div className="space-y-4" data-testid="barcos-vender-rotas-panel">
+                <div className="flex items-center justify-between gap-2">
+                  <div>
+                    <h2 className="font-sans text-base font-extrabold text-white m-0">
+                      Rotas &amp; Tarifas (Táxi Boat e Encomendas)
+                    </h2>
+                    <p className="text-xs text-zinc-400 m-0">
+                      Preço fechado origem → destino com cálculo Bruto ↔ Líquido.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    data-testid="barcos-vender-new-rota-tarifa-btn"
+                    disabled={!selectedBoat}
+                    onClick={() => openRotaTarifaModal()}
+                    className="px-3.5 py-2 rounded-xl bg-[#00E676] text-[#09090B] font-sans text-xs font-extrabold border-0 cursor-pointer inline-flex items-center gap-1.5 disabled:opacity-45 shrink-0"
+                  >
+                    <Plus size={14} />
+                    <span>Nova Rota</span>
+                  </button>
+                </div>
+
+                {boatRotasTarifas.length === 0 ? (
+                  <div className="rounded-2xl bg-[#121215] border border-zinc-800 p-8 text-center text-xs text-zinc-500 space-y-2">
+                    <p className="m-0">
+                      Nenhuma rota ponto-a-ponto publicada para esta embarcação ainda.
+                    </p>
+                    <p className="m-0 text-[11px] text-zinc-400">
+                      Cadastre trechos como <strong>Cais do Itaguá → Ilha Anchieta</strong> ou <strong>Picinguaba → Ilha das Couves</strong> para aparecer nas abas Táxi Boat e Encomendas.
+                    </p>
+                  </div>
+                ) : (
+                  <div className="space-y-3">
+                    {boatRotasTarifas.map((rt) => (
+                      <div
+                        key={rt.id}
+                        data-testid={`barcos-vender-rota-card-${rt.id}`}
+                        className="rounded-2xl bg-[#121215] border border-zinc-800 p-4 space-y-3"
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-2 flex-wrap">
+                              <h3 className="font-sans text-sm font-extrabold text-white m-0">
+                                {rt.origem_local} → {rt.destino_local}
+                              </h3>
+                              <span
+                                className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${
+                                  rt.ativo
+                                    ? "bg-[#00E676]/15 border-[#00E676]/40 text-[#00E676]"
+                                    : "bg-zinc-900 border-zinc-700 text-zinc-400"
+                                }`}
+                              >
+                                {rt.ativo ? "Ativa" : "Pausada"}
+                              </span>
+                            </div>
+                            <p className="text-[11px] text-zinc-400 m-0 mt-1">
+                              Tempo estimado: ~{rt.tempo_estimado_min || 20} min
+                              {rt.observacoes ? ` · ${rt.observacoes}` : ""}
+                            </p>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => void handleToggleRotaTarifaAtivo(rt)}
+                            className={`px-2.5 py-1 rounded-lg text-[10px] font-extrabold border cursor-pointer ${
+                              rt.ativo
+                                ? "bg-[#00E676]/15 border-[#00E676]/40 text-[#00E676]"
+                                : "bg-zinc-900 border-zinc-700 text-zinc-300"
+                            }`}
+                          >
+                            {rt.ativo ? "ON" : "OFF"}
+                          </button>
+                        </div>
+
+                        <div className="grid grid-cols-2 gap-2 text-[11px]">
+                          <div className="rounded-xl bg-[#09090B] border border-zinc-800 p-2.5">
+                            <span className="text-zinc-500 block text-[10px]">Táxi Boat</span>
+                            <strong className="font-mono text-sky-300">
+                              {rt.aceita_taxi_boat && rt.preco_taxi_boat
+                                ? formatBarcoBrl(rt.preco_taxi_boat)
+                                : "Não atendido"}
+                            </strong>
+                          </div>
+                          <div className="rounded-xl bg-[#09090B] border border-zinc-800 p-2.5">
+                            <span className="text-zinc-500 block text-[10px]">Encomenda</span>
+                            <strong className="font-mono text-amber-300">
+                              {rt.aceita_encomenda && rt.preco_encomenda
+                                ? formatBarcoBrl(rt.preco_encomenda)
+                                : "Não atendido"}
+                            </strong>
+                          </div>
+                        </div>
+
+                        <div className="flex items-center justify-end gap-2 pt-2 border-t border-zinc-800">
+                          <button
+                            type="button"
+                            onClick={() => openRotaTarifaModal(rt)}
+                            className="px-3 py-1.5 rounded-xl bg-[#09090B] border border-zinc-700 text-zinc-200 text-xs font-bold inline-flex items-center gap-1 cursor-pointer"
+                          >
+                            <Edit3 size={12} /> Editar
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setDeleteRotaTarifaTarget(rt)}
+                            className="px-3 py-1.5 rounded-xl bg-rose-500/15 border border-rose-500/35 text-rose-200 text-xs font-bold inline-flex items-center gap-1 cursor-pointer"
+                          >
+                            <Trash2 size={12} /> Excluir
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* ============================================================
+                ABA 4: GESTÃO & DOCS (REGRAS + 5 DOCS NÃO RESTRITIVOS)
                ============================================================ */}
             {activeTab === "kyc" && (
               <div className="space-y-4" data-testid="barcos-vender-kyc-panel">
@@ -1723,54 +2313,89 @@ export default function PrestadorBarcosPage() {
                     </label>
                   </div>
 
-                  {/* Uploads Seguros (kyc-documents) */}
-                  <div className="rounded-xl bg-[#09090B] border border-zinc-800 p-3.5 space-y-2.5">
-                    <p className="text-xs font-extrabold text-white m-0 inline-flex items-center gap-1.5">
-                      <ShieldCheck size={14} className="text-[#00E676]" />
-                      Documentos Náuticos &amp; Fotos (Storage Seguro)
+                  {/* Regras de Reserva & Cancelamento Configuráveis */}
+                  <div className="rounded-xl bg-[#09090B] border border-zinc-800 p-3.5 space-y-3">
+                    <div>
+                      <p className="text-xs font-extrabold text-white m-0">
+                        Regras de Reserva &amp; Cancelamento (Pelo Cliente)
+                      </p>
+                      <p className="text-[11px] text-zinc-400 m-0 mt-0.5">
+                        Exibidas transparentemente ao turista antes do pagamento. Mau tempo / força maior tem sempre 100% de reembolso ou reagendamento.
+                      </p>
+                    </div>
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                      <label className="block space-y-1">
+                        <span className="text-[10px] font-bold text-zinc-300">Antecedência mín. (h)</span>
+                        <input
+                          data-testid="barcos-policy-advance-hours"
+                          type="number"
+                          min={0}
+                          max={72}
+                          value={boatAdvanceHours}
+                          onChange={(e) => setBoatAdvanceHours(e.target.value)}
+                          className="w-full h-9 px-2.5 rounded-lg bg-[#121215] border border-zinc-700 text-xs font-mono text-white outline-none"
+                        />
+                      </label>
+                      <label className="block space-y-1">
+                        <span className="text-[10px] font-bold text-zinc-300">100% até (h antes)</span>
+                        <input
+                          data-testid="barcos-policy-full-hours"
+                          type="number"
+                          min={0}
+                          max={168}
+                          value={boatCancelFullHours}
+                          onChange={(e) => setBoatCancelFullHours(e.target.value)}
+                          className="w-full h-9 px-2.5 rounded-lg bg-[#121215] border border-zinc-700 text-xs font-mono text-white outline-none"
+                        />
+                      </label>
+                      <label className="block space-y-1">
+                        <span className="text-[10px] font-bold text-zinc-300">Parcial até (h antes)</span>
+                        <input
+                          data-testid="barcos-policy-partial-hours"
+                          type="number"
+                          min={0}
+                          max={168}
+                          value={boatCancelPartialHours}
+                          onChange={(e) => setBoatCancelPartialHours(e.target.value)}
+                          className="w-full h-9 px-2.5 rounded-lg bg-[#121215] border border-zinc-700 text-xs font-mono text-white outline-none"
+                        />
+                      </label>
+                      <label className="block space-y-1">
+                        <span className="text-[10px] font-bold text-zinc-300">% Parcial</span>
+                        <input
+                          data-testid="barcos-policy-partial-pct"
+                          type="number"
+                          min={0}
+                          max={100}
+                          value={boatCancelPartialPct}
+                          onChange={(e) => setBoatCancelPartialPct(e.target.value)}
+                          className="w-full h-9 px-2.5 rounded-lg bg-[#121215] border border-zinc-700 text-xs font-mono text-white outline-none"
+                        />
+                      </label>
+                    </div>
+                    <p
+                      data-testid="barcos-policy-preview"
+                      className="text-[11px] text-[#00E676] m-0 rounded-lg bg-[#00E676]/10 border border-[#00E676]/25 px-2.5 py-1.5"
+                    >
+                      {formatBarcoCancellationPolicySummary({
+                        cancel_full_hours: Number.parseInt(boatCancelFullHours || "24", 10),
+                        cancel_partial_hours: Number.parseInt(boatCancelPartialHours || "12", 10),
+                        cancel_partial_pct: Number.parseInt(boatCancelPartialPct || "50", 10),
+                      })}
                     </p>
-                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                      <label className="rounded-xl border border-zinc-800 bg-[#121215] p-2.5 text-center cursor-pointer hover:border-[#00E676]/50">
-                        <Upload size={14} className="mx-auto text-[#00E676] mb-1" />
-                        <span className="block text-[11px] font-bold text-white">
-                          {uploadingField === "tie"
-                            ? "Enviando..."
-                            : boatDocEmbarcacao
-                              ? "TIE/TIEM ✅"
-                              : "Enviar TIE/TIEM"}
-                        </span>
-                        <input
-                          type="file"
-                          accept="image/*,application/pdf"
-                          className="hidden"
-                          onChange={(e) => void handleUploadFile(e.target.files?.[0], "tie")}
-                        />
-                      </label>
+                  </div>
 
-                      <label className="rounded-xl border border-zinc-800 bg-[#121215] p-2.5 text-center cursor-pointer hover:border-[#00E676]/50">
-                        <Upload size={14} className="mx-auto text-sky-300 mb-1" />
-                        <span className="block text-[11px] font-bold text-white">
-                          {uploadingField === "habilitacao"
-                            ? "Enviando..."
-                            : boatDocHabilitacao
-                              ? "Habilitação ✅"
-                              : "Enviar Habilitação"}
-                        </span>
-                        <input
-                          type="file"
-                          accept="image/*,application/pdf"
-                          className="hidden"
-                          onChange={(e) => void handleUploadFile(e.target.files?.[0], "habilitacao")}
-                        />
-                      </label>
-
-                      <label className="rounded-xl border border-zinc-800 bg-[#121215] p-2.5 text-center cursor-pointer hover:border-[#00E676]/50">
-                        <Upload size={14} className="mx-auto text-amber-300 mb-1" />
-                        <span className="block text-[11px] font-bold text-white">
-                          {uploadingField === "foto"
-                            ? "Enviando..."
-                            : `Fotos (${boatFotos.length})`}
-                        </span>
+                  {/* Documentação Náutica (5 Docs — NÃO RESTRITIVA) */}
+                  <div className="rounded-xl bg-[#09090B] border border-zinc-800 p-3.5 space-y-3">
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <p className="text-xs font-extrabold text-white m-0 inline-flex items-center gap-1.5">
+                          <ShieldCheck size={14} className="text-[#00E676]" />
+                          Documentação Náutica (5 itens — Opcional / Não Restritiva)
+                        </p>
+                      </div>
+                      <label className="px-2.5 py-1 rounded-lg border border-zinc-700 bg-[#121215] text-[10px] font-bold text-amber-200 cursor-pointer shrink-0">
+                        + Foto extra ({boatFotos.length})
                         <input
                           type="file"
                           accept="image/*"
@@ -1778,6 +2403,69 @@ export default function PrestadorBarcosPage() {
                           onChange={(e) => void handleUploadFile(e.target.files?.[0], "foto")}
                         />
                       </label>
+                    </div>
+
+                    <div
+                      data-testid="barcos-kyc-nonrestrictive-banner"
+                      className="rounded-xl bg-sky-500/10 border border-sky-500/30 px-3 py-2 text-[11px] text-sky-200 leading-relaxed"
+                    >
+                      {BARCO_KYC_NON_RESTRICTIVE_NOTICE}
+                    </div>
+
+                    <div className="space-y-2">
+                      {BARCO_KYC_DOC_DEFINITIONS.map((doc) => {
+                        const state = boatKycDocs[doc.key] || { url: null, nao_possui: false };
+                        const hasFile = Boolean(state.url && !state.nao_possui);
+                        return (
+                          <div
+                            key={doc.key}
+                            data-testid={`barcos-kyc-doc-row-${doc.key}`}
+                            className="rounded-xl border border-zinc-800 bg-[#121215] p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5"
+                          >
+                            <div className="min-w-0">
+                              <p className="text-xs font-bold text-white m-0">{doc.label}</p>
+                              <p className="text-[11px] text-zinc-400 m-0 mt-0.5">{doc.description}</p>
+                            </div>
+                            <div className="flex items-center gap-2 shrink-0 flex-wrap">
+                              <label
+                                className={`px-2.5 py-1.5 rounded-lg border text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer ${
+                                  state.nao_possui
+                                    ? "opacity-45 pointer-events-none bg-zinc-900 border-zinc-800 text-zinc-500"
+                                    : hasFile
+                                      ? "bg-[#00E676]/15 border-[#00E676]/40 text-[#00E676]"
+                                      : "bg-[#09090B] border-zinc-700 text-zinc-200 hover:border-[#00E676]/50"
+                                }`}
+                              >
+                                <Upload size={12} />
+                                <span>
+                                  {uploadingField === doc.key
+                                    ? "Enviando..."
+                                    : hasFile
+                                      ? "Anexado ✅"
+                                      : "Anexar"}
+                                </span>
+                                <input
+                                  type="file"
+                                  accept={doc.key === "coletes_embarcacao" ? "image/*" : "image/*,application/pdf"}
+                                  disabled={state.nao_possui}
+                                  className="hidden"
+                                  onChange={(e) => void handleUploadFile(e.target.files?.[0], doc.key)}
+                                />
+                              </label>
+                              <label className="inline-flex items-center gap-1.5 text-[11px] text-zinc-300 cursor-pointer px-2 py-1.5 rounded-lg bg-[#09090B] border border-zinc-800">
+                                <input
+                                  type="checkbox"
+                                  data-testid={`barcos-kyc-doc-naopossui-${doc.key}`}
+                                  checked={state.nao_possui}
+                                  onChange={(e) => handleToggleKycNaoPossui(doc.key, e.target.checked)}
+                                  className="accent-amber-400"
+                                />
+                                <span>Não possui</span>
+                              </label>
+                            </div>
+                          </div>
+                        );
+                      })}
                     </div>
                   </div>
 
@@ -2064,6 +2752,38 @@ export default function PrestadorBarcosPage() {
                   className="w-full h-10 px-3 rounded-xl bg-[#09090B] border border-zinc-700 text-xs text-white outline-none"
                 />
               </label>
+
+              {/* Itens Inclusos (Chips Multi-Seleção) */}
+              <div className="space-y-1.5">
+                <span className="text-xs font-bold text-zinc-300 block">Itens Inclusos no Passeio</span>
+                <div className="flex flex-wrap gap-1.5">
+                  {BARCO_ITENS_INCLUSOS_OPTIONS.map((item) => {
+                    const active = routeItensInclusos.includes(item);
+                    return (
+                      <button
+                        key={item}
+                        type="button"
+                        data-testid={`barcos-route-item-chip-${item}`}
+                        onClick={() =>
+                          setRouteItensInclusos((prev) =>
+                            prev.includes(item)
+                              ? prev.filter((x) => x !== item)
+                              : [...prev, item],
+                          )
+                        }
+                        className={`px-2.5 py-1 rounded-full text-[11px] font-sans font-bold border cursor-pointer transition ${
+                          active
+                            ? "bg-[#00E676] text-[#09090B] border-[#00E676]"
+                            : "bg-[#09090B] text-zinc-300 border-zinc-800 hover:border-zinc-600"
+                        }`}
+                      >
+                        {active ? "✓ " : "+ "}
+                        {item}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
 
               <div className="grid grid-cols-3 gap-2">
                 <label className="block space-y-1">
@@ -2401,6 +3121,337 @@ export default function PrestadorBarcosPage() {
               >
                 {pinSubmitting ? "Validando..." : "Confirmar PIN & Concluir"}
               </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL: CRIAR / EDITAR ROTA & TARIFA (TÁXI BOAT / ENCOMENDAS) */}
+      {rotaTarifaModalOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          data-testid="barcos-rota-tarifa-modal"
+          className="fixed inset-0 z-[2200] bg-black/80 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
+        >
+          <div className="w-full max-w-lg max-h-[90dvh] flex flex-col overflow-hidden rounded-t-3xl sm:rounded-3xl bg-[#121215] border border-zinc-800 shadow-2xl">
+            <div className="shrink-0 px-5 py-4 border-b border-zinc-800 flex items-center justify-between">
+              <h3 className="font-sans text-base font-extrabold text-white m-0">
+                {editingRotaTarifaId ? "Editar Rota & Tarifa" : "Nova Rota (Táxi Boat / Encomenda)"}
+              </h3>
+              <button
+                type="button"
+                aria-label="Fechar"
+                onClick={() => setRotaTarifaModalOpen(false)}
+                className="w-8 h-8 rounded-xl bg-[#09090B] border border-zinc-800 text-zinc-300 flex items-center justify-center cursor-pointer"
+              >
+                <X size={15} />
+              </button>
+            </div>
+
+            <div className="flex-1 min-h-0 overflow-y-auto px-5 py-4 space-y-3.5">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <label className="block space-y-1">
+                  <span className="text-xs font-bold text-zinc-300">Origem *</span>
+                  <input
+                    data-testid="barcos-rt-origem-input"
+                    type="text"
+                    list="barcos-piers-datalist"
+                    value={rtOrigem}
+                    onChange={(e) => setRtOrigem(e.target.value)}
+                    placeholder="Ex.: Cais do Itaguá"
+                    className="w-full h-10 px-3 rounded-xl bg-[#09090B] border border-zinc-700 text-xs text-white outline-none focus:border-[#00E676]"
+                  />
+                </label>
+                <label className="block space-y-1">
+                  <span className="text-xs font-bold text-zinc-300">Destino *</span>
+                  <input
+                    data-testid="barcos-rt-destino-input"
+                    type="text"
+                    list="barcos-piers-datalist"
+                    value={rtDestino}
+                    onChange={(e) => setRtDestino(e.target.value)}
+                    placeholder="Ex.: Ilha Anchieta"
+                    className="w-full h-10 px-3 rounded-xl bg-[#09090B] border border-zinc-700 text-xs text-white outline-none focus:border-[#00E676]"
+                  />
+                </label>
+              </div>
+              <datalist id="barcos-piers-datalist">
+                {UBATUBA_BOARDING_POINTS.map((p) => (
+                  <option key={p.id} value={p.nome} />
+                ))}
+                <option value="Ilha Anchieta" />
+                <option value="Ilha do Prumirim" />
+                <option value="Ilha das Couves" />
+                <option value="Praia das Sete Fontes" />
+              </datalist>
+
+              <div className="grid grid-cols-2 gap-2.5">
+                <label className="block space-y-1">
+                  <span className="text-xs font-bold text-zinc-300">Tempo estimado (min)</span>
+                  <input
+                    type="number"
+                    min={5}
+                    value={rtTempoMin}
+                    onChange={(e) => setRtTempoMin(e.target.value)}
+                    className="w-full h-10 px-3 rounded-xl bg-[#09090B] border border-zinc-700 text-xs font-mono text-white outline-none"
+                  />
+                </label>
+                <label className="block space-y-1">
+                  <span className="text-xs font-bold text-zinc-300">Observação (opcional)</span>
+                  <input
+                    type="text"
+                    value={rtObs}
+                    onChange={(e) => setRtObs(e.target.value)}
+                    placeholder="Ex.: Travessia direta"
+                    className="w-full h-10 px-3 rounded-xl bg-[#09090B] border border-zinc-700 text-xs text-white outline-none"
+                  />
+                </label>
+              </div>
+
+              <div className="rounded-xl bg-[#09090B] border border-zinc-800 p-3 space-y-2">
+                <label className="inline-flex items-center gap-2 text-xs font-extrabold text-sky-300 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={rtAceitaTaxi}
+                    onChange={(e) => setRtAceitaTaxi(e.target.checked)}
+                    className="accent-sky-400"
+                  />
+                  <span>Atender Táxi Boat nesta rota</span>
+                </label>
+                {rtAceitaTaxi && (
+                  <SplitBrutoLiquidoInputs
+                    grossLabel="Táxi Boat Bruto (Cliente)"
+                    netLabel="Líquido (Comandante)"
+                    grossValue={rtPrecoTaxi}
+                    onGrossChange={setRtPrecoTaxi}
+                    grossInputTestId="barcos-rt-taxi-bruto"
+                    netInputTestId="barcos-rt-taxi-liquido"
+                  />
+                )}
+              </div>
+
+              <div className="rounded-xl bg-[#09090B] border border-zinc-800 p-3 space-y-2">
+                <label className="inline-flex items-center gap-2 text-xs font-extrabold text-amber-300 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={rtAceitaEnc}
+                    onChange={(e) => setRtAceitaEnc(e.target.checked)}
+                    className="accent-amber-400"
+                  />
+                  <span>Atender Encomendas nesta rota</span>
+                </label>
+                {rtAceitaEnc && (
+                  <SplitBrutoLiquidoInputs
+                    accent="amber"
+                    grossLabel="Encomenda Bruto (Cliente)"
+                    netLabel="Líquido (Comandante)"
+                    grossValue={rtPrecoEnc}
+                    onGrossChange={setRtPrecoEnc}
+                    grossInputTestId="barcos-rt-enc-bruto"
+                    netInputTestId="barcos-rt-enc-liquido"
+                    hideLegend={rtAceitaTaxi}
+                  />
+                )}
+              </div>
+            </div>
+
+            <div className="shrink-0 px-5 py-3.5 border-t border-zinc-800 bg-[#09090B]/95 flex items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setRotaTarifaModalOpen(false)}
+                className="px-4 py-2 rounded-xl bg-zinc-900 border border-zinc-700 text-xs font-bold text-zinc-300 cursor-pointer"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                data-testid="barcos-rt-save-btn"
+                disabled={savingRotaTarifa}
+                onClick={() => void handleSaveRotaTarifa()}
+                className="px-5 py-2 rounded-xl bg-[#00E676] text-[#09090B] font-sans text-xs font-extrabold border-0 cursor-pointer"
+              >
+                {savingRotaTarifa ? "Salvando..." : "Salvar Rota"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL: CONFIRMAR EXCLUSÃO DE ROTA (ZERO window.confirm) */}
+      {deleteRotaTarifaTarget && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-[2250] bg-black/80 backdrop-blur-sm flex items-center justify-center p-4"
+        >
+          <div className="w-full max-w-sm max-h-[90dvh] flex flex-col overflow-hidden rounded-3xl bg-[#121215] border border-zinc-800 p-5 space-y-4">
+            <h3 className="font-sans text-base font-extrabold text-white m-0">
+              Excluir Rota &amp; Tarifa?
+            </h3>
+            <p className="text-xs text-zinc-400 m-0">
+              Remover <strong className="text-white">{deleteRotaTarifaTarget.origem_local} → {deleteRotaTarifaTarget.destino_local}</strong>? Reservas já realizadas permanecem intactas.
+            </p>
+            <div className="flex items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setDeleteRotaTarifaTarget(null)}
+                className="px-4 py-2 rounded-xl bg-zinc-900 border border-zinc-700 text-xs font-bold text-zinc-300 cursor-pointer"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                onClick={() => void handleConfirmDeleteRotaTarifa()}
+                className="px-4 py-2 rounded-xl bg-rose-500 text-white font-sans text-xs font-extrabold border-0 cursor-pointer"
+              >
+                Confirmar Exclusão
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL: DECISÃO DE QUÓRUM INSUFICIENTE (ZERO window.confirm) */}
+      {quorumActionModal && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          data-testid="barcos-quorum-decision-modal"
+          className="fixed inset-0 z-[2250] bg-black/80 backdrop-blur-sm flex items-center justify-center p-4"
+        >
+          <div className="w-full max-w-sm max-h-[90dvh] flex flex-col overflow-hidden rounded-3xl bg-[#121215] border border-zinc-800 p-5 space-y-4">
+            <h3 className="font-sans text-base font-extrabold text-white m-0">
+              {quorumActionModal.mode === "proceed"
+                ? "Confirmar saída mesmo sem quórum?"
+                : "Cancelar por quórum insuficiente?"}
+            </h3>
+            <p className="text-xs text-zinc-400 m-0">
+              {quorumActionModal.mode === "proceed"
+                ? "A reserva será confirmada e liberada para embarque mesmo abaixo do mínimo de passageiros configurado."
+                : "A reserva será cancelada com reembolso integral (100%) ao passageiro e sem penalidade ao comandante."}
+            </p>
+            <div className="flex items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setQuorumActionModal(null)}
+                className="px-4 py-2 rounded-xl bg-zinc-900 border border-zinc-700 text-xs font-bold text-zinc-300 cursor-pointer"
+              >
+                Voltar
+              </button>
+              <button
+                type="button"
+                data-testid="barcos-quorum-confirm-btn"
+                disabled={processingOpsDecision}
+                onClick={() => void handleConfirmQuorumDecision()}
+                className={`px-4 py-2 rounded-xl font-sans text-xs font-extrabold border-0 cursor-pointer ${
+                  quorumActionModal.mode === "proceed"
+                    ? "bg-[#00E676] text-[#09090B]"
+                    : "bg-rose-500 text-white"
+                }`}
+              >
+                {processingOpsDecision
+                  ? "Processando..."
+                  : quorumActionModal.mode === "proceed"
+                    ? "Confirmar saída"
+                    : "Cancelar e reembolsar 100%"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL: CANCELAR / REAGENDAR POR MAU TEMPO (FORÇA MAIOR) */}
+      {weatherModalBooking && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          data-testid="barcos-weather-modal"
+          className="fixed inset-0 z-[2250] bg-black/80 backdrop-blur-sm flex items-center justify-center p-4"
+        >
+          <div className="w-full max-w-md max-h-[90dvh] flex flex-col overflow-hidden rounded-3xl bg-[#121215] border border-zinc-800 shadow-2xl">
+            <div className="shrink-0 px-5 py-4 border-b border-zinc-800 flex items-center justify-between">
+              <h3 className="font-sans text-base font-extrabold text-white m-0 inline-flex items-center gap-2">
+                <CloudRain size={16} className="text-sky-400" />
+                Mau Tempo / Força Maior
+              </h3>
+              <button
+                type="button"
+                aria-label="Fechar"
+                onClick={() => setWeatherModalBooking(null)}
+                className="w-8 h-8 rounded-xl bg-[#09090B] border border-zinc-800 text-zinc-300 flex items-center justify-center cursor-pointer"
+              >
+                <X size={15} />
+              </button>
+            </div>
+            <div className="flex-1 min-h-0 overflow-y-auto px-5 py-4 space-y-3">
+              <p className="text-xs text-zinc-300 m-0">
+                Em casos de chuva forte, ressaca ou aviso da Marinha, não há penalidade. Escolha entre oferecer <strong>reagendamento gratuito</strong> ou <strong>cancelar com reembolso integral (100%)</strong>.
+              </p>
+              <label className="block space-y-1">
+                <span className="text-xs font-bold text-zinc-300">Motivo registrado</span>
+                <input
+                  data-testid="barcos-weather-motivo-input"
+                  type="text"
+                  value={weatherMotivo}
+                  onChange={(e) => setWeatherMotivo(e.target.value)}
+                  className="w-full h-10 px-3 rounded-xl bg-[#09090B] border border-zinc-700 text-xs text-white outline-none"
+                />
+              </label>
+            </div>
+            <div className="shrink-0 px-5 py-3.5 border-t border-zinc-800 flex flex-wrap items-center justify-end gap-2">
+              <button
+                type="button"
+                data-testid="barcos-weather-reschedule-btn"
+                disabled={processingOpsDecision}
+                onClick={() => void handleConfirmWeatherAction("reschedule")}
+                className="px-3.5 py-2 rounded-xl bg-sky-500/20 border border-sky-400/40 text-sky-200 font-sans text-xs font-bold cursor-pointer"
+              >
+                Reagendar (sem taxa)
+              </button>
+              <button
+                type="button"
+                data-testid="barcos-weather-refund-btn"
+                disabled={processingOpsDecision}
+                onClick={() => void handleConfirmWeatherAction("refund")}
+                className="px-4 py-2 rounded-xl bg-rose-500 text-white font-sans text-xs font-extrabold border-0 cursor-pointer"
+              >
+                Cancelar + Reembolso 100%
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL: PREVIEW DE FOTO DA ENCOMENDA */}
+      {previewPhotoUrl && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-[2300] bg-black/90 backdrop-blur-sm flex items-center justify-center p-4"
+          onClick={() => setPreviewPhotoUrl(null)}
+        >
+          <div
+            className="max-w-lg max-h-[90dvh] flex flex-col overflow-hidden rounded-2xl bg-[#121215] border border-zinc-800"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="shrink-0 px-4 py-3 border-b border-zinc-800 flex items-center justify-between">
+              <span className="text-xs font-bold text-white">Foto da Encomenda</span>
+              <button
+                type="button"
+                aria-label="Fechar"
+                onClick={() => setPreviewPhotoUrl(null)}
+                className="w-8 h-8 rounded-lg bg-[#09090B] border border-zinc-800 text-zinc-300 flex items-center justify-center cursor-pointer"
+              >
+                <X size={14} />
+              </button>
+            </div>
+            <div className="p-3 overflow-auto">
+              <img
+                src={previewPhotoUrl}
+                alt="Foto ampliada da encomenda"
+                className="max-h-[75dvh] w-auto mx-auto rounded-xl object-contain"
+              />
             </div>
           </div>
         </div>

@@ -166,13 +166,13 @@ describe("v1.31.0 — Lançamento Arte & Cultura (KYC Leve 3 Etapas sem MP, Even
       "Adegas",
       "Ambulantes",
       "Arte & Cultura",
+      "Barcos",
       "Carros",
       "Côco & Cia",
       "Mototaxi",
       "Pizzas",
     ]);
     expect(prodVisible.filter((s) => !s.available).map((s) => s.label)).toEqual([
-      "Barcos",
       "Beleza",
       "Casa & Reparos",
       "Diaristas",
@@ -186,6 +186,7 @@ describe("v1.31.0 — Lançamento Arte & Cultura (KYC Leve 3 Etapas sem MP, Even
       "Adegas",
       "Ambulantes",
       "Arte & Cultura",
+      "Barcos",
       "Carros",
       "Côco & Cia",
       "Diaristas",
@@ -193,7 +194,6 @@ describe("v1.31.0 — Lançamento Arte & Cultura (KYC Leve 3 Etapas sem MP, Even
       "Pizzas",
     ]);
     expect(hmlVisible.filter((s) => !s.available).map((s) => s.label)).toEqual([
-      "Barcos",
       "Beleza",
       "Casa & Reparos",
       "Esportes & Bem-estar",

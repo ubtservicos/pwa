@@ -150,11 +150,11 @@ describe("v1.30.0 — Sidebar Admin com Divisores + 11 Categorias A→Z + Arte &
       "Pizzas",
     ]);
 
-    // Badge 'Em breve' presente APENAS nas 3 futuras: Casa & Reparos, Esportes & Bem-estar e Pets (Arte & Cultura ativada na v1.31.0; Barcos ativado no Admin na v1.54.0)
-    for (const id of ["barcos", "casa_reparos", "esportes_bem_estar", "pets"]) {
+    // Badge 'Em breve' presente APENAS nas 3 futuras: Casa & Reparos, Esportes & Bem-estar e Pets (Arte & Cultura v1.31.0; Barcos lançado oficialmente na v1.56.0)
+    for (const id of ["casa_reparos", "esportes_bem_estar", "pets"]) {
       expect(screen.getByTestId(`admin-nav-badge-${id}`).textContent?.trim()).toBe("Em breve");
     }
-    for (const id of ["adegas", "ambulantes", "arte_cultura", "carros", "coleta_seletiva", "diaristas", "mototaxi", "pizzas"]) {
+    for (const id of ["adegas", "ambulantes", "arte_cultura", "barcos", "carros", "coleta_seletiva", "diaristas", "mototaxi", "pizzas"]) {
       expect(screen.queryByTestId(`admin-nav-badge-${id}`)).toBeNull();
     }
 
@@ -200,13 +200,13 @@ describe("v1.30.0 — Sidebar Admin com Divisores + 11 Categorias A→Z + Arte &
       "Adegas",
       "Ambulantes",
       "Arte & Cultura",
+      "Barcos",
       "Carros",
       "Côco & Cia",
       "Mototaxi",
       "Pizzas",
     ]);
     expect(prodServices.filter((s) => !s.available).map((s) => s.label)).toEqual([
-      "Barcos",
       "Beleza",
       "Casa & Reparos",
       "Diaristas",

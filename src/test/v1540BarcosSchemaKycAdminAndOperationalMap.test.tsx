@@ -556,7 +556,7 @@ describe("v1.54.0 — Categoria Barcos (Schema Pure-DDL, Regras Náuticas, Admin
       .getByTestId("admin-nav-group-barcos")
       .querySelector("button") as HTMLButtonElement;
     fireEvent.click(barcosGroupBtn);
-    expect(screen.getByText("Embarcações & KYC")).toBeInTheDocument();
+    expect(screen.getByText("Embarcações / Frota")).toBeInTheDocument();
     expect(screen.getByText("Mapa Operacional")).toBeInTheDocument();
     expect(screen.getByTestId("admin-nav-group-barcos").textContent).not.toMatch(/Equipe/i);
 
@@ -595,6 +595,6 @@ describe("v1.54.0 — Categoria Barcos (Schema Pure-DDL, Regras Náuticas, Admin
 
     // Service Worker v92
     const swSrc = fs.readFileSync(path.resolve(process.cwd(), "public/sw.js"), "utf8");
-    expect(swSrc).toContain("ubt-v97-prod-20261221");
+    expect(swSrc).toContain("ubt-v98-prod-20261221");
   });
 });
