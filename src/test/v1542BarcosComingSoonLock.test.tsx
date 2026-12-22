@@ -281,8 +281,8 @@ describe("v1.54.2 → v1.56.0 — Liberação oficial da categoria Barcos e manu
     }
 
     const swSrc = fs.readFileSync(path.resolve(process.cwd(), "public/sw.js"), "utf8");
-    expect(swSrc).toContain("ubt-v101-prod-20261222");
-    expect(FEEDBACK_APP_VERSION).toBe("v1.57.1");
-    expect(FEEDBACK_SW_VERSION).toBe("v101");
+    expect(swSrc).toContain("ubt-v102-prod-20261222");
+    expect(FEEDBACK_APP_VERSION).toBe("v1.58.0");
+    expect(FEEDBACK_SW_VERSION).toBe("v102");
   });
 });

@@ -87,8 +87,8 @@ describe("v1.44.2 — Splash circular branco puro + brilho animado + SEU ID NA U
     const viteSrc = fs.readFileSync(path.resolve(process.cwd(), "vite.config.ts"), "utf8");
     const swSrc = fs.readFileSync(path.resolve(process.cwd(), "public/sw.js"), "utf8");
 
-    expect(swSrc).toContain("ubt-v101-prod-20261222");
-    expect(htmlSrc).toContain("sw.js?v=20261222_v101");
+    expect(swSrc).toContain("ubt-v102-prod-20261222");
+    expect(htmlSrc).toContain("sw.js?v=20261222_v102");
     expect(htmlSrc).toContain("ubt-boot-splash");
     expect(htmlSrc).toContain("/ubt-logo-mark.png");
     expect(manifestSrc).toContain("/pwa-512x512.png?v=69");

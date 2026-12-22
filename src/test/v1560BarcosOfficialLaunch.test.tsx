@@ -608,8 +608,8 @@ describe("v1.56.0 — Lançamento Oficial da Categoria BARCOS (Passeios + Táxi 
     expect(migSql).not.toMatch(/INSERT\s+INTO\s+public\.barco_/i);
 
     const swSrc = fs.readFileSync(path.resolve(process.cwd(), "public/sw.js"), "utf8");
-    expect(swSrc).toContain("ubt-v101-prod-20261222");
-    expect(FEEDBACK_APP_VERSION).toBe("v1.57.1");
-    expect(FEEDBACK_SW_VERSION).toBe("v101");
+    expect(swSrc).toContain("ubt-v102-prod-20261222");
+    expect(FEEDBACK_APP_VERSION).toBe("v1.58.0");
+    expect(FEEDBACK_SW_VERSION).toBe("v102");
   });
 });

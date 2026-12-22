@@ -1,6 +1,11 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { useEffect } from "react";
+import { Suspense, lazy, useEffect } from "react";
 import { BrowserRouter, Navigate, Route, Routes, useNavigate, useParams } from "react-router-dom";
+import {
+  PROVIDER_LANDING_ALIAS_MAP,
+  PROVIDER_LANDING_LIST,
+  type ProviderLandingSlug,
+} from "./commercial/providerLandingCatalog.ts";
 import { Toaster as Sonner } from "@/components/ui/sonner";
 import { Toaster } from "@/components/ui/toaster";
 import { TooltipProvider } from "@/components/ui/tooltip";
@@ -208,6 +213,22 @@ const adminGuard = (
 
 const queryClient = new QueryClient();
 
+const PublicProviderLandingPage = lazy(
+  () => import("./commercial/PublicProviderLandingPage.tsx"),
+);
+
+const renderCommercialLanding = (slug: ProviderLandingSlug) => (
+  <Suspense
+    fallback={
+      <div className="min-h-screen bg-[#09090B] flex items-center justify-center text-white">
+        <div className="w-8 h-8 rounded-full border-2 border-[#00E676] border-t-transparent animate-spin" />
+      </div>
+    }
+  >
+    <PublicProviderLandingPage slug={slug} />
+  </Suspense>
+);
+
 const ReferralRedirect = () => {
   const { slug } = useParams<{ slug: string }>();
   const navigate = useNavigate();
@@ -258,6 +279,22 @@ const App = () => (
               <Route path="/indicacao" element={<Navigate to="/app/home" replace />} />
               <Route path="/r/:slug" element={<ReferralRedirect />} />
               <Route path="/app/consentimento" element={<LgpdConsentPage />} />
+
+              {/* Módulo Comercial Isolado — Landings públicas por categoria (sem login, fora de App/Admin) */}
+              {PROVIDER_LANDING_LIST.map((item) => (
+                <Route
+                  key={`commercial-${item.slug}`}
+                  path={`/${item.slug}`}
+                  element={renderCommercialLanding(item.slug)}
+                />
+              ))}
+              {Object.entries(PROVIDER_LANDING_ALIAS_MAP).map(([alias, targetSlug]) => (
+                <Route
+                  key={`commercial-alias-${alias}`}
+                  path={`/${alias}`}
+                  element={<Navigate to={`/${targetSlug}`} replace />}
+                />
+              ))}
 
               <Route element={<LgpdGuard />}>
                 <Route path="/app/pendente" element={<PendingApprovalPage />} />
