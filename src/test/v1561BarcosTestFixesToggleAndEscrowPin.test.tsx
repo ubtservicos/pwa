@@ -542,8 +542,8 @@ describe("v1.56.1 — Barcos Toggle Admin, Filtros Completos, Primeira Tela Táx
     expect(marinheiro?.defaultRoute).toBe("/app/vender/barcos");
 
     const swSrc = fs.readFileSync(path.resolve(process.cwd(), "public/sw.js"), "utf8");
-    expect(swSrc).toContain("ubt-v99-prod-20261222");
-    expect(FEEDBACK_APP_VERSION).toBe("v1.56.1");
-    expect(FEEDBACK_SW_VERSION).toBe("v99");
+    expect(swSrc).toContain("ubt-v100-prod-20261222");
+    expect(FEEDBACK_APP_VERSION).toBe("v1.57.0");
+    expect(FEEDBACK_SW_VERSION).toBe("v100");
   });
 });

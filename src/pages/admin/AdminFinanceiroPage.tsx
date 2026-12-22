@@ -82,6 +82,7 @@ interface TransactionRow {
   gatewayPaymentId?: string;
   recipient?: string;
   isRefundablePayment?: boolean;
+  escrowReleaseState?: "retido_pin" | "liberado" | null;
 }
 
 const CANONICAL_CATEGORIES: ReadonlyArray<{
@@ -392,7 +393,7 @@ export default function AdminFinanceiroPage() {
             supabase
               .from("pagamentos_split")
               .select(
-                "id, taxa_ubt_pct_aplicada, subtotal_produtos, taxa_entrega, card_fee_amount, payment_method_fee_amount, base_amount",
+                "id, taxa_ubt_pct_aplicada, subtotal_produtos, taxa_entrega, card_fee_amount, payment_method_fee_amount, base_amount, provider_payout_status",
               ),
           )
           .catch(() => ({ data: [] as any[] })),
@@ -564,6 +565,22 @@ export default function AdminFinanceiroPage() {
           ? p.updated_at || p.created_at || new Date().toISOString()
           : p.created_at || p.updated_at || new Date().toISOString();
 
+      const rawPayoutStatus = String(
+        p.provider_payout_status ?? meta.provider_payout_status ?? "",
+      ).toLowerCase();
+      const rawServiceTypeLower = String(p.service_type || "").toLowerCase();
+      const isEscrowCategory = ["mototaxi", "carro", "ambulante", "barcos", "barco"].includes(
+        rawServiceTypeLower,
+      );
+      const escrowReleaseState: TransactionRow["escrowReleaseState"] =
+        validStatus === "confirmed" && isEscrowCategory
+          ? rawPayoutStatus === "pending"
+            ? "retido_pin"
+            : rawPayoutStatus === "paid"
+              ? "liberado"
+              : null
+          : null;
+
       txs.push({
         id: p.id,
         date: effectiveDate,
@@ -589,6 +606,7 @@ export default function AdminFinanceiroPage() {
         serviceType: p.service_type || undefined,
         gatewayPaymentId: p.gateway_payment_id || undefined,
         isRefundablePayment: true,
+        escrowReleaseState,
       });
     });
 
@@ -1958,7 +1976,27 @@ export default function AdminFinanceiroPage() {
                       )}
                     </td>
                     <td style={{ padding: "14px 20px" }}>
-                      <Pill bg={sp.bg} color={sp.color} size="sm">{displayStatusLabel}</Pill>
+                      <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-start", gap: 4 }}>
+                        <Pill bg={sp.bg} color={sp.color} size="sm">{displayStatusLabel}</Pill>
+                        {t.escrowReleaseState === "retido_pin" && (
+                          <Pill
+                            bg="rgba(245,166,35,0.14)"
+                            color="#F5A623"
+                            size="sm"
+                          >
+                            🔒 Retido (PIN)
+                          </Pill>
+                        )}
+                        {t.escrowReleaseState === "liberado" && (
+                          <Pill
+                            bg="rgba(0,230,118,0.12)"
+                            color="#00E676"
+                            size="sm"
+                          >
+                            ✅ Liberado
+                          </Pill>
+                        )}
+                      </div>
                     </td>
                     <td style={{ padding: "14px 20px", textAlign: "right" }}>
                       {t.isRefundablePayment && t.status === "confirmed" ? (

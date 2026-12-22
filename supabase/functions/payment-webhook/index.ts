@@ -346,6 +346,8 @@ async function orchestrateApprovedPayment(mpPayment: MercadoPagoPaymentDetail): 
   }
 
   // --- Atomic update: set status to 'approved' with timestamp ---
+  const normalizedSplitService = String(split.service_type || "").toLowerCase();
+  const isEscrowVertical = ["mototaxi", "carro", "ambulante", "barcos", "barco"].includes(normalizedSplitService);
   if (!splitAlreadyApproved) {
     const { error: updateErr } = await supabaseAdmin
       .from("pagamentos_split")
@@ -353,6 +355,7 @@ async function orchestrateApprovedPayment(mpPayment: MercadoPagoPaymentDetail): 
         status: "approved",
         gateway_status: "approved",
         gateway_status_detail: mpPayment.status_detail ?? "accredited",
+        ...(isEscrowVertical ? { provider_payout_status: "pending" } : {}),
         updated_at: date_approved ?? new Date().toISOString(),
       })
       .eq("transaction_id", external_reference)
@@ -388,14 +391,27 @@ async function orchestrateApprovedPayment(mpPayment: MercadoPagoPaymentDetail): 
   const targetRideTable = rideTableByService[String(split.service_type || "").toLowerCase()];
 
   if (targetRideTable) {
+    const paidTimestamp = date_approved ?? new Date().toISOString();
     const rideFinalPrice = Number(split.base_amount ?? split.total_amount);
+    const { data: currentRide } = await supabaseAdmin
+      .from(targetRideTable)
+      .select("status, delivery_pin, repasse_liberado")
+      .eq("id", split.service_id)
+      .maybeSingle();
+    const ensuredPin =
+      currentRide?.delivery_pin && /^\d{4}$/.test(String(currentRide.delivery_pin))
+        ? String(currentRide.delivery_pin)
+        : String(Math.floor(1000 + Math.random() * 9000));
+    const alreadyReleased = Boolean(currentRide?.repasse_liberado);
     const { error: rideError } = await supabaseAdmin
       .from(targetRideTable)
       .update({
-        status: "paid",
+        payment_status: alreadyReleased ? "paid" : "paid_held",
+        repasse_liberado: alreadyReleased,
+        delivery_pin: ensuredPin,
         final_price: rideFinalPrice,
         pix_charge_status: "approved",
-        updated_at: date_approved ?? new Date().toISOString(),
+        updated_at: paidTimestamp,
       })
       .eq("id", split.service_id);
     if (rideError) {
@@ -403,11 +419,22 @@ async function orchestrateApprovedPayment(mpPayment: MercadoPagoPaymentDetail): 
     }
   } else if (String(split.service_type || "").toLowerCase() === "ambulante") {
     const paidTimestamp = date_approved ?? new Date().toISOString();
+    const { data: currentPedido } = await supabaseAdmin
+      .from("pedidos")
+      .select("status, delivery_pin, repasse_liberado")
+      .eq("id", split.service_id)
+      .maybeSingle();
+    const ensuredPin =
+      currentPedido?.delivery_pin && /^\d{4}$/.test(String(currentPedido.delivery_pin))
+        ? String(currentPedido.delivery_pin)
+        : String(Math.floor(1000 + Math.random() * 9000));
+    const alreadyReleased = Boolean(currentPedido?.repasse_liberado);
     const { error: orderError } = await supabaseAdmin
       .from("pedidos")
       .update({
-        status: "paid",
-        payment_status: "paid",
+        payment_status: alreadyReleased ? "paid" : "paid_held",
+        repasse_liberado: alreadyReleased,
+        delivery_pin: ensuredPin,
         pix_charge_status: "approved",
         paid_at: paidTimestamp,
         updated_at: paidTimestamp,
@@ -624,7 +651,7 @@ async function orchestrateReversedPayment(
     console.error(`[payment-webhook] reverse_split_ledger_for_payment failed for ${split.id}:`, reverseErr.message);
   }
 
-  // Sincronizar pedido/serviço (pizza_pedidos / adega_pedidos / diarista_agendamentos) + cancelar NFS-e autorizada (e101101) sem bloquear HTTP 200
+  // Sincronizar pedido/serviço (incluindo verticais com escrow) + cancelar NFS-e autorizada (e101101) sem bloquear HTTP 200
   const svcType = String(split.service_type || "").toLowerCase();
   const ordersTable =
     svcType === "pizza"
@@ -633,7 +660,15 @@ async function orchestrateReversedPayment(
         ? "adega_pedidos"
         : svcType === "diarista"
           ? "diarista_agendamentos"
-          : null;
+          : svcType === "barcos" || svcType === "barco"
+            ? "barco_reservas"
+            : svcType === "mototaxi"
+              ? "mototaxi_corridas"
+              : svcType === "carro"
+                ? "carro_corridas"
+                : svcType === "ambulante"
+                  ? "pedidos"
+                  : null;
   let authorizedNfseId: string | null = null;
 
   if (ordersTable && split.service_id) {
@@ -643,6 +678,7 @@ async function orchestrateReversedPayment(
       .eq("id", split.service_id)
       .maybeSingle();
 
+    const isEscrowTable = ["barco_reservas", "mototaxi_corridas", "carro_corridas", "pedidos"].includes(ordersTable);
     await supabaseAdmin
       .from(ordersTable)
       .update(
@@ -656,6 +692,7 @@ async function orchestrateReversedPayment(
           : {
               payment_status: verifiedStatus === "refunded" ? "refunded" : "cancelled",
               status: "cancelled",
+              ...(isEscrowTable ? { repasse_liberado: false } : {}),
               updated_at: updatedAtIso,
             },
       )

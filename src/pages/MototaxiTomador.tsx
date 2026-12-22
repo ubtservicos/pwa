@@ -51,6 +51,13 @@ import CheckoutUniversal from "@/components/Payment/CheckoutUniversal";
 import type { PaymentResult } from "@/components/Payment/types";
 import { RidePaymentSummary } from "@/components/mototaxi/RidePaymentSummary";
 import { useRealtimeChannel } from "@/hooks/useRealtimeChannel";
+import {
+  EscrowCheckoutNotice,
+  TomadorEscrowPinCard,
+  TomadorEscrowReleasedBadge,
+} from "@/components/escrow/EscrowPinCards";
+import { isEscrowPaymentHeld, isEscrowPaymentReleased } from "@/lib/escrowPin";
+import { isHomologacaoEnv } from "@/lib/hmlOnlyGate";
 
 const UBATUBA_FALLBACK = { lat: -23.4336, lng: -45.0838 };
 
@@ -899,10 +906,14 @@ const CompletedScreen = ({
   const [pixCopiaCola, setPixCopiaCola] = useState<string>("");
   const [pixQrBase64, setPixQrBase64] = useState<string>("");
   const [checkingPix, setCheckingPix] = useState(false);
+  const [simulatingPix, setSimulatingPix] = useState(false);
   const [copiedPix, setCopiedPix] = useState(false);
   const [paymentError, setPaymentError] = useState<string | null>(null);
+  const [escrowHeld, setEscrowHeld] = useState(false);
+  const [deliveryPin, setDeliveryPin] = useState<string | null>(null);
   const { creditCardFeePercent } = useCheckoutFeeConfig();
   const paidTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const showHmlSim = isHomologacaoEnv();
 
   const rawBase = price > 0 ? price : 10.00;
   const pixCalc = calculateCheckoutBreakdown(rawBase, "pix", creditCardFeePercent);
@@ -910,6 +921,7 @@ const CompletedScreen = ({
   const selectedTransparencyMethod = method === "card" ? "card" : method === "pix_checkout" ? "pix" : null;
 
   const transitionToPaid = useCallback(() => {
+    setEscrowHeld(false);
     setConfirming(true);
     if (paidTimerRef.current) return;
     paidTimerRef.current = setTimeout(onPay, 1800);
@@ -919,7 +931,12 @@ const CompletedScreen = ({
     if (!dbRide) return;
     if (dbRide.pix_copy_paste) setPixCopiaCola(String(dbRide.pix_copy_paste));
     if (dbRide.pix_qr_code_base64) setPixQrBase64(String(dbRide.pix_qr_code_base64));
-    if (dbRide.status === "paid") transitionToPaid();
+    if (dbRide.delivery_pin) setDeliveryPin(String(dbRide.delivery_pin));
+    if (isEscrowPaymentReleased(dbRide)) {
+      transitionToPaid();
+    } else if (isEscrowPaymentHeld(dbRide)) {
+      setEscrowHeld(true);
+    }
   }, [transitionToPaid]);
 
   useRealtimeChannel(
@@ -934,7 +951,7 @@ const CompletedScreen = ({
       if (document.hidden) return;
       const { data } = await supabase
         .from("mototaxi_corridas")
-        .select("status, pix_copy_paste, pix_qr_code_base64")
+        .select("status, pix_copy_paste, pix_qr_code_base64, payment_status, repasse_liberado, delivery_pin")
         .eq("id", rideId)
         .maybeSingle();
       applyRidePaymentState(data);
@@ -959,8 +976,14 @@ const CompletedScreen = ({
         return;
       }
       if (data?.paid || data?.status === "approved") {
-        toast.success("Pagamento PIX confirmado!");
-        transitionToPaid();
+        if (data?.delivery_pin) setDeliveryPin(String(data.delivery_pin));
+        if (data?.payment_status === "paid_held" && !data?.repasse_liberado) {
+          setEscrowHeld(true);
+          toast.success("Pagamento PIX retido com segurança! Informe o PIN ao mototaxista.");
+        } else {
+          toast.success("Pagamento PIX confirmado!");
+          transitionToPaid();
+        }
       } else {
         toast.info("Pagamento ainda aguardando confirmação do banco. Aguarde alguns segundos e tente novamente.");
       }
@@ -968,6 +991,32 @@ const CompletedScreen = ({
       toast.error("Erro ao verificar pagamento PIX.");
     } finally {
       setCheckingPix(false);
+    }
+  };
+
+  const handleSimulateHmlPix = async () => {
+    if (!rideId || simulatingPix || !showHmlSim) return;
+    setSimulatingPix(true);
+    setPaymentError(null);
+    try {
+      const { data, error } = await supabase.functions.invoke("payment-gateway", {
+        body: {
+          action: "simulate_hml_mototaxi_pix_approval",
+          service_id: rideId,
+        },
+      });
+      if (error || !data?.success) {
+        throw new Error(data?.message || error?.message || "Falha ao simular PIX em HML.");
+      }
+      if (data.delivery_pin) setDeliveryPin(String(data.delivery_pin));
+      setEscrowHeld(true);
+      toast.success("PIX simulado em HML (retido via Escrow). Informe o PIN ao mototaxista!");
+    } catch (err: any) {
+      const msg = err?.message || "Não foi possível simular o PIX em HML.";
+      setPaymentError(msg);
+      toast.error(msg);
+    } finally {
+      setSimulatingPix(false);
     }
   };
 
@@ -1005,7 +1054,26 @@ const CompletedScreen = ({
     if (result?.split?.statement) {
       console.log("✅ [UBT Split Engine 7 Vias Extrato]:\n" + result.split.statement);
     }
-    // payment-gateway is the only authority allowed to mark the ride as paid.
+    const rawResult = result as any;
+    if (rawResult?.delivery_pin) setDeliveryPin(String(rawResult.delivery_pin));
+    if (rawResult?.payment_status === "paid_held" && !rawResult?.repasse_liberado) {
+      setEscrowHeld(true);
+      toast.success("Cartão aprovado e retido com segurança! Informe o PIN ao mototaxista.");
+      return;
+    }
+    if (rideId) {
+      const { data } = await supabase
+        .from("mototaxi_corridas")
+        .select("status, payment_status, repasse_liberado, delivery_pin")
+        .eq("id", rideId)
+        .maybeSingle();
+      if (data?.delivery_pin) setDeliveryPin(String(data.delivery_pin));
+      if (isEscrowPaymentHeld(data)) {
+        setEscrowHeld(true);
+        toast.success("Cartão aprovado e retido com segurança! Informe o PIN ao mototaxista.");
+        return;
+      }
+    }
     transitionToPaid();
   };
 
@@ -1055,11 +1123,22 @@ const CompletedScreen = ({
         />
       </div>
 
-      <p className="mt-6 font-sans text-[12px] font-semibold tracking-wider uppercase" style={{ color: "rgba(255,255,255,0.55)" }}>
-        Escolha como deseja pagar
-      </p>
+      <EscrowCheckoutNotice className="mt-4" />
 
-      <div className="mt-3 grid grid-cols-2 gap-2.5">
+      {escrowHeld ? (
+        <TomadorEscrowPinCard
+          pin={deliveryPin}
+          vertical="mototaxi"
+          amountLabel={formatBRL(rawBase)}
+          className="mt-4"
+        />
+      ) : (
+        <>
+          <p className="mt-6 font-sans text-[12px] font-semibold tracking-wider uppercase" style={{ color: "rgba(255,255,255,0.55)" }}>
+            Escolha como deseja pagar
+          </p>
+
+          <div className="mt-3 grid grid-cols-2 gap-2.5">
         <button
           type="button"
           onClick={() => handleSelectMethod("pix_checkout")}
@@ -1156,12 +1235,34 @@ const CompletedScreen = ({
               >
                 {checkingPix ? "Verificando no Mercado Pago..." : "Já paguei · Verificar pagamento"}
               </button>
+              {showHmlSim && (
+                <button
+                  type="button"
+                  data-testid="mototaxi-hml-sim-pix-btn"
+                  disabled={simulatingPix}
+                  onClick={() => void handleSimulateHmlPix()}
+                  className="w-full py-2.5 px-4 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/50 text-amber-200 font-sans text-[12px] font-bold disabled:opacity-60 transition-all"
+                >
+                  {simulatingPix ? "Simulando PIX (HML)..." : "Simular pagamento PIX (somente HML)"}
+                </button>
+              )}
               <p className="text-[12px] text-center text-[#F5A623]">A confirmação acontece automaticamente após o pagamento.</p>
             </div>
           ) : (
-            <div className="w-full py-6 rounded-xl flex flex-col items-center justify-center bg-white/5 border border-white/10">
-              <span className="w-8 h-8 rounded-full border-2 border-[#0DB87E] border-t-transparent animate-spin mb-3" />
-              <p className="text-[12px] text-white/60">Sincronizando a cobrança em tempo real</p>
+            <div className="w-full py-6 rounded-xl flex flex-col items-center justify-center bg-white/5 border border-white/10 gap-3 px-4">
+              <span className="w-8 h-8 rounded-full border-2 border-[#0DB87E] border-t-transparent animate-spin" />
+              <p className="text-[12px] text-white/60 text-center">Sincronizando a cobrança em tempo real</p>
+              {showHmlSim && (
+                <button
+                  type="button"
+                  data-testid="mototaxi-hml-sim-pix-btn"
+                  disabled={simulatingPix}
+                  onClick={() => void handleSimulateHmlPix()}
+                  className="w-full py-2.5 px-4 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/50 text-amber-200 font-sans text-[12px] font-bold disabled:opacity-60 transition-all"
+                >
+                  {simulatingPix ? "Simulando PIX (HML)..." : "Simular pagamento PIX (somente HML)"}
+                </button>
+              )}
             </div>
           )}
         </div>
@@ -1186,6 +1287,8 @@ const CompletedScreen = ({
           </div>
         )
       )}
+        </>
+      )}
 
       {paymentError && (
         <div className="mt-4 p-3.5 rounded-xl bg-red-500/15 border border-red-500/40 text-red-300 text-xs font-medium flex items-center justify-between gap-2">
@@ -1205,6 +1308,7 @@ const CompletedScreen = ({
           <FullscreenConfetti numberOfPieces={200} />
           <CheckCircle2 size={80} style={{ color: "#0DB87E", animation: "ubt-scale-in 400ms ease-out" }} />
           <p className="mt-4 font-display text-[20px] font-bold text-white">Pagamento confirmado!</p>
+          <TomadorEscrowReleasedBadge className="mt-3" />
         </div>
       )}
     </div>

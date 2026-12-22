@@ -1157,14 +1157,20 @@ async function finalizeSplitRecord(input: {
   transactionId: string;
   mpResult: MpResult;
   route: RoutingDecision;
+  serviceType?: string;
 }): Promise<boolean> {
   const mpStatus = String(input.mpResult.data?.status || "");
   const rejected = !input.mpResult.ok || mpStatus === "rejected";
-  const payoutStatus = input.route.mode === "seller_oauth_split"
-    ? "not_required"
-    : rejected && !input.mpResult.outcomeUnknown
-      ? "cancelled"
-      : "pending";
+  const isEscrowPinVertical = ["mototaxi", "carro", "ambulante", "barcos"].includes(
+    String(input.serviceType || "").toLowerCase(),
+  );
+  const payoutStatus = rejected && !input.mpResult.outcomeUnknown
+    ? "cancelled"
+    : isEscrowPinVertical
+      ? "pending"
+      : input.route.mode === "seller_oauth_split"
+        ? "not_required"
+        : "pending";
   const lastError = rejected
     ? {
       error: input.mpResult.data?.error || "payment_rejected",
@@ -2833,7 +2839,7 @@ async function handlePayment(req: Request, body: Record<string, any>, customerId
     };
   }
 
-  const ledgerPersisted = await finalizeSplitRecord({ transactionId, mpResult, route });
+  const ledgerPersisted = await finalizeSplitRecord({ transactionId, mpResult, route, serviceType });
   const mpStatus = String(mpResult.data?.status || "");
   const rejected = !mpResult.ok || mpStatus === "rejected" || !mpResult.data?.id;
 
@@ -2929,22 +2935,58 @@ async function handlePayment(req: Request, body: Record<string, any>, customerId
     await populateSplitLedgerSafe({ transactionId });
   }
 
+  let resolvedEscrowPin: string | null = null;
+  let resolvedEscrowPaymentStatus: string | null = null;
+  let resolvedEscrowReleased: boolean | null = null;
+
   if (rideTable && mpStatus === "approved") {
+    const paidNowIso = new Date().toISOString();
+    const { data: currentRide } = await adminClient()
+      .from(rideTable)
+      .select("status, delivery_pin, repasse_liberado")
+      .eq("id", serviceId)
+      .maybeSingle();
+    const ensuredPin =
+      currentRide?.delivery_pin && /^\d{4}$/.test(String(currentRide.delivery_pin))
+        ? String(currentRide.delivery_pin)
+        : String(Math.floor(1000 + Math.random() * 9000));
+    const alreadyReleased = Boolean(currentRide?.repasse_liberado);
+    resolvedEscrowPin = ensuredPin;
+    resolvedEscrowPaymentStatus = alreadyReleased ? "paid" : "paid_held";
+    resolvedEscrowReleased = alreadyReleased;
+
     const { error } = await adminClient().from(rideTable).update({
-      status: "paid",
+      payment_status: alreadyReleased ? "paid" : "paid_held",
+      repasse_liberado: alreadyReleased,
+      delivery_pin: ensuredPin,
       final_price: baseAmount,
       payment_method: normalizedMethodCategory,
       ...(normalizedMethodCategory === "pix" ? { pix_charge_status: "approved" } : { pix_charge_status: "cancelled" }),
-      updated_at: new Date().toISOString(),
+      updated_at: paidNowIso,
     }).eq("id", serviceId);
     if (error) console.error("[payment-gateway] ride status update failed", error.message);
   }
 
   if (serviceType === "ambulante" && mpStatus === "approved") {
     const paidNowIso = new Date().toISOString();
+    const { data: currentPedido } = await adminClient()
+      .from("pedidos")
+      .select("status, delivery_pin, repasse_liberado")
+      .eq("id", serviceId)
+      .maybeSingle();
+    const ensuredPin =
+      currentPedido?.delivery_pin && /^\d{4}$/.test(String(currentPedido.delivery_pin))
+        ? String(currentPedido.delivery_pin)
+        : String(Math.floor(1000 + Math.random() * 9000));
+    const alreadyReleased = Boolean(currentPedido?.repasse_liberado);
+    resolvedEscrowPin = ensuredPin;
+    resolvedEscrowPaymentStatus = alreadyReleased ? "paid" : "paid_held";
+    resolvedEscrowReleased = alreadyReleased;
+
     const { error } = await adminClient().from("pedidos").update({
-      status: "paid",
-      payment_status: "paid",
+      payment_status: alreadyReleased ? "paid" : "paid_held",
+      repasse_liberado: alreadyReleased,
+      delivery_pin: ensuredPin,
       payment_method: normalizedMethodCategory,
       ...(normalizedMethodCategory === "pix" ? { pix_charge_status: "approved" } : { pix_charge_status: "cancelled" }),
       paid_at: paidNowIso,
@@ -3159,6 +3201,7 @@ async function handlePayment(req: Request, body: Record<string, any>, customerId
       );
     }
   }
+  const isEscrowPinVerticalResp = ["mototaxi", "carro", "ambulante", "barcos"].includes(String(serviceType || "").toLowerCase());
   const appliedApplicationFee = route.mode === "seller_oauth_split" ? split.application_fee : 0;
   return json(req, {
     success: true,
@@ -3168,7 +3211,11 @@ async function handlePayment(req: Request, body: Record<string, any>, customerId
     transaction_id: transactionId,
     payment_route: route.mode,
     fallback_reason: route.fallbackReason,
-    provider_payout_status: route.mode === "platform_fallback" ? "pending" : "not_required",
+    provider_payout_status:
+      route.mode === "platform_fallback" || isEscrowPinVerticalResp ? "pending" : "not_required",
+    ...(resolvedEscrowPaymentStatus ? { payment_status: resolvedEscrowPaymentStatus } : {}),
+    ...(resolvedEscrowReleased !== null ? { repasse_liberado: resolvedEscrowReleased } : {}),
+    ...(resolvedEscrowPin ? { delivery_pin: resolvedEscrowPin } : {}),
     ledger_persisted: ledgerPersisted,
     saved_card: savedCardResult,
     fee_breakdown: {
@@ -3262,14 +3309,14 @@ async function handleCheckRidePixStatus(
   );
 
   const selectCols = isAmbulante
-    ? "id, tomador_id, prestador_id, status, total, pix_payment_id, pix_transaction_id, pix_charge_status"
+    ? "id, tomador_id, prestador_id, status, payment_status, repasse_liberado, delivery_pin, total, pix_payment_id, pix_transaction_id, pix_charge_status"
     : isDiarista
       ? "id, tomador_id, diarista_id, status, valor_total, pix_payment_id, pix_transaction_id, pix_charge_status"
       : (isAdega || isPizza)
         ? "id, tomador_id, prestador_id, status, payment_status, total, mp_payment_id"
         : isBarcos
           ? "id, tomador_id, prestador_id, status, payment_status, valor_bruto, mp_payment_id, delivery_pin"
-          : "id, tomador_id, prestador_id, status, final_price, estimated_price, pix_payment_id, pix_transaction_id, pix_charge_status";
+          : "id, tomador_id, prestador_id, status, payment_status, repasse_liberado, delivery_pin, final_price, estimated_price, pix_payment_id, pix_transaction_id, pix_charge_status";
 
   const { data: ride, error: rideErr } = await adminClient()
     .from(rideTable)
@@ -3315,19 +3362,28 @@ async function handleCheckRidePixStatus(
     throw new HttpError(403, "forbidden", "Você não tem permissão para consultar o pagamento deste serviço.");
   }
 
+  const isRideOrAmbulante = isAmbulante || isRideServiceType(normalizedService);
   if (
     ride.status === "paid" ||
     ((isAdega || isPizza) && ride.payment_status === "paid") ||
-    (isBarcos && (ride.payment_status === "paid" || ride.payment_status === "paid_held"))
+    ((isBarcos || isRideOrAmbulante) && (ride.payment_status === "paid" || ride.payment_status === "paid_held"))
   ) {
+    const resolvedPaymentStatus = (isBarcos || isRideOrAmbulante)
+      ? (ride.payment_status || "paid")
+      : "paid";
+    const resolvedReleased =
+      Boolean(ride.repasse_liberado) ||
+      (ride.status === "paid" && resolvedPaymentStatus !== "paid_held");
     return json(
       req,
       {
         success: true,
         status: "approved",
         paid: true,
-        payment_status: isBarcos ? ride.payment_status : "paid",
-        ride_status: (isAdega || isPizza || isBarcos) ? ride.status : "paid",
+        payment_status: resolvedPaymentStatus,
+        repasse_liberado: resolvedReleased,
+        delivery_pin: ride.delivery_pin ?? null,
+        ride_status: (isAdega || isPizza || isBarcos || isRideOrAmbulante) ? ride.status : "paid",
       },
       200,
     );
@@ -3388,12 +3444,27 @@ async function handleCheckRidePixStatus(
       .eq("status", "pending")
       .neq("gateway_payment_id", paymentId);
 
+    let verifiedDeliveryPin: string | null = ride.delivery_pin ?? null;
+    let verifiedPaymentStatus = "paid";
+    let verifiedRepasseLiberado = true;
+    let verifiedRideStatus = ride.status;
+
     if (isAmbulante) {
+      const ensuredPin =
+        ride.delivery_pin && /^\d{4}$/.test(String(ride.delivery_pin))
+          ? String(ride.delivery_pin)
+          : String(Math.floor(1000 + Math.random() * 9000));
+      const alreadyReleased = Boolean(ride.repasse_liberado);
+      verifiedDeliveryPin = ensuredPin;
+      verifiedPaymentStatus = alreadyReleased ? "paid" : "paid_held";
+      verifiedRepasseLiberado = alreadyReleased;
+      verifiedRideStatus = alreadyReleased ? "paid" : ride.status;
       await adminClient()
         .from("pedidos")
         .update({
-          status: "paid",
-          payment_status: "paid",
+          payment_status: verifiedPaymentStatus,
+          repasse_liberado: alreadyReleased,
+          delivery_pin: ensuredPin,
           payment_method: "pix",
           pix_charge_status: "approved",
           paid_at: nowIso,
@@ -3427,10 +3498,14 @@ async function handleCheckRidePixStatus(
         ride.delivery_pin && /^\d{4}$/.test(String(ride.delivery_pin))
           ? String(ride.delivery_pin)
           : String(Math.floor(1000 + Math.random() * 9000));
+      verifiedDeliveryPin = ensuredPin;
+      verifiedPaymentStatus = "paid_held";
+      verifiedRepasseLiberado = false;
+      verifiedRideStatus = ride.status === "pending_payment" ? "confirmed" : ride.status;
       await adminClient()
         .from("barco_reservas")
         .update({
-          status: ride.status === "pending_payment" ? "confirmed" : ride.status,
+          status: verifiedRideStatus,
           payment_status: "paid_held",
           repasse_liberado: false,
           payment_method: "pix",
@@ -3440,6 +3515,7 @@ async function handleCheckRidePixStatus(
         })
         .eq("id", ride.id);
     } else if (isDiarista) {
+      verifiedRideStatus = "paid";
       await adminClient()
         .from("diarista_agendamentos")
         .update({
@@ -3453,10 +3529,21 @@ async function handleCheckRidePixStatus(
         .eq("id", ride.id);
       await dispatchNfseForDiaristaBookingSafe(ride.id);
     } else {
+      const ensuredPin =
+        ride.delivery_pin && /^\d{4}$/.test(String(ride.delivery_pin))
+          ? String(ride.delivery_pin)
+          : String(Math.floor(1000 + Math.random() * 9000));
+      const alreadyReleased = Boolean(ride.repasse_liberado);
+      verifiedDeliveryPin = ensuredPin;
+      verifiedPaymentStatus = alreadyReleased ? "paid" : "paid_held";
+      verifiedRepasseLiberado = alreadyReleased;
+      verifiedRideStatus = alreadyReleased ? "paid" : ride.status;
       await adminClient()
         .from(rideTable)
         .update({
-          status: "paid",
+          payment_status: verifiedPaymentStatus,
+          repasse_liberado: alreadyReleased,
+          delivery_pin: ensuredPin,
           final_price: Number(ride.final_price ?? ride.estimated_price ?? 0),
           payment_method: "pix",
           pix_charge_status: "approved",
@@ -3473,7 +3560,20 @@ async function handleCheckRidePixStatus(
       verified_by: userId,
     });
 
-    return json(req, { success: true, status: "approved", status_detail: mpDetail, paid: true, ride_status: "paid" }, 200);
+    return json(
+      req,
+      {
+        success: true,
+        status: "approved",
+        status_detail: mpDetail,
+        paid: true,
+        payment_status: verifiedPaymentStatus,
+        repasse_liberado: verifiedRepasseLiberado,
+        delivery_pin: verifiedDeliveryPin,
+        ride_status: verifiedRideStatus,
+      },
+      200,
+    );
   }
 
   // Sync non-approved status if changed (e.g. cancelled/expired/rejected)
@@ -4209,6 +4309,250 @@ async function handleSimulateHmlBarcoPixApproval(
   }, 200);
 }
 
+/**
+ * Simulador Seguro de Aprovação PIX em Escrow (paid_held + PIN) — EXCLUSIVO HOMOLOGAÇÃO.
+ * Suporta mototaxi, carro e ambulante; bloqueado fail-closed (HTTP 403) em Produção.
+ */
+async function handleSimulateHmlEscrowPixApproval(
+  req: Request,
+  body: Record<string, any>,
+  userId: string,
+  targetService: "mototaxi" | "carro" | "ambulante",
+): Promise<Response> {
+  const supabaseUrl = (Deno.env.get("SUPABASE_URL") || "").trim().toLowerCase();
+  const nfseAmbiente = (Deno.env.get("NFSE_AMBIENTE") || "").trim().toLowerCase();
+  const mpEnv = paymentEnvironment();
+  if (
+    supabaseUrl.includes("bfqidoduceusbqlnrsol") ||
+    !supabaseUrl.includes("xqujubbqcfqxkfczbidq") ||
+    nfseAmbiente !== "homologacao" ||
+    mpEnv !== "sandbox"
+  ) {
+    throw new HttpError(
+      403,
+      "forbidden_in_production",
+      "Simulação de aprovação PIX é estritamente proibida fora de Homologação.",
+    );
+  }
+
+  const serviceId = assertUuid(
+    body.service_id ?? body.ride_id ?? body.pedido_id ?? body.order_id,
+    "service_id",
+  );
+  const tableName =
+    targetService === "ambulante"
+      ? "pedidos"
+      : targetService === "carro"
+        ? "carro_corridas"
+        : "mototaxi_corridas";
+  const selectCols =
+    targetService === "ambulante"
+      ? "id, tomador_id, prestador_id, total, subtotal, delivery_fee, status, payment_status, repasse_liberado, delivery_pin, pix_payment_id"
+      : "id, tomador_id, prestador_id, final_price, estimated_price, status, payment_status, repasse_liberado, delivery_pin, pix_payment_id";
+
+  const { data: row, error: rowErr } = await adminClient()
+    .from(tableName)
+    .select(selectCols)
+    .eq("id", serviceId)
+    .maybeSingle();
+
+  if (rowErr || !row) {
+    throw new HttpError(404, "service_not_found", "Corrida/pedido não encontrado.");
+  }
+
+  const isParticipant =
+    String(row.tomador_id || "") === String(userId || "") ||
+    String(row.prestador_id || "") === String(userId || "");
+  if (!isParticipant) {
+    const [{ data: uRow }, { data: pRow }] = await Promise.all([
+      adminClient().from("usuarios").select("role, email").eq("id", userId).maybeSingle(),
+      adminClient().from("profiles").select("role, email").eq("id", userId).maybeSingle(),
+    ]);
+    const roleU = String(uRow?.role || "").trim().toLowerCase();
+    const roleP = String(pRow?.role || "").trim().toLowerCase();
+    const email = String(uRow?.email || pRow?.email || "").trim().toLowerCase();
+    const isSuperAdmin =
+      roleU === "super_admin" ||
+      roleP === "super_admin" ||
+      email === "fepasantander@gmail.com";
+    if (!isSuperAdmin) {
+      throw new HttpError(
+        403,
+        "forbidden_order_owner",
+        "Você só pode simular o pagamento PIX de serviços da sua conta em Homologação.",
+      );
+    }
+  }
+
+  if (String(row.status || "").toLowerCase() === "cancelled") {
+    throw new HttpError(409, "service_cancelled", "Não é possível aprovar um serviço cancelado.");
+  }
+
+  const ensuredPin =
+    row.delivery_pin && /^\d{4}$/.test(String(row.delivery_pin))
+      ? String(row.delivery_pin)
+      : String(Math.floor(1000 + Math.random() * 9000));
+
+  if (row.payment_status === "paid" || row.payment_status === "paid_held" || row.status === "paid") {
+    return json(req, {
+      ok: true,
+      success: true,
+      simulated: true,
+      already_paid: true,
+      payment_status: row.payment_status || "paid",
+      repasse_liberado: Boolean(row.repasse_liberado || row.status === "paid"),
+      status: row.status,
+      delivery_pin: ensuredPin,
+    }, 200);
+  }
+
+  const nowIso = new Date().toISOString();
+  const simPaymentId = String(row.pix_payment_id || `hml_sim_pix_${targetService}_${serviceId.slice(0, 8)}_${Date.now()}`);
+  const valorBruto = roundMoney(
+    Math.max(
+      0,
+      Number(
+        targetService === "ambulante"
+          ? (row.total ?? 0)
+          : (row.final_price ?? row.estimated_price ?? 0),
+      ),
+    ),
+  );
+  const platformSettings = await fetchPlatformFinancialSettings();
+  const { config } = await fetchSplitConfig(platformSettings);
+  const split = calculateSplitAmounts(
+    valorBruto,
+    config,
+    0,
+    0,
+    platformSettings.ubtTotalFeePercent,
+    0,
+  );
+
+  const { data: existingSplit } = await adminClient()
+    .from("pagamentos_split")
+    .select("id, transaction_id")
+    .eq("service_type", targetService)
+    .eq("service_id", serviceId)
+    .order("created_at", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+
+  let splitRowId: string | null = existingSplit?.id ? String(existingSplit.id) : null;
+  let splitTxId: string | null = existingSplit?.transaction_id ? String(existingSplit.transaction_id) : null;
+
+  if (splitRowId) {
+    await adminClient()
+      .from("pagamentos_split")
+      .update({
+        status: "approved",
+        payment_method: "pix",
+        gateway_payment_id: simPaymentId,
+        gateway_status: "approved",
+        gateway_status_detail: "hml_simulated_pix_accredited",
+        provider_payout_status: "pending",
+        updated_at: nowIso,
+      })
+      .eq("id", splitRowId);
+  } else {
+    const txId = `hml-sim-pix-${targetService}-${serviceId.slice(0, 8)}-${Date.now()}`;
+    const { data: insertedSplit, error: insErr } = await adminClient()
+      .from("pagamentos_split")
+      .insert({
+        transaction_id: txId,
+        idempotency_key: txId,
+        service_type: targetService,
+        service_id: serviceId,
+        tomador_id: row.tomador_id,
+        provider_id: row.prestador_id,
+        payment_method: "pix",
+        payment_route: "platform_fallback",
+        environment: "sandbox",
+        base_amount: split.base_amount,
+        subtotal_produtos: split.subtotal_produtos,
+        taxa_entrega: targetService === "ambulante" ? Number(row.delivery_fee || 0) : 0,
+        taxa_ubt_pct_aplicada: split.taxa_ubt_pct_aplicada,
+        card_fee_amount: 0,
+        card_fee_percent_applied: 0,
+        payment_method_fee_pct: 0,
+        payment_method_fee_amount: 0,
+        charged_amount: split.total_amount,
+        total_amount: split.total_amount,
+        provider_amount: split.prestador_amount,
+        ubt_amount: split.ubt_amount,
+        entity_amount: split.comunidade_amount,
+        prize_worker_amount: split.premio_trabalhador,
+        prize_consumer_amount: split.premio_consumidor,
+        godparent_tomador_amount: split.padrinho_tomador_amount,
+        godparent_prestador_amount: split.padrinho_prestador_amount,
+        godparent_amount: split.padrinho_amount,
+        application_fee_amount: split.application_fee,
+        platform_collected_amount: split.total_amount,
+        provider_payout_status: "pending",
+        provider_payout_amount: split.prestador_amount,
+        refunded_amount: 0,
+        gateway_payment_id: simPaymentId,
+        gateway_status: "approved",
+        gateway_status_detail: "hml_simulated_pix_accredited",
+        status: "approved",
+        updated_at: nowIso,
+      })
+      .select("id, transaction_id")
+      .maybeSingle();
+
+    if (insErr) {
+      throw new HttpError(503, "split_simulation_failed", `Falha ao registrar split simulado: ${insErr.message}`);
+    }
+    splitRowId = insertedSplit?.id ? String(insertedSplit.id) : null;
+    splitTxId = insertedSplit?.transaction_id ? String(insertedSplit.transaction_id) : txId;
+  }
+
+  await populateSplitLedgerSafe({
+    pagamentoId: splitRowId,
+    transactionId: splitTxId,
+  });
+
+  const updatePayload: Record<string, unknown> = {
+    payment_status: "paid_held",
+    repasse_liberado: false,
+    payment_method: "pix",
+    pix_payment_id: simPaymentId,
+    pix_charge_status: "approved",
+    delivery_pin: ensuredPin,
+    updated_at: nowIso,
+  };
+  if (targetService === "ambulante") {
+    updatePayload.paid_at = nowIso;
+  } else {
+    updatePayload.final_price = valorBruto;
+  }
+
+  await adminClient()
+    .from(tableName)
+    .update(updatePayload)
+    .eq("id", serviceId);
+
+  await logAuditEvent("hml_simulated_pix_approval", "approved", {
+    service_type: targetService,
+    service_id: serviceId,
+    payment_id: simPaymentId,
+    simulated_by: userId,
+    nfse_ambiente: nfseAmbiente,
+  });
+
+  return json(req, {
+    ok: true,
+    success: true,
+    simulated: true,
+    environment: "homologacao",
+    payment_status: "paid_held",
+    repasse_liberado: false,
+    status: row.status,
+    payment_id: simPaymentId,
+    delivery_pin: ensuredPin,
+  }, 200);
+}
+
 serve(async (req: Request): Promise<Response> => {
   if (req.method === "OPTIONS") {
     return new Response(null, { status: 204, headers: corsHeaders(req) });
@@ -4265,6 +4609,15 @@ serve(async (req: Request): Promise<Response> => {
     }
     if (action === "simulate_hml_barco_pix_approval") {
       return await handleSimulateHmlBarcoPixApproval(req, body, userId);
+    }
+    if (action === "simulate_hml_mototaxi_pix_approval") {
+      return await handleSimulateHmlEscrowPixApproval(req, body, userId, "mototaxi");
+    }
+    if (action === "simulate_hml_carro_pix_approval") {
+      return await handleSimulateHmlEscrowPixApproval(req, body, userId, "carro");
+    }
+    if (action === "simulate_hml_ambulante_pix_approval") {
+      return await handleSimulateHmlEscrowPixApproval(req, body, userId, "ambulante");
     }
     if (["create_payment_intent", "checkout", "create_mototaxi_pix_charge", "create_carro_pix_charge", "create_ambulante_pix_charge", "create_diarista_pix_charge", "create_adega_pix_charge", "create_pizza_pix_charge", "create_barco_pix_charge", "create_ride_pix_charge"].includes(action)) {
       return await handlePayment(req, body, userId);

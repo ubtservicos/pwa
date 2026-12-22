@@ -14,9 +14,16 @@ function round2(value: number): number {
 }
 
 function normalizeOrderCategory(raw: unknown): {
-  serviceType: "pizza" | "adega" | "diarista" | "barcos";
-  categoriaPlural: "pizzas" | "adegas" | "diaristas" | "barcos";
-  ordersTable: "pizza_pedidos" | "adega_pedidos" | "diarista_agendamentos" | "barco_reservas";
+  serviceType: "pizza" | "adega" | "diarista" | "barcos" | "mototaxi" | "carro" | "ambulante";
+  categoriaPlural: "pizzas" | "adegas" | "diaristas" | "barcos" | "mototaxi" | "carros" | "ambulantes";
+  ordersTable:
+    | "pizza_pedidos"
+    | "adega_pedidos"
+    | "diarista_agendamentos"
+    | "barco_reservas"
+    | "mototaxi_corridas"
+    | "carro_corridas"
+    | "pedidos";
 } {
   const clean = String(raw || "").trim().toLowerCase();
   if (clean === "pizza" || clean === "pizzas" || clean === "pizzaria" || clean === "pizzarias") {
@@ -31,14 +38,27 @@ function normalizeOrderCategory(raw: unknown): {
   if (clean === "barco" || clean === "barcos" || clean === "barco_reserva") {
     return { serviceType: "barcos", categoriaPlural: "barcos", ordersTable: "barco_reservas" };
   }
-  throw new NfseHttpError(400, "invalid_categoria", "Categoria suportada: 'pizzas', 'adegas', 'diaristas' ou 'barcos'.");
+  if (clean === "mototaxi" || clean === "mototaxistas" || clean === "mototaxi_corrida") {
+    return { serviceType: "mototaxi", categoriaPlural: "mototaxi", ordersTable: "mototaxi_corridas" };
+  }
+  if (clean === "carro" || clean === "carros" || clean === "carro_corrida") {
+    return { serviceType: "carro", categoriaPlural: "carros", ordersTable: "carro_corridas" };
+  }
+  if (clean === "ambulante" || clean === "ambulantes" || clean === "ambulante_pedido") {
+    return { serviceType: "ambulante", categoriaPlural: "ambulantes", ordersTable: "pedidos" };
+  }
+  throw new NfseHttpError(
+    400,
+    "invalid_categoria",
+    "Categoria suportada: 'pizzas', 'adegas', 'diaristas', 'barcos', 'mototaxi', 'carros' ou 'ambulantes'.",
+  );
 }
 
 async function resolveCallerAuthorization(
   req: Request,
   supabaseAdmin: any,
   order: { prestador_id: string | null; entregador_user_id: string | null; tomador_id: string | null },
-  serviceType: "pizza" | "adega" | "diarista" | "barcos",
+  serviceType: "pizza" | "adega" | "diarista" | "barcos" | "mototaxi" | "carro" | "ambulante",
 ): Promise<{ mode: "service_role" | "super_admin" | "operator"; userId: string | null }> {
   const authHeader = (req.headers.get("authorization") || "").trim();
   const token = authHeader.replace(/^Bearer\s+/i, "").trim();
@@ -140,11 +160,18 @@ serve(async (req: Request): Promise<Response> => {
 
     const isDiarista = serviceType === "diarista";
     const isBarcos = serviceType === "barcos";
+    const isRide = serviceType === "mototaxi" || serviceType === "carro";
+    const isAmbulante = serviceType === "ambulante";
+    const hasTaxaCols = !isRide && !isAmbulante;
     const selectCols = isDiarista
       ? "id, tomador_id, diarista_id, valor_base, valor_materiais, taxa_produtos, valor_total, status, payment_status, taxa_ubt_pct_aplicada, taxa_ubt_valor, nfse_emissao_id, nfse_dispatch_status"
       : isBarcos
-        ? "id, tomador_id, prestador_id, tipo_servico, valor_bruto, status, payment_status, taxa_ubt_pct_aplicada, taxa_ubt_valor, nfse_emissao_id, nfse_dispatch_status"
-        : "id, tomador_id, prestador_id, entregador_user_id, modalidade, subtotal, taxa_entrega, total, status, payment_status, taxa_ubt_pct_aplicada, taxa_ubt_valor, nfse_emissao_id, nfse_dispatch_status";
+        ? "id, tomador_id, prestador_id, tipo_servico, valor_bruto, status, payment_status, repasse_liberado, taxa_ubt_pct_aplicada, taxa_ubt_valor, nfse_emissao_id, nfse_dispatch_status"
+        : isRide
+          ? "id, tomador_id, prestador_id, type, estimated_price, final_price, status, payment_status, repasse_liberado, nfse_emissao_id, nfse_dispatch_status"
+          : isAmbulante
+            ? "id, tomador_id, prestador_id, modalidade, subtotal, delivery_fee, total, status, payment_status, repasse_liberado, nfse_emissao_id, nfse_dispatch_status"
+            : "id, tomador_id, prestador_id, entregador_user_id, modalidade, subtotal, taxa_entrega, total, status, payment_status, taxa_ubt_pct_aplicada, taxa_ubt_valor, nfse_emissao_id, nfse_dispatch_status";
 
     const { data: rawOrder, error: orderErr } = await supabaseAdmin
       .from(ordersTable)
@@ -171,6 +198,7 @@ serve(async (req: Request): Promise<Response> => {
           total: Number(rawOrder.valor_total ?? 0),
           status: rawOrder.status,
           payment_status: rawOrder.payment_status,
+          repasse_liberado: true,
           taxa_ubt_pct_aplicada: rawOrder.taxa_ubt_pct_aplicada,
           taxa_ubt_valor: rawOrder.taxa_ubt_valor,
           nfse_emissao_id: rawOrder.nfse_emissao_id,
@@ -188,22 +216,68 @@ serve(async (req: Request): Promise<Response> => {
             total: Number(rawOrder.valor_bruto ?? 0),
             status: rawOrder.status,
             payment_status: rawOrder.payment_status,
+            repasse_liberado: Boolean(rawOrder.repasse_liberado),
             taxa_ubt_pct_aplicada: rawOrder.taxa_ubt_pct_aplicada,
             taxa_ubt_valor: rawOrder.taxa_ubt_valor,
             nfse_emissao_id: rawOrder.nfse_emissao_id,
             nfse_dispatch_status: rawOrder.nfse_dispatch_status,
           }
-        : rawOrder;
+        : isRide
+          ? {
+              id: rawOrder.id,
+              tomador_id: rawOrder.tomador_id,
+              prestador_id: rawOrder.prestador_id ?? null,
+              entregador_user_id: null,
+              modalidade: rawOrder.type || "carona",
+              subtotal: Number(rawOrder.final_price ?? rawOrder.estimated_price ?? 0),
+              taxa_entrega: 0,
+              total: Number(rawOrder.final_price ?? rawOrder.estimated_price ?? 0),
+              status: rawOrder.status,
+              payment_status: rawOrder.payment_status,
+              repasse_liberado: Boolean(rawOrder.repasse_liberado),
+              taxa_ubt_pct_aplicada: null,
+              taxa_ubt_valor: null,
+              nfse_emissao_id: rawOrder.nfse_emissao_id,
+              nfse_dispatch_status: rawOrder.nfse_dispatch_status,
+            }
+          : isAmbulante
+            ? {
+                id: rawOrder.id,
+                tomador_id: rawOrder.tomador_id,
+                prestador_id: rawOrder.prestador_id ?? null,
+                entregador_user_id: null,
+                modalidade: rawOrder.modalidade || "entrega",
+                subtotal: Number(rawOrder.subtotal ?? rawOrder.total ?? 0),
+                taxa_entrega: Number(rawOrder.delivery_fee ?? 0),
+                total: Number(rawOrder.total ?? 0),
+                status: rawOrder.status,
+                payment_status: rawOrder.payment_status,
+                repasse_liberado: Boolean(rawOrder.repasse_liberado),
+                taxa_ubt_pct_aplicada: null,
+                taxa_ubt_valor: null,
+                nfse_emissao_id: rawOrder.nfse_emissao_id,
+                nfse_dispatch_status: rawOrder.nfse_dispatch_status,
+              }
+            : rawOrder;
 
     await resolveCallerAuthorization(req, supabaseAdmin, order, serviceType);
 
     // 1) Gatilho estrito:
     //    - Delivery (pizza/adega): payment_status === 'paid' E status === 'completed'
+    //    - Barcos: payment_status === 'paid' E status === 'completed' E repasse_liberado === true
+    //    - Mototaxi / Carros / Ambulantes (Escrow + PIN): payment_status === 'paid' E status === 'paid' E repasse_liberado === true
     //    - Diaristas (pós-serviço): payment_status === 'paid' E status === 'paid' (checkout já concluído)
     const isPaid = String(order.payment_status || "").toLowerCase() === "paid";
     const isCompleted = String(order.status || "").toLowerCase() === "completed";
-    const isDiaristaPaid = isDiarista && String(order.status || "").toLowerCase() === "paid";
-    const isEligible = isDiarista ? isPaid && isDiaristaPaid : isPaid && isCompleted;
+    const isStatusPaid = String(order.status || "").toLowerCase() === "paid";
+    const isReleased = Boolean((order as any).repasse_liberado);
+    const isEligible = isDiarista
+      ? isPaid && isStatusPaid
+      : isRide || isAmbulante
+        ? isPaid && isStatusPaid && isReleased
+        : isBarcos
+          ? isPaid && isCompleted && isReleased
+          : isPaid && isCompleted;
     if (!isEligible) {
       return jsonResponse(req, 200, {
         success: true,
@@ -371,8 +445,7 @@ serve(async (req: Request): Promise<Response> => {
       await supabaseAdmin
         .from(ordersTable)
         .update({
-          taxa_ubt_pct_aplicada: taxaUbtPct,
-          taxa_ubt_valor: valorServicoNfse,
+          ...(hasTaxaCols ? { taxa_ubt_pct_aplicada: taxaUbtPct, taxa_ubt_valor: valorServicoNfse } : {}),
           nfse_dispatch_status: "pending_tomador_cpf",
           updated_at: new Date().toISOString(),
         })
@@ -390,8 +463,7 @@ serve(async (req: Request): Promise<Response> => {
     await supabaseAdmin
       .from(ordersTable)
       .update({
-        taxa_ubt_pct_aplicada: taxaUbtPct,
-        taxa_ubt_valor: valorServicoNfse,
+        ...(hasTaxaCols ? { taxa_ubt_pct_aplicada: taxaUbtPct, taxa_ubt_valor: valorServicoNfse } : {}),
         nfse_dispatch_status: "queued",
         updated_at: new Date().toISOString(),
       })

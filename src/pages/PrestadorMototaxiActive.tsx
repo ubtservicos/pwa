@@ -17,6 +17,18 @@ import QuickStatusMessages from "@/components/mototaxi/QuickStatusMessages";
 import { useRealtimeChannel } from "@/hooks/useRealtimeChannel";
 import { useMototaxiQuickMessages } from "@/hooks/useMototaxiQuickMessages";
 import { RidePaymentSummary } from "@/components/mototaxi/RidePaymentSummary";
+import { toast } from "sonner";
+import ServiceEscrowPinModal from "@/components/escrow/ServiceEscrowPinModal";
+import {
+  PrestadorEscrowHeldCard,
+  PrestadorEscrowReleasedBadge,
+} from "@/components/escrow/EscrowPinCards";
+import {
+  dispatchNfseAfterPinRelease,
+  formatEscrowPinRpcError,
+  isEscrowPaymentHeld,
+  isEscrowPaymentReleased,
+} from "@/lib/escrowPin";
 
 const ICONS = { User: UserIcon, Building2, Users, Gift, Star, Heart } as const;
 type IconKey = keyof typeof ICONS;
@@ -92,6 +104,12 @@ const PrestadorMototaxiActive = () => {
   const [lastSentPhrase, setLastSentPhrase] = useState<string | null>(null);
   const [incomingMessage, setIncomingMessage] = useState<{ text: string; sender: string } | null>(null);
   const [isPaymentConfirmed, setIsPaymentConfirmed] = useState(false);
+  const [isEscrowHeld, setIsEscrowHeld] = useState(false);
+  const [releasedViaPin, setReleasedViaPin] = useState(false);
+  const [pinAttempts, setPinAttempts] = useState(0);
+  const [pinModalOpen, setPinModalOpen] = useState(false);
+  const [pinSubmitting, setPinSubmitting] = useState(false);
+  const [pinModalError, setPinModalError] = useState<string | null>(null);
   const [paymentMethodSelected, setPaymentMethodSelected] = useState<string | null>(null);
   const [copiedPix, setCopiedPix] = useState(false);
   const [pixQrBase64, setPixQrBase64] = useState<string>("");
@@ -177,6 +195,15 @@ const PrestadorMototaxiActive = () => {
           if (data.pix_qr_code_base64) setPixQrBase64(data.pix_qr_code_base64);
           if (data.pix_charge_status) setPixChargeStatus(data.pix_charge_status);
           if (data.pix_charge_expires_at) setPixChargeExpiresAt(data.pix_charge_expires_at);
+          setPinAttempts(Number(data.pin_attempts || 0));
+          if (isEscrowPaymentHeld(data)) {
+            setIsEscrowHeld(true);
+            setIsPaymentConfirmed(false);
+          } else if (isEscrowPaymentReleased(data)) {
+            setIsEscrowHeld(false);
+            setIsPaymentConfirmed(true);
+            setReleasedViaPin(Boolean(data.repasse_liberado));
+          }
           if (data.status === 'in_progress') {
             setPhase("in_progress");
           } else if (data.status === 'completed') {
@@ -184,6 +211,7 @@ const PrestadorMototaxiActive = () => {
           } else if (data.status === 'paid') {
             setPhase("completed");
             setIsPaymentConfirmed(true);
+            setIsEscrowHeld(false);
           } else {
             setPhase("arriving");
           }
@@ -360,8 +388,10 @@ const PrestadorMototaxiActive = () => {
     };
   }, [user.uid, myLocation]);
 
-  const transitionToPaid = useCallback((rideId: string) => {
+  const transitionToPaid = useCallback((rideId: string, viaPin = false) => {
+    setIsEscrowHeld(false);
     setIsPaymentConfirmed(true);
+    if (viaPin) setReleasedViaPin(true);
     if (paidNavigationTimerRef.current) return;
     paidNavigationTimerRef.current = setTimeout(() => {
       navigate(`/app/prestador/mototaxi/avaliacao/${rideId}`);
@@ -375,12 +405,15 @@ const PrestadorMototaxiActive = () => {
   const handleRideUpdate = useCallback((payload: any) => {
     const updated = payload.new;
     if (!updated) return;
+    if (updated.pin_attempts != null) setPinAttempts(Number(updated.pin_attempts || 0));
     if (updated.status === 'cancelled') {
-      alert('A corrida foi cancelada pelo passageiro.');
+      toast.info('A corrida foi cancelada pelo passageiro.');
       sessionStorage.removeItem("ubt_active_ride");
       navigate("/app/prestador/home");
-    } else if (updated.status === 'paid') {
-      transitionToPaid(updated.id);
+    } else if (isEscrowPaymentReleased(updated)) {
+      transitionToPaid(updated.id, Boolean(updated.repasse_liberado));
+    } else if (isEscrowPaymentHeld(updated)) {
+      setIsEscrowHeld(true);
     }
     if (updated.payment_method) setPaymentMethodSelected(updated.payment_method);
     if (updated.pix_copy_paste) {
@@ -409,11 +442,14 @@ const PrestadorMototaxiActive = () => {
       if (document.hidden) return;
       const { data } = await supabase
         .from('mototaxi_corridas')
-        .select('status, payment_method, pix_copy_paste, pix_qr_code_base64, pix_charge_status, pix_charge_expires_at')
+        .select('status, payment_status, repasse_liberado, pin_attempts, payment_method, pix_copy_paste, pix_qr_code_base64, pix_charge_status, pix_charge_expires_at')
         .eq('id', ride.id)
         .maybeSingle();
-      if (data?.status === 'paid') {
-        transitionToPaid(ride.id);
+      if (data?.pin_attempts != null) setPinAttempts(Number(data.pin_attempts || 0));
+      if (isEscrowPaymentReleased(data)) {
+        transitionToPaid(ride.id, Boolean(data?.repasse_liberado));
+      } else if (isEscrowPaymentHeld(data)) {
+        setIsEscrowHeld(true);
       }
       if (data?.payment_method) setPaymentMethodSelected(data.payment_method);
       if (data?.pix_copy_paste) setPixCopiaColaCode(data.pix_copy_paste);
@@ -507,6 +543,7 @@ const PrestadorMototaxiActive = () => {
       !user.uid ||
       phase !== "completed" ||
       isPaymentConfirmed ||
+      isEscrowHeld ||
       paymentMethodSelected !== "pix" ||
       activePixValid ||
       isPixLoading ||
@@ -544,7 +581,12 @@ const PrestadorMototaxiActive = () => {
         return;
       }
       if (data?.paid || data?.status === "approved") {
-        transitionToPaid(ride.id);
+        if (data?.payment_status === "paid_held" && !data?.repasse_liberado) {
+          setIsEscrowHeld(true);
+          toast.success("Pagamento confirmado e retido! Solicite o PIN de 4 dígitos ao passageiro.");
+        } else {
+          transitionToPaid(ride.id, Boolean(data?.repasse_liberado));
+        }
       } else if (data?.status && ["rejected", "cancelled", "expired"].includes(String(data.status).toLowerCase())) {
         setPixChargeStatus(String(data.status));
         setPixError("A cobrança PIX expirou ou foi cancelada. Gere um novo QR Code.");
@@ -555,6 +597,38 @@ const PrestadorMototaxiActive = () => {
       setIsCheckingPayment(false);
     }
   }, [ride?.id, isCheckingPayment, transitionToPaid]);
+
+  const handleConfirmEscrowPin = useCallback(async (pin: string) => {
+    if (!ride?.id || pinSubmitting) return;
+    setPinSubmitting(true);
+    setPinModalError(null);
+    try {
+      const { data, error } = await (supabase as any).rpc("confirm_mototaxi_pin_and_release_escrow", {
+        p_corrida_id: ride.id,
+        p_pin: pin,
+      });
+      if (error) {
+        setPinModalError(error.message || "Não foi possível validar o PIN.");
+        return;
+      }
+      if (!data?.ok) {
+        if (typeof data?.pin_attempts === "number") {
+          setPinAttempts(data.pin_attempts);
+        }
+        setPinModalError(formatEscrowPinRpcError(data?.error, data?.remaining_attempts));
+        return;
+      }
+      setPinModalOpen(false);
+      setPinModalError(null);
+      toast.success("✅ Repasse liberado via PIN!");
+      void dispatchNfseAfterPinRelease("mototaxi", ride.id);
+      transitionToPaid(ride.id, true);
+    } catch (err: any) {
+      setPinModalError(err?.message || "Erro ao validar PIN.");
+    } finally {
+      setPinSubmitting(false);
+    }
+  }, [ride?.id, pinSubmitting, transitionToPaid]);
 
   if (!ride) {
     return (
@@ -607,7 +681,7 @@ const PrestadorMototaxiActive = () => {
       setPhase("in_progress");
     } catch (e) {
       console.error(e);
-      alert('Erro ao iniciar corrida.');
+      toast.error('Erro ao iniciar corrida.');
     }
   };
 
@@ -621,7 +695,7 @@ const PrestadorMototaxiActive = () => {
       setPhase("completed");
     } catch (e) {
       console.error(e);
-      alert('Erro ao concluir corrida.');
+      toast.error('Erro ao concluir corrida.');
     }
   };
 
@@ -643,9 +717,18 @@ const PrestadorMototaxiActive = () => {
         <div className="text-center pt-4">
           <CheckCircle2 size={48} color="#0DB87E" className="mx-auto" />
           <h1 className="mt-3 font-display text-[22px] font-bold text-white">
-            {isPaymentConfirmed ? "Corrida Paga e Concluída!" : "Serviço finalizado!"}
+            {isPaymentConfirmed
+              ? "Corrida Paga e Concluída!"
+              : isEscrowHeld
+                ? "Pagamento confirmado · Valide o PIN"
+                : "Serviço finalizado!"}
           </h1>
-          {!isPaymentConfirmed && (
+          {isPaymentConfirmed && releasedViaPin && (
+            <div className="mt-2 flex justify-center">
+              <PrestadorEscrowReleasedBadge />
+            </div>
+          )}
+          {!isPaymentConfirmed && !isEscrowHeld && (
             <p className="mt-1 font-sans text-[13px] text-[#F5A623] flex items-center justify-center gap-1.5">
               <span className="w-2 h-2 rounded-full bg-[#F5A623] animate-pulse" />
               Aguardando pagamento do passageiro...
@@ -653,8 +736,21 @@ const PrestadorMototaxiActive = () => {
           )}
         </div>
 
+        {/* ESCROW RETIDO — AGUARDANDO PIN DE 4 DÍGITOS */}
+        {!isPaymentConfirmed && isEscrowHeld && (
+          <PrestadorEscrowHeldCard
+            vertical="mototaxi"
+            amountLabel={formatBRL(youReceive)}
+            onOpenPinModal={() => {
+              setPinModalError(null);
+              setPinModalOpen(true);
+            }}
+            className="mt-4"
+          />
+        )}
+
         {/* PAYMENT METHOD ACTIVE DISPLAY ON PRESTADOR */}
-        {!isPaymentConfirmed && (
+        {!isPaymentConfirmed && !isEscrowHeld && (
           <div className="mt-4">
             {activePixValid && (
               <div className="rounded-2xl p-5 bg-zinc-900/90 border border-[#0DB87E]/40 text-center flex flex-col items-center shadow-xl">
@@ -854,6 +950,19 @@ const PrestadorMototaxiActive = () => {
             <PrimaryButtonLight onClick={finalize}>Enviar e voltar ao trabalho</PrimaryButtonLight>
           </div>
         )}
+
+        <ServiceEscrowPinModal
+          open={pinModalOpen}
+          onClose={() => setPinModalOpen(false)}
+          vertical="mototaxi"
+          serviceLabel="Corrida Mototáxi"
+          serviceCode={`#${ride.id.slice(0, 8).toUpperCase()}`}
+          amountLabel={formatBRL(youReceive)}
+          pinAttempts={pinAttempts}
+          submitting={pinSubmitting}
+          errorMessage={pinModalError}
+          onConfirmPin={handleConfirmEscrowPin}
+        />
       </div>
     );
   }

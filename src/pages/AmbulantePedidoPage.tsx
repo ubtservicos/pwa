@@ -28,6 +28,13 @@ import { formatBRL } from "@/utils/ride";
 import AmbulanteTrustBadges, { isDeliveryModalidade } from "@/components/ambulantes/AmbulanteTrustBadges";
 import Toast from "@/components/auth/Toast";
 import { useSimpleToast } from "@/hooks/useToast2";
+import {
+  EscrowCheckoutNotice,
+  TomadorEscrowPinCard,
+  TomadorEscrowReleasedBadge,
+} from "@/components/escrow/EscrowPinCards";
+import { isEscrowPaymentHeld, isEscrowPaymentReleased } from "@/lib/escrowPin";
+import { isHomologacaoEnv } from "@/lib/hmlOnlyGate";
 
 type OrderStatus =
   | "pending"
@@ -60,6 +67,9 @@ interface OrderRow {
   delivery_address?: string | null;
   delivery_referencia?: string | null;
   payment_method?: string | null;
+  payment_status?: string | null;
+  repasse_liberado?: boolean | null;
+  delivery_pin?: string | null;
   pix_payment_id?: string | null;
   pix_copy_paste?: string | null;
   pix_qr_code_base64?: string | null;
@@ -104,6 +114,8 @@ const AmbulantePedidoPage = () => {
   const [payTab, setPayTab] = useState<"pix" | "card">("pix");
   const { creditCardFeePercent } = useCheckoutFeeConfig();
   const [pixLoading, setPixLoading] = useState(false);
+  const [simulatingPix, setSimulatingPix] = useState(false);
+  const showHmlSim = isHomologacaoEnv();
   const [pixData, setPixData] = useState<{
     qr_code?: string;
     qr_code_base64?: string;
@@ -230,7 +242,8 @@ const AmbulantePedidoPage = () => {
       Boolean(id) &&
       Boolean(pixData?.payment_id || pedido?.pix_payment_id) &&
       pedido &&
-      pedido.status !== "paid" &&
+      !isEscrowPaymentHeld(pedido) &&
+      !isEscrowPaymentReleased(pedido) &&
       pedido.status !== "cancelled";
 
     if (!canPoll) return;
@@ -240,9 +253,29 @@ const AmbulantePedidoPage = () => {
         const { data } = await supabase.functions.invoke("payment-gateway", {
           body: { action: "check_ambulante_pix_status", pedido_id: id },
         });
-        if (data?.status === "approved" || data?.pedido_status === "paid") {
-          setPedido((prev) => (prev ? { ...prev, status: "paid", payment_method: "pix" } : prev));
-          showToast("Pagamento PIX confirmado!");
+        if (data?.status === "approved" || data?.paid || data?.pedido_status === "paid") {
+          if (data?.payment_status === "paid_held" && !data?.repasse_liberado) {
+            setPedido((prev) =>
+              prev
+                ? {
+                    ...prev,
+                    payment_status: "paid_held",
+                    repasse_liberado: false,
+                    payment_method: "pix",
+                    delivery_pin: data?.delivery_pin ?? prev.delivery_pin,
+                  }
+                : prev,
+            );
+            showToast("Pagamento PIX retido! Informe o PIN ao receber seu pedido.");
+            void fetchPedido();
+          } else {
+            setPedido((prev) =>
+              prev
+                ? { ...prev, status: "paid", payment_status: "paid", repasse_liberado: true, payment_method: "pix" }
+                : prev,
+            );
+            showToast("Pagamento PIX confirmado!");
+          }
         }
       } catch {
         // Silent poll retry
@@ -255,7 +288,41 @@ const AmbulantePedidoPage = () => {
         pollPixRef.current = null;
       }
     };
-  }, [id, pixData?.payment_id, pedido?.pix_payment_id, pedido?.status, showToast]);
+  }, [id, pixData?.payment_id, pedido?.pix_payment_id, pedido?.status, pedido?.payment_status, pedido?.repasse_liberado, fetchPedido, showToast]);
+
+  const handleSimulateHmlPix = async () => {
+    if (!id || simulatingPix || !showHmlSim) return;
+    setSimulatingPix(true);
+    try {
+      const { data, error } = await supabase.functions.invoke("payment-gateway", {
+        body: {
+          action: "simulate_hml_ambulante_pix_approval",
+          service_id: id,
+          pedido_id: id,
+        },
+      });
+      if (error || !data?.success) {
+        throw new Error(data?.message || error?.message || "Falha ao simular PIX em HML.");
+      }
+      setPedido((prev) =>
+        prev
+          ? {
+              ...prev,
+              payment_status: "paid_held",
+              repasse_liberado: false,
+              payment_method: "pix",
+              delivery_pin: data.delivery_pin ?? prev.delivery_pin,
+            }
+          : prev,
+      );
+      showToast("PIX simulado em HML (retido via Escrow). Informe o PIN ao receber!");
+      void fetchPedido();
+    } catch (err: any) {
+      showToast(err?.message || "Não foi possível simular o PIX em HML.");
+    } finally {
+      setSimulatingPix(false);
+    }
+  };
 
   const handleGeneratePix = async () => {
     if (!id || !pedido) return;
@@ -382,13 +449,16 @@ const AmbulantePedidoPage = () => {
   const vendorName = snap.nome_comercial || "Ambulante UBT";
   const isDelivery = isDeliveryModalidade(pedido.modalidade);
   const currentStepIdx = STATUS_INDEX[pedido.status] ?? 0;
-  const canPayNow = pedido.status === "ready" || pedido.status === "completed";
+  const isPaidHeld = isEscrowPaymentHeld(pedido);
+  const isPaid = isEscrowPaymentReleased(pedido);
+  const canPayNow = (pedido.status === "ready" || pedido.status === "completed") && !isPaidHeld && !isPaid;
   const canCancel =
-    pedido.status === "pending" ||
-    pedido.status === "confirmed" ||
-    pedido.status === "preparing" ||
-    pedido.status === "ready";
-  const isPaid = pedido.status === "paid";
+    !isPaidHeld &&
+    !isPaid &&
+    (pedido.status === "pending" ||
+      pedido.status === "confirmed" ||
+      pedido.status === "preparing" ||
+      pedido.status === "ready");
   const isCancelled = pedido.status === "cancelled";
 
   return (
@@ -447,7 +517,10 @@ const AmbulantePedidoPage = () => {
           <div className="text-center py-2">
             <CheckCircle size={48} className="text-[#00E676] mx-auto mb-2" />
             <h2 className="font-display text-[20px] font-extrabold text-white">Pagamento confirmado!</h2>
-            <p className="font-sans text-[13px] text-zinc-300 mt-1">
+            <div className="mt-2 flex justify-center">
+              <TomadorEscrowReleasedBadge />
+            </div>
+            <p className="font-sans text-[13px] text-zinc-300 mt-2">
               Pedido concluído e liquidado via{" "}
               {pedido.payment_method?.toLowerCase().includes("card") ? "Cartão" : "PIX"}.
             </p>
@@ -575,6 +648,16 @@ const AmbulantePedidoPage = () => {
         </section>
       )}
 
+      {/* PIN DE RETIRADA / ENTREGA (ESCROW RETIDO) */}
+      {isPaidHeld && (
+        <TomadorEscrowPinCard
+          pin={pedido.delivery_pin}
+          vertical="ambulante"
+          amountLabel={formatBRL(Number(pedido.total))}
+          className="mt-5"
+        />
+      )}
+
       {/* PAYMENT SECTION — PARIDADE COM MOTOTAXISTAS E CARROS (PIX QR/COPIA E COLA + CARTÃO + TRANSPARÊNCIA DE TAXAS) */}
       {canPayNow && (() => {
         const baseTotal = Number(pedido.total);
@@ -594,6 +677,8 @@ const AmbulantePedidoPage = () => {
               {formatBRL(activeBreakdown.chargedAmount)}
             </span>
           </div>
+
+          <EscrowCheckoutNotice className="mb-3" />
 
           <div className="rounded-xl bg-[#18181B] border border-zinc-800 p-3 mb-3 space-y-1 text-[12px] font-sans text-zinc-300">
             <div className="flex justify-between">
@@ -682,17 +767,41 @@ const AmbulantePedidoPage = () => {
                       {copiedPix ? "Código copiado!" : "Copiar PIX Copia e Cola"}
                     </button>
                   )}
+                  {showHmlSim && (
+                    <button
+                      type="button"
+                      data-testid="ambulante-hml-sim-pix-btn"
+                      disabled={simulatingPix}
+                      onClick={() => void handleSimulateHmlPix()}
+                      className="w-full rounded-xl py-2.5 px-4 bg-amber-500/20 border border-amber-400/50 text-amber-200 font-sans font-bold text-[12px] cursor-pointer disabled:opacity-60"
+                    >
+                      {simulatingPix ? "Simulando PIX (HML)..." : "Simular pagamento PIX (somente HML)"}
+                    </button>
+                  )}
                 </div>
               ) : (
-                <button
-                  type="button"
-                  disabled={pixLoading}
-                  onClick={handleGeneratePix}
-                  className="w-full rounded-xl py-3.5 px-4 bg-[#00E676] text-[#09090B] font-display font-extrabold text-[14px] border-none flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
-                >
-                  <QrCode size={17} />
-                  {pixLoading ? "Gerando PIX..." : "Gerar QR Code PIX"}
-                </button>
+                <div className="space-y-2.5">
+                  <button
+                    type="button"
+                    disabled={pixLoading}
+                    onClick={handleGeneratePix}
+                    className="w-full rounded-xl py-3.5 px-4 bg-[#00E676] text-[#09090B] font-display font-extrabold text-[14px] border-none flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
+                  >
+                    <QrCode size={17} />
+                    {pixLoading ? "Gerando PIX..." : "Gerar QR Code PIX"}
+                  </button>
+                  {showHmlSim && (
+                    <button
+                      type="button"
+                      data-testid="ambulante-hml-sim-pix-btn"
+                      disabled={simulatingPix}
+                      onClick={() => void handleSimulateHmlPix()}
+                      className="w-full rounded-xl py-2.5 px-4 bg-amber-500/20 border border-amber-400/50 text-amber-200 font-sans font-bold text-[12px] cursor-pointer disabled:opacity-60"
+                    >
+                      {simulatingPix ? "Simulando PIX (HML)..." : "Simular pagamento PIX (somente HML)"}
+                    </button>
+                  )}
+                </div>
               )}
             </div>
           ) : (
@@ -703,11 +812,36 @@ const AmbulantePedidoPage = () => {
               providerName={vendorName}
               amount={baseTotal}
               creditCardFeePercent={creditCardFeePercent}
-              onSuccess={() => {
+              onSuccess={(result) => {
+                const rawResult = result as any;
+                if (rawResult?.payment_status === "paid_held" && !rawResult?.repasse_liberado) {
+                  setPedido((prev) =>
+                    prev
+                      ? {
+                          ...prev,
+                          payment_status: "paid_held",
+                          repasse_liberado: false,
+                          payment_method: "credit_card",
+                          delivery_pin: rawResult?.delivery_pin ?? prev.delivery_pin,
+                        }
+                      : prev,
+                  );
+                  showToast("Cartão aprovado e retido! Informe o PIN ao receber seu pedido.");
+                  void fetchPedido();
+                  return;
+                }
                 setPedido((prev) =>
-                  prev ? { ...prev, status: "paid", payment_method: "credit_card" } : prev,
+                  prev
+                    ? {
+                        ...prev,
+                        payment_status: "paid_held",
+                        repasse_liberado: false,
+                        payment_method: "credit_card",
+                      }
+                    : prev,
                 );
-                showToast("Pagamento com cartão aprovado!");
+                showToast("Pagamento com cartão aprovado! Carregando seu PIN...");
+                void fetchPedido();
               }}
               onError={(msg) => showToast(msg)}
             />

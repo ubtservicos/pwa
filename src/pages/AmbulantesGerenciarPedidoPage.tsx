@@ -22,6 +22,17 @@ import { isDeliveryModalidade } from "@/components/ambulantes/AmbulanteTrustBadg
 import { parseDeliveryReferenceZone } from "@/lib/ambulantesCatalog";
 import Toast from "@/components/auth/Toast";
 import { useSimpleToast } from "@/hooks/useToast2";
+import ServiceEscrowPinModal from "@/components/escrow/ServiceEscrowPinModal";
+import {
+  PrestadorEscrowHeldCard,
+  PrestadorEscrowReleasedBadge,
+} from "@/components/escrow/EscrowPinCards";
+import {
+  dispatchNfseAfterPinRelease,
+  formatEscrowPinRpcError,
+  isEscrowPaymentHeld,
+  isEscrowPaymentReleased,
+} from "@/lib/escrowPin";
 
 type OrderStatus =
   | "pending"
@@ -55,6 +66,10 @@ interface ProviderOrder {
   delivery_lng?: number | null;
   delivery_referencia?: string | null;
   payment_method?: string | null;
+  payment_status?: string | null;
+  repasse_liberado?: boolean | null;
+  delivery_pin?: string | null;
+  pin_attempts?: number | null;
   pix_payment_id?: string | null;
   pix_copy_paste?: string | null;
   pix_qr_code_base64?: string | null;
@@ -103,6 +118,11 @@ export default function AmbulantesGerenciarPedidoPage() {
   const [comentario, setComentario] = useState("");
   const [alreadyRated, setAlreadyRated] = useState(false);
   const [submittingRating, setSubmittingRating] = useState(false);
+
+  // Escrow PIN modal
+  const [pinModalOpen, setPinModalOpen] = useState(false);
+  const [pinSubmitting, setPinSubmitting] = useState(false);
+  const [pinModalError, setPinModalError] = useState<string | null>(null);
 
   const pollPixRef = useRef<number | null>(null);
 
@@ -203,7 +223,8 @@ export default function AmbulantesGerenciarPedidoPage() {
       Boolean(id) &&
       Boolean(pixData?.payment_id || pedido?.pix_payment_id) &&
       pedido &&
-      pedido.status !== "paid" &&
+      !isEscrowPaymentHeld(pedido) &&
+      !isEscrowPaymentReleased(pedido) &&
       pedido.status !== "cancelled";
 
     if (!canPoll) return;
@@ -213,9 +234,28 @@ export default function AmbulantesGerenciarPedidoPage() {
         const { data } = await supabase.functions.invoke("payment-gateway", {
           body: { action: "check_ambulante_pix_status", pedido_id: id },
         });
-        if (data?.status === "approved" || data?.pedido_status === "paid") {
-          setPedido((prev) => (prev ? { ...prev, status: "paid", payment_method: "pix" } : prev));
-          showToast("Pagamento PIX confirmado! Repasse 90/10 registrado ✓");
+        if (data?.status === "approved" || data?.paid || data?.pedido_status === "paid") {
+          if (data?.payment_status === "paid_held" && !data?.repasse_liberado) {
+            setPedido((prev) =>
+              prev
+                ? {
+                    ...prev,
+                    payment_status: "paid_held",
+                    repasse_liberado: false,
+                    payment_method: "pix",
+                  }
+                : prev,
+            );
+            showToast("Pagamento PIX retido! Solicite o PIN de 4 dígitos ao cliente.");
+            void fetchPedido();
+          } else {
+            setPedido((prev) =>
+              prev
+                ? { ...prev, status: "paid", payment_status: "paid", repasse_liberado: true, payment_method: "pix" }
+                : prev,
+            );
+            showToast("Pagamento PIX confirmado! Repasse liberado ✓");
+          }
         }
       } catch {
         // retry silently
@@ -228,7 +268,49 @@ export default function AmbulantesGerenciarPedidoPage() {
         pollPixRef.current = null;
       }
     };
-  }, [id, pixData?.payment_id, pedido?.pix_payment_id, pedido?.status, showToast]);
+  }, [id, pixData?.payment_id, pedido?.pix_payment_id, pedido?.status, pedido?.payment_status, pedido?.repasse_liberado, fetchPedido, showToast]);
+
+  const handleConfirmEscrowPin = async (pin: string) => {
+    if (!id || pinSubmitting) return;
+    setPinSubmitting(true);
+    setPinModalError(null);
+    try {
+      const { data, error } = await (supabase as any).rpc("confirm_ambulante_pin_and_release_escrow", {
+        p_pedido_id: id,
+        p_pin: pin,
+      });
+      if (error) {
+        setPinModalError(error.message || "Não foi possível validar o PIN.");
+        return;
+      }
+      if (!data?.ok) {
+        if (typeof data?.pin_attempts === "number") {
+          setPedido((prev) => (prev ? { ...prev, pin_attempts: data.pin_attempts } : prev));
+        }
+        setPinModalError(formatEscrowPinRpcError(data?.error, data?.remaining_attempts));
+        return;
+      }
+      setPinModalOpen(false);
+      setPinModalError(null);
+      setPedido((prev) =>
+        prev
+          ? {
+              ...prev,
+              status: "paid",
+              payment_status: "paid",
+              repasse_liberado: true,
+            }
+          : prev,
+      );
+      showToast("✅ Repasse liberado via PIN!");
+      void dispatchNfseAfterPinRelease("ambulantes", id);
+      void fetchPedido();
+    } catch (err: any) {
+      setPinModalError(err?.message || "Erro ao validar PIN.");
+    } finally {
+      setPinSubmitting(false);
+    }
+  };
 
   const handleConfirmPending = async () => {
     if (!id) return;
@@ -390,9 +472,10 @@ export default function AmbulantesGerenciarPedidoPage() {
   }
 
   const isDelivery = isDeliveryModalidade(pedido.modalidade);
-  const canChargePix = pedido.status === "ready" || pedido.status === "completed";
-  const canCancel = pedido.status !== "paid" && pedido.status !== "cancelled";
-  const isPaid = pedido.status === "paid";
+  const isPaidHeld = isEscrowPaymentHeld(pedido);
+  const isPaid = isEscrowPaymentReleased(pedido);
+  const canChargePix = (pedido.status === "ready" || pedido.status === "completed") && !isPaidHeld && !isPaid;
+  const canCancel = !isPaidHeld && !isPaid && pedido.status !== "cancelled";
   const isCancelled = pedido.status === "cancelled";
 
   const mapsUrl =
@@ -458,7 +541,12 @@ export default function AmbulantesGerenciarPedidoPage() {
           <div className="text-center py-2">
             <CheckCircle size={46} className="text-[#00E676] mx-auto mb-2" />
             <h2 className="font-display text-[19px] font-extrabold">Pedido Pago & Finalizado!</h2>
-            <p className="font-sans text-[13px] text-zinc-300 mt-1">
+            {pedido.repasse_liberado && (
+              <div className="mt-2 flex justify-center">
+                <PrestadorEscrowReleasedBadge />
+              </div>
+            )}
+            <p className="font-sans text-[13px] text-zinc-300 mt-2">
               Valor total R$ {Number(pedido.total).toFixed(2).replace(".", ",")} liquidado via{" "}
               {pedido.payment_method?.toLowerCase().includes("card") ? "Cartão" : "PIX"}.
             </p>
@@ -470,6 +558,15 @@ export default function AmbulantesGerenciarPedidoPage() {
               Ver comprovante no Extrato
             </button>
           </div>
+        ) : isPaidHeld ? (
+          <PrestadorEscrowHeldCard
+            vertical="ambulante"
+            amountLabel={`R$ ${Number(pedido.total).toFixed(2).replace(".", ",")}`}
+            onOpenPinModal={() => {
+              setPinModalError(null);
+              setPinModalOpen(true);
+            }}
+          />
         ) : (
           <>
             <div className="flex items-center gap-3">
@@ -806,6 +903,19 @@ export default function AmbulantesGerenciarPedidoPage() {
           </button>
         </section>
       )}
+
+      <ServiceEscrowPinModal
+        open={pinModalOpen}
+        onClose={() => setPinModalOpen(false)}
+        vertical="ambulante"
+        serviceLabel="Pedido Ambulante"
+        serviceCode={`#${pedido.id.slice(0, 8).toUpperCase()}`}
+        amountLabel={`R$ ${Number(pedido.total).toFixed(2).replace(".", ",")}`}
+        pinAttempts={Number(pedido.pin_attempts || 0)}
+        submitting={pinSubmitting}
+        errorMessage={pinModalError}
+        onConfirmPin={handleConfirmEscrowPin}
+      />
     </div>
   );
 }

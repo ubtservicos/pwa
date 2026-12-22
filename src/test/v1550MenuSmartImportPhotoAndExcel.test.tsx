@@ -379,12 +379,12 @@ describe("v1.55.0 — Importação Inteligente de Cardápio (Foto IA + Planilha 
     r3.unmount();
 
     // 4D: SW v96 / v1.55.0 + higiene estática + Edge Function auth guard
-    expect(FEEDBACK_APP_VERSION).toBe("v1.56.1");
-    expect(FEEDBACK_SW_VERSION).toBe("v99");
+    expect(FEEDBACK_APP_VERSION).toBe("v1.57.0");
+    expect(FEEDBACK_SW_VERSION).toBe("v100");
 
     const root = resolve(process.cwd());
     const swSrc = readFileSync(resolve(root, "public/sw.js"), "utf8");
-    expect(swSrc).toContain("ubt-v99-prod-20261222");
+    expect(swSrc).toContain("ubt-v100-prod-20261222");
 
     const edgeSrc = readFileSync(
       resolve(root, "supabase/functions/menu-ocr-import/index.ts"),
