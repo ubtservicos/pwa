@@ -399,15 +399,16 @@ describe("v1.56.1 — Barcos Toggle Admin, Filtros Completos, Primeira Tela Táx
     expect(screen.getByTestId("barcos-taxi-detail-captain")).toHaveTextContent("Marinheiro Caiçara HML");
     expect(screen.getByTestId("barcos-taxi-detail-contact")).toHaveTextContent("(12) 99100-0015");
 
-    // Só avança para criar reserva e abrir pagamento ao clicar Confirmar e Pagar
+    // Só avança para criar reserva e abrir pagamento na Etapa 2 ao clicar Confirmar e Pagar
     expect(insertSpy).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByTestId("barcos-taxi-next-btn"));
     fireEvent.click(screen.getByTestId("barcos-taxi-detail-confirm-btn"));
     await waitFor(() => {
       expect(insertSpy).toHaveBeenCalledWith(expect.objectContaining({ tipo_servico: "taxi_boat" }));
     });
   });
 
-  it("3. Encomendas: inclui Enseada, Toninhas e Barra Seca + mantém botão 'Enviar Encomenda e Pagar' sempre visível em rodapé fixo", async () => {
+  it("3. Encomendas: inclui Enseada, Toninhas e Barra Seca + mantém botão 'Enviar Encomenda e Pagar' sempre visível em rodapé fixo do modal em etapas", async () => {
     const names = UBATUBA_BOARDING_POINTS.map((p) => p.nome);
     expect(names).toContain("Enseada");
     expect(names).toContain("Toninhas");
@@ -442,29 +443,33 @@ describe("v1.56.1 — Barcos Toggle Admin, Filtros Completos, Primeira Tela Táx
     });
 
     fireEvent.click(screen.getByTestId("barcos-comprar-tab-encomenda"));
-    // Rodapé fixo sempre visível mesmo antes de preencher tudo, apontando pendências
+    fireEvent.click(screen.getByTestId("barcos-send-encomenda-route-btn-rt-enseada"));
+    fireEvent.click(await screen.findByTestId("barcos-encomenda-next-btn"));
+
+    // Rodapé fixo sempre visível na Etapa 2 apontando pendências
     expect(screen.getByTestId("barcos-encomenda-sticky-footer")).toBeInTheDocument();
-    expect(screen.getByTestId("barcos-encomenda-submit-btn")).toHaveTextContent(/Enviar Encomenda e Pagar/i);
     expect(screen.getByTestId("barcos-encomenda-missing-hint")).toHaveTextContent(/Pendente:/i);
 
-    // Preencher todos os dados e enviar pelo botão fixo "Enviar Encomenda e Pagar"
+    // Preencher dados do pacote na Etapa 2 -> avançar para Etapa 3 -> destinatário -> Enviar Encomenda e Pagar
     fireEvent.change(screen.getByTestId("barcos-encomenda-desc-input"), {
       target: { value: "Caixa com peças náuticas" },
-    });
-    fireEvent.change(screen.getByTestId("barcos-encomenda-dest-nome-input"), {
-      target: { value: "Marina Ilha" },
     });
     fireEvent.change(screen.getByTestId("barcos-encomenda-comp-input"), { target: { value: "35" } });
     fireEvent.change(screen.getByTestId("barcos-encomenda-larg-input"), { target: { value: "25" } });
     fireEvent.change(screen.getByTestId("barcos-encomenda-alt-input"), { target: { value: "20" } });
-    fireEvent.change(screen.getByTestId("barcos-encomenda-dest-tel-input"), {
-      target: { value: "(12) 99111-2233" },
-    });
     fireEvent.change(screen.getByTestId("barcos-encomenda-photo-input"), {
       target: { files: [new File(["img"], "pacote.jpg", { type: "image/jpeg" })] },
     });
     await screen.findByAltText("Foto do volume 1");
+    fireEvent.click(screen.getByTestId("barcos-encomenda-next-btn"));
 
+    fireEvent.change(screen.getByTestId("barcos-encomenda-dest-nome-input"), {
+      target: { value: "Marina Ilha" },
+    });
+    fireEvent.change(screen.getByTestId("barcos-encomenda-dest-tel-input"), {
+      target: { value: "(12) 99111-2233" },
+    });
+    expect(screen.getByTestId("barcos-encomenda-submit-btn")).toHaveTextContent(/Enviar Encomenda e Pagar/i);
     expect(screen.getByTestId("barcos-encomenda-missing-hint")).toHaveTextContent(/Pronto para enviar/i);
     fireEvent.click(screen.getByTestId("barcos-encomenda-submit-btn"));
 
@@ -542,8 +547,8 @@ describe("v1.56.1 — Barcos Toggle Admin, Filtros Completos, Primeira Tela Táx
     expect(marinheiro?.defaultRoute).toBe("/app/vender/barcos");
 
     const swSrc = fs.readFileSync(path.resolve(process.cwd(), "public/sw.js"), "utf8");
-    expect(swSrc).toContain("ubt-v100-prod-20261222");
-    expect(FEEDBACK_APP_VERSION).toBe("v1.57.0");
-    expect(FEEDBACK_SW_VERSION).toBe("v100");
+    expect(swSrc).toContain("ubt-v101-prod-20261222");
+    expect(FEEDBACK_APP_VERSION).toBe("v1.57.1");
+    expect(FEEDBACK_SW_VERSION).toBe("v101");
   });
 });

@@ -595,6 +595,6 @@ describe("v1.54.0 — Categoria Barcos (Schema Pure-DDL, Regras Náuticas, Admin
 
     // Service Worker v92
     const swSrc = fs.readFileSync(path.resolve(process.cwd(), "public/sw.js"), "utf8");
-    expect(swSrc).toContain("ubt-v100-prod-20261222");
+    expect(swSrc).toContain("ubt-v101-prod-20261222");
   });
 });

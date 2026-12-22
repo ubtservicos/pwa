@@ -333,10 +333,13 @@ describe("v1.54.1 — Categoria Barcos Fase 2 (App-Compras, App-Vendas sem Equip
     expect(screen.getByText("Ilha Anchieta + Praia das Sete Fontes")).toBeInTheDocument();
     expect(screen.queryByText("Ilha das Couves Expresso")).toBeNull();
 
-    // Abre modal de reserva do passeio
+    // Abre modal de reserva do passeio (Etapa 1 -> Etapa 2 -> Etapa 3)
     fireEvent.click(screen.getByTestId("barcos-open-route-btn-route-anchieta"));
-    const modal = await screen.findByTestId("barcos-booking-modal");
+    const modal = await screen.findByTestId("barcos-passeio-modal");
     expect(modal).toBeInTheDocument();
+
+    // Avança para Etapa 2 (Data, Horário & Modalidade)
+    fireEvent.click(screen.getByTestId("barcos-passeio-next-btn"));
 
     // Individual (2 pax * 150 = R$ 300,00)
     expect(screen.getByTestId("barcos-booking-total-price")).toHaveTextContent("R$ 300,00");
@@ -350,7 +353,8 @@ describe("v1.54.1 — Categoria Barcos Fase 2 (App-Compras, App-Vendas sem Equip
     fireEvent.click(screen.getByTestId("barcos-mode-grupo_fechado"));
     expect(screen.getByTestId("barcos-booking-total-price")).toHaveTextContent("R$ 1450,00");
 
-    // Reserva e abre modal de pagamento com botão Simular PIX (HML) + CheckoutUniversal (serviceType="barcos")
+    // Avança para Etapa 3 (Revisão, Cancelamento & Escrow) e abre pagamento
+    fireEvent.click(screen.getByTestId("barcos-passeio-next-btn"));
     fireEvent.click(screen.getByTestId("barcos-booking-confirm-pay-btn"));
     await waitFor(() => {
       expect(screen.getByTestId("barcos-payment-modal")).toBeInTheDocument();
@@ -497,6 +501,6 @@ describe("v1.54.1 — Categoria Barcos Fase 2 (App-Compras, App-Vendas sem Equip
 
     // Service Worker v93
     const swSrc = fs.readFileSync(path.resolve(process.cwd(), "public/sw.js"), "utf8");
-    expect(swSrc).toContain("ubt-v100-prod-20261222");
+    expect(swSrc).toContain("ubt-v101-prod-20261222");
   });
 });

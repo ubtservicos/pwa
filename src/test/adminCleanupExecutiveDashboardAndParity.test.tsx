@@ -320,7 +320,7 @@ describe("v1.44.0 — Admin Cleanup, Executive Dashboard 5s, Split Official Sync
     // SW v73
     const swSrc = fs.readFileSync(path.resolve(process.cwd(), "public/sw.js"), "utf8");
     const htmlSrc = fs.readFileSync(path.resolve(process.cwd(), "index.html"), "utf8");
-    expect(swSrc).toContain("ubt-v100-prod-20261222");
-    expect(htmlSrc).toContain("sw.js?v=20261222_v100");
+    expect(swSrc).toContain("ubt-v101-prod-20261222");
+    expect(htmlSrc).toContain("sw.js?v=20261222_v101");
   });
 });

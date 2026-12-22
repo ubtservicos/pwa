@@ -491,10 +491,10 @@ describe("v1.51.0 — Redesign UX do Cardápio da Pizzaria & Editores Estruturad
 
     const swSrc = readFileSync(resolve(process.cwd(), "public/sw.js"), "utf-8");
     const htmlSrc = readFileSync(resolve(process.cwd(), "index.html"), "utf-8");
-    expect(swSrc).toContain("ubt-v100-prod-20261222");
-    expect(htmlSrc).toContain("sw.js?v=20261222_v100");
-    expect(FEEDBACK_APP_VERSION).toBe("v1.57.0");
-    expect(FEEDBACK_SW_VERSION).toBe("v100");
+    expect(swSrc).toContain("ubt-v101-prod-20261222");
+    expect(htmlSrc).toContain("sw.js?v=20261222_v101");
+    expect(FEEDBACK_APP_VERSION).toBe("v1.57.1");
+    expect(FEEDBACK_SW_VERSION).toBe("v101");
   });
 
   it("5. v1.51.2: Editor Sabor permite múltiplas categorias simultâneas + checkboxes individuais por tamanho (bloqueando Salvar com 0 tamanhos) e Editor + Outros salva em prestador_pizza_bebidas", async () => {

@@ -354,7 +354,7 @@ describe("v1.57.0 — Fase 2 Escrow + PIN de 4 dígitos (Mototaxistas, Carros e 
     expect(adminFinanceiroSrc).toContain("✅ Liberado");
 
     // SW v100
-    expect(swSrc).toContain("ubt-v100-prod-20261222");
-    expect(indexHtml).toContain("/sw.js?v=20261222_v100");
+    expect(swSrc).toContain("ubt-v101-prod-20261222");
+    expect(indexHtml).toContain("/sw.js?v=20261222_v101");
   });
 });

@@ -492,8 +492,10 @@ describe("v1.56.0 — Lançamento Oficial da Categoria BARCOS (Passeios + Táxi 
     });
     expect(screen.getByTestId("barcos-route-itens-route-anchieta")).toHaveTextContent("Snorkel");
 
-    // Modal Passeio exibe Política de Cancelamento transparente
+    // Modal Passeio exibe Política de Cancelamento transparente na Etapa 3
     fireEvent.click(screen.getByTestId("barcos-open-route-btn-route-anchieta"));
+    fireEvent.click(await screen.findByTestId("barcos-passeio-next-btn"));
+    fireEvent.click(screen.getByTestId("barcos-passeio-next-btn"));
     expect(await screen.findByTestId("barcos-booking-cancel-policy")).toHaveTextContent(/24h/);
     fireEvent.click(screen.getByLabelText("Fechar"));
 
@@ -501,31 +503,34 @@ describe("v1.56.0 — Lançamento Oficial da Categoria BARCOS (Passeios + Táxi 
     fireEvent.click(screen.getByTestId("barcos-comprar-tab-taxi_boat"));
     expect(screen.getByTestId("barcos-taxi-route-card-rt-itagua-anchieta")).toBeInTheDocument();
 
-    // Aba Encomendas bloqueia envio sem foto/dimensões e permite após preencher
+    // Aba Encomendas: abre modal 3 etapas, bloqueia Etapa 2 sem foto/dimensões e permite após preencher
     fireEvent.click(screen.getByTestId("barcos-comprar-tab-encomenda"));
+    fireEvent.click(screen.getByTestId("barcos-send-encomenda-route-btn-rt-itagua-anchieta"));
+    fireEvent.click(await screen.findByTestId("barcos-encomenda-next-btn"));
     fireEvent.change(screen.getByTestId("barcos-encomenda-desc-input"), {
       target: { value: "Caixa de ferramentas" },
     });
-    fireEvent.change(screen.getByTestId("barcos-encomenda-dest-nome-input"), {
-      target: { value: "João Quiosque" },
-    });
-    fireEvent.click(screen.getByTestId("barcos-send-encomenda-route-btn-rt-itagua-anchieta"));
+    fireEvent.click(screen.getByTestId("barcos-encomenda-next-btn"));
     expect(screen.getByTestId("barcos-encomenda-validation-error")).toBeInTheDocument();
     expect(insertSpy).not.toHaveBeenCalled();
 
-    // Preencher dimensões + WhatsApp + anexar 1 foto -> cria encomenda salvando rota_tarifa_id, encomenda_fotos e encomenda_dimensoes_cm
+    // Preencher dimensões + anexar 1 foto -> avança para Etapa 3 -> preenche destinatário -> cria encomenda
     fireEvent.change(screen.getByTestId("barcos-encomenda-comp-input"), { target: { value: "40" } });
     fireEvent.change(screen.getByTestId("barcos-encomenda-larg-input"), { target: { value: "30" } });
     fireEvent.change(screen.getByTestId("barcos-encomenda-alt-input"), { target: { value: "25" } });
-    fireEvent.change(screen.getByTestId("barcos-encomenda-dest-tel-input"), {
-      target: { value: "(12) 99123-4567" },
-    });
     const fakePhoto = new File(["img"], "caixa.jpg", { type: "image/jpeg" });
     fireEvent.change(screen.getByTestId("barcos-encomenda-photo-input"), {
       target: { files: [fakePhoto] },
     });
     await screen.findByAltText("Foto do volume 1");
-    fireEvent.click(screen.getByTestId("barcos-send-encomenda-route-btn-rt-itagua-anchieta"));
+    fireEvent.click(screen.getByTestId("barcos-encomenda-next-btn"));
+    fireEvent.change(screen.getByTestId("barcos-encomenda-dest-nome-input"), {
+      target: { value: "João Quiosque" },
+    });
+    fireEvent.change(screen.getByTestId("barcos-encomenda-dest-tel-input"), {
+      target: { value: "(12) 99123-4567" },
+    });
+    fireEvent.click(screen.getByTestId("barcos-encomenda-submit-btn"));
     await waitFor(() => {
       expect(insertSpy).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -603,8 +608,8 @@ describe("v1.56.0 — Lançamento Oficial da Categoria BARCOS (Passeios + Táxi 
     expect(migSql).not.toMatch(/INSERT\s+INTO\s+public\.barco_/i);
 
     const swSrc = fs.readFileSync(path.resolve(process.cwd(), "public/sw.js"), "utf8");
-    expect(swSrc).toContain("ubt-v100-prod-20261222");
-    expect(FEEDBACK_APP_VERSION).toBe("v1.57.0");
-    expect(FEEDBACK_SW_VERSION).toBe("v100");
+    expect(swSrc).toContain("ubt-v101-prod-20261222");
+    expect(FEEDBACK_APP_VERSION).toBe("v1.57.1");
+    expect(FEEDBACK_SW_VERSION).toBe("v101");
   });
 });
