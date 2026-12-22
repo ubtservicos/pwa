@@ -426,10 +426,10 @@ describe("v1.50.0 / v1.50.1 — Seletor de 14 Personas do Fundador & Branding Ex
     // 5h. SW v81 e tracker sincronizados
     const swSrc = readFileSync(resolve(process.cwd(), "public/sw.js"), "utf-8");
     const htmlSrc = readFileSync(resolve(process.cwd(), "index.html"), "utf-8");
-    expect(swSrc).toContain("ubt-v102-prod-20261222");
-    expect(htmlSrc).toContain("sw.js?v=20261222_v102");
-    expect(FEEDBACK_APP_VERSION).toBe("v1.58.0");
-    expect(FEEDBACK_SW_VERSION).toBe("v102");
+    expect(swSrc).toContain("ubt-v103-prod-20261222");
+    expect(htmlSrc).toContain("sw.js?v=20261222_v103");
+    expect(FEEDBACK_APP_VERSION).toBe("v1.58.1");
+    expect(FEEDBACK_SW_VERSION).toBe("v103");
   });
 
   it("6. Integração AppHome + HmlPersonaSwitcherHost: clicar na bolinha em HML abre modal com 14 personas sem navegar; em PROD navega para /app/config/perfil", async () => {

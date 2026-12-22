@@ -6,23 +6,33 @@ import {
   Calculator,
   Check,
   ChevronDown,
+  Flame,
   MessageCircle,
   ShieldCheck,
   Sparkles,
   TrendingUp,
+  Trophy,
   X,
+  Zap,
 } from "lucide-react";
 import {
   PROVIDER_LANDING_CATALOG,
   PROVIDER_LANDING_LIST,
   UBT_COMMERCIAL_TRANSPARENCY_NOTE,
+  UBT_WHY_ENTER_NOW_HIGHLIGHTS,
   computeExtraProfitEstimate,
   type ProfitScenarioId,
   type ProviderLandingSlug,
 } from "./providerLandingCatalog";
+import CommercialInlineSignupForm, {
+  type CommercialSignupPayload,
+  type CommercialSignupResult,
+} from "./CommercialInlineSignupForm";
 
 export interface PublicProviderLandingPageProps {
   slug: ProviderLandingSlug;
+  /** Opcional para testes unitários do formulário embutido sem tocar na rede. */
+  onSignupSubmit?: (payload: CommercialSignupPayload) => Promise<CommercialSignupResult>;
 }
 
 const SCENARIO_ORDER: ProfitScenarioId[] = ["conservador", "otimista", "alta_temporada"];
@@ -35,17 +45,22 @@ function formatBrl(value: number): string {
   }).format(Math.max(0, Math.round(value)));
 }
 
-export default function PublicProviderLandingPage({ slug }: PublicProviderLandingPageProps) {
+export default function PublicProviderLandingPage({
+  slug,
+  onSignupSubmit,
+}: PublicProviderLandingPageProps) {
   const config = PROVIDER_LANDING_CATALOG[slug];
   const [scenarioId, setScenarioId] = useState<ProfitScenarioId>("otimista");
   const [monthlyProfit, setMonthlyProfit] = useState<number>(config.defaultMonthlyProfitBrl);
   const [openFaqIdx, setOpenFaqIdx] = useState<number | null>(0);
+  const [isSignupInView, setIsSignupInView] = useState(false);
 
   // Sync defaults and dynamic SEO tags when switching category
   useEffect(() => {
     setScenarioId("otimista");
     setMonthlyProfit(config.defaultMonthlyProfitBrl);
     setOpenFaqIdx(0);
+    setIsSignupInView(false);
 
     document.title = config.seoTitle;
     let metaDesc = document.querySelector('meta[name="description"]');
@@ -65,9 +80,29 @@ export default function PublicProviderLandingPage({ slug }: PublicProviderLandin
     }
   }, [config]);
 
+  // Oculta o rodapé fixo mobile quando #cadastro-parceiro já está visível (fallback seguro se IntersectionObserver não existir)
+  useEffect(() => {
+    if (typeof window === "undefined" || typeof IntersectionObserver === "undefined") {
+      return;
+    }
+    const target = document.getElementById("cadastro-parceiro");
+    if (!target) return;
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        const entry = entries[0];
+        if (entry) {
+          setIsSignupInView(entry.isIntersecting);
+        }
+      },
+      { threshold: 0.15 },
+    );
+    observer.observe(target);
+    return () => observer.disconnect();
+  }, [config.slug]);
+
   const activeScenario = config.profitScenarios[scenarioId];
   const altaTemporadaPct = config.profitScenarios.alta_temporada.totalPct;
-  const cadastroHref = `/cadastro?categoria=${config.slug}`;
 
   const estimate = useMemo(
     () => computeExtraProfitEstimate(monthlyProfit, activeScenario.totalPct),
@@ -83,12 +118,15 @@ export default function PublicProviderLandingPage({ slug }: PublicProviderLandin
     return `https://wa.me/?text=${encodeURIComponent(text)}`;
   }, [config.slug, config.whatsappPitch]);
 
-  const scrollToComparison = () => {
-    const el = document.getElementById("comparativo");
+  const scrollToElement = (elementId: string) => {
+    const el = document.getElementById(elementId);
     if (el && typeof el.scrollIntoView === "function") {
       el.scrollIntoView({ behavior: "smooth", block: "start" });
     }
   };
+
+  const scrollToSignup = () => scrollToElement("cadastro-parceiro");
+  const scrollToComparison = () => scrollToElement("comparativo");
 
   const handleNumericInput = (raw: string) => {
     const digits = raw.replace(/\D/g, "");
@@ -108,12 +146,14 @@ export default function PublicProviderLandingPage({ slug }: PublicProviderLandin
     return `${ratio}%`;
   };
 
+  const whyNowIcons = [Trophy, Zap, ShieldCheck] as const;
+
   return (
     <div
       className="min-h-screen bg-[#09090B] text-zinc-100 font-sans antialiased selection:bg-[#00E676]/30 selection:text-white"
       data-testid={`public-provider-landing-${config.slug}`}
     >
-      {/* 1. Header Comercial Limpo */}
+      {/* Header Público Comercial */}
       <header className="sticky top-0 z-40 border-b border-zinc-800/80 bg-[#09090B]/92 backdrop-blur-md">
         <div className="mx-auto flex max-w-5xl items-center justify-between gap-2 px-4 py-3">
           <Link to="/" className="flex min-w-0 items-center gap-2.5 focus:outline-none">
@@ -133,92 +173,155 @@ export default function PublicProviderLandingPage({ slug }: PublicProviderLandin
           <div className="flex shrink-0 items-center gap-2">
             <Link
               to="/login"
-              className="rounded-xl border border-zinc-700/80 bg-zinc-900/90 px-3 py-2 text-xs font-semibold text-zinc-200 transition hover:border-zinc-500 hover:text-white"
+              className="rounded-xl border border-zinc-800 bg-zinc-900/80 px-3 py-2 text-xs font-semibold text-zinc-300 transition hover:border-zinc-600 hover:text-white"
             >
-              Entrar
+              Já tenho conta
             </Link>
-            <Link
-              to="/cadastro"
-              className="rounded-xl bg-[#00E676] px-3.5 py-2 text-xs font-extrabold text-zinc-950 shadow-lg shadow-[#00E676]/20 transition hover:bg-[#19f088]"
+            <button
+              type="button"
+              onClick={scrollToSignup}
+              data-testid="provider-landing-header-cta"
+              className="rounded-xl bg-[#00E676] px-3.5 py-2 text-xs font-extrabold text-zinc-950 shadow-lg shadow-[#00E676]/25 transition hover:bg-[#19f088]"
             >
               Cadastrar grátis
-            </Link>
+            </button>
           </div>
         </div>
       </header>
 
-      <main className="mx-auto max-w-5xl px-4 pb-28 pt-6 sm:pb-16 sm:pt-10">
-        {/* 2. Hero Persuasivo */}
+      <main className="mx-auto max-w-5xl px-4 pb-28 pt-5 sm:pb-16 sm:pt-9">
+        {/* 1. Hero Publicitário de Alto Impacto */}
         <section
-          className="relative overflow-hidden rounded-3xl border border-zinc-800 bg-gradient-to-b from-[#121215] via-[#101214] to-[#0B0D0F] p-5 shadow-2xl sm:p-8 md:p-10"
+          className="relative overflow-hidden rounded-3xl border border-[#00E676]/30 bg-gradient-to-br from-[#111914] via-[#121215] to-[#0A0A0D] p-5 shadow-2xl shadow-[#00E676]/10 sm:p-8 md:p-10"
           data-testid="provider-landing-hero"
         >
           <div
             aria-hidden="true"
-            className="pointer-events-none absolute -right-16 -top-16 h-56 w-56 rounded-full bg-[#00E676]/15 blur-3xl"
+            className="pointer-events-none absolute -right-20 -top-20 h-64 w-64 rounded-full bg-[#00E676]/20 blur-3xl"
+          />
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute -bottom-24 -left-16 h-56 w-56 rounded-full bg-amber-400/10 blur-3xl"
           />
 
-          <div className="relative flex flex-col gap-5">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="inline-flex items-center gap-1.5 rounded-full border border-[#00E676]/40 bg-[#00E676]/15 px-3 py-1 text-xs font-extrabold text-[#00E676]">
-                <TrendingUp className="h-3.5 w-3.5 shrink-0" />
-                Até +{altaTemporadaPct}% a mais de lucro na UBT
-              </span>
-              <span className="inline-flex items-center gap-1.5 rounded-full border border-zinc-700 bg-zinc-900/90 px-3 py-1 text-xs font-semibold text-zinc-200">
-                <span>{config.badgeEmoji}</span>
-                {config.title}
-              </span>
-            </div>
+          <div className="relative grid grid-cols-1 gap-6 lg:grid-cols-12 lg:items-center">
+            <div className="space-y-4 lg:col-span-7">
+              {/* Selo pulsante de campanha */}
+              <div className="inline-flex items-center gap-2 rounded-full border border-[#00E676]/50 bg-[#00E676]/15 px-3.5 py-1.5 text-[11px] font-black uppercase tracking-wider text-[#00E676]">
+                <span className="relative flex h-2 w-2 shrink-0">
+                  <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-[#00E676] opacity-75" />
+                  <span className="relative inline-flex h-2 w-2 rounded-full bg-[#00E676]" />
+                </span>
+                <Flame className="h-3.5 w-3.5 shrink-0 text-amber-300" />
+                <span>UBATUBA · CADASTRO GRATUITO PARA {config.campaignCategoryUpper}</span>
+              </div>
 
-            <div className="max-w-3xl space-y-3">
-              <h1 className="text-2xl font-black leading-tight tracking-tight text-white sm:text-4xl">
+              <h1 className="text-2xl font-black leading-[1.12] tracking-tight text-white sm:text-4xl">
                 {config.heroHeadline}
               </h1>
+
               <p className="text-sm leading-relaxed text-zinc-300 sm:text-base">
                 {config.heroSubheadline}
               </p>
-            </div>
 
-            {/* 3 Pílulas de Vantagem Imediata */}
-            <div className="flex flex-wrap gap-2">
-              {config.heroPills.map((pill) => (
-                <span
-                  key={pill}
-                  className="inline-flex items-center gap-1.5 rounded-xl border border-zinc-800 bg-zinc-950/90 px-3 py-1.5 text-xs font-bold text-zinc-100"
+              {/* CTA 1 — Hero */}
+              <div className="flex flex-col gap-3 pt-1 sm:flex-row sm:items-center">
+                <button
+                  type="button"
+                  onClick={scrollToSignup}
+                  data-testid="provider-landing-hero-cta"
+                  className="inline-flex items-center justify-center gap-2 rounded-2xl bg-[#00E676] px-6 py-4 text-sm font-black text-zinc-950 shadow-xl shadow-[#00E676]/30 transition hover:bg-[#19f088]"
                 >
-                  <Check className="h-3.5 w-3.5 shrink-0 text-[#00E676]" />
-                  {pill}
-                </span>
-              ))}
+                  Quero me cadastrar grátis agora
+                  <ArrowRight className="h-4 w-4 shrink-0" />
+                </button>
+                <button
+                  type="button"
+                  onClick={scrollToComparison}
+                  className="inline-flex items-center justify-center gap-2 rounded-2xl border border-zinc-700 bg-zinc-900/90 px-5 py-4 text-sm font-bold text-zinc-100 transition hover:border-zinc-500 hover:bg-zinc-800"
+                >
+                  Ver comparativo e simulação
+                  <ArrowDown className="h-4 w-4 shrink-0 text-[#00E676]" />
+                </button>
+              </div>
             </div>
 
-            {/* CTAs do Hero */}
-            <div className="flex flex-col gap-3 pt-1 sm:flex-row sm:items-center">
-              <Link
-                to={cadastroHref}
-                data-testid="provider-landing-hero-cta"
-                className="inline-flex items-center justify-center gap-2 rounded-2xl bg-[#00E676] px-6 py-3.5 text-sm font-black text-zinc-950 shadow-lg shadow-[#00E676]/25 transition hover:bg-[#19f088]"
-              >
-                Quero lucrar mais na UBT
-                <ArrowRight className="h-4 w-4 shrink-0" />
-              </Link>
-              <button
-                type="button"
-                onClick={scrollToComparison}
-                className="inline-flex items-center justify-center gap-2 rounded-2xl border border-zinc-700 bg-zinc-900/80 px-5 py-3.5 text-sm font-bold text-zinc-100 transition hover:border-zinc-500 hover:bg-zinc-800"
-              >
-                Ver comparativo e % de ganho
-                <ArrowDown className="h-4 w-4 shrink-0 text-[#00E676]" />
-              </button>
+            {/* Card Visual de Destaque Publicitário no Hero */}
+            <div className="lg:col-span-5">
+              <div className="rounded-3xl border border-[#00E676]/40 bg-zinc-950/90 p-5 shadow-inner">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="inline-flex items-center gap-1.5 rounded-full bg-zinc-900 px-3 py-1 text-xs font-bold text-zinc-200">
+                    <span>{config.badgeEmoji}</span>
+                    {config.title}
+                  </span>
+                  <TrendingUp className="h-5 w-5 text-[#00E676]" />
+                </div>
+
+                <div className="mt-4">
+                  <div className="text-[11px] font-bold uppercase tracking-wider text-zinc-400">
+                    Potencial estimado na UBT
+                  </div>
+                  <div className="mt-1 text-3xl font-black tracking-tight text-[#00E676] sm:text-4xl">
+                    Até +{altaTemporadaPct}% a mais de lucro
+                  </div>
+                </div>
+
+                <div className="mt-4 space-y-2 border-t border-zinc-800 pt-4">
+                  {config.heroPills.map((pill) => (
+                    <div
+                      key={pill}
+                      className="flex items-center gap-2 rounded-xl border border-zinc-800/90 bg-[#121215] px-3 py-2 text-xs font-extrabold text-zinc-100"
+                    >
+                      <Check className="h-4 w-4 shrink-0 text-[#00E676]" />
+                      <span>{pill}</span>
+                    </div>
+                  ))}
+                </div>
+              </div>
             </div>
           </div>
         </section>
 
-        {/* 3. Bloco 1 — Comparativo Direto */}
+        {/* 2. Faixa Publicitária: "Por que entrar agora na UBT em Ubatuba" */}
+        <section
+          data-testid="provider-landing-why-now"
+          className="mt-6 space-y-3 sm:mt-8"
+        >
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="text-sm font-black uppercase tracking-wider text-amber-300">
+              Por que entrar agora na UBT em Ubatuba
+            </h2>
+          </div>
+
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+            {UBT_WHY_ENTER_NOW_HIGHLIGHTS.map((item, idx) => {
+              const Icon = whyNowIcons[idx] || ShieldCheck;
+              return (
+                <div
+                  key={item.tag}
+                  className="rounded-2xl border border-zinc-800 bg-[#121215] p-4 transition hover:border-[#00E676]/40"
+                >
+                  <div className="inline-flex items-center gap-1.5 rounded-lg bg-[#00E676]/15 px-2.5 py-1 text-[11px] font-extrabold uppercase tracking-wide text-[#00E676]">
+                    <Icon className="h-3.5 w-3.5 shrink-0" />
+                    {item.tag}
+                  </div>
+                  <h3 className="mt-2.5 text-sm font-black leading-snug text-white">
+                    {item.title}
+                  </h3>
+                  <p className="mt-1 text-xs leading-relaxed text-zinc-400">
+                    {item.description}
+                  </p>
+                </div>
+              );
+            })}
+          </div>
+        </section>
+
+        {/* 3. Bloco 1 — Comparativo Direto + CTA 2 */}
         <section
           id="comparativo"
           data-testid="provider-landing-comparison"
-          className="mt-8 scroll-mt-20 space-y-4 sm:mt-12"
+          className="mt-10 scroll-mt-20 space-y-4 sm:mt-12"
         >
           <div className="space-y-1">
             <p className="text-xs font-bold uppercase tracking-wider text-[#00E676]">
@@ -295,13 +398,34 @@ export default function PublicProviderLandingPage({ slug }: PublicProviderLandin
               </div>
             </div>
           </div>
+
+          {/* CTA 2 — Banner Inline Pós-Comparativo */}
+          <div className="flex flex-col items-start justify-between gap-4 rounded-3xl border border-[#00E676]/35 bg-gradient-to-r from-[#00E676]/15 via-[#121215] to-[#121215] p-5 sm:flex-row sm:items-center sm:p-6">
+            <div className="space-y-1">
+              <div className="text-[11px] font-extrabold uppercase tracking-wider text-[#00E676]">
+                R$ 0 de mensalidade · Sem contrato
+              </div>
+              <p className="text-base font-black text-white">
+                {config.comparisonCtaHeadline}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={scrollToSignup}
+              data-testid="provider-landing-comparison-cta"
+              className="inline-flex w-full shrink-0 items-center justify-center gap-2 rounded-2xl bg-[#00E676] px-5 py-3.5 text-sm font-black text-zinc-950 shadow-lg shadow-[#00E676]/25 transition hover:bg-[#19f088] sm:w-auto"
+            >
+              Garantir minha vaga grátis
+              <ArrowRight className="h-4 w-4 shrink-0" />
+            </button>
+          </div>
         </section>
 
-        {/* 4. Bloco 2 — Simulador em % a mais de lucro */}
+        {/* 4. Bloco 2 — Simulador em % a mais de lucro + CTA 3 Dinâmico */}
         <section
           id="simulador"
           data-testid="provider-landing-profit-simulator"
-          className="mt-8 scroll-mt-20 rounded-3xl border border-[#00E676]/30 bg-[#121215] p-5 shadow-xl sm:mt-12 sm:p-8"
+          className="mt-10 scroll-mt-20 rounded-3xl border border-[#00E676]/30 bg-[#121215] p-5 shadow-xl sm:mt-12 sm:p-8"
         >
           <div className="space-y-1.5">
             <div className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-[#00E676]">
@@ -500,16 +624,29 @@ export default function PublicProviderLandingPage({ slug }: PublicProviderLandin
             </div>
           </div>
 
+          {/* CTA 3 — Dinâmico pós-simulador */}
+          <div className="mt-5 flex flex-col items-center gap-3">
+            <button
+              type="button"
+              onClick={scrollToSignup}
+              data-testid="provider-landing-simulator-cta"
+              className="inline-flex w-full items-center justify-center gap-2 rounded-2xl bg-[#00E676] px-6 py-4 text-sm font-black text-zinc-950 shadow-xl shadow-[#00E676]/25 transition hover:bg-[#19f088] sm:w-auto sm:min-w-[320px]"
+            >
+              Quero buscar +{activeScenario.totalPct}% a mais de lucro
+              <ArrowRight className="h-4 w-4 shrink-0" />
+            </button>
+          </div>
+
           <p className="mt-4 flex items-start gap-2 text-[11px] leading-relaxed text-zinc-400">
             <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-zinc-500" />
             <span>{UBT_COMMERCIAL_TRANSPARENCY_NOTE}</span>
           </p>
         </section>
 
-        {/* 5. Bloco 3 — Passo a Passo em 4 Etapas */}
+        {/* 5. Bloco 3 — Passo a Passo em 4 Etapas + CTA 4 */}
         <section
           data-testid="provider-landing-steps"
-          className="mt-8 space-y-4 sm:mt-12"
+          className="mt-10 space-y-4 sm:mt-12"
         >
           <div className="space-y-1">
             <p className="text-xs font-bold uppercase tracking-wider text-[#00E676]">
@@ -536,12 +673,25 @@ export default function PublicProviderLandingPage({ slug }: PublicProviderLandin
               </div>
             ))}
           </div>
+
+          {/* CTA 4 — Pós-Passo-a-Passo */}
+          <div className="pt-2 text-center">
+            <button
+              type="button"
+              onClick={scrollToSignup}
+              data-testid="provider-landing-steps-cta"
+              className="inline-flex w-full items-center justify-center gap-2 rounded-2xl border border-[#00E676]/50 bg-[#00E676]/15 px-6 py-4 text-sm font-black text-[#00E676] transition hover:bg-[#00E676] hover:text-zinc-950 sm:w-auto"
+            >
+              Começar o Passo 1 agora (leva 2 min)
+              <ArrowRight className="h-4 w-4 shrink-0" />
+            </button>
+          </div>
         </section>
 
         {/* 6. Bloco 4 — FAQ (Accordion) */}
         <section
           data-testid="provider-landing-faq"
-          className="mt-8 space-y-4 sm:mt-12"
+          className="mt-10 space-y-4 sm:mt-12"
         >
           <div className="space-y-1">
             <p className="text-xs font-bold uppercase tracking-wider text-[#00E676]">
@@ -584,8 +734,14 @@ export default function PublicProviderLandingPage({ slug }: PublicProviderLandin
           </div>
         </section>
 
+        {/* 7. Formulário Real de Cadastro Embutido (#cadastro-parceiro) */}
+        <CommercialInlineSignupForm
+          initialSlug={config.slug}
+          onSubmitOverride={onSignupSubmit}
+        />
+
         {/* Troca Rápida de Categorias + Compartilhar WhatsApp */}
-        <section className="mt-8 space-y-5 rounded-3xl border border-zinc-800 bg-[#121215] p-5 sm:mt-12 sm:p-6">
+        <section className="mt-8 space-y-5 rounded-3xl border border-zinc-800 bg-[#121215] p-5 sm:mt-10 sm:p-6">
           <div className="space-y-1">
             <h3 className="text-sm font-extrabold text-white">
               Conheça todas as categorias de parceiros em Ubatuba
@@ -627,30 +783,38 @@ export default function PublicProviderLandingPage({ slug }: PublicProviderLandin
               className="inline-flex items-center justify-center gap-2 rounded-2xl border border-[#00E676]/40 bg-[#00E676]/10 px-5 py-3 text-sm font-extrabold text-[#00E676] transition hover:bg-[#00E676]/20"
             >
               <MessageCircle className="h-4 w-4 shrink-0" />
-              Enviar esta página no WhatsApp
+              Compartilhar no WhatsApp
             </a>
 
-            <Link
-              to={cadastroHref}
+            <button
+              type="button"
+              onClick={scrollToSignup}
               className="hidden items-center justify-center gap-2 rounded-2xl bg-[#00E676] px-6 py-3 text-sm font-black text-zinc-950 shadow-lg shadow-[#00E676]/20 transition hover:bg-[#19f088] sm:inline-flex"
             >
               Cadastrar grátis em {config.shortLabel}
               <ArrowRight className="h-4 w-4 shrink-0" />
-            </Link>
+            </button>
           </div>
         </section>
       </main>
 
-      {/* Rodapé Fixo Mobile */}
-      <div className="sticky bottom-0 z-40 border-t border-zinc-800/90 bg-[#09090B]/95 px-4 pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] backdrop-blur-md sm:hidden">
-        <Link
-          to={cadastroHref}
+      {/* CTA 5 — Rodapé Fixo Mobile (oculta suavemente quando #cadastro-parceiro está visível) */}
+      <div
+        className={`sticky bottom-0 z-40 border-t border-zinc-800/90 bg-[#09090B]/95 px-4 pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] backdrop-blur-md transition-all duration-200 sm:hidden ${
+          isSignupInView
+            ? "pointer-events-none translate-y-full opacity-0"
+            : "translate-y-0 opacity-100"
+        }`}
+      >
+        <button
+          type="button"
+          onClick={scrollToSignup}
           data-testid="provider-landing-sticky-cta"
           className="flex w-full items-center justify-center gap-2 rounded-2xl bg-[#00E676] px-5 py-3.5 text-sm font-black text-zinc-950 shadow-lg shadow-[#00E676]/25 transition active:scale-[0.99]"
         >
           Cadastrar grátis em {config.shortLabel}
           <ArrowRight className="h-4 w-4 shrink-0" />
-        </Link>
+        </button>
       </div>
     </div>
   );

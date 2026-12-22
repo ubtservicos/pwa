@@ -9,6 +9,7 @@ export type ProviderLandingSlug =
   | "entregadores";
 
 export type ProfitScenarioId = "conservador" | "otimista" | "alta_temporada";
+export type CommercialDefaultAccountMode = "pessoa_fisica" | "estabelecimento";
 
 export interface ProviderComparisonRow {
   topic: string;
@@ -48,18 +49,27 @@ export interface ProviderFaqItem {
   answer: string;
 }
 
+export interface CommercialWhyNowItem {
+  tag: string;
+  title: string;
+  description: string;
+}
+
 export interface ProviderLandingConfig {
   slug: ProviderLandingSlug;
   aliases: string[];
   shortLabel: string;
   title: string;
+  campaignCategoryUpper: string;
   badgeEmoji: string;
+  defaultAccountMode: CommercialDefaultAccountMode;
   seoTitle: string;
   seoDescription: string;
   heroHeadline: string;
   heroSubheadline: string;
   heroPills: [string, string, string];
   comparisonCompetitorLabel: string;
+  comparisonCtaHeadline: string;
   comparisonRows: ProviderComparisonRow[];
   leverageExplanation: ProviderLeverageExplanation;
   profitScenarios: Record<ProfitScenarioId, ProviderProfitScenario>;
@@ -75,21 +85,49 @@ export interface ProviderLandingConfig {
 export const UBT_COMMERCIAL_TRANSPARENCY_NOTE =
   "Projeção ilustrativa baseada na estrutura de taxas da UBT (17,50% total · R$ 0 mensalidade) e ganhos operacionais. Resultados variam conforme demanda, custos próprios e disponibilidade.";
 
+export const UBT_WHY_ENTER_NOW_HIGHLIGHTS: [
+  CommercialWhyNowItem,
+  CommercialWhyNowItem,
+  CommercialWhyNowItem,
+] = [
+  {
+    tag: "Posição de destaque",
+    title: "Quem entra primeiro aparece no topo em Ubatuba",
+    description:
+      "Conquiste moradores e turistas desde já com vitrine local limpa, sem disputar espaço com centenas de anúncios pagos.",
+  },
+  {
+    tag: "Risco zero",
+    title: "R$ 0 de mensalidade e sem contrato de fidelidade",
+    description:
+      "Você cadastra grátis em menos de 2 minutos e só paga taxa quando uma venda ou corrida for concluída.",
+  },
+  {
+    tag: "Proteção anti-calote",
+    title: "Dinheiro retido antes e liberado só com PIN",
+    description:
+      "O cliente paga no app antes e o repasse fica garantido até a confirmação do PIN de 4 dígitos.",
+  },
+];
+
 export const PROVIDER_LANDING_CATALOG: Record<ProviderLandingSlug, ProviderLandingConfig> = {
   pizzas: {
     slug: "pizzas",
     aliases: ["pizzarias", "pizzaria"],
     shortLabel: "Pizzas",
     title: "Pizzarias em Ubatuba",
+    campaignCategoryUpper: "PIZZARIAS",
     badgeEmoji: "🍕",
+    defaultAccountMode: "estabelecimento",
     seoTitle: "UBT Serviços para Pizzarias em Ubatuba · Até +55% de Lucro · R$ 0 Mensalidade",
     seoDescription:
       "Venda mais pizzas em Ubatuba pagando 17,50% (vs 27%+ nos grandes apps), R$ 0 de mensalidade, frete 100% da loja, cardápio por Foto com IA e entrega protegida por PIN.",
-    heroHeadline: "Pare de deixar quase um terço da sua pizzaria nos grandes apps",
+    heroHeadline: "Chega de entregar quase 30% do seu faturamento para apps de fora.",
     heroSubheadline:
-      "Na UBT você paga R$ 0 de mensalidade, fica com 82,50% líquidos sobre os produtos, recebe 100% do frete e só entrega com pagamento já garantido por PIN de 4 dígitos.",
-    heroPills: ["R$ 0 mensalidade", "82,50% líquido + 100% frete", "Zero calote com PIN"],
+      "Na UBT sua pizzaria paga R$ 0 de mensalidade, fica com 82,50% líquidos sobre os produtos, recebe 100% do frete e só entrega com pagamento já garantido por PIN de 4 dígitos.",
+    heroPills: ["R$ 0 mensalidade", "82,50% no seu bolso + 100% frete", "Zero calote com PIN"],
     comparisonCompetitorLabel: "Grandes apps de delivery",
+    comparisonCtaHeadline: "Pronto para parar de perder margem em taxas abusivas e comissão sobre frete?",
     comparisonRows: [
       {
         topic: "Taxa sobre os produtos",
@@ -221,15 +259,18 @@ export const PROVIDER_LANDING_CATALOG: Record<ProviderLandingSlug, ProviderLandi
     aliases: ["adega", "bebidas"],
     shortLabel: "Adegas",
     title: "Adegas e Bebidas em Ubatuba",
+    campaignCategoryUpper: "ADEGAS",
     badgeEmoji: "🍻",
+    defaultAccountMode: "estabelecimento",
     seoTitle: "UBT Serviços para Adegas em Ubatuba · Até +55% de Lucro · Frete 100% Seu",
     seoDescription:
       "Venda combos, cervejas geladas e destilados em Ubatuba com R$ 0 mensalidade, 82,50% líquidos, frete 100% da adega, cadastro por Foto (IA)/Excel e entrega com PIN.",
-    heroHeadline: "Venda mais combos e bebidas geladas sem dividir seu frete com apps de fora",
+    heroHeadline: "Chega de entregar quase 30% do faturamento da sua adega para apps de fora.",
     heroSubheadline:
       "R$ 0 de mensalidade, combos de alto ticket, opção Gelada/Natural, frete 100% da sua adega e pagamento antecipado liberado via PIN de 4 dígitos.",
-    heroPills: ["R$ 0 mensalidade", "82,50% líquido + 100% frete", "Zero calote com PIN"],
+    heroPills: ["R$ 0 mensalidade", "82,50% no seu bolso + 100% frete", "Zero calote com PIN"],
     comparisonCompetitorLabel: "Apps grandes e vendas soltas no WhatsApp",
+    comparisonCtaHeadline: "Pronto para vender mais combos gelados mantendo 100% do frete no caixa?",
     comparisonRows: [
       {
         topic: "Taxa sobre bebidas",
@@ -361,15 +402,18 @@ export const PROVIDER_LANDING_CATALOG: Record<ProviderLandingSlug, ProviderLandi
     aliases: ["barqueiros", "marinheiros", "nautica"],
     shortLabel: "Barcos",
     title: "Marinheiros e Barcos em Ubatuba",
+    campaignCategoryUpper: "MARINHEIROS E BARCOS",
     badgeEmoji: "⛵",
+    defaultAccountMode: "pessoa_fisica",
     seoTitle: "UBT Serviços para Barcos e Marinheiros em Ubatuba · Até +65% de Lucro",
     seoDescription:
       "Fature com Passeios, Táxi Boat e Encomendas Marítimas em Ubatuba. 82,50% líquidos, R$ 0 mensalidade, botão Mau Tempo sem multa e pagamento protegido por PIN no embarque.",
-    heroHeadline: "Transforme sua embarcação em 3 fontes de renda sem depender de atravessadores",
+    heroHeadline: "Lote sua embarcação o ano inteiro: Passeios, Táxi Boat e Encomendas num só app.",
     heroSubheadline:
-      "Passeios, Táxi Boat por píer e Encomendas Marítimas num só app. R$ 0 mensalidade, 82,50% líquidos, botão Mau Tempo sem multa e pagamento retido liberado no PIN do embarque.",
-    heroPills: ["R$ 0 mensalidade", "3 fontes de renda · 82,50%", "Zero no-show com PIN"],
+      "Chega de pagar 25%–30% para atravessadores e perder vaga por no-show. R$ 0 mensalidade, 82,50% no seu bolso, botão Mau Tempo sem multa e pagamento liberado no PIN do embarque.",
+    heroPills: ["R$ 0 mensalidade", "82,50% no seu bolso · 3 rendas", "Zero no-show com PIN"],
     comparisonCompetitorLabel: "Agências, atravessadores e reservas no boca a boca",
+    comparisonCtaHeadline: "Pronto para faturar em 3 modalidades sem depender de atravessadores?",
     comparisonRows: [
       {
         topic: "Comissão por passeio",
@@ -501,15 +545,18 @@ export const PROVIDER_LANDING_CATALOG: Record<ProviderLandingSlug, ProviderLandi
     aliases: ["ambulante", "praia"],
     shortLabel: "Ambulantes",
     title: "Ambulantes de Praia em Ubatuba",
+    campaignCategoryUpper: "AMBULANTES DE PRAIA",
     badgeEmoji: "🏖️",
+    defaultAccountMode: "pessoa_fisica",
     seoTitle: "UBT Serviços para Ambulantes em Ubatuba · Até +55% de Lucro na Praia",
     seoDescription:
       "Venda na areia para turistas com vitrine digital, pagamento PIX e Cartão no app sem perder venda por troco ou maquininha, R$ 0 mensalidade e entrega protegida por PIN.",
-    heroHeadline: "Nunca mais perca venda na praia por falta de troco ou sinal na maquininha",
+    heroHeadline: "Venda na praia no PIX e Cartão sem perder cliente por troco ou falta de sinal.",
     heroSubheadline:
-      "Sua vitrine digital aparece para turistas na praia que querem pedir agora. Pagamento PIX/Cartão no app, cardápio por Foto (IA) ou Excel, R$ 0 mensalidade e PIN contra calote.",
-    heroPills: ["R$ 0 mensalidade", "82,50% líquido no PIX/Cartão", "Zero calote com PIN"],
+      "Sua vitrine digital aparece para turistas na areia que querem pedir agora. Pagamento PIX/Cartão no app, cardápio por Foto (IA) ou Excel, R$ 0 mensalidade e PIN contra calote.",
+    heroPills: ["R$ 0 mensalidade", "82,50% no seu bolso", "Zero calote com PIN"],
     comparisonCompetitorLabel: "Venda só no grito + maquininha sem sinal",
+    comparisonCtaHeadline: "Pronto para vender na areia com PIX e Cartão garantidos antes da entrega?",
     comparisonRows: [
       {
         topic: "Alcance na faixa de areia",
@@ -641,15 +688,18 @@ export const PROVIDER_LANDING_CATALOG: Record<ProviderLandingSlug, ProviderLandi
     aliases: ["mototaxistas", "moto"],
     shortLabel: "Mototáxi",
     title: "Mototaxistas em Ubatuba",
+    campaignCategoryUpper: "MOTOTAXISTAS",
     badgeEmoji: "🏍️",
+    defaultAccountMode: "pessoa_fisica",
     seoTitle: "UBT Serviços para Mototaxistas em Ubatuba · Fique com 82,50% · Até +60% de Lucro",
     seoDescription:
       "Fique com 82,50% líquidos por corrida em Ubatuba (vs 60%–70% em apps de fora), R$ 0 mensalidade, demanda local e corrida paga antes com PIN contra calote.",
-    heroHeadline: "Use a mesma gasolina e fique com 82,50% de cada corrida em Ubatuba",
+    heroHeadline: "Mesma gasolina, muito mais dinheiro no seu bolso em cada corrida.",
     heroSubheadline:
       "Chega de apps de fora descontando 30% a 40% do seu suor. Na UBT você fica com 82,50% líquidos, paga R$ 0 de mensalidade e roda com pagamento garantido por PIN.",
-    heroPills: ["R$ 0 mensalidade", "82,50% líquido por corrida", "Zero calote com PIN"],
+    heroPills: ["R$ 0 mensalidade", "82,50% no seu bolso", "Zero calote com PIN"],
     comparisonCompetitorLabel: "Apps nacionais de transporte",
+    comparisonCtaHeadline: "Pronto para ficar com 82,50% de cada corrida rodando na mesma moto?",
     comparisonRows: [
       {
         topic: "Quanto fica no seu bolso",
@@ -776,15 +826,18 @@ export const PROVIDER_LANDING_CATALOG: Record<ProviderLandingSlug, ProviderLandi
     aliases: ["motoristas", "carro"],
     shortLabel: "Carros",
     title: "Motoristas de Carro em Ubatuba",
+    campaignCategoryUpper: "MOTORISTAS",
     badgeEmoji: "🚗",
+    defaultAccountMode: "pessoa_fisica",
     seoTitle: "UBT Serviços para Motoristas em Ubatuba · 82,50% Líquidos · Até +60% de Lucro",
     seoDescription:
       "Dirija em Ubatuba ficando com 82,50% líquidos transparentes (vs 60%–70% em apps nacionais), R$ 0 mensalidade, foco nas praias e corrida protegida por PIN.",
-    heroHeadline: "Pare de trabalhar para pagar taxa de 35% aos apps nacionais de corrida",
+    heroHeadline: "Mesma gasolina, muito mais dinheiro no seu bolso em cada corrida.",
     heroSubheadline:
-      "Na UBT você recebe 82,50% líquidos transparentes, paga R$ 0 de mensalidade, atende praias e bairros de Ubatuba e finaliza cada corrida com segurança via PIN.",
-    heroPills: ["R$ 0 mensalidade", "82,50% transparente", "Zero calote com PIN"],
+      "Chega de repasses confusos nos apps nacionais. Na UBT você recebe 82,50% líquidos transparentes, paga R$ 0 de mensalidade, atende praias e bairros de Ubatuba e finaliza no PIN.",
+    heroPills: ["R$ 0 mensalidade", "82,50% no seu bolso", "Zero calote com PIN"],
     comparisonCompetitorLabel: "Apps nacionais de corrida",
+    comparisonCtaHeadline: "Pronto para rodar em Ubatuba com 82,50% fixos e transparência real?",
     comparisonRows: [
       {
         topic: "Repasse ao motorista",
@@ -911,15 +964,18 @@ export const PROVIDER_LANDING_CATALOG: Record<ProviderLandingSlug, ProviderLandi
     aliases: ["diarista"],
     shortLabel: "Diaristas",
     title: "Diaristas em Ubatuba",
+    campaignCategoryUpper: "DIARISTAS",
     badgeEmoji: "✨",
+    defaultAccountMode: "pessoa_fisica",
     seoTitle: "UBT Serviços para Diaristas em Ubatuba · Agenda Cheia e Até +50% de Lucro",
     seoDescription:
       "Lote sua agenda com moradores, pousadas e casas de temporada em Ubatuba. R$ 0 mensalidade, valor transparente antes de aceitar e pagamento garantido pela UBT.",
-    heroHeadline: "Lote sua agenda com casas de temporada, pousadas e moradores de Ubatuba",
+    heroHeadline: "Agenda cheia o ano todo em Ubatuba sem pagar mensalidade.",
     heroSubheadline:
-      "Chega de ficar com dias vazios esperando indicação ou pagando comissão alta para agências. Na UBT você vê o valor antes de aceitar, paga R$ 0 mensalidade e recebe com garantia.",
-    heroPills: ["R$ 0 mensalidade", "Agenda cheia o ano todo", "Pagamento garantido + PIN"],
+      "Atenda moradores, pousadas e casas de temporada vendo todos os detalhes e o valor antes de aceitar. R$ 0 mensalidade, 82,50% no seu bolso e pagamento garantido no app.",
+    heroPills: ["R$ 0 mensalidade", "82,50% no seu bolso", "Pagamento garantido + PIN"],
     comparisonCompetitorLabel: "Agências e indicação esporádica",
+    comparisonCtaHeadline: "Pronta para preencher os dias vazios da semana com pagamento garantido?",
     comparisonRows: [
       {
         topic: "Preenchimento da agenda",
@@ -1046,15 +1102,18 @@ export const PROVIDER_LANDING_CATALOG: Record<ProviderLandingSlug, ProviderLandi
     aliases: ["entregador", "motoboy"],
     shortLabel: "Entregadores",
     title: "Entregadores em Ubatuba",
+    campaignCategoryUpper: "ENTREGADORES",
     badgeEmoji: "🛵",
+    defaultAccountMode: "pessoa_fisica",
     seoTitle: "UBT Serviços para Entregadores em Ubatuba · Até +40% de Lucro · Zero Mensalidade",
     seoDescription:
       "Receba entregas diretas das Pizzarias e Adegas de Ubatuba na tela inicial, rode menos km vazio, pague R$ 0 mensalidade e confirme entregas rápido com PIN de 4 dígitos.",
-    heroHeadline: "Receba entregas diretas das Pizzarias e Adegas de Ubatuba com menos km vazio",
+    heroHeadline: "Mais entregas locais, menos km vazio e pagamento garantido no PIN.",
     heroSubheadline:
-      "Chamadas diretas na tela inicial, múltiplas lojas parceiras, R$ 0 de mensalidade e entrega confirmada em segundos pelo PIN de 4 dígitos — sem discussão na porta.",
-    heroPills: ["R$ 0 mensalidade", "Direto das lojas na Home", "Entrega segura com PIN"],
+      "Receba chamadas diretas das Pizzarias e Adegas de Ubatuba na sua tela inicial, atenda múltiplas lojas parceiras com R$ 0 mensalidade e comprove cada entrega em segundos pelo PIN.",
+    heroPills: ["R$ 0 mensalidade", "Direto das lojas na Home", "Zero calote com PIN"],
     comparisonCompetitorLabel: "Apps grandes ou entregas avulsas desorganizadas",
+    comparisonCtaHeadline: "Pronto para rodar menos km vazio e receber entregas diretas na tela inicial?",
     comparisonRows: [
       {
         topic: "Chamadas de entrega",

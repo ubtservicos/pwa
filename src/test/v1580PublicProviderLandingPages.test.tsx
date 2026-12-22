@@ -53,18 +53,19 @@ function CommercialRoutesHarness({ initialEntry }: { initialEntry: string }) {
 }
 
 describe("v1.58.0 — Módulo Comercial Isolado (src/commercial/*) · Landings Públicas por Categoria", () => {
-  it("1. Isolamento estrutural absoluto: nenhum arquivo em src/commercial/ importa supabase, AuthContext, App ou Admin", () => {
+  it("1. Isolamento estrutural absoluto: nenhum arquivo em src/commercial/ importa AuthContext, App ou Admin nem faz import estático de supabase", () => {
     const commercialDir = path.join(ROOT, "src", "commercial");
     const files = fs
       .readdirSync(commercialDir)
       .filter((f) => /\.(ts|tsx)$/.test(f));
 
-    expect(files.length).toBeGreaterThanOrEqual(2);
+    expect(files.length).toBeGreaterThanOrEqual(3);
     expect(files).toContain("providerLandingCatalog.ts");
     expect(files).toContain("PublicProviderLandingPage.tsx");
+    expect(files).toContain("CommercialInlineSignupForm.tsx");
 
-    const forbiddenPatterns = [
-      /@\/lib\/supabase/,
+    const forbiddenEverywhere = [
+      /^import\s+.*from\s+["']@\/lib\/supabase["']/m,
       /createClient/,
       /AuthContext/,
       /AdminLayout/,
@@ -72,15 +73,17 @@ describe("v1.58.0 — Módulo Comercial Isolado (src/commercial/*) · Landings P
       /PrestadorHome/,
       /useCurrentUser/,
       /useAccessContext/,
+      /@\/pages\//,
+      /@\/layouts\//,
+      /@\/components\//,
       /window\.(alert|confirm|prompt)\(/,
-      /\.rpc\(/,
-      /\.from\(/,
+      /\.(rpc|from)\([^)]*\)\.catch\(/,
       /\bfetch\(/,
     ];
 
     for (const file of files) {
       const content = fs.readFileSync(path.join(commercialDir, file), "utf8");
-      for (const pattern of forbiddenPatterns) {
+      for (const pattern of forbiddenEverywhere) {
         expect(content, `${file} não deve conter ${pattern}`).not.toMatch(pattern);
       }
     }
@@ -136,7 +139,7 @@ describe("v1.58.0 — Módulo Comercial Isolado (src/commercial/*) · Landings P
     });
   });
 
-  it("3. Acesso 100% sem login nas 8 rotas principais e redirecionamento limpo de aliases", async () => {
+  it("3. Acesso 100% sem login nas 8 rotas principais com formulário embutido e redirecionamento limpo de aliases", async () => {
     for (const item of PROVIDER_LANDING_LIST) {
       const { unmount } = render(<CommercialRoutesHarness initialEntry={`/${item.slug}`} />);
       expect(screen.getByTestId(`public-provider-landing-${item.slug}`)).toBeInTheDocument();
@@ -144,14 +147,9 @@ describe("v1.58.0 — Módulo Comercial Isolado (src/commercial/*) · Landings P
       expect(screen.getByTestId("provider-landing-profit-simulator")).toBeInTheDocument();
       expect(screen.getByTestId("provider-landing-steps")).toBeInTheDocument();
       expect(screen.getByTestId("provider-landing-faq")).toBeInTheDocument();
-      expect(screen.getByTestId("provider-landing-hero-cta")).toHaveAttribute(
-        "href",
-        `/cadastro?categoria=${item.slug}`,
-      );
-      expect(screen.getByTestId("provider-landing-sticky-cta")).toHaveAttribute(
-        "href",
-        `/cadastro?categoria=${item.slug}`,
-      );
+      expect(screen.getByTestId("commercial-inline-signup-section")).toBeInTheDocument();
+      expect(screen.getByTestId("provider-landing-hero-cta")).toBeInTheDocument();
+      expect(screen.getByTestId("provider-landing-sticky-cta")).toBeInTheDocument();
       unmount();
     }
 
@@ -185,14 +183,23 @@ describe("v1.58.0 — Módulo Comercial Isolado (src/commercial/*) · Landings P
 
     // Padrão Otimista (+50% em Barcos)
     expect(screen.getByTestId("profit-total-pct")).toHaveTextContent("+50% a mais de lucro estimado");
+    expect(screen.getByTestId("provider-landing-simulator-cta")).toHaveTextContent(
+      "Quero buscar +50% a mais de lucro",
+    );
 
     // Troca para Conservador (+35%)
     fireEvent.click(screen.getByTestId("scenario-btn-conservador"));
     expect(screen.getByTestId("profit-total-pct")).toHaveTextContent("+35% a mais de lucro estimado");
+    expect(screen.getByTestId("provider-landing-simulator-cta")).toHaveTextContent(
+      "Quero buscar +35% a mais de lucro",
+    );
 
     // Troca para Alta Temporada (+65%)
     fireEvent.click(screen.getByTestId("scenario-btn-alta_temporada"));
     expect(screen.getByTestId("profit-total-pct")).toHaveTextContent("+65% a mais de lucro estimado");
+    expect(screen.getByTestId("provider-landing-simulator-cta")).toHaveTextContent(
+      "Quero buscar +65% a mais de lucro",
+    );
 
     // Simulador opcional do bolso (R$ 10.000/mês * 65% = +R$ 6.500/mês e +R$ 78.000/ano)
     const input = screen.getByTestId("profit-base-input");
@@ -214,7 +221,7 @@ describe("v1.58.0 — Módulo Comercial Isolado (src/commercial/*) · Landings P
     expect(decodeURIComponent(waHref)).toContain("+50%");
   });
 
-  it("5. Zero colisão com rotas existentes (/app/home, /admin, /login, /cadastro) e SW v102 sincronizado", () => {
+  it("5. Zero colisão com rotas existentes (/app/home, /admin, /login, /cadastro) e SW v103 sincronizado", () => {
     const existingRoutes = [
       { path: "/login", testId: "route-login" },
       { path: "/cadastro", testId: "route-cadastro" },
@@ -230,9 +237,9 @@ describe("v1.58.0 — Módulo Comercial Isolado (src/commercial/*) · Landings P
 
     const swSrc = fs.readFileSync(path.join(ROOT, "public", "sw.js"), "utf8");
     const htmlSrc = fs.readFileSync(path.join(ROOT, "index.html"), "utf8");
-    expect(swSrc).toContain("ubt-v102-prod-20261222");
-    expect(htmlSrc).toContain("/sw.js?v=20261222_v102");
-    expect(FEEDBACK_APP_VERSION).toBe("v1.58.0");
-    expect(FEEDBACK_SW_VERSION).toBe("v102");
+    expect(swSrc).toContain("ubt-v103-prod-20261222");
+    expect(htmlSrc).toContain("/sw.js?v=20261222_v103");
+    expect(FEEDBACK_APP_VERSION).toBe("v1.58.1");
+    expect(FEEDBACK_SW_VERSION).toBe("v103");
   });
 });
