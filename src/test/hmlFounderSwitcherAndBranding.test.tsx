@@ -242,14 +242,16 @@ describe("v1.50.0 / v1.50.1 — Seletor de 14 Personas do Fundador & Branding Ex
     ).toBe(true);
   });
 
-  it("2. Registry oficial contém exatamente as 14 personas numeradas 1..14 começando por fepasantander@gmail.com", () => {
-    expect(HML_PERSONAS_REGISTRY).toHaveLength(14);
-    expect(HML_ALLOWED_PERSONA_EMAILS).toHaveLength(14);
-    expect(new Set(HML_ALLOWED_PERSONA_EMAILS).size).toBe(14);
+  it("2. Registry oficial contém exatamente as 15 personas numeradas 1..15 começando por fepasantander@gmail.com e incluindo #15 Marinheiro (Barcos)", () => {
+    expect(HML_PERSONAS_REGISTRY).toHaveLength(15);
+    expect(HML_ALLOWED_PERSONA_EMAILS).toHaveLength(15);
+    expect(new Set(HML_ALLOWED_PERSONA_EMAILS).size).toBe(15);
     expect(HML_PERSONAS_REGISTRY[0].order).toBe(1);
     expect(HML_PERSONAS_REGISTRY[0].email).toBe(HML_FOUNDER_EMAIL);
     expect(HML_PERSONAS_REGISTRY[13].order).toBe(14);
     expect(HML_PERSONAS_REGISTRY[13].email).toBe("hml.pj.sem.vinculo@ubt.com.br");
+    expect(HML_PERSONAS_REGISTRY[14].order).toBe(15);
+    expect(HML_PERSONAS_REGISTRY[14].email).toBe("hml.marinheiro@ubt.com.br");
   });
 
   it("3. HmlPersonaSwitcherModal NÃO renderiza em Produção, mas renderiza todas as 14 personas em HML e executa troca via magiclink OTP", async () => {
@@ -424,10 +426,10 @@ describe("v1.50.0 / v1.50.1 — Seletor de 14 Personas do Fundador & Branding Ex
     // 5h. SW v81 e tracker sincronizados
     const swSrc = readFileSync(resolve(process.cwd(), "public/sw.js"), "utf-8");
     const htmlSrc = readFileSync(resolve(process.cwd(), "index.html"), "utf-8");
-    expect(swSrc).toContain("ubt-v98-prod-20261221");
-    expect(htmlSrc).toContain("sw.js?v=20261221_v98");
-    expect(FEEDBACK_APP_VERSION).toBe("v1.56.0");
-    expect(FEEDBACK_SW_VERSION).toBe("v98");
+    expect(swSrc).toContain("ubt-v99-prod-20261222");
+    expect(htmlSrc).toContain("sw.js?v=20261222_v99");
+    expect(FEEDBACK_APP_VERSION).toBe("v1.56.1");
+    expect(FEEDBACK_SW_VERSION).toBe("v99");
   });
 
   it("6. Integração AppHome + HmlPersonaSwitcherHost: clicar na bolinha em HML abre modal com 14 personas sem navegar; em PROD navega para /app/config/perfil", async () => {

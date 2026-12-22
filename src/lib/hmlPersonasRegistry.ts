@@ -171,6 +171,16 @@ export const HML_PERSONAS_REGISTRY: readonly HmlPersonaDefinition[] = [
     vertical: "Regressão PJ",
     defaultRoute: "/app/home",
   },
+  {
+    order: 15,
+    key: "marinheiro_barcos",
+    label: "Marinheiro (Barcos)",
+    roleDescription: "Comandante titular de embarcações em /app/vender/barcos (Passeios, Táxi Boat e Encomendas)",
+    email: "hml.marinheiro@ubt.com.br",
+    badge: "Prestador",
+    vertical: "Barcos",
+    defaultRoute: "/app/vender/barcos",
+  },
 ] as const;
 
 export const HML_ALLOWED_PERSONA_EMAILS = new Set<string>(

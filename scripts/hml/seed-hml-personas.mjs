@@ -255,6 +255,17 @@ export const SEED_SPECS = [
     isCnpj: true,
     kind: "pj_sem_vinculo",
   },
+  {
+    order: 15,
+    email: "hml.marinheiro@ubt.com.br",
+    nome: "Marinheiro Caiçara HML",
+    telefone: "12991000015",
+    cpf: computeValidCpf("111222345"),
+    role: "usuario",
+    profileRole: "usuario",
+    isCnpj: false,
+    kind: "marinheiro_barcos",
+  },
 ];
 
 // Validação em runtime antes de emitir qualquer SQL

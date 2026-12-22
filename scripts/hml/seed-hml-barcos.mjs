@@ -69,8 +69,11 @@ DECLARE
 BEGIN
   SELECT id INTO v_founder_uid FROM auth.users WHERE lower(email) = 'fepasantander@gmail.com' LIMIT 1;
   SELECT id INTO v_cliente_uid FROM auth.users WHERE lower(email) = 'hml.cliente@ubt.com.br' LIMIT 1;
-  -- Persona #10 (hml.ambulante@ubt.com.br) é titular das duas embarcações aprovadas (Caiçara Express 28 e Flecha das Couves)
-  SELECT id INTO v_cap1_uid FROM auth.users WHERE lower(email) = 'hml.ambulante@ubt.com.br' LIMIT 1;
+  -- Persona #15 (hml.marinheiro@ubt.com.br) é titular das embarcações aprovadas (Caiçara Express 28 e Flecha das Couves)
+  SELECT id INTO v_cap1_uid FROM auth.users WHERE lower(email) = 'hml.marinheiro@ubt.com.br' LIMIT 1;
+  IF v_cap1_uid IS NULL THEN
+    SELECT id INTO v_cap1_uid FROM auth.users WHERE lower(email) = 'hml.ambulante@ubt.com.br' LIMIT 1;
+  END IF;
   v_cap2_uid := v_cap1_uid;
   -- Persona #9 (hml.carro@ubt.com.br) é titular da Chatinha Maré Mansa (KYC pendente para teste Admin)
   SELECT id INTO v_cap3_uid FROM auth.users WHERE lower(email) = 'hml.carro@ubt.com.br' LIMIT 1;
@@ -114,6 +117,8 @@ BEGIN
            is_online = true,
            kyc_status = 'approved',
            modalidade_ativa = 'passeio',
+           endereco_embarque = 'Av. Eng. Manoel Alves dos Santos, Píer 2 — Saco da Ribeira, Ubatuba - SP',
+           contato_confirmacao = '(12) 99100-0015',
            prazo_antecedencia_horas = 2,
            cancel_full_hours = 24,
            cancel_partial_hours = 12,
@@ -162,6 +167,8 @@ BEGIN
            is_online = true,
            kyc_status = 'approved',
            modalidade_ativa = 'taxi_boat',
+           endereco_embarque = 'Rua dos Pescadores, Píer da Vila de Picinguaba — Ubatuba - SP',
+           contato_confirmacao = '(12) 99100-0015',
            lat = -23.3774,
            lng = -44.8388,
            gps_updated_at = now(),
@@ -344,6 +351,26 @@ BEGIN
       15, true, 120.00, true, 65.00, 'Travessia tradicional Picinguaba → Ilha das Couves', true
     );
   END IF;
+
+  IF NOT EXISTS (
+    SELECT 1 FROM public.barco_rotas_tarifas
+     WHERE embarcacao_id = v_lancha_id
+       AND lower(origem_local) = lower('Enseada')
+       AND lower(destino_local) = lower('Ilha Anchieta')
+  ) THEN
+    INSERT INTO public.barco_rotas_tarifas (
+      embarcacao_id, prestador_id, origem_local, destino_local,
+      tempo_estimado_min, aceita_taxi_boat, preco_taxi_boat,
+      aceita_encomenda, preco_encomenda, observacoes, ativo
+    ) VALUES (
+      v_lancha_id, v_cap1_uid, 'Enseada', 'Ilha Anchieta',
+      20, true, 160.00, true, 60.00, 'Saída direta do canto direito da Praia da Enseada', true
+    );
+  END IF;
+
+  UPDATE public.barco_rotas_tarifas
+     SET prestador_id = v_cap1_uid, updated_at = now()
+   WHERE embarcacao_id IN (v_lancha_id, v_voadeira_id);
 
   -- Atualizar dimensões exemplo na encomenda HML
   UPDATE public.barco_reservas

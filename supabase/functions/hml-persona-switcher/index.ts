@@ -11,7 +11,7 @@ const PROD_PROJECT_REF = "bfqidoduceusbqlnrsol";
 const FOUNDER_EMAIL = "fepasantander@gmail.com";
 const SWITCH_TOKEN_TTL_SECONDS = 30 * 24 * 60 * 60; // 30 dias (renovado automaticamente a cada troca)
 
-// Allowlist estrita e fechada das 14 personas oficiais de Homologação
+// Allowlist estrita e fechada das 15 personas oficiais de Homologação
 const ALLOWED_HML_PERSONA_EMAILS = new Set<string>([
   "fepasantander@gmail.com",
   "hml.admin@ubt.com.br",
@@ -27,6 +27,7 @@ const ALLOWED_HML_PERSONA_EMAILS = new Set<string>([
   "coco.coleta@ubt.com.br",
   "hml.arte.cultura@ubt.com.br",
   "hml.pj.sem.vinculo@ubt.com.br",
+  "hml.marinheiro@ubt.com.br",
 ]);
 
 function jsonResponse(payload: Record<string, unknown>, status = 200): Response {

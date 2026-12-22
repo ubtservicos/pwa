@@ -32,6 +32,7 @@ const KNOWN_HML_PERSONA_EMAILS = new Set([
   "coco.coleta@ubt.com.br",
   "hml.arte.cultura@ubt.com.br",
   "hml.pj.sem.vinculo@ubt.com.br",
+  "hml.marinheiro@ubt.com.br",
 ]);
 
 export function isKnownHmlPersonaEmail(email?: string | null): boolean {

@@ -15,12 +15,14 @@ import { supabase } from "@/lib/supabase";
 import { useAccessContext } from "@/hooks/useAccessContext";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { useActivePlatformSplit } from "@/hooks/useActivePlatformSplit";
+import { AdminVerticalActivationToggle } from "@/components/admin/AdminVerticalActivationToggle";
 import { formatSplitPercentPtBr, roundCurrency2 } from "@/lib/splitPriceCalculator";
 import {
   BARCO_TIPO_SERVICO_LABELS,
   BOAT_TYPES,
   formatBarcoBrl,
   getBoatTypeLabel,
+  isBarcoPaymentConfirmed,
   type BarcoEmbarcacaoRow,
   type BarcoReservaRow,
   type BarcoRoteiroRow,
@@ -117,7 +119,7 @@ export default function AdminBarcosDashboardPage({
       : bookings;
 
     const validBookings = filteredBookings.filter(
-      (b) => b.status !== "cancelled" && String(b.payment_status || "").toLowerCase() === "paid",
+      (b) => b.status !== "cancelled" && isBarcoPaymentConfirmed(b.payment_status),
     );
 
     const gmv = roundCurrency2(validBookings.reduce((acc, b) => acc + Number(b.valor_bruto || 0), 0));
@@ -265,6 +267,9 @@ export default function AdminBarcosDashboardPage({
       data-testid="admin-barcos-dashboard-page"
       className="min-h-full bg-[#09090B] text-white font-sans p-4 sm:p-6 lg:p-8 space-y-6 max-w-7xl mx-auto"
     >
+      {/* Toggle ON/OFF (Em breve) da Categoria Barcos no App */}
+      <AdminVerticalActivationToggle verticalKey="barcos" verticalLabel="Barcos" />
+
       {/* Header + Filtro de período */}
       <div className="rounded-2xl bg-[#121215] border border-zinc-800 p-5 space-y-4">
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">

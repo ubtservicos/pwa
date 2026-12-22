@@ -293,9 +293,9 @@ describe("v1.51.1 — Simular PIX HML (Cliente Autenticado) + 4 Ajustes Mobile/U
 
     const swSrc = readFileSync(resolve(process.cwd(), "public/sw.js"), "utf-8");
     const htmlSrc = readFileSync(resolve(process.cwd(), "index.html"), "utf-8");
-    expect(swSrc).toContain("ubt-v98-prod-20261221");
-    expect(htmlSrc).toContain("sw.js?v=20261221_v98");
-    expect(FEEDBACK_APP_VERSION).toBe("v1.56.0");
-    expect(FEEDBACK_SW_VERSION).toBe("v98");
+    expect(swSrc).toContain("ubt-v99-prod-20261222");
+    expect(htmlSrc).toContain("sw.js?v=20261222_v99");
+    expect(FEEDBACK_APP_VERSION).toBe("v1.56.1");
+    expect(FEEDBACK_SW_VERSION).toBe("v99");
   });
 });

@@ -230,9 +230,9 @@ describe("v1.52.2 — HML Switcher 30-day TTL + Reauth Fallback & Financeiro Car
   it("5. Contratos estáticos de SW v87 e versão v1.52.2", () => {
     const swSrc = fs.readFileSync(path.resolve(process.cwd(), "public/sw.js"), "utf8");
     const htmlSrc = fs.readFileSync(path.resolve(process.cwd(), "index.html"), "utf8");
-    expect(swSrc).toContain("ubt-v98-prod-20261221");
-    expect(htmlSrc).toContain("/sw.js?v=20261221_v98");
-    expect(FEEDBACK_APP_VERSION).toBe("v1.56.0");
-    expect(FEEDBACK_SW_VERSION).toBe("v98");
+    expect(swSrc).toContain("ubt-v99-prod-20261222");
+    expect(htmlSrc).toContain("/sw.js?v=20261222_v99");
+    expect(FEEDBACK_APP_VERSION).toBe("v1.56.1");
+    expect(FEEDBACK_SW_VERSION).toBe("v99");
   });
 });

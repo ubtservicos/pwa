@@ -3069,7 +3069,8 @@ async function handlePayment(req: Request, body: Record<string, any>, customerId
         : String(Math.floor(1000 + Math.random() * 9000));
     const { error } = await adminClient().from("barco_reservas").update({
       status: nextStatus,
-      payment_status: "paid",
+      payment_status: "paid_held",
+      repasse_liberado: false,
       payment_method: normalizedMethodCategory,
       mp_payment_id: String(mpResult.data.id),
       delivery_pin: ensuredPin,
@@ -3314,8 +3315,22 @@ async function handleCheckRidePixStatus(
     throw new HttpError(403, "forbidden", "Você não tem permissão para consultar o pagamento deste serviço.");
   }
 
-  if (ride.status === "paid" || ((isAdega || isPizza || isBarcos) && ride.payment_status === "paid")) {
-    return json(req, { success: true, status: "approved", paid: true, payment_status: "paid", ride_status: (isAdega || isPizza || isBarcos) ? ride.status : "paid" }, 200);
+  if (
+    ride.status === "paid" ||
+    ((isAdega || isPizza) && ride.payment_status === "paid") ||
+    (isBarcos && (ride.payment_status === "paid" || ride.payment_status === "paid_held"))
+  ) {
+    return json(
+      req,
+      {
+        success: true,
+        status: "approved",
+        paid: true,
+        payment_status: isBarcos ? ride.payment_status : "paid",
+        ride_status: (isAdega || isPizza || isBarcos) ? ride.status : "paid",
+      },
+      200,
+    );
   }
 
   const paymentId = String(ride.pix_payment_id || ride.mp_payment_id || body.payment_id || "").trim();
@@ -3416,7 +3431,8 @@ async function handleCheckRidePixStatus(
         .from("barco_reservas")
         .update({
           status: ride.status === "pending_payment" ? "confirmed" : ride.status,
-          payment_status: "paid",
+          payment_status: "paid_held",
+          repasse_liberado: false,
           payment_method: "pix",
           mp_payment_id: paymentId,
           delivery_pin: ensuredPin,
@@ -4043,13 +4059,14 @@ async function handleSimulateHmlBarcoPixApproval(
       ? String(booking.delivery_pin)
       : String(Math.floor(1000 + Math.random() * 9000));
 
-  if (booking.payment_status === "paid") {
+  if (booking.payment_status === "paid" || booking.payment_status === "paid_held") {
     return json(req, {
       ok: true,
       success: true,
       simulated: true,
       already_paid: true,
-      payment_status: "paid",
+      payment_status: booking.payment_status,
+      repasse_liberado: booking.payment_status === "paid",
       status: booking.status,
       delivery_pin: ensuredPin,
     }, 200);
@@ -4156,7 +4173,8 @@ async function handleSimulateHmlBarcoPixApproval(
     .from("barco_reservas")
     .update({
       status: nextStatus,
-      payment_status: "paid",
+      payment_status: "paid_held",
+      repasse_liberado: false,
       payment_method: "pix",
       mp_payment_id: simPaymentId,
       delivery_pin: ensuredPin,
@@ -4180,7 +4198,8 @@ async function handleSimulateHmlBarcoPixApproval(
     success: true,
     simulated: true,
     environment: "homologacao",
-    payment_status: "paid",
+    payment_status: "paid_held",
+    repasse_liberado: false,
     status: nextStatus,
     payment_id: simPaymentId,
     delivery_pin: ensuredPin,

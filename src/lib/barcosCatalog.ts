@@ -87,19 +87,100 @@ export interface UbatubaBoardingPoint {
   id: string;
   nome: string;
   regiao: string;
+  endereco: string;
   lat: number;
   lng: number;
 }
 
 export const UBATUBA_BOARDING_POINTS: readonly UbatubaBoardingPoint[] = [
-  { id: "cais-itagua", nome: "Cais do Itaguá", regiao: "Centro / Itaguá", lat: -23.4526, lng: -45.0604 },
-  { id: "saco-ribeira", nome: "Saco da Ribeira", regiao: "Sul", lat: -23.5042, lng: -45.1258 },
-  { id: "praia-lazaro", nome: "Praia do Lázaro", regiao: "Sul", lat: -23.5061, lng: -45.1376 },
-  { id: "prumirim", nome: "Prumirim", regiao: "Norte", lat: -23.3869, lng: -44.9592 },
-  { id: "picinguaba", nome: "Picinguaba", regiao: "Extremo Norte", lat: -23.3774, lng: -44.8388 },
-  { id: "praia-grande", nome: "Praia Grande", regiao: "Centro-Sul", lat: -23.4697, lng: -45.0631 },
-  { id: "pereque-acu", nome: "Perequê-Açu", regiao: "Centro-Norte", lat: -23.4215, lng: -45.0598 },
-  { id: "maranduba", nome: "Maranduba", regiao: "Extremo Sul", lat: -23.5413, lng: -45.2298 },
+  {
+    id: "cais-itagua",
+    nome: "Cais do Itaguá",
+    regiao: "Centro / Itaguá",
+    endereco: "Av. Leovigildo Dias Vieira, s/n — Cais do Porto, Itaguá, Ubatuba - SP",
+    lat: -23.4526,
+    lng: -45.0604,
+  },
+  {
+    id: "saco-ribeira",
+    nome: "Saco da Ribeira",
+    regiao: "Sul",
+    endereco: "Av. Eng. Manoel Alves dos Santos, Píer Público — Saco da Ribeira, Ubatuba - SP",
+    lat: -23.5042,
+    lng: -45.1258,
+  },
+  {
+    id: "praia-lazaro",
+    nome: "Praia do Lázaro",
+    regiao: "Sul",
+    endereco: "Rua das Palmas, acesso canto esquerdo — Praia do Lázaro, Ubatuba - SP",
+    lat: -23.5061,
+    lng: -45.1376,
+  },
+  {
+    id: "enseada",
+    nome: "Enseada",
+    regiao: "Centro-Sul",
+    endereco: "Av. Atlântica, canto direito (trapiche/embarque) — Praia da Enseada, Ubatuba - SP",
+    lat: -23.4952,
+    lng: -45.0844,
+  },
+  {
+    id: "toninhas",
+    nome: "Toninhas",
+    regiao: "Centro-Sul",
+    endereco: "Rod. Dr. Manoel Hipólito do Rego, canto esquerdo — Praia das Toninhas, Ubatuba - SP",
+    lat: -23.4892,
+    lng: -45.0721,
+  },
+  {
+    id: "barra-seca",
+    nome: "Barra Seca",
+    regiao: "Centro-Norte",
+    endereco: "Estrada da Barra Seca, embarque ao lado da foz — Barra Seca, Ubatuba - SP",
+    lat: -23.4374,
+    lng: -45.0522,
+  },
+  {
+    id: "prumirim",
+    nome: "Prumirim",
+    regiao: "Norte",
+    endereco: "Canto direito da Praia do Prumirim (travessia Ilha do Prumirim) — Ubatuba - SP",
+    lat: -23.3869,
+    lng: -44.9592,
+  },
+  {
+    id: "picinguaba",
+    nome: "Picinguaba",
+    regiao: "Extremo Norte",
+    endereco: "Rua dos Pescadores, píer da Vila de Picinguaba — Ubatuba - SP",
+    lat: -23.3774,
+    lng: -44.8388,
+  },
+  {
+    id: "praia-grande",
+    nome: "Praia Grande",
+    regiao: "Centro-Sul",
+    endereco: "Av. Atlântica, canto esquerdo — Praia Grande, Ubatuba - SP",
+    lat: -23.4697,
+    lng: -45.0631,
+  },
+  {
+    id: "pereque-acu",
+    nome: "Perequê-Açu",
+    regiao: "Centro-Norte",
+    endereco: "Av. Gov. Abreu Sodré, píer próximo à ponte — Perequê-Açu, Ubatuba - SP",
+    lat: -23.4215,
+    lng: -45.0598,
+  },
+  {
+    id: "maranduba",
+    nome: "Maranduba",
+    regiao: "Extremo Sul",
+    endereco: "Av. Marginal, canto esquerdo (embarque escunas/lanchas) — Maranduba, Ubatuba - SP",
+    lat: -23.5413,
+    lng: -45.2298,
+  },
 ];
 
 export const DIAS_SEMANA_BARCOS = [
@@ -268,6 +349,8 @@ export interface BarcoEmbarcacaoRow {
   documento_habilitacao_url?: string | null;
   fotos_embarcacao?: string[];
   ponto_embarque_principal?: string | null;
+  endereco_embarque?: string | null;
+  contato_confirmacao?: string | null;
   kyc_status: BarcoKycStatus;
   kyc_observacoes?: string | null;
   kyc_aprovado_em?: string | null;
@@ -355,6 +438,10 @@ export interface BarcoReservaRow {
   valor_liquido_prestador?: number | null;
   status: BarcoReservaStatus;
   payment_status: string;
+  repasse_liberado?: boolean | null;
+  repasse_liberado_em?: string | null;
+  pin_validado_em?: string | null;
+  pin_attempts?: number | null;
   delivery_pin?: string | null;
   observacoes?: string | null;
   created_at: string;
@@ -817,4 +904,85 @@ export function validateBarcoEncomendaPayload(
     errors.push("Informe o WhatsApp do destinatário.");
   }
   return { valid: errors.length === 0, errors };
+}
+
+/**
+ * Retorna true quando o pagamento de uma reserva de Barcos foi aprovado (seja retido em escrow ou já liberado).
+ */
+export function isBarcoPaymentConfirmed(paymentStatus?: string | null): boolean {
+  const norm = String(paymentStatus || "").trim().toLowerCase();
+  return norm === "paid" || norm === "paid_held";
+}
+
+/**
+ * Retorna true quando o pagamento foi confirmado mas ainda está retido aguardando PIN no embarque/entrega.
+ */
+export function isBarcoPaymentHeld(
+  booking?: Pick<BarcoReservaRow, "payment_status" | "repasse_liberado" | "status"> | null,
+): boolean {
+  if (!booking) return false;
+  const norm = String(booking.payment_status || "").trim().toLowerCase();
+  if (norm === "paid_held") return true;
+  if (norm === "paid" && booking.repasse_liberado === false && booking.status !== "completed") {
+    return true;
+  }
+  return false;
+}
+
+/**
+ * Resolve o endereço completo de embarque combinando endereço customizado do barco + ponto oficial de Ubatuba.
+ */
+export function resolveBoardingPointAddress(
+  origemLocal?: string | null,
+  boat?: Pick<BarcoEmbarcacaoRow, "endereco_embarque" | "ponto_embarque_principal"> | null,
+): string {
+  const targetName = String(origemLocal || boat?.ponto_embarque_principal || "").trim();
+  const official = UBATUBA_BOARDING_POINTS.find(
+    (p) => p.nome.toLowerCase() === targetName.toLowerCase(),
+  );
+  if (boat?.endereco_embarque && boat.endereco_embarque.trim()) {
+    const custom = boat.endereco_embarque.trim();
+    return targetName && !custom.toLowerCase().includes(targetName.toLowerCase())
+      ? `${targetName} — ${custom}`
+      : custom;
+  }
+  if (official) {
+    return `${official.nome} — ${official.endereco}`;
+  }
+  return targetName ? `${targetName}, Ubatuba - SP` : "Ubatuba - SP (confirmar píer com o marinheiro)";
+}
+
+/**
+ * Calcula horários estimados de embarque e desembarque para Táxi Boat.
+ */
+export function estimateTaxiBoatSchedule(params: {
+  quando: "agora" | "agendar";
+  horarioAgendado?: string | null;
+  tempoEstimadoMin?: number | null;
+  now?: Date;
+}): {
+  boardingTimeLabel: string;
+  disembarkTimeLabel: string;
+  durationMin: number;
+} {
+  const durationMin = Math.max(5, Number(params.tempoEstimadoMin) || 20);
+  const baseDate = params.now ? new Date(params.now.getTime()) : new Date();
+  let startDate: Date;
+  if (params.quando === "agendar" && params.horarioAgendado && /^\d{1,2}:\d{2}/.test(params.horarioAgendado)) {
+    const [hh, mm] = params.horarioAgendado.split(":").map((v) => Number.parseInt(v, 10) || 0);
+    startDate = new Date(baseDate.getTime());
+    startDate.setHours(hh, mm, 0, 0);
+  } else {
+    // Estimativa imediata "Agora": +15 min para chegada ao píer/embarque
+    startDate = new Date(baseDate.getTime() + 15 * 60_000);
+  }
+  const endDate = new Date(startDate.getTime() + durationMin * 60_000);
+  const fmt = (d: Date) =>
+    `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+
+  return {
+    boardingTimeLabel: params.quando === "agora" ? `~${fmt(startDate)} (embarque imediato)` : fmt(startDate),
+    disembarkTimeLabel: `~${fmt(endDate)} (~${durationMin} min de travessia)`,
+    durationMin,
+  };
 }

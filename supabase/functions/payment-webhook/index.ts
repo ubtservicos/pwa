@@ -477,6 +477,37 @@ async function orchestrateApprovedPayment(mpPayment: MercadoPagoPaymentDetail): 
     if (bookingError) {
       throw new Error(`diarista_agendamentos update failed for ${split.service_id}: ${bookingError.message}`);
     }
+  } else if (["barcos", "barco"].includes(String(split.service_type || "").toLowerCase())) {
+    const paidTimestamp = date_approved ?? new Date().toISOString();
+    const { data: currentBarco } = await supabaseAdmin
+      .from("barco_reservas")
+      .select("status, delivery_pin")
+      .eq("id", split.service_id)
+      .maybeSingle();
+    const nextBarcoStatus =
+      currentBarco?.status === "pending_payment"
+        ? "confirmed"
+        : (currentBarco?.status || "confirmed");
+    const ensuredPin =
+      currentBarco?.delivery_pin && /^\d{4}$/.test(String(currentBarco.delivery_pin))
+        ? String(currentBarco.delivery_pin)
+        : String(Math.floor(1000 + Math.random() * 9000));
+    const { error: barcoError } = await supabaseAdmin
+      .from("barco_reservas")
+      .update({
+        status: nextBarcoStatus,
+        payment_status: "paid_held",
+        repasse_liberado: false,
+        delivery_pin: ensuredPin,
+        mp_payment_id: String(mpId),
+        ...(split.taxa_ubt_pct_aplicada != null ? { taxa_ubt_pct_aplicada: split.taxa_ubt_pct_aplicada } : {}),
+        ...(split.application_fee_amount != null ? { taxa_ubt_valor: split.application_fee_amount } : {}),
+        updated_at: paidTimestamp,
+      })
+      .eq("id", split.service_id);
+    if (barcoError) {
+      throw new Error(`barco_reservas update failed for ${split.service_id}: ${barcoError.message}`);
+    }
   }
 
   // --- Populate immutable 6-line split ledger (idempotent via UNIQUE(pagamento_id, role_origem)) ---

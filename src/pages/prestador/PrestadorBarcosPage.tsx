@@ -66,7 +66,8 @@ import {
   formatBarcoCancellationPolicySummary,
   formatBoatGpsStatus,
   getBoatTypeEmoji,
-  getBoatTypeLabel,
+  isBarcoPaymentConfirmed,
+  isBarcoPaymentHeld,
   normalizeBarcoKycDocsStatus,
   type BarcoEmbarcacaoRow,
   type BarcoKycDocKey,
@@ -166,6 +167,8 @@ export default function PrestadorBarcosPage() {
   const [boatHabilitacao, setBoatHabilitacao] = useState<string>(HABILITACAO_OPTIONS[0]);
   const [boatPonto, setBoatPonto] = useState<string>(UBATUBA_BOARDING_POINTS[0].nome);
   const [boatPontoLivre, setBoatPontoLivre] = useState("");
+  const [boatEnderecoEmbarque, setBoatEnderecoEmbarque] = useState("");
+  const [boatContatoConfirmacao, setBoatContatoConfirmacao] = useState("");
   const [boatDocEmbarcacao, setBoatDocEmbarcacao] = useState("");
   const [boatDocHabilitacao, setBoatDocHabilitacao] = useState("");
   const [boatFotos, setBoatFotos] = useState<string[]>([]);
@@ -264,6 +267,8 @@ export default function PrestadorBarcosPage() {
       setBoatHabilitacao(HABILITACAO_OPTIONS[0]);
       setBoatPonto(UBATUBA_BOARDING_POINTS[0].nome);
       setBoatPontoLivre("");
+      setBoatEnderecoEmbarque("");
+      setBoatContatoConfirmacao("");
       setBoatDocEmbarcacao("");
       setBoatDocHabilitacao("");
       setBoatFotos([]);
@@ -290,6 +295,8 @@ export default function PrestadorBarcosPage() {
     );
     setBoatPonto(isOfficialPier ? String(boat.ponto_embarque_principal) : "__custom__");
     setBoatPontoLivre(isOfficialPier ? "" : String(boat.ponto_embarque_principal || ""));
+    setBoatEnderecoEmbarque(boat.endereco_embarque || "");
+    setBoatContatoConfirmacao(boat.contato_confirmacao || "");
     setBoatDocEmbarcacao(boat.documento_embarcacao_url || "");
     setBoatDocHabilitacao(boat.documento_habilitacao_url || "");
     setBoatFotos(Array.isArray(boat.fotos_embarcacao) ? boat.fotos_embarcacao : []);
@@ -734,6 +741,8 @@ export default function PrestadorBarcosPage() {
         inscricao_capitania: boatInscricao.trim() || null,
         categoria_habilitacao: boatHabilitacao || null,
         ponto_embarque_principal: resolvedPonto,
+        endereco_embarque: boatEnderecoEmbarque.trim() || null,
+        contato_confirmacao: boatContatoConfirmacao.trim() || null,
         documento_embarcacao_url: resolvedTieUrl,
         documento_habilitacao_url: resolvedHabUrl,
         fotos_embarcacao: boatFotos,
@@ -1236,14 +1245,44 @@ export default function PrestadorBarcosPage() {
     setPinSubmitting(true);
     setPinError(null);
     try {
-      const { error } = await supabase
-        .from("barco_reservas")
-        .update({ status: "completed", updated_at: new Date().toISOString() })
-        .eq("id", pinModalBooking.id);
-      if (error) throw error;
+      const nowIso = new Date().toISOString();
+      let handledViaRpc = false;
 
-      // Disparo non-blocking de NFS-e na conclusão do serviço pago
-      if (String(pinModalBooking.payment_status).toLowerCase() === "paid") {
+      if (typeof (supabase as any).rpc === "function") {
+        const rpcRes = await supabase.rpc("confirm_barco_pin_and_release_escrow", {
+          p_reserva_id: pinModalBooking.id,
+          p_pin: cleanPin,
+        });
+        const rpcData = rpcRes?.data as any;
+        if (rpcData && typeof rpcData === "object" && "ok" in rpcData) {
+          if (!rpcData.ok) {
+            if (rpcData.error === "invalid_pin") {
+              setPinError("PIN incorreto. Confirme os 4 dígitos com o cliente.");
+              return;
+            }
+            throw new Error(rpcData.error || "Não foi possível validar o PIN.");
+          }
+          handledViaRpc = true;
+        }
+      }
+
+      if (!handledViaRpc) {
+        const { error } = await supabase
+          .from("barco_reservas")
+          .update({
+            status: "completed",
+            payment_status: "paid",
+            repasse_liberado: true,
+            repasse_liberado_em: nowIso,
+            pin_validado_em: nowIso,
+            updated_at: nowIso,
+          } as any)
+          .eq("id", pinModalBooking.id);
+        if (error) throw error;
+      }
+
+      // Disparo non-blocking de NFS-e somente após PIN validado e repasse liberado
+      if (isBarcoPaymentConfirmed(pinModalBooking.payment_status)) {
         void Promise.resolve(
           supabase.functions.invoke("nfse-order-dispatch", {
             body: { categoria: "barcos", pedido_id: pinModalBooking.id },
@@ -1251,7 +1290,7 @@ export default function PrestadorBarcosPage() {
         ).catch(() => undefined);
       }
 
-      toast.success("Serviço concluído com PIN validado!");
+      toast.success("PIN validado! Serviço concluído e repasse líquido liberado.");
       setPinModalBooking(null);
       setPinInput("");
       void loadAll(true);
@@ -1356,7 +1395,7 @@ export default function PrestadorBarcosPage() {
     () =>
       bookings.filter(
         (b) =>
-          String(b.payment_status || "").toLowerCase() === "paid" &&
+          isBarcoPaymentConfirmed(b.payment_status) &&
           b.status !== "cancelled",
       ),
     [bookings],
@@ -1701,10 +1740,27 @@ export default function PrestadorBarcosPage() {
                                       {formatBarcoBrl(b.valor_bruto)}
                                     </p>
                                     <p className="text-[10px] text-zinc-400 m-0">
-                                      {b.payment_status === "paid" ? "Pago ✅" : "Pendente"}
+                                      {isBarcoPaymentHeld(b)
+                                        ? "Retido (PIN) 🔒"
+                                        : isBarcoPaymentConfirmed(b.payment_status)
+                                          ? "Liberado ✅"
+                                          : "Pendente"}
                                     </p>
                                   </div>
                                 </div>
+
+                                {/* Selo de Pagamento Retido (Escrow) aguardando PIN no embarque/entrega */}
+                                {isBarcoPaymentHeld(b) && b.status !== "cancelled" && (
+                                  <div
+                                    data-testid={`barcos-vender-escrow-badge-${b.id}`}
+                                    className="rounded-xl bg-amber-400/10 border border-amber-400/35 px-3 py-2 text-[11px] text-amber-200 font-bold flex items-center justify-between gap-2"
+                                  >
+                                    <span>🔒 Pagamento retido · Liberação no embarque via PIN</span>
+                                    <span className="text-[10px] text-amber-300/90 shrink-0">
+                                      Digite o PIN de 4 dígitos
+                                    </span>
+                                  </div>
+                                )}
 
                                 {/* Selo de Quórum em Passeios + Decisão do Comandante */}
                                 {quorum && (
@@ -1846,7 +1902,8 @@ export default function PrestadorBarcosPage() {
                                       Em Navegação
                                     </button>
                                   )}
-                                  {(b.status === "boarding" || b.status === "in_progress") && (
+                                  {(b.status === "confirmed" || b.status === "boarding" || b.status === "in_progress") &&
+                                    isBarcoPaymentConfirmed(b.payment_status) && (
                                     <button
                                       type="button"
                                       data-testid={`barcos-vender-conclude-pin-btn-${b.id}`}
@@ -1858,7 +1915,7 @@ export default function PrestadorBarcosPage() {
                                       className="flex-1 min-w-[140px] h-9 px-3 rounded-xl bg-[#00E676] text-[#09090B] font-sans text-xs font-extrabold border-0 cursor-pointer inline-flex items-center justify-center gap-1.5"
                                     >
                                       <KeyRound size={13} />
-                                      <span>Concluir com PIN</span>
+                                      <span>Validar PIN &amp; Liberar</span>
                                     </button>
                                   )}
                                   {b.status !== "completed" && b.status !== "cancelled" && (
@@ -2310,6 +2367,34 @@ export default function PrestadorBarcosPage() {
                           className="w-full h-10 px-3 mt-1.5 rounded-xl bg-[#09090B] border border-zinc-700 text-xs text-white outline-none"
                         />
                       )}
+                    </label>
+
+                    <label className="block space-y-1 sm:col-span-2">
+                      <span className="text-xs font-bold text-zinc-300">
+                        Endereço exato de embarque / referência (exibido no Táxi Boat)
+                      </span>
+                      <input
+                        data-testid="barcos-kyc-endereco-embarque-input"
+                        type="text"
+                        value={boatEnderecoEmbarque}
+                        onChange={(e) => setBoatEnderecoEmbarque(e.target.value)}
+                        placeholder="Ex.: Av. Leovigildo Dias Vieira, Píer 2 — Itaguá, Ubatuba - SP"
+                        className="w-full h-10 px-3 rounded-xl bg-[#09090B] border border-zinc-700 text-xs text-white outline-none focus:border-[#00E676]"
+                      />
+                    </label>
+
+                    <label className="block space-y-1 sm:col-span-2">
+                      <span className="text-xs font-bold text-zinc-300">
+                        Telefone / WhatsApp para confirmação de embarque
+                      </span>
+                      <input
+                        data-testid="barcos-kyc-contato-input"
+                        type="tel"
+                        value={boatContatoConfirmacao}
+                        onChange={(e) => setBoatContatoConfirmacao(e.target.value)}
+                        placeholder="Ex.: (12) 99123-4567"
+                        className="w-full h-10 px-3 rounded-xl bg-[#09090B] border border-zinc-700 text-xs text-white outline-none focus:border-[#00E676]"
+                      />
                     </label>
                   </div>
 
