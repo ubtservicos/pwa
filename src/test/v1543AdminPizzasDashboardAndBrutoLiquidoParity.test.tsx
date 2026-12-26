@@ -625,12 +625,12 @@ describe("v1.54.3 — Admin Pizzas Dashboard, Equipe & Valor Bruto/Líquido Pari
   });
 
   it("5. Higiene estática, SW v95 / v1.54.3 e rotas /admin/pizzas/dashboard + /admin/pizzas/colaboradores", () => {
-    expect(FEEDBACK_APP_VERSION).toBe("v1.58.2");
-    expect(FEEDBACK_SW_VERSION).toBe("v104");
+    expect(FEEDBACK_APP_VERSION).toBe("v1.59.0");
+    expect(FEEDBACK_SW_VERSION).toBe("v105");
 
     const root = resolve(process.cwd());
     const swSrc = readFileSync(resolve(root, "public/sw.js"), "utf8");
-    expect(swSrc).toContain("ubt-v104-prod-20261222");
+    expect(swSrc).toContain("ubt-v105-prod-20261222");
 
     const appSrc = readFileSync(resolve(root, "src/App.tsx"), "utf8");
     expect(appSrc).toContain("<AdminPizzasDashboardPage />");

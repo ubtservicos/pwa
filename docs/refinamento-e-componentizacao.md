@@ -2641,3 +2641,27 @@ Na **Fase 3**, o motor financeiro e o webhook de liquidação consultarão `publ
 - **QR Code Estático Permanente para Gráfica (`scripts/generate-permanent-qr.mjs`):**
   - Gerados sem dependência de API externa (ISO/IEC 18004 nível `H` = 30%, quiet zone 4 módulos, `#FFFFFF` / `#000000`, payload estrito `https://ubtservicos.vercel.app`): `docs/materiais-impressos/ubt-qr-permanente-producao.svg` e `docs/materiais-impressos/ubt-qr-permanente-producao-1200px.png`.
 - **Testes, SW & Promoção Dual-Ambiente:** nova suíte `src/test/v1582CommercialIllustrationsAndAdminBarcosAccess.test.tsx`, SW atualizado para **`v104`** (`ubt-v104-prod-20261222`, `/sw.js?v=20261222_v104`), **ZERO migration SQL** e **ZERO deploy de Edge Functions**.
+
+---
+
+## v1.59.0 — Vertical Diaristas: Escrow + PIN no Check-in, Modais de Contratação, Bruto ↔ Líquido, KYC Não-Restritivo, Extrato e Toggle Admin (SW v105)
+
+- **Migration DDL Pura (`20261226010000_diaristas_escrow_pin_checkin_release.sql`):**
+  - Adicionadas colunas `repasse_liberado boolean NOT NULL DEFAULT false` e `repasse_liberado_em timestamptz` em `public.diarista_agendamentos` + índice `idx_diarista_agendamentos_escrow_state`.
+  - Trigger anti-bypass `trg_guard_diarista_escrow_pin` impedindo liberação direta fora de `SECURITY DEFINER`.
+  - `checkin_diarista_agendamento(uuid, text)` (e alias `confirm_diarista_pin_and_release_escrow`) valida o PIN de 4 dígitos na chegada presencial (limite de 5 tentativas com `pin_locked` + override Admin), move `confirmed → in_progress`, libera o escrow (`payment_status = 'paid'`, `repasse_liberado = true`) e atualiza `pagamentos_split.provider_payout_status = 'paid'`.
+  - `checkout_diarista_agendamento(uuid)` segue **sem PIN**, concluindo diretamente para `paid` quando o escrow já foi liberado no check-in (ou `completed` para agendamentos legados não pagos antecipadamente).
+- **Edge Functions (`payment-gateway`, `payment-webhook`, `nfse-order-dispatch`):**
+  - `diarista` incluído no motor de escrow com `payment_status = 'paid_held'`, `repasse_liberado = false` e `provider_payout_status = 'pending'` até o check-in com PIN; simulador PIX HML (`simulate_hml_diarista_pix_approval`) mantido 100% fail-closed (`HTTP 403` em Produção).
+  - `nfse-order-dispatch` exige `repasse_liberado = true` para emissão fiscal automática da taxa de intermediação.
+- **App-Compras (`DiaristasBuscaPage.tsx`, `DiaristaContratacaoModal.tsx`, `DiaristaPostPaymentModal.tsx`, `DiaristaAgendamentoPage.tsx`):**
+  - Abas superiores `Diaristas | Meus Agendamentos`, novas ordenações `+ Caros` e `Online agora`, e contratação em 4 etapas modais (`Imóvel & Limpeza → Data & Hora → Endereço GPS → CheckoutUniversal`) culminando no modal pós-pagamento com PIN de 4 dígitos e selo `🔒 Pagamento retido até confirmação do PIN no check-in`.
+  - `DiaristaAgendamentoPage` atualizado para pagamento antecipado (`paid_held`), exibição de PIN exclusivo ao cliente e split dinâmico.
+- **App-Vendas (`DiaristaOnboardingPage.tsx`, `DiaristaAgendaPage.tsx`, `DiaristaGerenciarPage.tsx`):**
+  - Precificação bidirecional **Bruto ↔ Líquido** (`SplitBrutoLiquidoInputs`) com split dinâmico (`82,50% / 17,50%`) em todas as faixas de imóvel e taxa de produtos.
+  - **KYC obrigatório** para ficar online (`kyc_status = 'approved'`), com envio de documentos **não-restritivo** via opção `"Não possui / Enviar depois"` para avaliação da equipe UBT no Admin.
+  - Aba **Extrato Financeiro** em `DiaristaAgendaPage` com filtros de período (`Hoje`, `7 dias`, `30 dias`, `Tudo`), KPIs (Bruto / Líquido Liberado / Retido PIN), Recibo, NFS-e e compartilhamento WhatsApp.
+  - `DiaristaGerenciarPage` dispara `nfse-order-dispatch` ao liberar escrow via PIN no check-in e exibe status de escrow sem expor `checkin_pin`.
+- **Admin (`AdminDiaristasDashboardPage.tsx`, `AdminFinanceiroPage.tsx`):**
+  - Montado `<AdminVerticalActivationToggle verticalKey="diaristas" verticalLabel="Diaristas" />` (mantido `OFF / Em breve` em Produção até virada manual do fundador) e substituído copy legado `90/10` pelo split dinâmico.
+  - `AdminFinanceiroPage` inclui `diarista` / `diaristas` na categoria escrow (`🔒 Retido (PIN)` vs `✅ Liberado`).

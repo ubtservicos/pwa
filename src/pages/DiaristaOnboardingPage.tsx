@@ -35,6 +35,9 @@ import {
 } from "@/components/financeiro/MercadoPagoConnectBox";
 import { BAIRROS_UBATUBA } from "@/lib/ubatubaLocations";
 import { DEFAULT_DIARISTA_PRICING } from "@/lib/diaristasSizing";
+import { SplitBrutoLiquidoInputs } from "@/components/SplitBrutoLiquidoInputs";
+import { useActivePlatformSplit } from "@/hooks/useActivePlatformSplit";
+import { formatSplitPercentPtBr } from "@/lib/splitPriceCalculator";
 
 const DIAS = ["seg", "ter", "qua", "qui", "sex", "sab", "dom"] as const;
 const DIA_LBL: Record<(typeof DIAS)[number], string> = {
@@ -75,6 +78,7 @@ type TabKey = (typeof TABS)[number];
 const DiaristaOnboardingPage = () => {
   const navigate = useNavigate();
   const user = useCurrentUser();
+  const activeSplit = useActivePlatformSplit();
   const { vault } = useKycVault();
   const { prefill: canonicalPrefill, loading: canonicalLoading } = useCanonicalUserPrefill(Boolean(user?.uid));
   const [activeTab, setActiveTab] = useState<TabKey>("Dados & KYC");
@@ -99,11 +103,12 @@ const DiaristaOnboardingPage = () => {
   const [bairros, setBairros] = useState<string[]>([]);
   const [showBairrosModal, setShowBairrosModal] = useState(false);
 
-  // Mandatory 4 KYC docs (bucket kyc-documents -> diarista/<uid>/...)
+  // KYC docs (envio não restritivo: falta de doc ou "Não possui" vai para análise do Admin UBT)
   const [rgFrenteUrl, setRgFrenteUrl] = useState("");
   const [rgVersoUrl, setRgVersoUrl] = useState("");
   const [selfieUrl, setSelfieUrl] = useState("");
   const [comprovanteResidenciaUrl, setComprovanteResidenciaUrl] = useState("");
+  const [missingDocs, setMissingDocs] = useState<Record<string, boolean>>({});
 
   // Optional non-blocking trust badges
   const [anosExperiencia, setAnosExperiencia] = useState("");
@@ -443,11 +448,6 @@ const DiaristaOnboardingPage = () => {
       setActiveTab("Dados & KYC");
       return;
     }
-    if (!rgFrenteUrl || !rgVersoUrl || !selfieUrl || !comprovanteResidenciaUrl) {
-      toast.error("Envie os 4 documentos obrigatórios (RG/CNH Frente, Verso, Selfie e Comprovante de Residência).");
-      setActiveTab("Dados & KYC");
-      return;
-    }
     if (!Number.isFinite(parsedValorM2) || parsedValorM2 <= 0) {
       toast.error("Informe um valor válido por m².");
       setActiveTab("Preços");
@@ -481,10 +481,12 @@ const DiaristaOnboardingPage = () => {
         p_minimo_m2: parsedMinM2,
         p_disponibilidade: disponibilidade,
         p_horarios_por_dia: horariosPorDia,
-        p_rg_cnh_frente_url: rgFrenteUrl,
-        p_rg_cnh_verso_url: rgVersoUrl,
-        p_selfie_url: selfieUrl,
-        p_comprovante_residencia_url: comprovanteResidenciaUrl,
+        p_rg_cnh_frente_url: missingDocs.rg_frente ? null : rgFrenteUrl || null,
+        p_rg_cnh_verso_url: missingDocs.rg_verso ? null : rgVersoUrl || null,
+        p_selfie_url: missingDocs.selfie ? null : selfieUrl || null,
+        p_comprovante_residencia_url: missingDocs.comprovante_residencia
+          ? null
+          : comprovanteResidenciaUrl || null,
         p_anos_experiencia: parsedAnos !== null && Number.isFinite(parsedAnos) && parsedAnos >= 0 ? parsedAnos : null,
         p_leva_kit_proprio: levaKitProprio,
         p_atende_pets: atendePets,
@@ -567,12 +569,13 @@ const DiaristaOnboardingPage = () => {
     label: string,
     description: string,
     currentUrl: string,
-    required: boolean,
+    isKycDoc: boolean,
   ) => {
     const isUploading = uploadingKey === key;
-    const done = Boolean(currentUrl);
+    const isMarkedMissing = Boolean(missingDocs[key]);
+    const done = Boolean(currentUrl) && !isMarkedMissing;
     return (
-      <div key={key}>
+      <div key={key} className="space-y-1.5">
         <label
           style={{
             display: "flex",
@@ -581,8 +584,18 @@ const DiaristaOnboardingPage = () => {
             padding: 14,
             borderRadius: 12,
             cursor: "pointer",
-            background: done ? "rgba(0,255,102,0.08)" : "var(--prestador-card)",
-            border: `1px solid ${done ? "rgba(0,255,102,0.35)" : "var(--prestador-border)"}`,
+            background: done
+              ? "rgba(0,255,102,0.08)"
+              : isMarkedMissing
+                ? "rgba(245,166,35,0.08)"
+                : "var(--prestador-card)",
+            border: `1px solid ${
+              done
+                ? "rgba(0,255,102,0.35)"
+                : isMarkedMissing
+                  ? "rgba(245,166,35,0.35)"
+                  : "var(--prestador-border)"
+            }`,
           }}
         >
           <div
@@ -601,10 +614,30 @@ const DiaristaOnboardingPage = () => {
           </div>
           <div style={{ flex: 1, minWidth: 0 }}>
             <p style={{ fontFamily: "DM Sans", fontSize: 13, fontWeight: 600, color: "#FFFFFF", margin: 0 }}>
-              {label} {required ? <span style={{ color: "#F5A623" }}>*</span> : <span style={{ color: "#A1A1AA", fontWeight: 400 }}>(opcional)</span>}
+              {label}{" "}
+              {isKycDoc ? (
+                <span style={{ color: "#F5A623", fontWeight: 500, fontSize: 11 }}>
+                  (análise KYC)
+                </span>
+              ) : (
+                <span style={{ color: "#A1A1AA", fontWeight: 400 }}>(opcional)</span>
+              )}
             </p>
-            <p style={{ fontFamily: "DM Sans", fontSize: 11, color: done ? "#00FF66" : "#A1A1AA", margin: "2px 0 0" }}>
-              {isUploading ? "Enviando..." : done ? "Arquivo enviado ✓ (toque para trocar)" : description}
+            <p
+              style={{
+                fontFamily: "DM Sans",
+                fontSize: 11,
+                color: done ? "#00FF66" : isMarkedMissing ? "#F5A623" : "#A1A1AA",
+                margin: "2px 0 0",
+              }}
+            >
+              {isUploading
+                ? "Enviando..."
+                : done
+                  ? "Arquivo enviado ✓ (toque para trocar)"
+                  : isMarkedMissing
+                    ? "Marcado como 'Não possui' — será analisado pela equipe UBT"
+                    : description}
             </p>
           </div>
           <input
@@ -612,12 +645,47 @@ const DiaristaOnboardingPage = () => {
             type="file"
             accept="image/*,.pdf"
             aria-label={label}
-            onChange={(e) => handleUpload(key, e)}
+            onChange={(e) => {
+              setMissingDocs((prev) => ({ ...prev, [key]: false }));
+              handleUpload(key, e);
+            }}
             disabled={isUploading}
             style={{ display: "none" }}
           />
         </label>
-        {reusedDocs[key] && done && (
+        {isKycDoc && (
+          <div className="flex items-center justify-between gap-2 px-1">
+            <button
+              type="button"
+              data-testid={`diarista-doc-nao-possui-${key}`}
+              onClick={() => {
+                setMissingDocs((prev) => {
+                  const nextVal = !prev[key];
+                  if (nextVal) {
+                    if (key === "rg_frente") setRgFrenteUrl("");
+                    if (key === "rg_verso") setRgVersoUrl("");
+                    if (key === "selfie") setSelfieUrl("");
+                    if (key === "comprovante_residencia") setComprovanteResidenciaUrl("");
+                  }
+                  return { ...prev, [key]: nextVal };
+                });
+              }}
+              className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border cursor-pointer transition-colors ${
+                isMarkedMissing
+                  ? "bg-amber-400/20 border-amber-400/50 text-amber-200"
+                  : "bg-zinc-900 border-zinc-800 text-zinc-400 hover:text-zinc-200"
+              }`}
+            >
+              {isMarkedMissing ? "✓ Não possui (enviar sem este doc)" : "Não possui / Enviar depois"}
+            </button>
+            {reusedDocs[key] && done && (
+              <KycReusedDocBadge
+                onReplace={() => document.getElementById(`dia-upload-${key}`)?.click()}
+              />
+            )}
+          </div>
+        )}
+        {!isKycDoc && reusedDocs[key] && done && (
           <KycReusedDocBadge
             onReplace={() => document.getElementById(`dia-upload-${key}`)?.click()}
           />
@@ -747,7 +815,7 @@ const DiaristaOnboardingPage = () => {
               </h2>
             </div>
             <p style={{ fontFamily: "DM Sans", fontSize: 12, color: "#A1A1AA", marginTop: 0, marginBottom: 12 }}>
-              Seus documentos ficam armazenados de forma privada para validação de identidade pela equipe UBT.
+              A aprovação do KYC pela UBT é obrigatória para ficar online. Caso não possua algum documento agora, você pode marcar <strong>"Não possui"</strong> e enviar para análise da equipe UBT.
             </p>
             <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
               {renderUploadCard("rg_frente", "RG ou CNH (Frente)", "Foto nítida da frente do documento", rgFrenteUrl, true)}
@@ -861,60 +929,89 @@ const DiaristaOnboardingPage = () => {
       {activeTab === "Preços" && (
         <div style={{ marginTop: 12, display: "flex", flexDirection: "column", gap: 14 }} data-testid="diarista-onboarding-tier-pricing">
           <h2 style={{ fontFamily: "Syne", fontSize: 18, fontWeight: 700, color: "#FFFFFF", margin: 0 }}>
-            Valores por Faixa de Imóvel
+            Valores por Faixa de Imóvel (Bruto ↔ Líquido)
           </h2>
-          <p style={{ fontFamily: "DM Sans", fontSize: 12, color: "#A1A1AA", marginTop: -8, marginBottom: 4 }}>
-            Defina seus preços por tamanho de imóvel. Os valores sugeridos servem apenas como referência exclusiva para você.
-          </p>
+          <div className="rounded-xl bg-[#00E676]/10 border border-[#00E676]/30 p-3 text-xs text-zinc-200 leading-relaxed">
+            Digite o <strong className="text-white">Valor Bruto</strong> (pago pelo cliente) ou o{" "}
+            <strong className="text-[#00E676]">Valor Líquido</strong> que deseja receber. Repasse atual:{" "}
+            <strong className="text-[#00E676]">{formatSplitPercentPtBr(activeSplit.providerNetPercent)}</strong>{" "}
+            para você · Taxa UBT{" "}
+            <strong className="text-zinc-100">{formatSplitPercentPtBr(activeSplit.ubtTotalFeePercent)}</strong>.
+          </div>
 
-          <FormFieldLight
-            label="Kitnet / Studio · Aprox. 25–40 m² (Sugerido: R$ 140)"
-            icon={DollarSign}
-            type="number"
-            step="0.01"
-            value={valorKitnet}
-            onChange={(e) => {
-              setValorKitnet(e.target.value);
-              setValorMinimo(e.target.value);
-            }}
-            placeholder="140.00"
-          />
-          <FormFieldLight
-            label="Até 1 quarto · Aprox. 40–55 m² (Sugerido: R$ 170)"
-            icon={DollarSign}
-            type="number"
-            step="0.01"
-            value={valorAte1Quarto}
-            onChange={(e) => setValorAte1Quarto(e.target.value)}
-            placeholder="170.00"
-          />
-          <FormFieldLight
-            label="Até 2 quartos · Aprox. 55–80 m² (Sugerido: R$ 220)"
-            icon={DollarSign}
-            type="number"
-            step="0.01"
-            value={valorAte2Quartos}
-            onChange={(e) => setValorAte2Quartos(e.target.value)}
-            placeholder="220.00"
-          />
-          <FormFieldLight
-            label="Até 3 quartos · Aprox. 80–120 m² (Sugerido: R$ 290)"
-            icon={DollarSign}
-            type="number"
-            step="0.01"
-            value={valorAte3Quartos}
-            onChange={(e) => setValorAte3Quartos(e.target.value)}
-            placeholder="290.00"
-          />
-          <FormFieldLight
-            label="Adicional por quarto extra (4+ quartos · Sugerido: R$ 55)"
-            icon={DollarSign}
-            type="number"
-            step="0.01"
-            value={valorQuartoExtra}
-            onChange={(e) => setValorQuartoExtra(e.target.value)}
-            placeholder="55.00"
-          />
+          <div className="rounded-2xl bg-[#121215] border border-zinc-800 p-3.5 space-y-2">
+            <p className="text-xs font-extrabold text-white m-0">
+              Kitnet / Studio · Aprox. 25–40 m² <span className="text-zinc-400 font-normal">(Sugerido: R$ 140)</span>
+            </p>
+            <SplitBrutoLiquidoInputs
+              grossValue={valorKitnet}
+              onGrossChange={(v) => {
+                setValorKitnet(v);
+                setValorMinimo(v);
+              }}
+              grossInputTestId="diarista-preco-kitnet-bruto"
+              netInputTestId="diarista-preco-kitnet-liquido"
+              grossPlaceholder="140,00"
+              hideLegend
+            />
+          </div>
+
+          <div className="rounded-2xl bg-[#121215] border border-zinc-800 p-3.5 space-y-2">
+            <p className="text-xs font-extrabold text-white m-0">
+              Até 1 quarto · Aprox. 40–55 m² <span className="text-zinc-400 font-normal">(Sugerido: R$ 170)</span>
+            </p>
+            <SplitBrutoLiquidoInputs
+              grossValue={valorAte1Quarto}
+              onGrossChange={setValorAte1Quarto}
+              grossInputTestId="diarista-preco-1q-bruto"
+              netInputTestId="diarista-preco-1q-liquido"
+              grossPlaceholder="170,00"
+              hideLegend
+            />
+          </div>
+
+          <div className="rounded-2xl bg-[#121215] border border-zinc-800 p-3.5 space-y-2">
+            <p className="text-xs font-extrabold text-white m-0">
+              Até 2 quartos · Aprox. 55–80 m² <span className="text-zinc-400 font-normal">(Sugerido: R$ 220)</span>
+            </p>
+            <SplitBrutoLiquidoInputs
+              grossValue={valorAte2Quartos}
+              onGrossChange={setValorAte2Quartos}
+              grossInputTestId="diarista-preco-2q-bruto"
+              netInputTestId="diarista-preco-2q-liquido"
+              grossPlaceholder="220,00"
+              hideLegend
+            />
+          </div>
+
+          <div className="rounded-2xl bg-[#121215] border border-zinc-800 p-3.5 space-y-2">
+            <p className="text-xs font-extrabold text-white m-0">
+              Até 3 quartos · Aprox. 80–120 m² <span className="text-zinc-400 font-normal">(Sugerido: R$ 290)</span>
+            </p>
+            <SplitBrutoLiquidoInputs
+              grossValue={valorAte3Quartos}
+              onGrossChange={setValorAte3Quartos}
+              grossInputTestId="diarista-preco-3q-bruto"
+              netInputTestId="diarista-preco-3q-liquido"
+              grossPlaceholder="290,00"
+              hideLegend
+            />
+          </div>
+
+          <div className="rounded-2xl bg-[#121215] border border-zinc-800 p-3.5 space-y-2">
+            <p className="text-xs font-extrabold text-white m-0">
+              Adicional por quarto extra (4+ quartos) <span className="text-zinc-400 font-normal">(Sugerido: R$ 55)</span>
+            </p>
+            <SplitBrutoLiquidoInputs
+              grossValue={valorQuartoExtra}
+              onGrossChange={setValorQuartoExtra}
+              grossInputTestId="diarista-preco-extra-bruto"
+              netInputTestId="diarista-preco-extra-liquido"
+              grossPlaceholder="55,00"
+              hideLegend
+            />
+          </div>
+
           <FormFieldLight
             label="Adicional Limpeza Pesada (% · Sugerido: 35%)"
             icon={Ruler}
@@ -924,15 +1021,19 @@ const DiaristaOnboardingPage = () => {
             onChange={(e) => setAdicionalPesadaPct(e.target.value)}
             placeholder="35"
           />
-          <FormFieldLight
-            label="Taxa para levar seus produtos (R$ · Sugerido: R$ 30)"
-            icon={DollarSign}
-            type="number"
-            step="0.01"
-            value={taxaLevarProdutos}
-            onChange={(e) => setTaxaLevarProdutos(e.target.value)}
-            placeholder="30.00"
-          />
+
+          <div className="rounded-2xl bg-[#121215] border border-zinc-800 p-3.5 space-y-2">
+            <p className="text-xs font-extrabold text-white m-0">
+              Taxa para levar seus produtos <span className="text-zinc-400 font-normal">(Sugerido: R$ 30)</span>
+            </p>
+            <SplitBrutoLiquidoInputs
+              grossValue={taxaLevarProdutos}
+              onGrossChange={setTaxaLevarProdutos}
+              grossInputTestId="diarista-preco-produtos-bruto"
+              netInputTestId="diarista-preco-produtos-liquido"
+              grossPlaceholder="30,00"
+            />
+          </div>
         </div>
       )}
 

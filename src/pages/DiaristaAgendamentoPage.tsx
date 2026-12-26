@@ -19,6 +19,7 @@ import {
   MessageSquare,
   KeyRound,
   FlaskConical,
+  Lock,
   RotateCcw,
 } from "lucide-react";
 import { supabase } from "@/lib/supabase";
@@ -29,6 +30,7 @@ import { CheckoutPriceTransparencyCard } from "@/components/Payment/CheckoutPric
 import { isHomologacaoEnv } from "@/lib/hmlOnlyGate";
 import { extractEdgeFunctionErrorMessage } from "@/lib/edgeFunctionError";
 import { useCheckoutFeeConfig } from "@/hooks/useCheckoutFeeConfig";
+import { useActivePlatformSplit } from "@/hooks/useActivePlatformSplit";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { useDiaristaQuickMessages } from "@/hooks/useDiaristaQuickMessages";
 import { toast } from "sonner";
@@ -59,7 +61,10 @@ interface Agendamento {
   checkinAt?: string | null;
   checkoutAt?: string | null;
   paidAt?: string | null;
+  paymentStatus?: string | null;
   paymentMethod?: string | null;
+  repasseLiberado?: boolean;
+  repasseLiberadoEm?: string | null;
   pixQrCode?: string | null;
   pixQrCodeBase64?: string | null;
   pixPaymentId?: string | null;
@@ -73,6 +78,7 @@ const DiaristaAgendamentoPage = () => {
   const { id } = useParams<{ id: string }>();
   const [searchParams] = useSearchParams();
   const user = useCurrentUser();
+  const activeSplit = useActivePlatformSplit();
   const [ag, setAg] = useState<Agendamento | null>(null);
   const [loading, setLoading] = useState(true);
   const [diaristaInfo, setDiaristaInfo] = useState<{ nome: string; rating: number; totalServicos: number } | null>(null);
@@ -156,7 +162,10 @@ const DiaristaAgendamentoPage = () => {
         checkinAt: data.checkin_at || data.started_at || null,
         checkoutAt: data.checkout_at || data.completed_at || null,
         paidAt: data.paid_at || null,
+        paymentStatus: data.payment_status || null,
         paymentMethod: data.payment_method || null,
+        repasseLiberado: Boolean(data.repasse_liberado),
+        repasseLiberadoEm: data.repasse_liberado_em || null,
         pixQrCode: data.pix_copy_paste || data.pix_qr_code || null,
         pixQrCodeBase64: data.pix_qr_code_base64 || null,
         pixPaymentId: data.pix_payment_id || null,
@@ -238,7 +247,16 @@ const DiaristaAgendamentoPage = () => {
     };
   }, [id, user.uid]);
 
-  // Poll PIX status when a PIX charge is active and status is still completed
+  const isPaymentHeld = ag?.paymentStatus === "paid_held" && !ag?.repasseLiberado;
+  const isPaymentReleased = Boolean(ag?.repasseLiberado || ag?.status === "paid" || ag?.paymentStatus === "paid");
+  const canPayNow = Boolean(
+    ag &&
+      ["pending_confirm", "confirmed", "completed"].includes(ag.status) &&
+      !isPaymentHeld &&
+      !isPaymentReleased,
+  );
+
+  // Poll PIX status when a PIX charge is active and payment not yet confirmed/held
   useEffect(() => {
     if (pollPixRef.current) {
       window.clearInterval(pollPixRef.current);
@@ -247,7 +265,7 @@ const DiaristaAgendamentoPage = () => {
 
     const canPoll =
       Boolean(id) &&
-      ag?.status === "completed" &&
+      canPayNow &&
       Boolean(pixData?.payment_id || ag?.pixPaymentId);
 
     if (!canPoll) return;
@@ -257,9 +275,28 @@ const DiaristaAgendamentoPage = () => {
         const { data } = await supabase.functions.invoke("payment-gateway", {
           body: { action: "check_diarista_pix_status", service_id: id, agendamento_id: id },
         });
-        if (data?.status === "approved" || data?.agendamento_status === "paid" || data?.ride_status === "paid") {
-          setAg((prev) => (prev ? { ...prev, status: "paid", paymentMethod: "pix" } : prev));
-          toast.success("Pagamento PIX confirmado! ✓");
+        if (
+          data?.status === "approved" ||
+          data?.agendamento_status === "paid" ||
+          data?.payment_status === "paid_held" ||
+          data?.ride_status === "paid"
+        ) {
+          setAg((prev) =>
+            prev
+              ? {
+                  ...prev,
+                  status: prev.status === "completed" ? "paid" : prev.status,
+                  paymentStatus: prev.status === "completed" ? "paid" : "paid_held",
+                  paymentMethod: "pix",
+                }
+              : prev,
+          );
+          toast.success(
+            ag?.status === "completed"
+              ? "Pagamento PIX confirmado! ✓"
+              : "Pagamento PIX recebido e retido com segurança! Informe o PIN no check-in.",
+          );
+          fetchAgendamento();
         }
       } catch {
         // silent retry
@@ -272,21 +309,26 @@ const DiaristaAgendamentoPage = () => {
         pollPixRef.current = null;
       }
     };
-  }, [id, ag?.status, ag?.pixPaymentId, pixData?.payment_id]);
+  }, [id, canPayNow, ag?.status, ag?.pixPaymentId, pixData?.payment_id, fetchAgendamento]);
 
-  // Auto-clear payment error once paid
+  // Auto-clear payment error once paid or held
   useEffect(() => {
-    if (ag?.status === "paid" || ag?.status === "refunded") {
+    if (
+      ag?.status === "paid" ||
+      ag?.status === "refunded" ||
+      ag?.paymentStatus === "paid_held" ||
+      ag?.paymentStatus === "paid"
+    ) {
       setPaymentError(null);
     }
-  }, [ag?.status]);
+  }, [ag?.status, ag?.paymentStatus]);
 
   // Em Homologação (xqujubbqcfqxkfczbidq), qualquer usuário autenticado pode simular o PIX do próprio agendamento;
   // em Produção (bfqidoduceusbqlnrsol), isHomologacaoEnv() retorna estritamente false (fail-closed).
   const canSimulateHmlPix = isHomologacaoEnv();
 
   const handleGeneratePix = async () => {
-    if (!ag || ag.status !== "completed" || pixLoading) return;
+    if (!ag || !canPayNow || pixLoading) return;
     setPixLoading(true);
     setPaymentError(null);
     try {
@@ -348,9 +390,25 @@ const DiaristaAgendamentoPage = () => {
         );
         throw new Error(realMsg);
       }
-      setAg((prev) => (prev ? { ...prev, status: "paid", paymentMethod: "pix" } : prev));
+      const isLegacyCompleted = ag.status === "completed";
+      setAg((prev) =>
+        prev
+          ? {
+              ...prev,
+              status: isLegacyCompleted ? "paid" : prev.status,
+              paymentStatus: isLegacyCompleted ? "paid" : "paid_held",
+              repasseLiberado: isLegacyCompleted ? true : false,
+              checkinPin: data?.checkin_pin || prev.checkinPin,
+              paymentMethod: "pix",
+            }
+          : prev,
+      );
       setPaymentError(null);
-      toast.success("Pagamento PIX simulado em Homologação com sucesso! ✓");
+      toast.success(
+        isLegacyCompleted
+          ? "Pagamento PIX simulado em Homologação com sucesso! ✓"
+          : "Pagamento PIX simulado (retido até o check-in via PIN)! ✓",
+      );
       await fetchAgendamento();
     } catch (err: any) {
       const msg = err?.message || "Falha ao simular PIX em Homologação.";
@@ -531,11 +589,49 @@ const DiaristaAgendamentoPage = () => {
       )}
 
       {ag.status === "pending_confirm" && (
-        <div style={{ background: "rgba(245,166,35,0.08)", border: "1px solid rgba(245,166,35,0.25)", borderRadius: 12, padding: 14, display: "flex", gap: 10, marginTop: 20 }}>
-          <AlertCircle size={16} color="#F5A623" style={{ flexShrink: 0, marginTop: 2 }} />
-          <p style={{ fontFamily: "DM Sans", fontSize: 13, color: "rgba(255,255,255,0.75)", margin: 0 }}>
-            Aguardando confirmação da diarista. O pagamento será liberado somente após a conclusão da diária.
-          </p>
+        <div className="mt-5 space-y-3">
+          <div style={{ background: "rgba(245,166,35,0.08)", border: "1px solid rgba(245,166,35,0.25)", borderRadius: 12, padding: 14, display: "flex", gap: 10 }}>
+            <AlertCircle size={16} color="#F5A623" style={{ flexShrink: 0, marginTop: 2 }} />
+            <p style={{ fontFamily: "DM Sans", fontSize: 13, color: "rgba(255,255,255,0.8)", margin: 0 }}>
+              {isPaymentHeld
+                ? "Pagamento recebido e retido com segurança! Aguardando confirmação da diarista — o valor só será liberado com o seu PIN de 4 dígitos no check-in presencial."
+                : "Aguardando confirmação da diarista. Você já pode pagar com proteção de escrow: o valor fica retido até o check-in com PIN."}
+            </p>
+          </div>
+          {isPaymentHeld && ag.checkinPin && (!user.uid || ag.tomadorId === user.uid) && (
+            <div
+              data-testid="diarista-checkin-pin-card"
+              className="rounded-2xl bg-amber-500/10 border border-amber-400/40 p-4 space-y-2.5"
+            >
+              <div className="flex items-center justify-between gap-2 flex-wrap">
+                <div className="flex items-center gap-2 text-amber-300">
+                  <KeyRound size={16} className="shrink-0" />
+                  <span className="font-display text-xs font-extrabold uppercase tracking-wider">
+                    PIN de Check-in (Início da Diária)
+                  </span>
+                </div>
+                <span
+                  data-testid="diarista-escrow-held-badge"
+                  className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-[#09090B] border border-amber-400/40 text-[10px] font-extrabold text-amber-300"
+                >
+                  <Lock size={10} /> Pagamento retido
+                </span>
+              </div>
+              <div className="flex items-center justify-center gap-2.5 py-1">
+                {ag.checkinPin.split("").map((digit, idx) => (
+                  <span
+                    key={idx}
+                    className="w-12 h-14 rounded-xl bg-[#09090B] border-2 border-amber-400/60 flex items-center justify-center font-mono text-2xl font-black text-amber-300 shadow-inner"
+                  >
+                    {digit}
+                  </span>
+                ))}
+              </div>
+              <p className="text-xs text-zinc-200 leading-relaxed text-center m-0">
+                Informe estes 4 dígitos à diarista <strong>somente na chegada presencial</strong> para iniciar o serviço e liberar o pagamento.
+              </p>
+            </div>
+          )}
         </div>
       )}
 
@@ -553,11 +649,21 @@ const DiaristaAgendamentoPage = () => {
               data-testid="diarista-checkin-pin-card"
               className="rounded-2xl bg-amber-500/10 border border-amber-400/40 p-4 space-y-2.5"
             >
-              <div className="flex items-center gap-2 text-amber-300">
-                <KeyRound size={16} className="shrink-0" />
-                <span className="font-display text-xs font-extrabold uppercase tracking-wider">
-                  PIN de Check-in (Início da Diária)
-                </span>
+              <div className="flex items-center justify-between gap-2 flex-wrap">
+                <div className="flex items-center gap-2 text-amber-300">
+                  <KeyRound size={16} className="shrink-0" />
+                  <span className="font-display text-xs font-extrabold uppercase tracking-wider">
+                    PIN de Check-in (Início da Diária)
+                  </span>
+                </div>
+                {isPaymentHeld && (
+                  <span
+                    data-testid="diarista-escrow-held-badge"
+                    className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-[#09090B] border border-amber-400/40 text-[10px] font-extrabold text-amber-300"
+                  >
+                    <Lock size={10} /> Pagamento retido · PIN
+                  </span>
+                )}
               </div>
               <div className="flex items-center justify-center gap-2.5 py-1">
                 {ag.checkinPin.split("").map((digit, idx) => (
@@ -570,7 +676,7 @@ const DiaristaAgendamentoPage = () => {
                 ))}
               </div>
               <p className="text-xs text-zinc-200 leading-relaxed text-center m-0">
-                Informe estes 4 dígitos à diarista <strong>somente na chegada presencial</strong> para liberar o início do serviço.
+                Informe estes 4 dígitos à diarista <strong>somente na chegada presencial</strong> para liberar o início do serviço{isPaymentHeld ? " e o pagamento retido" : ""}.
               </p>
             </div>
           )}
@@ -578,14 +684,25 @@ const DiaristaAgendamentoPage = () => {
       )}
 
       {ag.status === "in_progress" && (
-        <div style={{ background: "rgba(13,184,126,0.10)", border: "1px solid rgba(13,184,126,0.25)", borderRadius: 12, padding: 14, display: "flex", alignItems: "center", gap: 10, marginTop: 20 }}>
-          <span style={{ width: 8, height: 8, borderRadius: 999, background: "#0DB87E", animation: "ubt-pulse-dot 1.4s ease-in-out infinite" }} />
-          <p style={{ fontFamily: "DM Sans", fontSize: 13, color: "white", margin: 0 }}>
-            Serviço em andamento{" "}
-            {ag.checkinAt
-              ? `(check-in às ${new Date(ag.checkinAt).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })})`
-              : `às ${ag.hora.slice(0, 5)}`}.
-          </p>
+        <div className="mt-5 space-y-2">
+          <div style={{ background: "rgba(13,184,126,0.10)", border: "1px solid rgba(13,184,126,0.25)", borderRadius: 12, padding: 14, display: "flex", alignItems: "center", gap: 10 }}>
+            <span style={{ width: 8, height: 8, borderRadius: 999, background: "#0DB87E", animation: "ubt-pulse-dot 1.4s ease-in-out infinite" }} />
+            <p style={{ fontFamily: "DM Sans", fontSize: 13, color: "white", margin: 0 }}>
+              Serviço em andamento{" "}
+              {ag.checkinAt
+                ? `(check-in às ${new Date(ag.checkinAt).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })})`
+                : `às ${ag.hora.slice(0, 5)}`}.
+            </p>
+          </div>
+          {ag.repasseLiberado && (
+            <div
+              data-testid="diarista-escrow-released-badge"
+              className="rounded-xl bg-[#00E676]/10 border border-[#00E676]/35 px-3.5 py-2 flex items-center gap-2 text-xs font-bold text-[#00E676]"
+            >
+              <CheckCircle size={14} className="shrink-0" />
+              Pagamento liberado no check-in via PIN · Check-out sem PIN.
+            </div>
+          )}
         </div>
       )}
 
@@ -595,10 +712,10 @@ const DiaristaAgendamentoPage = () => {
             <CheckCircle size={22} color="#0DB87E" />
             <div>
               <p style={{ fontFamily: "Syne", fontSize: 15, fontWeight: 700, color: "white", margin: 0 }}>
-                Pagamento confirmado!
+                Pagamento confirmado e liberado!
               </p>
               <p style={{ fontFamily: "DM Sans", fontSize: 12, color: "rgba(255,255,255,0.7)", margin: "2px 0 0" }}>
-                Diária quitada com split canônico UBT 90/10.
+                Diária quitada com split UBT ({activeSplit.providerNetPercent.toFixed(2).replace(".", ",")}% profissional · {activeSplit.ubtTotalPercent.toFixed(2).replace(".", ",")}% plataforma).
               </p>
             </div>
           </div>
@@ -856,14 +973,16 @@ const DiaristaAgendamentoPage = () => {
         </div>
       )}
 
-      {/* Pagamento REAL somente ao final (status === 'completed') */}
-      {ag.status === "completed" && (
+      {/* Pagamento REAL antecipado (escrow retido até PIN no check-in) ou legado ao final */}
+      {canPayNow && (
         <div style={{ background: "rgba(255,255,255,0.05)", border: "1px solid rgba(255,255,255,0.10)", borderRadius: 16, padding: 16, marginTop: 20 }}>
           <p style={{ fontFamily: "Syne", fontSize: 18, fontWeight: 700, color: "white", margin: 0, textAlign: "center" }}>
-            Pagamento da Diária
+            {ag.status === "completed" ? "Pagamento da Diária" : "Pagamento Protegido (Escrow)"}
           </p>
-          <p style={{ fontFamily: "DM Sans", fontSize: 13, color: "rgba(255,255,255,0.6)", textAlign: "center", marginTop: 4 }}>
-            Serviço concluído · Total: R$ {ag.valorTotal.toFixed(2).replace(".", ",")}
+          <p style={{ fontFamily: "DM Sans", fontSize: 13, color: "rgba(255,255,255,0.65)", textAlign: "center", marginTop: 4 }}>
+            {ag.status === "completed"
+              ? `Serviço concluído · Total: R$ ${ag.valorTotal.toFixed(2).replace(".", ",")}`
+              : `Total: R$ ${ag.valorTotal.toFixed(2).replace(".", ",")} · Valor retido até o check-in com PIN`}
           </p>
 
           <div style={{ margin: "14px 0" }}>
@@ -924,7 +1043,7 @@ const DiaristaAgendamentoPage = () => {
             className="mb-3.5"
           />
 
-          {paymentError && ag.status === "completed" && (
+          {paymentError && canPayNow && (
             <div
               data-testid="diarista-payment-error-banner"
               className="mb-3 rounded-xl bg-red-500/10 border border-red-500/35 px-3.5 py-2.5 flex items-start gap-2 text-xs text-red-200"
@@ -1023,8 +1142,23 @@ const DiaristaAgendamentoPage = () => {
               amount={ag.valorTotal}
               creditCardFeePercent={creditCardFeePercent}
               onSuccess={() => {
-                setAg((prev) => (prev ? { ...prev, status: "paid", paymentMethod: "card" } : prev));
-                toast.success("Pagamento aprovado! ✓");
+                const isLegacyCompleted = ag.status === "completed";
+                setAg((prev) =>
+                  prev
+                    ? {
+                        ...prev,
+                        status: isLegacyCompleted ? "paid" : prev.status,
+                        paymentStatus: isLegacyCompleted ? "paid" : "paid_held",
+                        paymentMethod: "card",
+                      }
+                    : prev,
+                );
+                toast.success(
+                  isLegacyCompleted
+                    ? "Pagamento aprovado! ✓"
+                    : "Pagamento protegido recebido! Informe seu PIN de 4 dígitos no check-in.",
+                );
+                fetchAgendamento();
               }}
               onError={(msg) => {
                 toast.error(msg || "Falha ao processar pagamento.");

@@ -569,9 +569,15 @@ export default function AdminFinanceiroPage() {
         p.provider_payout_status ?? meta.provider_payout_status ?? "",
       ).toLowerCase();
       const rawServiceTypeLower = String(p.service_type || "").toLowerCase();
-      const isEscrowCategory = ["mototaxi", "carro", "ambulante", "barcos", "barco"].includes(
-        rawServiceTypeLower,
-      );
+      const isEscrowCategory = [
+        "mototaxi",
+        "carro",
+        "ambulante",
+        "barcos",
+        "barco",
+        "diarista",
+        "diaristas",
+      ].includes(rawServiceTypeLower);
       const escrowReleaseState: TransactionRow["escrowReleaseState"] =
         validStatus === "confirmed" && isEscrowCategory
           ? rawPayoutStatus === "pending"

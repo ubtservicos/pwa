@@ -138,12 +138,12 @@ describe("Diaristas Vertical Foundation Contract (Fase 1 — v1.11.0)", () => {
     expect(gatewaySrc).not.toContain("services_requests");
     expect(webhookSrc).not.toContain("services_requests");
 
-    // payment-gateway
+    // payment-gateway (v1.59.0: escrow antecipado + legado completed)
     expect(gatewaySrc).toContain('"create_diarista_pix_charge"');
     expect(gatewaySrc).toContain('"check_diarista_pix_status"');
     expect(gatewaySrc).toContain("Diária UBT Diaristas ${shortRideId}");
     expect(gatewaySrc).toContain('.from("diarista_agendamentos")');
-    expect(gatewaySrc).toContain('String(agendamento.status || "").toLowerCase() !== "completed"');
+    expect(gatewaySrc).toContain('["pending_confirm", "confirmed", "in_progress", "completed"]');
 
     // payment-webhook
     expect(webhookSrc).toContain('String(split.service_type || "").toLowerCase() === "diarista"');

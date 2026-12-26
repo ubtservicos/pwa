@@ -16,6 +16,7 @@ import {
   MessageSquare,
   Receipt,
   KeyRound,
+  Lock,
   RotateCcw,
 } from "lucide-react";
 import { MATERIAIS_PADRAO } from "@/mocks/diaristasMateriais";
@@ -24,6 +25,8 @@ import { calcSplit, SPLIT_META, formatBRL } from "@/utils/ride";
 import { supabase } from "@/lib/supabase";
 import { extractEdgeFunctionErrorMessage } from "@/lib/edgeFunctionError";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
+import { useActivePlatformSplit } from "@/hooks/useActivePlatformSplit";
+import { grossToNetPrice, formatSplitPercentPtBr } from "@/lib/splitPriceCalculator";
 import { useDiaristaQuickMessages } from "@/hooks/useDiaristaQuickMessages";
 import { isTodayInSaoPaulo } from "@/components/diaristas/DiaristaTrustBadges";
 import { getFaixaTitulo, getTipoLimpezaLabel } from "@/lib/diaristasSizing";
@@ -63,6 +66,9 @@ interface Agendamento {
   checkinAt?: string | null;
   checkoutAt?: string | null;
   paidAt?: string | null;
+  paymentStatus?: string | null;
+  repasseLiberado?: boolean;
+  repasseLiberadoEm?: string | null;
   pixQrCode?: string | null;
   pixQrCodeBase64?: string | null;
   pixPaymentId?: string | null;
@@ -72,6 +78,7 @@ const DiaristaGerenciarPage = () => {
   const navigate = useNavigate();
   const { id } = useParams<{ id: string }>();
   const user = useCurrentUser();
+  const activeSplit = useActivePlatformSplit();
   const [agendamento, setAgendamento] = useState<Agendamento | null>(null);
   const [status, setStatus] = useState<AgStatus>("pending_confirm");
   const [showCancelModal, setShowCancelModal] = useState(false);
@@ -117,7 +124,7 @@ const DiaristaGerenciarPage = () => {
       const { data, error } = await supabase
         .from("diarista_agendamentos")
         .select(
-          "id, status, diarista_id, tomador_id, data, hora, local, materiais_solicitados, valor_base, valor_materiais, valor_total, payment_status, payment_method, notes, cancel_reason, checkin_at, started_at, checkout_at, completed_at, paid_at, refunded_at, pix_copy_paste, pix_qr_code_base64, pix_payment_id, pix_charge_status, faixa_imovel, area_estimada_label, qtd_quartos, qtd_banheiros, tipo_limpeza, fornece_produtos, taxa_produtos, pin_verified_at, pin_attempts",
+          "id, status, diarista_id, tomador_id, data, hora, local, materiais_solicitados, valor_base, valor_materiais, valor_total, payment_status, payment_method, repasse_liberado, repasse_liberado_em, notes, cancel_reason, checkin_at, started_at, checkout_at, completed_at, paid_at, refunded_at, pix_copy_paste, pix_qr_code_base64, pix_payment_id, pix_charge_status, faixa_imovel, area_estimada_label, qtd_quartos, qtd_banheiros, tipo_limpeza, fornece_produtos, taxa_produtos, pin_verified_at, pin_attempts",
         )
         .eq("id", id)
         .maybeSingle();
@@ -170,6 +177,9 @@ const DiaristaGerenciarPage = () => {
         checkinAt: data.checkin_at || data.started_at || null,
         checkoutAt: data.checkout_at || data.completed_at || null,
         paidAt: data.paid_at || null,
+        paymentStatus: (data as any).payment_status || null,
+        repasseLiberado: Boolean((data as any).repasse_liberado),
+        repasseLiberadoEm: (data as any).repasse_liberado_em || null,
         pixQrCode: resolvedPixCode,
         pixQrCodeBase64: data.pix_qr_code_base64 || null,
         pixPaymentId: data.pix_payment_id || null,
@@ -264,7 +274,9 @@ const DiaristaGerenciarPage = () => {
         if (data?.status === "approved" || data?.agendamento_status === "paid" || data?.ride_status === "paid") {
           setStatus("paid");
           setAgendamento((prev) => (prev ? { ...prev, status: "paid" } : prev));
-          toast.success("Pagamento PIX confirmado! Repasse 90/10 registrado ✓");
+          toast.success(
+            `Pagamento PIX confirmado! Repasse (${formatSplitPercentPtBr(activeSplit.providerNetPercent)} profissional) registrado ✓`,
+          );
         }
       } catch {
         // silent retry
@@ -344,11 +356,35 @@ const DiaristaGerenciarPage = () => {
         return;
       }
       const nowIso = (data as any)?.checkin_at || (data as any)?.started_at || new Date().toISOString();
+      const escrowReleased = Boolean((data as any)?.escrow_released);
       setStatus("in_progress");
-      setAgendamento((prev) => (prev ? { ...prev, status: "in_progress", checkinAt: nowIso } : prev));
+      setAgendamento((prev) =>
+        prev
+          ? {
+              ...prev,
+              status: "in_progress",
+              checkinAt: nowIso,
+              repasseLiberado: escrowReleased || prev.repasseLiberado,
+              paymentStatus: escrowReleased ? "paid" : prev.paymentStatus,
+            }
+          : prev,
+      );
       setCheckinPinInput("");
       setPinError(null);
-      toast.success("PIN validado! Serviço iniciado e cronômetro registrado.");
+      if (escrowReleased) {
+        toast.success("PIN validado! Serviço iniciado e pagamento liberado com sucesso ✓");
+        void (async () => {
+          try {
+            await supabase.functions.invoke("nfse-order-dispatch", {
+              body: { service_type: "diarista", pedido_id: id },
+            });
+          } catch {
+            // Non-blocking best-effort NFS-e dispatch
+          }
+        })();
+      } else {
+        toast.success("PIN validado! Serviço iniciado e cronômetro registrado.");
+      }
     } catch (err: any) {
       const msg = err?.message || "Não foi possível iniciar o serviço.";
       setPinError(msg);
@@ -365,9 +401,23 @@ const DiaristaGerenciarPage = () => {
       const { data, error } = await supabase.rpc("checkout_diarista_agendamento", { p_agendamento_id: id });
       if (error) throw error;
       const outIso = (data as any)?.checkout_at || (data as any)?.completed_at || new Date().toISOString();
-      setStatus("completed");
-      setAgendamento((prev) => (prev ? { ...prev, status: "completed", checkoutAt: outIso } : prev));
-      toast.success("Serviço concluído! Aguarde o cliente pagar ou gere um PIX presencial.");
+      const nextStatus = ((data as any)?.status || "completed") as AgStatus;
+      setStatus(nextStatus);
+      setAgendamento((prev) =>
+        prev
+          ? {
+              ...prev,
+              status: nextStatus,
+              checkoutAt: outIso,
+              repasseLiberado: Boolean((data as any)?.repasse_liberado) || prev.repasseLiberado,
+            }
+          : prev,
+      );
+      toast.success(
+        nextStatus === "paid"
+          ? "Serviço concluído e quitado! ✓"
+          : "Serviço concluído! Aguarde o cliente pagar ou gere um PIX presencial.",
+      );
     } catch (err: any) {
       toast.error(err?.message || "Não foi possível concluir o serviço.");
     } finally {
@@ -486,7 +536,8 @@ const DiaristaGerenciarPage = () => {
   const original = agendamento;
   const isToday = isTodayInSaoPaulo(original.data);
   const split = calcSplit(original.valorTotal);
-  const ganhos = +(original.valorTotal * 0.9).toFixed(2);
+  const ganhos = grossToNetPrice(original.valorTotal, activeSplit.ubtTotalFeePercent);
+  const isPaymentHeld = original.paymentStatus === "paid_held" && !original.repasseLiberado;
 
   const startMs = original.checkinAt ? new Date(original.checkinAt).getTime() : null;
   const endMs = original.checkoutAt ? new Date(original.checkoutAt).getTime() : Date.now();
@@ -570,6 +621,15 @@ const DiaristaGerenciarPage = () => {
       {/* Confirmado: check-in em America/Sao_Paulo com PIN de 4 dígitos do cliente */}
       {status === "confirmed" && (
         <div className="mt-5 space-y-3" data-testid="diarista-checkin-pin-box">
+          {isPaymentHeld && (
+            <div
+              data-testid="diarista-provider-escrow-held-banner"
+              className="rounded-xl bg-amber-500/10 border border-amber-400/35 px-3.5 py-2.5 flex items-center gap-2 text-xs font-bold text-amber-200"
+            >
+              <Lock size={14} className="text-amber-300 shrink-0" />
+              Pagamento do cliente retido em escrow · Valide o PIN no check-in para liberar seu repasse ({formatBRL(ganhos)} líquido).
+            </div>
+          )}
           <div style={{ background: "rgba(245,166,35,0.10)", border: "1px solid rgba(245,166,35,0.25)", borderRadius: 12, padding: 14, display: "flex", gap: 10 }}>
             <AlertTriangle size={18} color="#F5A623" style={{ flexShrink: 0 }} />
             <p style={{ fontFamily: "DM Sans", fontSize: 13, color: "#A1A1AA", margin: 0 }}>
@@ -683,6 +743,15 @@ const DiaristaGerenciarPage = () => {
             <span style={{ width: 10, height: 10, borderRadius: 999, background: "#00FF66", animation: "ubt-pulse-dot 1.4s ease-in-out infinite" }} />
             <span style={{ fontFamily: "DM Sans", fontSize: 13, fontWeight: 600, color: "#00FF66" }}>Em andamento</span>
           </div>
+          {original.repasseLiberado && (
+            <div
+              data-testid="diarista-provider-escrow-released-banner"
+              className="mt-2.5 rounded-xl bg-[#00E676]/10 border border-[#00E676]/35 px-3.5 py-2 flex items-center gap-2 text-xs font-bold text-[#00E676]"
+            >
+              <CheckCircle size={14} className="shrink-0" />
+              Repasse de {formatBRL(ganhos)} liberado no check-in via PIN · Check-out sem PIN.
+            </div>
+          )}
           <p style={{ fontFamily: "DM Sans", fontSize: 14, color: "#FFFFFF", marginTop: 8 }}>
             Em andamento há <strong>{tempoLabel}</strong>
             {original.checkinAt
@@ -796,7 +865,7 @@ const DiaristaGerenciarPage = () => {
             </p>
             <div style={{ borderTop: "1px solid var(--prestador-border)", marginTop: 14, paddingTop: 14 }}>
               <p style={{ fontFamily: "DM Sans", fontSize: 11, fontWeight: 600, color: "#A1A1AA", textTransform: "uppercase", textAlign: "left" }}>
-                Divisão do valor (90/10)
+                Divisão do valor ({formatSplitPercentPtBr(activeSplit.providerNetPercent)} profissional · {formatSplitPercentPtBr(activeSplit.ubtTotalFeePercent)} UBT)
               </p>
               {SPLIT_META.map((m) => (
                 <div key={m.key} style={{ display: "flex", justifyContent: "space-between", marginTop: 6 }}>

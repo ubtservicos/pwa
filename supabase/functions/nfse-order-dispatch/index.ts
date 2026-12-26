@@ -164,7 +164,7 @@ serve(async (req: Request): Promise<Response> => {
     const isAmbulante = serviceType === "ambulante";
     const hasTaxaCols = !isRide && !isAmbulante;
     const selectCols = isDiarista
-      ? "id, tomador_id, diarista_id, valor_base, valor_materiais, taxa_produtos, valor_total, status, payment_status, taxa_ubt_pct_aplicada, taxa_ubt_valor, nfse_emissao_id, nfse_dispatch_status"
+      ? "id, tomador_id, diarista_id, valor_base, valor_materiais, taxa_produtos, valor_total, status, payment_status, repasse_liberado, taxa_ubt_pct_aplicada, taxa_ubt_valor, nfse_emissao_id, nfse_dispatch_status"
       : isBarcos
         ? "id, tomador_id, prestador_id, tipo_servico, valor_bruto, status, payment_status, repasse_liberado, taxa_ubt_pct_aplicada, taxa_ubt_valor, nfse_emissao_id, nfse_dispatch_status"
         : isRide
@@ -198,7 +198,7 @@ serve(async (req: Request): Promise<Response> => {
           total: Number(rawOrder.valor_total ?? 0),
           status: rawOrder.status,
           payment_status: rawOrder.payment_status,
-          repasse_liberado: true,
+          repasse_liberado: Boolean(rawOrder.repasse_liberado),
           taxa_ubt_pct_aplicada: rawOrder.taxa_ubt_pct_aplicada,
           taxa_ubt_valor: rawOrder.taxa_ubt_valor,
           nfse_emissao_id: rawOrder.nfse_emissao_id,
@@ -266,13 +266,14 @@ serve(async (req: Request): Promise<Response> => {
     //    - Delivery (pizza/adega): payment_status === 'paid' E status === 'completed'
     //    - Barcos: payment_status === 'paid' E status === 'completed' E repasse_liberado === true
     //    - Mototaxi / Carros / Ambulantes (Escrow + PIN): payment_status === 'paid' E status === 'paid' E repasse_liberado === true
-    //    - Diaristas (pós-serviço): payment_status === 'paid' E status === 'paid' (checkout já concluído)
+    //    - Diaristas (Escrow + PIN no Check-in): payment_status === 'paid' E repasse_liberado === true E status em ('in_progress', 'completed', 'paid')
     const isPaid = String(order.payment_status || "").toLowerCase() === "paid";
     const isCompleted = String(order.status || "").toLowerCase() === "completed";
     const isStatusPaid = String(order.status || "").toLowerCase() === "paid";
+    const isInProgress = String(order.status || "").toLowerCase() === "in_progress";
     const isReleased = Boolean((order as any).repasse_liberado);
     const isEligible = isDiarista
-      ? isPaid && isStatusPaid
+      ? isPaid && isReleased && (isInProgress || isCompleted || isStatusPaid)
       : isRide || isAmbulante
         ? isPaid && isStatusPaid && isReleased
         : isBarcos

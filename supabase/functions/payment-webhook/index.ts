@@ -347,7 +347,7 @@ async function orchestrateApprovedPayment(mpPayment: MercadoPagoPaymentDetail): 
 
   // --- Atomic update: set status to 'approved' with timestamp ---
   const normalizedSplitService = String(split.service_type || "").toLowerCase();
-  const isEscrowVertical = ["mototaxi", "carro", "ambulante", "barcos", "barco"].includes(normalizedSplitService);
+  const isEscrowVertical = ["mototaxi", "carro", "ambulante", "barcos", "barco", "diarista", "diaristas"].includes(normalizedSplitService);
   if (!splitAlreadyApproved) {
     const { error: updateErr } = await supabaseAdmin
       .from("pagamentos_split")
@@ -487,13 +487,27 @@ async function orchestrateApprovedPayment(mpPayment: MercadoPagoPaymentDetail): 
     if (pizzaError) {
       throw new Error(`pizza_pedidos update failed for ${split.service_id}: ${pizzaError.message}`);
     }
-  } else if (String(split.service_type || "").toLowerCase() === "diarista") {
+  } else if (["diarista", "diaristas"].includes(String(split.service_type || "").toLowerCase())) {
     const paidTimestamp = date_approved ?? new Date().toISOString();
+    const { data: currentBooking } = await supabaseAdmin
+      .from("diarista_agendamentos")
+      .select("status, checkin_pin, repasse_liberado")
+      .eq("id", split.service_id)
+      .maybeSingle();
+    const currentSt = String(currentBooking?.status || "").toLowerCase();
+    const isLegacyPostService = currentSt === "completed";
+    const alreadyReleased = Boolean(currentBooking?.repasse_liberado) || isLegacyPostService;
+    const ensuredPin =
+      currentBooking?.checkin_pin && /^\d{4}$/.test(String(currentBooking.checkin_pin))
+        ? String(currentBooking.checkin_pin)
+        : String(Math.floor(1000 + Math.random() * 9000));
     const { error: bookingError } = await supabaseAdmin
       .from("diarista_agendamentos")
       .update({
-        status: "paid",
-        payment_status: "paid",
+        ...(alreadyReleased ? { status: "paid", repasse_liberado_em: paidTimestamp } : {}),
+        payment_status: alreadyReleased ? "paid" : "paid_held",
+        repasse_liberado: alreadyReleased,
+        checkin_pin: ensuredPin,
         pix_charge_status: "approved",
         paid_at: paidTimestamp,
         ...(split.taxa_ubt_pct_aplicada != null ? { taxa_ubt_pct_aplicada: split.taxa_ubt_pct_aplicada } : {}),

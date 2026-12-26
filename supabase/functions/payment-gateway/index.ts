@@ -1161,7 +1161,7 @@ async function finalizeSplitRecord(input: {
 }): Promise<boolean> {
   const mpStatus = String(input.mpResult.data?.status || "");
   const rejected = !input.mpResult.ok || mpStatus === "rejected";
-  const isEscrowPinVertical = ["mototaxi", "carro", "ambulante", "barcos"].includes(
+  const isEscrowPinVertical = ["mototaxi", "carro", "ambulante", "barcos", "diarista"].includes(
     String(input.serviceType || "").toLowerCase(),
   );
   const payoutStatus = rejected && !input.mpResult.outcomeUnknown
@@ -2588,8 +2588,9 @@ async function handlePayment(req: Request, body: Record<string, any>, customerId
     if (["cancelled_tomador", "cancelled_diarista", "cancelled", "refunded"].includes(String(agendamento.status || "").toLowerCase())) {
       throw new HttpError(409, "booking_cancelled", "Agendamentos cancelados ou estornados não podem ser pagos.");
     }
-    if (String(agendamento.status || "").toLowerCase() !== "completed") {
-      throw new HttpError(409, "booking_not_ready_for_payment", "O pagamento de diaristas é liberado somente ao final (após o check-out concluído).");
+    const allowedPaymentStatuses = ["pending_confirm", "confirmed", "in_progress", "completed"];
+    if (!allowedPaymentStatuses.includes(String(agendamento.status || "").toLowerCase())) {
+      throw new HttpError(409, "booking_not_ready_for_payment", "Este agendamento não está em um status elegível para pagamento.");
     }
     if (!agendamento.tomador_id) {
       throw new HttpError(409, "booking_payer_missing", "O agendamento não possui um Tomador vinculado.");
@@ -2997,9 +2998,25 @@ async function handlePayment(req: Request, body: Record<string, any>, customerId
 
   if (serviceType === "diarista" && mpStatus === "approved") {
     const paidNowIso = new Date().toISOString();
+    const { data: currentBooking } = await adminClient()
+      .from("diarista_agendamentos")
+      .select("status, checkin_pin, repasse_liberado")
+      .eq("id", serviceId)
+      .maybeSingle();
+    const currentStatus = String(currentBooking?.status || "").toLowerCase();
+    const isLegacyPostService = currentStatus === "completed";
+    const alreadyReleased = Boolean(currentBooking?.repasse_liberado) || isLegacyPostService;
+    const ensuredPin =
+      currentBooking?.checkin_pin && /^\d{4}$/.test(String(currentBooking.checkin_pin))
+        ? String(currentBooking.checkin_pin)
+        : String(Math.floor(1000 + Math.random() * 9000));
+
     const { error } = await adminClient().from("diarista_agendamentos").update({
-      status: "paid",
-      payment_status: "paid",
+      ...(alreadyReleased ? { status: "paid" } : {}),
+      payment_status: alreadyReleased ? "paid" : "paid_held",
+      repasse_liberado: alreadyReleased,
+      ...(alreadyReleased ? { repasse_liberado_em: paidNowIso } : {}),
+      checkin_pin: ensuredPin,
       payment_method: normalizedMethodCategory,
       ...(normalizedMethodCategory === "pix" ? { pix_charge_status: "approved" } : { pix_charge_status: "cancelled" }),
       paid_at: paidNowIso,
@@ -3008,7 +3025,9 @@ async function handlePayment(req: Request, body: Record<string, any>, customerId
       updated_at: paidNowIso,
     }).eq("id", serviceId);
     if (error) console.error("[payment-gateway] diarista_agendamentos status update failed", error.message);
-    await dispatchNfseForDiaristaBookingSafe(serviceId);
+    if (alreadyReleased) {
+      await dispatchNfseForDiaristaBookingSafe(serviceId);
+    }
   }
 
   if (serviceType === "adega" && mpStatus === "approved") {
@@ -3932,25 +3951,38 @@ async function handleSimulateHmlDiaristaPixApproval(
   if (["cancelled", "cancelled_tomador", "cancelled_diarista", "refunded"].includes(String(booking.status || "").toLowerCase())) {
     throw new HttpError(409, "booking_cancelled", "Não é possível aprovar um agendamento cancelado ou estornado.");
   }
-  if (booking.status === "paid" || booking.payment_status === "paid") {
-    await dispatchNfseForDiaristaBookingSafe(agendamentoId);
+  if (
+    booking.status === "paid" ||
+    booking.payment_status === "paid" ||
+    booking.payment_status === "paid_held"
+  ) {
+    if (booking.payment_status === "paid") {
+      await dispatchNfseForDiaristaBookingSafe(agendamentoId);
+    }
     return json(req, {
       ok: true,
       success: true,
       simulated: true,
       already_paid: true,
-      payment_status: "paid",
-      status: "paid",
+      payment_status: booking.payment_status || "paid_held",
+      status: booking.status,
+      repasse_liberado: booking.payment_status === "paid",
       checkin_pin: booking.checkin_pin ?? null,
     }, 200);
   }
-  if (String(booking.status || "").toLowerCase() !== "completed") {
+  const currentStLower = String(booking.status || "").toLowerCase();
+  if (!["pending_confirm", "confirmed", "in_progress", "completed"].includes(currentStLower)) {
     throw new HttpError(
       409,
       "booking_not_ready_for_payment",
-      "A simulação de PIX para Diaristas exige que o serviço esteja concluído (check-out realizado).",
+      "Este agendamento de diarista não está elegível para simulação de pagamento PIX.",
     );
   }
+  const isLegacyPostServiceSim = currentStLower === "completed";
+  const ensuredSimPin =
+    booking.checkin_pin && /^\d{4}$/.test(String(booking.checkin_pin))
+      ? String(booking.checkin_pin)
+      : String(Math.floor(1000 + Math.random() * 9000));
 
   const nowIso = new Date().toISOString();
   const simPaymentId = String(booking.pix_payment_id || `hml_sim_pix_diarista_${agendamentoId.slice(0, 8)}_${Date.now()}`);
@@ -4055,9 +4087,11 @@ async function handleSimulateHmlDiaristaPixApproval(
   await adminClient()
     .from("diarista_agendamentos")
     .update({
-      payment_status: "paid",
+      payment_status: isLegacyPostServiceSim ? "paid" : "paid_held",
+      repasse_liberado: isLegacyPostServiceSim,
+      ...(isLegacyPostServiceSim ? { repasse_liberado_em: nowIso, status: "paid" } : {}),
+      checkin_pin: ensuredSimPin,
       payment_method: "pix",
-      status: "paid",
       pix_payment_id: simPaymentId,
       pix_charge_status: "approved",
       paid_at: nowIso,
@@ -4067,7 +4101,9 @@ async function handleSimulateHmlDiaristaPixApproval(
     })
     .eq("id", agendamentoId);
 
-  await dispatchNfseForDiaristaBookingSafe(agendamentoId);
+  if (isLegacyPostServiceSim) {
+    await dispatchNfseForDiaristaBookingSafe(agendamentoId);
+  }
 
   await logAuditEvent("hml_simulated_pix_approval", "approved", {
     service_type: "diarista",
@@ -4075,6 +4111,7 @@ async function handleSimulateHmlDiaristaPixApproval(
     payment_id: simPaymentId,
     simulated_by: userId,
     nfse_ambiente: nfseAmbiente,
+    escrow_held: !isLegacyPostServiceSim,
   });
 
   return json(req, {
@@ -4082,10 +4119,11 @@ async function handleSimulateHmlDiaristaPixApproval(
     success: true,
     simulated: true,
     environment: "homologacao",
-    payment_status: "paid",
-    status: "paid",
+    payment_status: isLegacyPostServiceSim ? "paid" : "paid_held",
+    status: isLegacyPostServiceSim ? "paid" : booking.status,
+    repasse_liberado: isLegacyPostServiceSim,
     payment_id: simPaymentId,
-    checkin_pin: booking.checkin_pin ?? null,
+    checkin_pin: ensuredSimPin,
   }, 200);
 }
 

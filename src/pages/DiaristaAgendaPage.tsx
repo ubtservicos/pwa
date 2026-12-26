@@ -1,13 +1,28 @@
 import { useEffect, useMemo, useState } from "react";
 import { useProviderNewOrderAlert } from "@/lib/providerOrderAlert";
 import { useNavigate } from "react-router-dom";
-import { ArrowLeft, ChevronLeft, ChevronRight, Settings, Calendar, ShieldAlert } from "lucide-react";
+import {
+  ArrowLeft,
+  ChevronLeft,
+  ChevronRight,
+  Settings,
+  Calendar,
+  ShieldAlert,
+  Wallet,
+  Lock,
+  CheckCircle2,
+  Receipt,
+  FileText,
+  Share2,
+} from "lucide-react";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
+import { useActivePlatformSplit } from "@/hooks/useActivePlatformSplit";
+import { grossToNetPrice, formatSplitPercentPtBr } from "@/lib/splitPriceCalculator";
 import { supabase } from "@/lib/supabase";
 import { HmlHeaderAvatarButton } from "@/components/hml/HmlHeaderAvatarButton";
 import { toast } from "sonner";
 import { getTodaySaoPauloIso } from "@/components/diaristas/DiaristaTrustBadges";
-import { getFaixaTitulo, getTipoLimpezaLabel } from "@/lib/diaristasSizing";
+import { formatBrlDiarista, getFaixaTitulo, getTipoLimpezaLabel } from "@/lib/diaristasSizing";
 
 const MESES = ["Janeiro", "Fevereiro", "Março", "Abril", "Maio", "Junho", "Julho", "Agosto", "Setembro", "Outubro", "Novembro", "Dezembro"];
 const DIAS_LBL = ["D", "S", "T", "Q", "Q", "S", "S"];
@@ -32,7 +47,13 @@ interface MaterialCatalogItem {
 const DiaristaAgendaPage = () => {
   const navigate = useNavigate();
   const user = useCurrentUser();
+  const activeSplit = useActivePlatformSplit();
   const hojeStr = useMemo(() => getTodaySaoPauloIso(), []);
+  const [activeView, setActiveView] = useState<"agenda" | "extrato">("agenda");
+  const [extratoPeriod, setExtratoPeriod] = useState<"hoje" | "7d" | "30d" | "tudo">("30d");
+  const [nfseByAgendamento, setNfseByAgendamento] = useState<
+    Record<string, { status: string; numeroNfse?: string | null; chaveAcesso?: string | null }>
+  >({});
   const [initYear, initMonth] = useMemo(() => {
     const [y, m] = hojeStr.split("-").map(Number);
     return [y || new Date().getFullYear(), (m || 1) - 1];
@@ -73,7 +94,7 @@ const DiaristaAgendaPage = () => {
       const { data: agData, error: agError } = await supabase
         .from("diarista_agendamentos")
         .select(
-          "id, status, diarista_id, tomador_id, data, hora, local, faixa_imovel, area_estimada_label, qtd_quartos, qtd_banheiros, tipo_limpeza, fornece_produtos, materiais_solicitados, valor_base, valor_materiais, valor_total, notes",
+          "id, status, payment_status, repasse_liberado, repasse_liberado_em, paid_at, created_at, diarista_id, tomador_id, data, hora, local, faixa_imovel, area_estimada_label, qtd_quartos, qtd_banheiros, tipo_limpeza, fornece_produtos, materiais_solicitados, valor_base, valor_materiais, valor_total, notes",
         )
         .eq("diarista_id", user.uid)
         .order("data", { ascending: true });
@@ -82,6 +103,7 @@ const DiaristaAgendaPage = () => {
 
       if (agData && agData.length > 0) {
         const tomadorIds = Array.from(new Set(agData.map((a: any) => a.tomador_id).filter(Boolean)));
+        const agIds = agData.map((a: any) => a.id).filter(Boolean);
         const userMap = new Map<string, string>();
         if (tomadorIds.length > 0) {
           const { data: userData } = await supabase
@@ -93,12 +115,42 @@ const DiaristaAgendaPage = () => {
           }
         }
 
+        // Busca não bloqueante de NFS-e emitidas para os agendamentos
+        if (agIds.length > 0) {
+          try {
+            const { data: nfseRows } = await supabase
+              .from("nfse_emissoes")
+              .select("pedido_id, status, numero_nfse, chave_acesso")
+              .in("pedido_id", agIds);
+            if (Array.isArray(nfseRows)) {
+              const map: Record<string, { status: string; numeroNfse?: string | null; chaveAcesso?: string | null }> = {};
+              nfseRows.forEach((r: any) => {
+                if (r?.pedido_id) {
+                  map[r.pedido_id] = {
+                    status: r.status || "authorized",
+                    numeroNfse: r.numero_nfse || null,
+                    chaveAcesso: r.chave_acesso || null,
+                  };
+                }
+              });
+              setNfseByAgendamento(map);
+            }
+          } catch {
+            // Optional best-effort NFS-e lookup
+          }
+        }
+
         const mapped = agData.map((a: any) => {
           const loc = typeof a.local === "string" ? (() => { try { return JSON.parse(a.local); } catch { return { endereco: a.local }; } })() : a.local;
           const localObj = loc || {};
           return {
             id: a.id,
             status: a.status,
+            paymentStatus: a.payment_status || null,
+            repasseLiberado: Boolean(a.repasse_liberado),
+            repasseLiberadoEm: a.repasse_liberado_em || null,
+            paidAt: a.paid_at || null,
+            createdAt: a.created_at || null,
             diaristId: a.diarista_id,
             data: a.data,
             hora: String(a.hora || "").slice(0, 5),
@@ -294,6 +346,44 @@ const DiaristaAgendaPage = () => {
 
   const isoDate = (dia: number) => `${calAno}-${String(calMes + 1).padStart(2, "0")}-${String(dia).padStart(2, "0")}`;
 
+  const extratoItems = useMemo(() => {
+    const todayMs = new Date(`${hojeStr}T23:59:59`).getTime();
+    return agendamentos
+      .filter((a) => !String(a.status || "").startsWith("cancelled"))
+      .filter((a) => {
+        if (extratoPeriod === "tudo") return true;
+        if (extratoPeriod === "hoje") return a.data === hojeStr;
+        const itemMs = new Date(`${a.data}T12:00:00`).getTime();
+        if (!Number.isFinite(itemMs)) return true;
+        const diffDays = Math.floor((todayMs - itemMs) / 86_400_000);
+        if (extratoPeriod === "7d") return diffDays <= 7 && diffDays >= -30;
+        if (extratoPeriod === "30d") return diffDays <= 30 && diffDays >= -60;
+        return true;
+      })
+      .sort((a, b) => b.data.localeCompare(a.data) || b.hora.localeCompare(a.hora));
+  }, [agendamentos, extratoPeriod, hojeStr]);
+
+  const extratoTotals = useMemo(() => {
+    let bruto = 0;
+    let liquidoLiberado = 0;
+    let liquidoRetido = 0;
+    for (const item of extratoItems) {
+      const val = Number(item.valorTotal || 0);
+      const net = grossToNetPrice(val, activeSplit.ubtTotalFeePercent);
+      const isReleased = Boolean(item.repasseLiberado || item.status === "paid");
+      const isHeld = item.paymentStatus === "paid_held" && !isReleased;
+      if (isReleased || isHeld) {
+        bruto += val;
+      }
+      if (isReleased) {
+        liquidoLiberado += net;
+      } else if (isHeld) {
+        liquidoRetido += net;
+      }
+    }
+    return { bruto, liquidoLiberado, liquidoRetido };
+  }, [extratoItems, activeSplit.ubtTotalFeePercent]);
+
   return (
     <div style={{ background: "var(--prestador-bg)", minHeight: "100svh", padding: "48px 24px 112px", color: "white" }}>
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, marginBottom: 20 }}>
@@ -438,6 +528,200 @@ const DiaristaAgendaPage = () => {
         </div>
       </div>
 
+      {/* Abas: Agenda | Extrato Financeiro */}
+      <div className="grid grid-cols-2 gap-1.5 p-1 rounded-2xl bg-[#121215] border border-zinc-800 mb-5">
+        <button
+          type="button"
+          data-testid="diarista-agenda-tab"
+          onClick={() => setActiveView("agenda")}
+          className={`py-2.5 px-3 rounded-xl text-xs font-extrabold border-0 cursor-pointer transition-all flex items-center justify-center gap-1.5 ${
+            activeView === "agenda"
+              ? "bg-[#00E676] text-[#09090B] shadow"
+              : "bg-transparent text-zinc-400 hover:text-white"
+          }`}
+        >
+          <Calendar size={14} />
+          Agenda
+        </button>
+        <button
+          type="button"
+          data-testid="diarista-extrato-tab"
+          onClick={() => setActiveView("extrato")}
+          className={`py-2.5 px-3 rounded-xl text-xs font-extrabold border-0 cursor-pointer transition-all flex items-center justify-center gap-1.5 ${
+            activeView === "extrato"
+              ? "bg-[#00E676] text-[#09090B] shadow"
+              : "bg-transparent text-zinc-400 hover:text-white"
+          }`}
+        >
+          <Wallet size={14} />
+          Extrato
+        </button>
+      </div>
+
+      {activeView === "extrato" ? (
+        <div data-testid="diarista-extrato-panel" className="space-y-4">
+          {/* Filtro de período */}
+          <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-1">
+            {(
+              [
+                { id: "hoje", label: "Hoje" },
+                { id: "7d", label: "7 dias" },
+                { id: "30d", label: "30 dias" },
+                { id: "tudo", label: "Tudo" },
+              ] as const
+            ).map((p) => (
+              <button
+                key={p.id}
+                type="button"
+                data-testid={`diarista-extrato-period-${p.id}`}
+                onClick={() => setExtratoPeriod(p.id)}
+                className={`px-3.5 py-1.5 rounded-full text-xs font-extrabold border cursor-pointer shrink-0 transition-colors ${
+                  extratoPeriod === p.id
+                    ? "bg-[#00E676] text-[#09090B] border-[#00E676]"
+                    : "bg-[#121215] text-zinc-300 border-zinc-800 hover:border-zinc-700"
+                }`}
+              >
+                {p.label}
+              </button>
+            ))}
+          </div>
+
+          {/* KPIs Financeiros */}
+          <div className="grid grid-cols-3 gap-2">
+            <div className="rounded-2xl bg-[#121215] border border-zinc-800 p-3">
+              <p className="text-[10px] font-bold uppercase text-zinc-400 m-0">Bruto</p>
+              <p className="font-display text-sm font-black text-white mt-1 mb-0">
+                {formatBrlDiarista(extratoTotals.bruto)}
+              </p>
+            </div>
+            <div className="rounded-2xl bg-[#00E676]/10 border border-[#00E676]/35 p-3">
+              <p className="text-[10px] font-bold uppercase text-[#00E676] m-0">
+                Líquido ({formatSplitPercentPtBr(activeSplit.providerNetPercent)})
+              </p>
+              <p className="font-display text-sm font-black text-[#00E676] mt-1 mb-0">
+                {formatBrlDiarista(extratoTotals.liquidoLiberado)}
+              </p>
+            </div>
+            <div className="rounded-2xl bg-amber-500/10 border border-amber-400/35 p-3">
+              <p className="text-[10px] font-bold uppercase text-amber-300 m-0">Retido (PIN)</p>
+              <p className="font-display text-sm font-black text-amber-300 mt-1 mb-0">
+                {formatBrlDiarista(extratoTotals.liquidoRetido)}
+              </p>
+            </div>
+          </div>
+
+          {/* Lista de lançamentos */}
+          {extratoItems.length === 0 ? (
+            <div className="rounded-2xl bg-[#121215] border border-zinc-800 p-6 text-center">
+              <Wallet size={32} className="text-zinc-600 mx-auto mb-2" />
+              <p className="text-sm font-bold text-white m-0">Nenhum lançamento neste período.</p>
+              <p className="text-xs text-zinc-400 mt-1 mb-0">
+                Seus atendimentos pagos (retidos via PIN ou liberados) aparecerão aqui com recibo e NFS-e.
+              </p>
+            </div>
+          ) : (
+            <div className="space-y-3">
+              {extratoItems.map((a) => {
+                const netValue = grossToNetPrice(a.valorTotal, activeSplit.ubtTotalFeePercent);
+                const isReleased = Boolean(a.repasseLiberado || a.status === "paid");
+                const isHeld = a.paymentStatus === "paid_held" && !isReleased;
+                const nfse = nfseByAgendamento[a.id];
+                const dateLabel = a.data
+                  ? new Date(`${a.data}T12:00:00`).toLocaleDateString("pt-BR")
+                  : "";
+                const whatsappShareText = encodeURIComponent(
+                  `Resumo de Diária UBT\nCliente: ${a.tomador}\nData: ${dateLabel} às ${a.hora}\nBruto: ${formatBrlDiarista(a.valorTotal)}\nLíquido (${formatSplitPercentPtBr(activeSplit.providerNetPercent)}): ${formatBrlDiarista(netValue)}\nStatus: ${
+                    isReleased ? "Liberado no check-in" : isHeld ? "Retido (PIN)" : STATUS_META[a.status]?.label || a.status
+                  }`,
+                );
+
+                return (
+                  <div
+                    key={a.id}
+                    data-testid={`diarista-extrato-item-${a.id}`}
+                    className="rounded-2xl bg-[#121215] border border-zinc-800 p-4 space-y-3"
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <p className="font-display text-sm font-extrabold text-white m-0">
+                          {a.tomador}
+                        </p>
+                        <p className="text-xs text-zinc-400 mt-0.5 mb-0">
+                          {dateLabel} às {a.hora}
+                          {a.faixaImovel ? ` · ${getFaixaTitulo(a.faixaImovel)}` : ""}
+                        </p>
+                      </div>
+                      {isReleased ? (
+                        <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#00E676]/15 border border-[#00E676]/40 text-[10px] font-extrabold text-[#00E676] shrink-0">
+                          <CheckCircle2 size={11} /> ✅ Liberado
+                        </span>
+                      ) : isHeld ? (
+                        <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-amber-500/15 border border-amber-400/40 text-[10px] font-extrabold text-amber-300 shrink-0">
+                          <Lock size={11} /> 🔒 Retido (PIN)
+                        </span>
+                      ) : (
+                        <span className="px-2.5 py-1 rounded-full bg-zinc-900 border border-zinc-700 text-[10px] font-bold text-zinc-300 shrink-0">
+                          {STATUS_META[a.status]?.label || a.status}
+                        </span>
+                      )}
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-2 rounded-xl bg-[#09090B] border border-zinc-800/80 p-2.5">
+                      <div>
+                        <span className="block text-[10px] text-zinc-500 uppercase font-bold">
+                          Valor Bruto
+                        </span>
+                        <span className="text-xs font-extrabold text-white">
+                          {formatBrlDiarista(a.valorTotal)}
+                        </span>
+                      </div>
+                      <div className="text-right">
+                        <span className="block text-[10px] text-[#00E676] uppercase font-bold">
+                          Seu Líquido ({formatSplitPercentPtBr(activeSplit.providerNetPercent)})
+                        </span>
+                        <span className="text-xs font-black text-[#00E676]">
+                          {formatBrlDiarista(netValue)}
+                        </span>
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => navigate(`/app/gerenciar/transacao/${a.id}`)}
+                        className="flex-1 min-w-[100px] py-2 px-3 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-zinc-100 text-[11px] font-bold flex items-center justify-center gap-1.5 cursor-pointer"
+                      >
+                        <Receipt size={13} /> Recibo
+                      </button>
+
+                      {nfse && (
+                        <button
+                          type="button"
+                          onClick={() => navigate(`/app/gerenciar/transacao/${a.id}`)}
+                          className="py-2 px-3 rounded-xl bg-[#00E676]/10 border border-[#00E676]/35 text-[#00E676] text-[11px] font-bold flex items-center gap-1.5 cursor-pointer"
+                        >
+                          <FileText size={13} /> NFS-e {nfse.numeroNfse ? `#${nfse.numeroNfse}` : "Emitida"}
+                        </button>
+                      )}
+
+                      <a
+                        href={`https://wa.me/?text=${whatsappShareText}`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        data-testid={`diarista-extrato-whatsapp-${a.id}`}
+                        className="py-2 px-3 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-400/35 text-emerald-300 text-[11px] font-bold flex items-center gap-1.5 no-underline"
+                      >
+                        <Share2 size={13} /> WhatsApp
+                      </a>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      ) : (
+        <>
       {pendentes > 0 && (
         <div style={{ marginTop: 20 }}>
           <h2 style={{ fontFamily: "Syne", fontSize: 16, fontWeight: 700, color: "white", margin: "0 0 10px" }}>
@@ -733,6 +1017,8 @@ const DiaristaAgendaPage = () => {
               )}
             </div>
           </div>
+        </>
+      )}
         </>
       )}
 

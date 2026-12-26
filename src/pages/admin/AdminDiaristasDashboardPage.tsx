@@ -15,8 +15,11 @@ import {
   ShieldCheck,
 } from "lucide-react";
 import { Card, Pill } from "@/components/admin/ui";
+import { AdminVerticalActivationToggle } from "@/components/admin/AdminVerticalActivationToggle";
 import { SortableTableHeader } from "@/components/admin/SortableTableHeader";
 import { useTableSort } from "@/hooks/useTableSort";
+import { useActivePlatformSplit } from "@/hooks/useActivePlatformSplit";
+import { formatSplitPercentPtBr, grossToNetPrice } from "@/lib/splitPriceCalculator";
 import { supabase } from "@/lib/supabase";
 import { useAssociationPermissions } from "@/hooks/useAssociationPermissions";
 
@@ -103,6 +106,7 @@ function extractBairroFromAgendamento(
 
 export default function AdminDiaristasDashboardPage() {
   const perms = useAssociationPermissions("diaristas");
+  const activeSplit = useActivePlatformSplit();
   const canViewFinancial = perms.effectiveRole !== null ? perms.canViewFinancial : true;
   const [selectedPeriod, setSelectedPeriod] = useState<Period>("Mês");
   const [loading, setLoading] = useState(true);
@@ -253,7 +257,9 @@ export default function AdminDiaristasDashboardPage() {
       const grossRev = spList.reduce((acc: number, row: any) => acc + Number(row.total_amount || 0), 0);
       const providerRev = spList.reduce((acc: number, row: any) => acc + Number(row.provider_amount || 0), 0);
       setFaturamentoTotal(grossRev);
-      setRepassePrestadores(providerRev > 0 ? providerRev : grossRev * 0.9);
+      setRepassePrestadores(
+        providerRev > 0 ? providerRev : grossToNetPrice(grossRev, activeSplit.ubtTotalFeePercent),
+      );
 
       // Qualidade & Conclusão reais (zero valores hardcoded!)
       if (avalList.length > 0) {
@@ -321,7 +327,7 @@ export default function AdminDiaristasDashboardPage() {
     } finally {
       setLoading(false);
     }
-  }, [selectedPeriod]);
+  }, [selectedPeriod, activeSplit.ubtTotalFeePercent]);
 
   useEffect(() => {
     void loadDashboardData();
@@ -370,7 +376,9 @@ export default function AdminDiaristasDashboardPage() {
                 )}
               </div>
               <p className="text-zinc-400 text-xs md:text-sm mt-0.5 mb-0">
-                Métricas reais de agendamentos, diaristas verificadas, avaliações e repasse 90/10
+                Métricas reais de agendamentos, diaristas verificadas, escrow via PIN e repasse{" "}
+                {formatSplitPercentPtBr(activeSplit.providerNetPercent)} /{" "}
+                {formatSplitPercentPtBr(activeSplit.ubtTotalFeePercent)}
               </p>
             </div>
           </div>
@@ -407,6 +415,11 @@ export default function AdminDiaristasDashboardPage() {
             })}
           </div>
         </div>
+      </div>
+
+      {/* Toggle ON/OFF (Em breve) da vertical Diaristas */}
+      <div className="mb-6">
+        <AdminVerticalActivationToggle verticalKey="diaristas" verticalLabel="Diaristas" />
       </div>
 
       {/* Main KPI Cards Grid */}

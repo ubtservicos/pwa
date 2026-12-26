@@ -3,9 +3,14 @@ import { useNavigate } from "react-router-dom";
 import {
   ArrowLeft,
   ArrowUpDown,
+  Calendar,
   Check,
+  CheckCircle2,
+  Clock,
   Crosshair,
+  KeyRound,
   Loader2,
+  Lock,
   MapPin,
   PawPrint,
   Search,
@@ -22,15 +27,26 @@ import { FounderStorefrontTestToggle, StoreTestBadge } from "@/components/common
 import { haversineKm, formatDist } from "@/utils/geo";
 import { reverseGeocode } from "@/lib/geoService";
 import DiaristaTrustBadges, { parseDiaristaLocation } from "@/components/diaristas/DiaristaTrustBadges";
+import DiaristaContratacaoModal, { type DiaristaModalListing } from "@/components/diaristas/DiaristaContratacaoModal";
+import DiaristaPostPaymentModal, { type DiaristaPostPaymentInfo } from "@/components/diaristas/DiaristaPostPaymentModal";
 import { formatBrlDiarista, resolveDiaristaPricingFromProfile } from "@/lib/diaristasSizing";
 import { toast } from "sonner";
 
-type SortMode = "proximidade" | "avaliacao" | "menor_preco" | "az" | "experiencia";
+type SortMode =
+  | "proximidade"
+  | "avaliacao"
+  | "menor_preco"
+  | "maior_preco"
+  | "online"
+  | "az"
+  | "experiencia";
 
 const SORT_OPTIONS: { key: SortMode; label: string }[] = [
   { key: "proximidade", label: "Mais próximas" },
+  { key: "online", label: "Online agora" },
   { key: "avaliacao", label: "Melhor avaliadas" },
   { key: "menor_preco", label: "Menor preço (Kitnet)" },
+  { key: "maior_preco", label: "+ Caros" },
   { key: "az", label: "Ordem alfabética (A–Z)" },
   { key: "experiencia", label: "Mais experientes" },
 ];
@@ -40,41 +56,53 @@ const LETRAS = ["S", "T", "Q", "Q", "S", "S", "D"];
 
 const UBATUBA_CENTER = { lat: -23.4336, lng: -45.0838 };
 
-interface DiaristaListing {
-  uid: string;
-  nome: string;
+interface DiaristaListing extends DiaristaModalListing {
   sexo: string | null;
-  valorPorM2: number;
-  valorMinimo: number;
-  valorKitnet: number;
-  valor3Quartos: number;
   minimoM2: number;
-  rating: number;
-  totalServicos: number;
-  bairro: string;
-  bairrosAtendimento: string[];
   location: { lat: number; lng: number } | null;
   materiais: string[];
-  disponibilidade: Record<string, boolean>;
-  anosExperiencia: number | null;
-  levaKitProprio: boolean;
-  atendePets: boolean;
-  antecedentesVerificado: boolean;
-  certificadoPhotoUrl: string | null;
-  meiCnpj: string | null;
   is_teste: boolean;
 }
+
+interface ClientAgendamentoItem {
+  id: string;
+  status: string;
+  paymentStatus: string | null;
+  repasseLiberado: boolean;
+  data: string;
+  hora: string;
+  valorTotal: number;
+  checkinPin: string | null;
+  endereco: string;
+  diaristaNome: string;
+}
+
+const AGENDAMENTO_STATUS_LABEL: Record<string, string> = {
+  pending_confirm: "Aguardando confirmação",
+  confirmed: "Confirmado",
+  in_progress: "Em andamento",
+  completed: "Concluído",
+  paid: "Pago",
+  refunded: "Estornado",
+  cancelled_tomador: "Cancelado",
+  cancelled_diarista: "Recusado",
+};
 
 const DiaristasBuscaPage = () => {
   const navigate = useNavigate();
   const user = useCurrentUser();
   const { canToggleTestMode, toggleEnabled, showTestRecords, toggleShowTestRecords } =
     useFounderTestMode(user?.email);
+  const [activeTab, setActiveTab] = useState<"buscar" | "agendamentos">("buscar");
   const [sortMode, setSortMode] = useState<SortMode>("proximidade");
   const [sortMenuOpen, setSortMenuOpen] = useState(false);
   const [busca, setBusca] = useState("");
   const [diaristas, setDiaristas] = useState<DiaristaListing[]>([]);
   const [loading, setLoading] = useState(true);
+  const [selectedDiaristaModal, setSelectedDiaristaModal] = useState<DiaristaModalListing | null>(null);
+  const [postPaymentInfo, setPostPaymentInfo] = useState<DiaristaPostPaymentInfo | null>(null);
+  const [myAgendamentos, setMyAgendamentos] = useState<ClientAgendamentoItem[]>([]);
+  const [loadingAgendamentos, setLoadingAgendamentos] = useState(false);
 
   // Toggle chips liga/desliga (sem pílula "Todas")
   const [soMulheres, setSoMulheres] = useState(false);
@@ -165,11 +193,17 @@ const DiaristasBuscaPage = () => {
             return {
               uid: d.user_id,
               nome: d.nome || "Diarista UBT",
+              telefone: d.telefone || d.whatsapp || null,
               sexo: d.sexo || d.gender || null,
               valorPorM2: Number(d.valor_por_m2) || 0,
               valorMinimo: Number(d.valor_minimo) || 0,
               valorKitnet: pricing.valorKitnet,
+              valorAte1Quarto: pricing.valorAte1Quarto,
+              valorAte2Quartos: pricing.valorAte2Quartos,
               valor3Quartos: pricing.valorAte3Quartos,
+              valorQuartoExtra: pricing.valorQuartoExtra,
+              adicionalLimpezaPesadaPct: pricing.adicionalLimpezaPesadaPct,
+              taxaLevarProdutos: pricing.taxaLevarProdutos,
               minimoM2: Number(d.minimo_m2) || 40,
               rating: Number(d.rating) || 0,
               totalServicos: Number(d.total_servicos) || 0,
@@ -181,12 +215,18 @@ const DiaristasBuscaPage = () => {
                 d.disponibilidade && typeof d.disponibilidade === "object"
                   ? d.disponibilidade
                   : {},
+              horariosPorDia:
+                d.horarios_por_dia && typeof d.horarios_por_dia === "object"
+                  ? d.horarios_por_dia
+                  : undefined,
+              isOnline: Boolean(d.is_online),
               anosExperiencia: d.anos_experiencia != null ? Number(d.anos_experiencia) : null,
               levaKitProprio: Boolean(d.leva_kit_proprio),
               atendePets: Boolean(d.atende_pets),
               antecedentesVerificado: Boolean(d.antecedentes_verificado),
               certificadoPhotoUrl: d.certificado_photo_url || null,
               meiCnpj: d.mei_cnpj || null,
+              referenciasTexto: d.referencias_texto || null,
               is_teste: Boolean(d.is_teste),
             };
           });
@@ -200,6 +240,62 @@ const DiaristasBuscaPage = () => {
       active = false;
     };
   }, []);
+
+  const fetchMyAgendamentos = useCallback(async () => {
+    if (!user?.uid) {
+      setMyAgendamentos([]);
+      return;
+    }
+    setLoadingAgendamentos(true);
+    try {
+      const { data, error } = await supabase
+        .from("diarista_agendamentos")
+        .select(
+          "id, status, payment_status, repasse_liberado, data, hora, valor_total, checkin_pin, local, diarista_snapshot",
+        )
+        .eq("tomador_id", user.uid)
+        .order("created_at", { ascending: false })
+        .limit(30);
+      if (error) throw error;
+      const mapped: ClientAgendamentoItem[] = (data || []).map((row: any) => {
+        const loc =
+          typeof row.local === "string"
+            ? (() => {
+                try {
+                  return JSON.parse(row.local);
+                } catch {
+                  return { endereco: row.local };
+                }
+              })()
+            : row.local || {};
+        const snap = (row.diarista_snapshot || {}) as Record<string, any>;
+        return {
+          id: row.id,
+          status: row.status || "pending_confirm",
+          paymentStatus: row.payment_status || null,
+          repasseLiberado: Boolean(row.repasse_liberado),
+          data: row.data || "",
+          hora: row.hora || "",
+          valorTotal: Number(row.valor_total || 0),
+          checkinPin: row.checkin_pin || null,
+          endereco: loc.endereco || "Ubatuba, SP",
+          diaristaNome: snap.nome || "Diarista UBT",
+        };
+      });
+      setMyAgendamentos(mapped);
+    } catch (err) {
+      console.error("[DiaristasBuscaPage] Erro ao buscar agendamentos:", err);
+      setMyAgendamentos([]);
+    } finally {
+      setLoadingAgendamentos(false);
+    }
+  }, [user?.uid]);
+
+  useEffect(() => {
+    if (activeTab === "agendamentos") {
+      fetchMyAgendamentos();
+    }
+  }, [activeTab, fetchMyAgendamentos]);
 
   const isTomadoraMulher = String(user?.sexo || "").toLowerCase() === "feminino";
   const hasActiveToggleFilters = soMulheres || soKitProprio || soPets || soAntecedentes;
@@ -233,8 +329,13 @@ const DiaristasBuscaPage = () => {
     });
 
     return [...base].sort((a, b) => {
+      if (sortMode === "online") {
+        if (a.isOnline !== b.isOnline) return a.isOnline ? -1 : 1;
+        return b.rating - a.rating;
+      }
       if (sortMode === "avaliacao") return b.rating - a.rating || b.totalServicos - a.totalServicos;
       if (sortMode === "menor_preco") return a.valorKitnet - b.valorKitnet;
+      if (sortMode === "maior_preco") return b.valorKitnet - a.valorKitnet;
       if (sortMode === "az") return a.nome.localeCompare(b.nome, "pt-BR");
       if (sortMode === "experiencia") return (b.anosExperiencia || 0) - (a.anosExperiencia || 0);
       if (a.location && b.location) {
@@ -371,6 +472,143 @@ const DiaristasBuscaPage = () => {
           />
         </div>
       )}
+
+      {/* Abas superiores: Diaristas | Meus Agendamentos */}
+      <div className="px-5 mb-3">
+        <div className="grid grid-cols-2 gap-1.5 p-1 rounded-2xl bg-[#121215] border border-zinc-800">
+          <button
+            type="button"
+            data-testid="diaristas-tab-buscar"
+            onClick={() => setActiveTab("buscar")}
+            className={`py-2.5 px-3 rounded-xl text-xs font-extrabold border-0 cursor-pointer transition-all ${
+              activeTab === "buscar"
+                ? "bg-[#00E676] text-[#09090B] shadow"
+                : "bg-transparent text-zinc-400 hover:text-white"
+            }`}
+          >
+            Diaristas
+          </button>
+          <button
+            type="button"
+            data-testid="diaristas-tab-agendamentos"
+            onClick={() => setActiveTab("agendamentos")}
+            className={`py-2.5 px-3 rounded-xl text-xs font-extrabold border-0 cursor-pointer transition-all flex items-center justify-center gap-1.5 ${
+              activeTab === "agendamentos"
+                ? "bg-[#00E676] text-[#09090B] shadow"
+                : "bg-transparent text-zinc-400 hover:text-white"
+            }`}
+          >
+            <Calendar size={13} />
+            Meus Agendamentos
+            {myAgendamentos.length > 0 && (
+              <span
+                className={`px-1.5 py-0.5 rounded-full text-[10px] font-black ${
+                  activeTab === "agendamentos"
+                    ? "bg-[#09090B]/20 text-[#09090B]"
+                    : "bg-zinc-800 text-zinc-200"
+                }`}
+              >
+                {myAgendamentos.length}
+              </span>
+            )}
+          </button>
+        </div>
+      </div>
+
+      {activeTab === "agendamentos" ? (
+        <div data-testid="diaristas-meus-agendamentos-panel" className="px-5 mt-2 space-y-3">
+          {loadingAgendamentos ? (
+            <div className="text-center py-12">
+              <Loader2 size={26} className="text-[#00E676] animate-spin mx-auto mb-2" />
+              <p className="text-xs text-zinc-400 m-0">Carregando seus agendamentos...</p>
+            </div>
+          ) : myAgendamentos.length === 0 ? (
+            <div className="rounded-2xl bg-[#121215] border border-zinc-800 p-6 text-center space-y-2">
+              <Calendar size={34} className="text-zinc-600 mx-auto" />
+              <p className="font-display text-sm font-bold text-white m-0">
+                Você ainda não possui agendamentos de diarista.
+              </p>
+              <p className="text-xs text-zinc-400 m-0">
+                Escolha uma profissional na aba Diaristas e contrate em poucos cliques com proteção via PIN.
+              </p>
+              <button
+                type="button"
+                onClick={() => setActiveTab("buscar")}
+                className="mt-2 px-4 py-2 rounded-xl bg-[#00E676] text-[#09090B] text-xs font-extrabold border-0 cursor-pointer"
+              >
+                Ver diaristas disponíveis
+              </button>
+            </div>
+          ) : (
+            myAgendamentos.map((ag) => {
+              const isHeld = ag.paymentStatus === "paid_held" && !ag.repasseLiberado;
+              const isReleased = ag.repasseLiberado || ag.status === "paid";
+              const showPin =
+                Boolean(ag.checkinPin) &&
+                !ag.repasseLiberado &&
+                (ag.status === "confirmed" || (ag.status === "pending_confirm" && isHeld));
+              const dateText = ag.data
+                ? new Date(`${ag.data}T12:00:00`).toLocaleDateString("pt-BR")
+                : "";
+              return (
+                <div
+                  key={ag.id}
+                  data-testid={`diarista-agendamento-item-${ag.id}`}
+                  onClick={() => navigate(`/app/diaristas/agendamento/${ag.id}`)}
+                  className="rounded-2xl bg-[#121215] border border-zinc-800 hover:border-[#00E676]/50 p-4 space-y-2.5 cursor-pointer transition-colors"
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div>
+                      <p className="font-display text-sm font-extrabold text-white m-0">
+                        {ag.diaristaNome}
+                      </p>
+                      <p className="text-xs text-zinc-400 mt-0.5 mb-0 flex items-center gap-1.5">
+                        <Clock size={12} className="text-[#00E676]" />
+                        {dateText} às {ag.hora.slice(0, 5)}
+                      </p>
+                    </div>
+                    <span className="px-2.5 py-1 rounded-full bg-zinc-900 border border-zinc-700 text-[10px] font-bold text-zinc-200 shrink-0">
+                      {AGENDAMENTO_STATUS_LABEL[ag.status] || ag.status}
+                    </span>
+                  </div>
+
+                  <p className="text-xs text-zinc-400 m-0 flex items-start gap-1.5">
+                    <MapPin size={12} className="text-zinc-500 shrink-0 mt-0.5" />
+                    <span className="line-clamp-2">{ag.endereco}</span>
+                  </p>
+
+                  <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-zinc-800/80">
+                    <span className="font-display text-sm font-extrabold text-[#00E676]">
+                      {formatBrlDiarista(ag.valorTotal)}
+                    </span>
+                    {isHeld ? (
+                      <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-amber-500/15 border border-amber-400/40 text-[10px] font-extrabold text-amber-300">
+                        <Lock size={11} /> 🔒 Pagamento retido · PIN
+                      </span>
+                    ) : isReleased ? (
+                      <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#00E676]/15 border border-[#00E676]/40 text-[10px] font-extrabold text-[#00E676]">
+                        <CheckCircle2 size={11} /> ✅ Liberado no check-in
+                      </span>
+                    ) : null}
+                  </div>
+
+                  {showPin && ag.checkinPin && (
+                    <div className="rounded-xl bg-amber-500/10 border border-amber-400/35 px-3 py-2 flex items-center justify-between">
+                      <span className="text-[11px] font-bold text-amber-200 flex items-center gap-1.5">
+                        <KeyRound size={13} /> PIN de Check-in:
+                      </span>
+                      <span className="font-mono text-base font-black tracking-[0.25em] text-amber-300">
+                        {ag.checkinPin}
+                      </span>
+                    </div>
+                  )}
+                </div>
+              );
+            })
+          )}
+        </div>
+      ) : (
+        <>
 
       {/* Busca destacada com foco esmeralda */}
       <div className="px-5 mt-1">
@@ -618,10 +856,49 @@ const DiaristasBuscaPage = () => {
                     })}
                   </div>
                 </div>
+
+                <div className="mt-3 flex items-center justify-end gap-2">
+                  <button
+                    type="button"
+                    data-testid="diarista-card-contratar-btn"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setSelectedDiaristaModal(d);
+                    }}
+                    className="w-full py-2.5 px-4 rounded-xl bg-[#00E676] hover:bg-[#00d36b] text-[#09090B] font-display text-xs font-black border-0 cursor-pointer transition-colors"
+                  >
+                    Contratar {d.nome.split(" ")[0]}
+                  </button>
+                </div>
               </div>
             );
           })}
       </div>
+        </>
+      )}
+
+      <DiaristaContratacaoModal
+        diarista={selectedDiaristaModal}
+        onClose={() => setSelectedDiaristaModal(null)}
+        onPaymentComplete={(info) => {
+          setSelectedDiaristaModal(null);
+          setPostPaymentInfo(info);
+          fetchMyAgendamentos();
+        }}
+      />
+
+      <DiaristaPostPaymentModal
+        info={postPaymentInfo}
+        onClose={() => setPostPaymentInfo(null)}
+        onGoToAgendamentos={(agendamentoId) => {
+          setPostPaymentInfo(null);
+          setActiveTab("agendamentos");
+          fetchMyAgendamentos();
+          if (agendamentoId) {
+            navigate(`/app/diaristas/agendamento/${agendamentoId}`);
+          }
+        }}
+      />
     </div>
   );
 };
