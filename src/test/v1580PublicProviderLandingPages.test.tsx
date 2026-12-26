@@ -237,9 +237,9 @@ describe("v1.58.0 — Módulo Comercial Isolado (src/commercial/*) · Landings P
 
     const swSrc = fs.readFileSync(path.join(ROOT, "public", "sw.js"), "utf8");
     const htmlSrc = fs.readFileSync(path.join(ROOT, "index.html"), "utf8");
-    expect(swSrc).toContain("ubt-v103-prod-20261222");
-    expect(htmlSrc).toContain("/sw.js?v=20261222_v103");
-    expect(FEEDBACK_APP_VERSION).toBe("v1.58.1");
-    expect(FEEDBACK_SW_VERSION).toBe("v103");
+    expect(swSrc).toContain("ubt-v104-prod-20261222");
+    expect(htmlSrc).toContain("/sw.js?v=20261222_v104");
+    expect(FEEDBACK_APP_VERSION).toBe("v1.58.2");
+    expect(FEEDBACK_SW_VERSION).toBe("v104");
   });
 });

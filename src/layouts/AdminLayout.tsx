@@ -445,9 +445,6 @@ const Sidebar = ({
   });
 
   const toggleCategory = (id: AdminGroupId) => {
-    if (id === "barcos" && !isVerticalActive("barcos")) {
-      return;
-    }
     setExpanded((prev) => ({ ...prev, [id]: !prev[id] }));
   };
 

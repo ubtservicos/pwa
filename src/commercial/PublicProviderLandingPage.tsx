@@ -19,11 +19,15 @@ import {
   PROVIDER_LANDING_CATALOG,
   PROVIDER_LANDING_LIST,
   UBT_COMMERCIAL_TRANSPARENCY_NOTE,
+  UBT_ECOSYSTEM_BADGES,
+  UBT_LOCAL_CAMPAIGN_RIBBON,
+  UBT_LOCAL_ECONOMY_SLOGAN,
   UBT_WHY_ENTER_NOW_HIGHLIGHTS,
   computeExtraProfitEstimate,
   type ProfitScenarioId,
   type ProviderLandingSlug,
 } from "./providerLandingCatalog";
+import CategoryHeroIllustration from "./CategoryHeroIllustration";
 import CommercialInlineSignupForm, {
   type CommercialSignupPayload,
   type CommercialSignupResult,
@@ -189,10 +193,23 @@ export default function PublicProviderLandingPage({
         </div>
       </header>
 
-      <main className="mx-auto max-w-5xl px-4 pb-28 pt-5 sm:pb-16 sm:pt-9">
-        {/* 1. Hero Publicitário de Alto Impacto */}
+      <main className="mx-auto max-w-5xl px-4 pb-28 pt-4 sm:pb-16 sm:pt-7">
+        {/* Faixa Oficial de Campanha Local UBT */}
+        <div
+          data-testid="provider-landing-campaign-ribbon"
+          className="mb-4 flex flex-col items-center justify-between gap-1.5 rounded-2xl border border-[#FACC15]/35 bg-gradient-to-r from-[#00E676]/15 via-[#121215] to-[#FACC15]/15 px-4 py-2.5 text-center sm:flex-row sm:text-left"
+        >
+          <span className="text-[11px] font-black uppercase tracking-wider text-[#FACC15]">
+            {UBT_LOCAL_CAMPAIGN_RIBBON}
+          </span>
+          <span className="text-xs font-extrabold text-[#00E676]">
+            {UBT_LOCAL_ECONOMY_SLOGAN}
+          </span>
+        </div>
+
+        {/* 1. Hero Publicitário de Alto Impacto + Ilustração Exclusiva da Vertical */}
         <section
-          className="relative overflow-hidden rounded-3xl border border-[#00E676]/30 bg-gradient-to-br from-[#111914] via-[#121215] to-[#0A0A0D] p-5 shadow-2xl shadow-[#00E676]/10 sm:p-8 md:p-10"
+          className="relative overflow-hidden rounded-3xl border border-[#00E676]/35 bg-gradient-to-br from-[#111914] via-[#121215] to-[#0A0A0D] p-5 shadow-2xl shadow-[#00E676]/10 sm:p-8 md:p-10"
           data-testid="provider-landing-hero"
         >
           <div
@@ -205,7 +222,7 @@ export default function PublicProviderLandingPage({
           />
 
           <div className="relative grid grid-cols-1 gap-6 lg:grid-cols-12 lg:items-center">
-            <div className="space-y-4 lg:col-span-7">
+            <div className="space-y-4 lg:col-span-6">
               {/* Selo pulsante de campanha */}
               <div className="inline-flex items-center gap-2 rounded-full border border-[#00E676]/50 bg-[#00E676]/15 px-3.5 py-1.5 text-[11px] font-black uppercase tracking-wider text-[#00E676]">
                 <span className="relative flex h-2 w-2 shrink-0">
@@ -223,6 +240,30 @@ export default function PublicProviderLandingPage({
               <p className="text-sm leading-relaxed text-zinc-300 sm:text-base">
                 {config.heroSubheadline}
               </p>
+
+              {/* Faixa rápida de potencial + 3 selos de prova */}
+              <div className="rounded-2xl border border-[#00E676]/30 bg-zinc-950/85 p-3.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="inline-flex items-center gap-1.5 text-sm font-black text-[#00E676] sm:text-base">
+                    <TrendingUp className="h-4 w-4 shrink-0" />
+                    Até +{altaTemporadaPct}% a mais de lucro
+                  </span>
+                  <span className="rounded-full bg-[#FACC15]/15 px-2.5 py-0.5 text-[11px] font-extrabold text-[#FACC15]">
+                    {config.badgeEmoji} {config.title}
+                  </span>
+                </div>
+                <div className="mt-2.5 flex flex-wrap gap-2">
+                  {config.heroPills.map((pill) => (
+                    <span
+                      key={pill}
+                      className="inline-flex items-center gap-1.5 rounded-xl border border-zinc-800 bg-[#121215] px-2.5 py-1 text-[11px] font-extrabold text-zinc-100"
+                    >
+                      <Check className="h-3.5 w-3.5 shrink-0 text-[#00E676]" />
+                      {pill}
+                    </span>
+                  ))}
+                </div>
+              </div>
 
               {/* CTA 1 — Hero */}
               <div className="flex flex-col gap-3 pt-1 sm:flex-row sm:items-center">
@@ -246,40 +287,32 @@ export default function PublicProviderLandingPage({
               </div>
             </div>
 
-            {/* Card Visual de Destaque Publicitário no Hero */}
-            <div className="lg:col-span-5">
-              <div className="rounded-3xl border border-[#00E676]/40 bg-zinc-950/90 p-5 shadow-inner">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="inline-flex items-center gap-1.5 rounded-full bg-zinc-900 px-3 py-1 text-xs font-bold text-zinc-200">
-                    <span>{config.badgeEmoji}</span>
-                    {config.title}
-                  </span>
-                  <TrendingUp className="h-5 w-5 text-[#00E676]" />
-                </div>
-
-                <div className="mt-4">
-                  <div className="text-[11px] font-bold uppercase tracking-wider text-zinc-400">
-                    Potencial estimado na UBT
-                  </div>
-                  <div className="mt-1 text-3xl font-black tracking-tight text-[#00E676] sm:text-4xl">
-                    Até +{altaTemporadaPct}% a mais de lucro
-                  </div>
-                </div>
-
-                <div className="mt-4 space-y-2 border-t border-zinc-800 pt-4">
-                  {config.heroPills.map((pill) => (
-                    <div
-                      key={pill}
-                      className="flex items-center gap-2 rounded-xl border border-zinc-800/90 bg-[#121215] px-3 py-2 text-xs font-extrabold text-zinc-100"
-                    >
-                      <Check className="h-4 w-4 shrink-0 text-[#00E676]" />
-                      <span>{pill}</span>
-                    </div>
-                  ))}
-                </div>
-              </div>
+            {/* Ilustração Temática Exclusiva por Vertical */}
+            <div className="lg:col-span-6">
+              <CategoryHeroIllustration slug={config.slug} />
             </div>
           </div>
+        </section>
+
+        {/* Strip dos 3 Selos de Ecossistema UBT (mesmos pilares do material impresso oficial) */}
+        <section
+          data-testid="provider-landing-ecosystem-badges"
+          className="mt-5 grid grid-cols-1 gap-3 sm:mt-6 sm:grid-cols-3"
+        >
+          {UBT_ECOSYSTEM_BADGES.map((badge) => (
+            <div
+              key={badge.id}
+              className="flex items-center gap-3 rounded-2xl border border-[#FACC15]/25 bg-gradient-to-r from-[#121215] to-[#151519] px-4 py-3.5"
+            >
+              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#FACC15]/15 text-lg">
+                {badge.emoji}
+              </div>
+              <div className="min-w-0">
+                <div className="text-sm font-black text-[#FACC15]">{badge.title}</div>
+                <div className="text-xs leading-snug text-zinc-300">{badge.subtitle}</div>
+              </div>
+            </div>
+          ))}
         </section>
 
         {/* 2. Faixa Publicitária: "Por que entrar agora na UBT em Ubatuba" */}
@@ -335,35 +368,66 @@ export default function PublicProviderLandingPage({
             </p>
           </div>
 
-          <div className="overflow-hidden rounded-3xl border border-zinc-800 bg-[#121215]">
-            <div className="hidden grid-cols-12 border-b border-zinc-800 bg-zinc-950/80 px-5 py-3 text-xs font-bold uppercase tracking-wider sm:grid">
-              <div className="col-span-3 text-zinc-400">Critério</div>
-              <div className="col-span-4 text-rose-400">
-                Como é hoje · {config.comparisonCompetitorLabel}
-              </div>
-              <div className="col-span-5 text-[#00E676]">Na UBT Serviços</div>
-            </div>
-
-            <div className="divide-y divide-zinc-800/80">
-              {config.comparisonRows.map((row) => (
-                <div
-                  key={row.topic}
-                  className="grid grid-cols-1 gap-2.5 p-4 sm:grid-cols-12 sm:items-center sm:gap-4 sm:px-5 sm:py-4"
-                >
-                  <div className="text-xs font-bold uppercase tracking-wide text-zinc-400 sm:col-span-3 sm:text-sm sm:normal-case sm:text-zinc-200">
-                    {row.topic}
-                  </div>
-                  <div className="flex items-start gap-2 rounded-xl border border-rose-500/20 bg-rose-500/5 px-3 py-2 text-xs text-rose-200 sm:col-span-4 sm:text-sm">
-                    <X className="mt-0.5 h-4 w-4 shrink-0 text-rose-400" />
-                    <span>{row.other}</span>
-                  </div>
-                  <div className="flex items-start gap-2 rounded-xl border border-[#00E676]/25 bg-[#00E676]/10 px-3 py-2 text-xs font-semibold text-emerald-100 sm:col-span-5 sm:text-sm">
-                    <Check className="mt-0.5 h-4 w-4 shrink-0 text-[#00E676]" />
-                    <span>{row.ubt}</span>
-                  </div>
-                </div>
-              ))}
-            </div>
+          <div className="overflow-x-auto no-scrollbar rounded-3xl border border-zinc-800 bg-[#121215] shadow-xl">
+            <table
+              data-testid="provider-landing-comparison-table"
+              className="w-full min-w-[540px] border-collapse text-left font-sans"
+            >
+              <thead>
+                <tr className="border-b border-zinc-800 bg-zinc-950/90">
+                  <th
+                    scope="col"
+                    className="w-[24%] px-4 py-4 text-xs font-extrabold uppercase tracking-wider text-zinc-400 sm:px-5"
+                  >
+                    Critério
+                  </th>
+                  <th
+                    scope="col"
+                    className="w-[36%] px-4 py-4 text-xs font-extrabold uppercase tracking-wider text-rose-400 sm:px-5"
+                  >
+                    Outros Apps / Intermediários
+                    <span className="mt-0.5 block text-[11px] font-medium normal-case text-zinc-400">
+                      {config.comparisonCompetitorLabel}
+                    </span>
+                  </th>
+                  <th
+                    scope="col"
+                    className="w-[40%] border-l-2 border-[#00E676]/60 bg-[#00E676]/12 px-4 py-4 text-xs font-black uppercase tracking-wider text-[#00E676] sm:px-5"
+                  >
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span>UBT Serviços</span>
+                      <span className="rounded-full bg-[#00E676] px-2 py-0.5 text-[10px] font-black text-zinc-950">
+                        MELHOR ESCOLHA
+                      </span>
+                    </div>
+                  </th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-zinc-800/80">
+                {config.comparisonRows.map((row) => (
+                  <tr key={row.topic} className="align-top transition hover:bg-zinc-900/40">
+                    <th
+                      scope="row"
+                      className="px-4 py-3.5 text-xs font-bold text-zinc-200 sm:px-5 sm:py-4 sm:text-sm"
+                    >
+                      {row.topic}
+                    </th>
+                    <td className="px-4 py-3.5 sm:px-5 sm:py-4">
+                      <div className="flex items-start gap-2 rounded-xl border border-rose-500/25 bg-rose-500/8 px-3 py-2 text-xs text-rose-200 sm:text-sm">
+                        <X className="mt-0.5 h-4 w-4 shrink-0 text-rose-400" />
+                        <span>{row.other}</span>
+                      </div>
+                    </td>
+                    <td className="border-l-2 border-[#00E676]/50 bg-[#00E676]/[0.05] px-4 py-3.5 sm:px-5 sm:py-4">
+                      <div className="flex items-start gap-2 rounded-xl border border-[#00E676]/35 bg-[#00E676]/12 px-3 py-2 text-xs font-bold text-emerald-100 sm:text-sm">
+                        <Check className="mt-0.5 h-4 w-4 shrink-0 text-[#00E676]" />
+                        <span>{row.ubt}</span>
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
           </div>
 
           {/* Cartão Conta na Ponta do Lápis */}

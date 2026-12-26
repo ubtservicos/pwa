@@ -55,6 +55,44 @@ export interface CommercialWhyNowItem {
   description: string;
 }
 
+export interface CommercialEcosystemBadge {
+  id: string;
+  emoji: string;
+  title: string;
+  subtitle: string;
+}
+
+export const UBT_LOCAL_CAMPAIGN_RIBBON =
+  "O APP DE UBATUBA · 63 PRAIAS · 54 BAIRROS · 100% LOCAL";
+
+export const UBT_LOCAL_ECONOMY_SLOGAN =
+  "O dinheiro de Ubatuba gira na economia local!";
+
+export const UBT_ECOSYSTEM_BADGES: [
+  CommercialEcosystemBadge,
+  CommercialEcosystemBadge,
+  CommercialEcosystemBadge,
+] = [
+  {
+    id: "indicou-ganhou",
+    emoji: "🤝",
+    title: "Indicou, Ganhou!",
+    subtitle: "Compartilhe seu link e ganhe comissão",
+  },
+  {
+    id: "associacoes-parceiras",
+    emoji: "🏛️",
+    title: "Associações Parceiras",
+    subtitle: "Parte das vendas fortalece associações locais",
+  },
+  {
+    id: "premios-todo-ano",
+    emoji: "🏆",
+    title: "Prêmios Todo Ano!",
+    subtitle: "Sorteios garantidos em 01/05 e 01/11",
+  },
+];
+
 export interface ProviderLandingConfig {
   slug: ProviderLandingSlug;
   aliases: string[];
