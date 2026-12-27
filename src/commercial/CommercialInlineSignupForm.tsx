@@ -59,6 +59,7 @@ export interface CommercialSignupResult {
 
 export interface CommercialInlineSignupFormProps {
   initialSlug: ProviderLandingSlug;
+  theme?: "light" | "dark";
   /** Opcional para testes unitários determinísticos (em produção usa dynamic import de @/lib/supabase somente no onSubmit). */
   onSubmitOverride?: (payload: CommercialSignupPayload) => Promise<CommercialSignupResult>;
 }
@@ -226,8 +227,10 @@ async function executeDefaultCommercialSignup(
 
 export default function CommercialInlineSignupForm({
   initialSlug,
+  theme = "light",
   onSubmitOverride,
 }: CommercialInlineSignupFormProps) {
+  const isLight = theme === "light";
   const initialConfig = PROVIDER_LANDING_CATALOG[initialSlug];
   const [selectedSlug, setSelectedSlug] = useState<ProviderLandingSlug>(initialSlug);
   const [accountMode, setAccountMode] = useState<CommercialDefaultAccountMode>(
@@ -383,24 +386,62 @@ export default function CommercialInlineSignupForm({
 
   const legalDoc = openLegalDoc === "terms" ? TERMS_OF_USE_DOC : openLegalDoc === "privacy" ? PRIVACY_POLICY_DOC : null;
 
+  const labelClass = isLight
+    ? "mb-1.5 block text-xs font-bold text-slate-800"
+    : "mb-1.5 block text-xs font-bold text-zinc-200";
+  const inputBaseClass = isLight
+    ? "w-full rounded-xl border border-slate-300 bg-white py-3 text-sm text-slate-900 placeholder:text-slate-400 focus:border-emerald-600 focus:ring-2 focus:ring-emerald-500/20 focus:outline-none"
+    : "w-full rounded-xl border border-zinc-700 bg-zinc-900 py-3 text-sm text-white placeholder:text-zinc-500 focus:border-[#00E676] focus:outline-none";
+  const errClass = isLight
+    ? "mt-1 text-xs font-semibold text-rose-700"
+    : "mt-1 text-xs font-semibold text-rose-400";
+  const iconClass = isLight
+    ? "pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400"
+    : "pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-zinc-500";
+  const primaryBtnClass = isLight
+    ? "flex w-full items-center justify-center gap-2 rounded-2xl bg-[#059669] px-6 py-4 text-sm font-black text-white shadow-lg shadow-emerald-600/25 transition hover:bg-[#047857] disabled:cursor-not-allowed disabled:opacity-60"
+    : "flex w-full items-center justify-center gap-2 rounded-2xl bg-[#00E676] px-6 py-4 text-sm font-black text-zinc-950 shadow-lg shadow-[#00E676]/25 transition hover:bg-[#19f088] disabled:cursor-not-allowed disabled:opacity-60";
+
   return (
     <section
       id="cadastro-parceiro"
       data-testid="commercial-inline-signup-section"
-      className="mt-10 scroll-mt-20 overflow-hidden rounded-3xl border border-[#00E676]/40 bg-gradient-to-b from-[#121614] via-[#121215] to-[#0B0B0E] p-5 shadow-2xl shadow-[#00E676]/10 sm:mt-14 sm:p-8"
+      className={
+        isLight
+          ? "mt-10 scroll-mt-20 overflow-hidden rounded-3xl border-2 border-emerald-200 bg-gradient-to-b from-[#F0FDF4] via-white to-[#F8FAFC] p-5 shadow-xl shadow-emerald-950/5 sm:mt-14 sm:p-8"
+          : "mt-10 scroll-mt-20 overflow-hidden rounded-3xl border border-[#00E676]/40 bg-gradient-to-b from-[#121614] via-[#121215] to-[#0B0B0E] p-5 shadow-2xl shadow-[#00E676]/10 sm:mt-14 sm:p-8"
+      }
     >
       {/* Cabeçalho persuasivo */}
       <div className="mx-auto max-w-2xl text-center">
-        <span className="inline-flex items-center gap-1.5 rounded-full border border-[#00E676]/40 bg-[#00E676]/15 px-3.5 py-1 text-[11px] font-extrabold uppercase tracking-wider text-[#00E676]">
+        <span
+          className={
+            isLight
+              ? "inline-flex items-center gap-1.5 rounded-full border border-emerald-300 bg-emerald-100/80 px-3.5 py-1 text-[11px] font-extrabold uppercase tracking-wider text-emerald-800"
+              : "inline-flex items-center gap-1.5 rounded-full border border-[#00E676]/40 bg-[#00E676]/15 px-3.5 py-1 text-[11px] font-extrabold uppercase tracking-wider text-[#00E676]"
+          }
+        >
           <ShieldCheck className="h-3.5 w-3.5 shrink-0" />
           Cadastro 100% Gratuito · R$ 0 Mensalidade · Sem Fidelidade
         </span>
 
-        <h2 className="mt-3 text-2xl font-black tracking-tight text-white sm:text-3xl">
+        <h2
+          className={
+            isLight
+              ? "mt-3 text-2xl font-black tracking-tight text-slate-900 sm:text-3xl"
+              : "mt-3 text-2xl font-black tracking-tight text-white sm:text-3xl"
+          }
+        >
           Cadastre-se agora como {activeConfig.shortLabel} na UBT Serviços
         </h2>
 
-        <p className="mt-2 text-sm leading-relaxed text-zinc-300">
+        <p
+          className={
+            isLight
+              ? "mt-2 text-sm leading-relaxed text-slate-600"
+              : "mt-2 text-sm leading-relaxed text-zinc-300"
+          }
+        >
           Preencha em menos de 2 minutos e já deixe sua conta pronta para faturar em Ubatuba.
         </p>
       </div>
@@ -408,18 +449,28 @@ export default function CommercialInlineSignupForm({
       {successState ? (
         <div
           data-testid="commercial-signup-success"
-          className="mx-auto mt-6 max-w-xl rounded-3xl border border-[#00E676]/40 bg-zinc-950/90 p-6 text-center sm:p-8"
+          className={
+            isLight
+              ? "mx-auto mt-6 max-w-xl rounded-3xl border border-emerald-200 bg-white p-6 text-center shadow-lg sm:p-8"
+              : "mx-auto mt-6 max-w-xl rounded-3xl border border-[#00E676]/40 bg-zinc-950/90 p-6 text-center sm:p-8"
+          }
         >
-          <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-full border border-[#00E676]/40 bg-[#00E676]/15 text-[#00E676]">
+          <div
+            className={
+              isLight
+                ? "mx-auto flex h-16 w-16 items-center justify-center rounded-full border border-emerald-300 bg-emerald-50 text-emerald-600"
+                : "mx-auto flex h-16 w-16 items-center justify-center rounded-full border border-[#00E676]/40 bg-[#00E676]/15 text-[#00E676]"
+            }
+          >
             <CheckCircle2 className="h-8 w-8" />
           </div>
-          <h3 className="mt-4 text-2xl font-black text-white">
+          <h3 className={`mt-4 text-2xl font-black ${isLight ? "text-slate-900" : "text-white"}`}>
             Cadastro realizado com sucesso!
           </h3>
           {successState.hasSession ? (
             <>
-              <p className="mt-2 text-sm leading-relaxed text-zinc-300">
-                Sua conta para <strong className="text-white">{activeConfig.title}</strong> já está ativa em Ubatuba. Agora entre no app para ativar sua operação e começar a receber.
+              <p className={`mt-2 text-sm leading-relaxed ${isLight ? "text-slate-600" : "text-zinc-300"}`}>
+                Sua conta para <strong className={isLight ? "text-slate-900" : "text-white"}>{activeConfig.title}</strong> já está ativa em Ubatuba. Agora entre no app para ativar sua operação e começar a receber.
               </p>
               <div className="mt-6 flex flex-col gap-3">
                 <Link
@@ -429,14 +480,18 @@ export default function CommercialInlineSignupForm({
                       : "/app/home"
                   }
                   data-testid="commercial-signup-enter-app-cta"
-                  className="inline-flex w-full items-center justify-center gap-2 rounded-2xl bg-[#00E676] px-6 py-3.5 text-sm font-black text-zinc-950 shadow-lg shadow-[#00E676]/25 transition hover:bg-[#19f088]"
+                  className={primaryBtnClass}
                 >
                   Entrar no App e Configurar Meu Perfil
                   <ArrowRight className="h-4 w-4 shrink-0" />
                 </Link>
                 <Link
                   to="/login"
-                  className="text-xs font-semibold text-zinc-400 underline-offset-4 hover:text-white hover:underline"
+                  className={
+                    isLight
+                      ? "text-xs font-semibold text-slate-600 underline-offset-4 hover:text-slate-900 hover:underline"
+                      : "text-xs font-semibold text-zinc-400 underline-offset-4 hover:text-white hover:underline"
+                  }
                 >
                   Já tem conta? Entrar
                 </Link>
@@ -444,16 +499,16 @@ export default function CommercialInlineSignupForm({
             </>
           ) : (
             <>
-              <p className="mt-2 text-sm leading-relaxed text-zinc-300">
+              <p className={`mt-2 text-sm leading-relaxed ${isLight ? "text-slate-600" : "text-zinc-300"}`}>
                 Enviamos um link de confirmação para{" "}
-                <strong className="text-white">{successState.email}</strong>. Confirme seu e-mail (verifique também o spam) e entre na sua conta para configurar seu perfil de{" "}
-                <strong className="text-[#00E676]">{activeConfig.shortLabel}</strong>.
+                <strong className={isLight ? "text-slate-900" : "text-white"}>{successState.email}</strong>. Confirme seu e-mail (verifique também o spam) e entre na sua conta para configurar seu perfil de{" "}
+                <strong className={isLight ? "text-emerald-700" : "text-[#00E676]"}>{activeConfig.shortLabel}</strong>.
               </p>
               <div className="mt-6 flex flex-col gap-3">
                 <Link
                   to="/login"
                   data-testid="commercial-signup-go-login-cta"
-                  className="inline-flex w-full items-center justify-center gap-2 rounded-2xl bg-[#00E676] px-6 py-3.5 text-sm font-black text-zinc-950 shadow-lg shadow-[#00E676]/25 transition hover:bg-[#19f088]"
+                  className={primaryBtnClass}
                 >
                   Ir para Login
                   <ArrowRight className="h-4 w-4 shrink-0" />
@@ -467,32 +522,52 @@ export default function CommercialInlineSignupForm({
           onSubmit={handleSubmit}
           noValidate
           data-testid="commercial-inline-signup-form"
-          className="mx-auto mt-6 max-w-xl space-y-5 rounded-3xl border border-zinc-800 bg-zinc-950/90 p-5 sm:p-7"
+          className={
+            isLight
+              ? "mx-auto mt-6 max-w-xl space-y-5 rounded-3xl border border-slate-200 bg-white p-5 shadow-lg shadow-slate-900/5 sm:p-7"
+              : "mx-auto mt-6 max-w-xl space-y-5 rounded-3xl border border-zinc-800 bg-zinc-950/90 p-5 sm:p-7"
+          }
         >
           {/* Selo visual da categoria pré-selecionada + opção de alternar */}
-          <div className="flex flex-col gap-2 rounded-2xl border border-zinc-800 bg-[#121215] p-3.5 sm:flex-row sm:items-center sm:justify-between">
+          <div
+            className={
+              isLight
+                ? "flex flex-col gap-2 rounded-2xl border border-emerald-200 bg-[#F0FDF4] p-3.5 sm:flex-row sm:items-center sm:justify-between"
+                : "flex flex-col gap-2 rounded-2xl border border-zinc-800 bg-[#121215] p-3.5 sm:flex-row sm:items-center sm:justify-between"
+            }
+          >
             <div className="flex items-center gap-2">
               <span className="text-lg">{activeConfig.badgeEmoji}</span>
               <div>
-                <div className="text-[11px] font-bold uppercase tracking-wider text-[#00E676]">
+                <div
+                  className={
+                    isLight
+                      ? "text-[11px] font-bold uppercase tracking-wider text-emerald-700"
+                      : "text-[11px] font-bold uppercase tracking-wider text-[#00E676]"
+                  }
+                >
                   Categoria selecionada
                 </div>
                 <div
                   data-testid="commercial-signup-selected-category"
-                  className="text-sm font-extrabold text-white"
+                  className={`text-sm font-extrabold ${isLight ? "text-slate-900" : "text-white"}`}
                 >
                   Categoria: {activeConfig.shortLabel}
                 </div>
               </div>
             </div>
-            <label className="flex items-center gap-2 text-xs text-zinc-400">
+            <label className={`flex items-center gap-2 text-xs ${isLight ? "text-slate-600" : "text-zinc-400"}`}>
               <span className="sr-only">Alterar categoria</span>
               <select
                 aria-label="Categoria do cadastro"
                 data-testid="commercial-signup-category-select"
                 value={selectedSlug}
                 onChange={(e) => handleCategoryChange(e.target.value as ProviderLandingSlug)}
-                className="rounded-xl border border-zinc-700 bg-zinc-900 px-3 py-2 text-xs font-bold text-white focus:border-[#00E676] focus:outline-none"
+                className={
+                  isLight
+                    ? "rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-bold text-slate-900 focus:border-emerald-600 focus:outline-none"
+                    : "rounded-xl border border-zinc-700 bg-zinc-900 px-3 py-2 text-xs font-bold text-white focus:border-[#00E676] focus:outline-none"
+                }
               >
                 {PROVIDER_LANDING_LIST.map((item) => (
                   <option key={item.slug} value={item.slug}>
@@ -519,8 +594,12 @@ export default function CommercialInlineSignupForm({
               }}
               className={`flex items-center justify-center gap-2 rounded-2xl border px-3 py-2.5 text-xs font-extrabold transition ${
                 isPF
-                  ? "border-[#00E676] bg-[#00E676]/15 text-[#00E676]"
-                  : "border-zinc-800 bg-zinc-900/70 text-zinc-300 hover:border-zinc-600"
+                  ? isLight
+                    ? "border-emerald-600 bg-emerald-50 text-emerald-800"
+                    : "border-[#00E676] bg-[#00E676]/15 text-[#00E676]"
+                  : isLight
+                    ? "border-slate-200 bg-slate-50 text-slate-600 hover:border-slate-300"
+                    : "border-zinc-800 bg-zinc-900/70 text-zinc-300 hover:border-zinc-600"
               }`}
             >
               <User className="h-4 w-4 shrink-0" />
@@ -536,8 +615,12 @@ export default function CommercialInlineSignupForm({
               }}
               className={`flex items-center justify-center gap-2 rounded-2xl border px-3 py-2.5 text-xs font-extrabold transition ${
                 !isPF
-                  ? "border-[#00E676] bg-[#00E676]/15 text-[#00E676]"
-                  : "border-zinc-800 bg-zinc-900/70 text-zinc-300 hover:border-zinc-600"
+                  ? isLight
+                    ? "border-emerald-600 bg-emerald-50 text-emerald-800"
+                    : "border-[#00E676] bg-[#00E676]/15 text-[#00E676]"
+                  : isLight
+                    ? "border-slate-200 bg-slate-50 text-slate-600 hover:border-slate-300"
+                    : "border-zinc-800 bg-zinc-900/70 text-zinc-300 hover:border-zinc-600"
               }`}
             >
               <Building2 className="h-4 w-4 shrink-0" />
@@ -549,14 +632,11 @@ export default function CommercialInlineSignupForm({
           {isPF ? (
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <div className="sm:col-span-2">
-                <label
-                  htmlFor="commercial-nome"
-                  className="mb-1.5 block text-xs font-bold text-zinc-200"
-                >
+                <label htmlFor="commercial-nome" className={labelClass}>
                   Nome completo *
                 </label>
                 <div className="relative">
-                  <User className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-zinc-500" />
+                  <User className={iconClass} />
                   <input
                     id="commercial-nome"
                     data-testid="commercial-input-nome"
@@ -565,19 +645,14 @@ export default function CommercialInlineSignupForm({
                     placeholder="Ex.: João Silva"
                     value={nome}
                     onChange={(e) => setNome(e.target.value)}
-                    className="w-full rounded-xl border border-zinc-700 bg-zinc-900 py-3 pl-10 pr-3.5 text-sm text-white placeholder:text-zinc-500 focus:border-[#00E676] focus:outline-none"
+                    className={`${inputBaseClass} pl-10 pr-3.5`}
                   />
                 </div>
-                {fieldErrors.nome && (
-                  <p className="mt-1 text-xs font-semibold text-rose-400">{fieldErrors.nome}</p>
-                )}
+                {fieldErrors.nome && <p className={errClass}>{fieldErrors.nome}</p>}
               </div>
 
               <div>
-                <label
-                  htmlFor="commercial-cpf"
-                  className="mb-1.5 block text-xs font-bold text-zinc-200"
-                >
+                <label htmlFor="commercial-cpf" className={labelClass}>
                   CPF *
                 </label>
                 <input
@@ -588,22 +663,17 @@ export default function CommercialInlineSignupForm({
                   placeholder="000.000.000-00"
                   value={cpf}
                   onChange={(e) => setCpf(maskCPF(e.target.value))}
-                  className="w-full rounded-xl border border-zinc-700 bg-zinc-900 px-3.5 py-3 text-sm text-white placeholder:text-zinc-500 focus:border-[#00E676] focus:outline-none"
+                  className={`${inputBaseClass} px-3.5`}
                 />
-                {fieldErrors.cpf && (
-                  <p className="mt-1 text-xs font-semibold text-rose-400">{fieldErrors.cpf}</p>
-                )}
+                {fieldErrors.cpf && <p className={errClass}>{fieldErrors.cpf}</p>}
               </div>
 
               <div>
-                <label
-                  htmlFor="commercial-telefone"
-                  className="mb-1.5 block text-xs font-bold text-zinc-200"
-                >
+                <label htmlFor="commercial-telefone" className={labelClass}>
                   WhatsApp / Telefone *
                 </label>
                 <div className="relative">
-                  <Smartphone className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-zinc-500" />
+                  <Smartphone className={iconClass} />
                   <input
                     id="commercial-telefone"
                     data-testid="commercial-input-telefone"
@@ -612,27 +682,20 @@ export default function CommercialInlineSignupForm({
                     placeholder="(12) 99999-9999"
                     value={telefone}
                     onChange={(e) => setTelefone(maskPhone(e.target.value))}
-                    className="w-full rounded-xl border border-zinc-700 bg-zinc-900 py-3 pl-10 pr-3.5 text-sm text-white placeholder:text-zinc-500 focus:border-[#00E676] focus:outline-none"
+                    className={`${inputBaseClass} pl-10 pr-3.5`}
                   />
                 </div>
-                {fieldErrors.telefone && (
-                  <p className="mt-1 text-xs font-semibold text-rose-400">
-                    {fieldErrors.telefone}
-                  </p>
-                )}
+                {fieldErrors.telefone && <p className={errClass}>{fieldErrors.telefone}</p>}
               </div>
             </div>
           ) : (
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <div className="sm:col-span-2">
-                <label
-                  htmlFor="commercial-razao"
-                  className="mb-1.5 block text-xs font-bold text-zinc-200"
-                >
+                <label htmlFor="commercial-razao" className={labelClass}>
                   Nome do Estabelecimento / Razão Social *
                 </label>
                 <div className="relative">
-                  <Building2 className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-zinc-500" />
+                  <Building2 className={iconClass} />
                   <input
                     id="commercial-razao"
                     data-testid="commercial-input-razao"
@@ -640,21 +703,14 @@ export default function CommercialInlineSignupForm({
                     placeholder={`Ex.: ${activeConfig.shortLabel} do Litoral`}
                     value={razaoSocial}
                     onChange={(e) => setRazaoSocial(e.target.value)}
-                    className="w-full rounded-xl border border-zinc-700 bg-zinc-900 py-3 pl-10 pr-3.5 text-sm text-white placeholder:text-zinc-500 focus:border-[#00E676] focus:outline-none"
+                    className={`${inputBaseClass} pl-10 pr-3.5`}
                   />
                 </div>
-                {fieldErrors.razaoSocial && (
-                  <p className="mt-1 text-xs font-semibold text-rose-400">
-                    {fieldErrors.razaoSocial}
-                  </p>
-                )}
+                {fieldErrors.razaoSocial && <p className={errClass}>{fieldErrors.razaoSocial}</p>}
               </div>
 
               <div>
-                <label
-                  htmlFor="commercial-cnpj"
-                  className="mb-1.5 block text-xs font-bold text-zinc-200"
-                >
+                <label htmlFor="commercial-cnpj" className={labelClass}>
                   CNPJ *
                 </label>
                 <input
@@ -665,22 +721,17 @@ export default function CommercialInlineSignupForm({
                   placeholder="00.000.000/0001-00"
                   value={cnpj}
                   onChange={(e) => setCnpj(maskCNPJ(e.target.value))}
-                  className="w-full rounded-xl border border-zinc-700 bg-zinc-900 px-3.5 py-3 text-sm text-white placeholder:text-zinc-500 focus:border-[#00E676] focus:outline-none"
+                  className={`${inputBaseClass} px-3.5`}
                 />
-                {fieldErrors.cnpj && (
-                  <p className="mt-1 text-xs font-semibold text-rose-400">{fieldErrors.cnpj}</p>
-                )}
+                {fieldErrors.cnpj && <p className={errClass}>{fieldErrors.cnpj}</p>}
               </div>
 
               <div>
-                <label
-                  htmlFor="commercial-telefone"
-                  className="mb-1.5 block text-xs font-bold text-zinc-200"
-                >
+                <label htmlFor="commercial-telefone" className={labelClass}>
                   WhatsApp comercial *
                 </label>
                 <div className="relative">
-                  <Smartphone className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-zinc-500" />
+                  <Smartphone className={iconClass} />
                   <input
                     id="commercial-telefone"
                     data-testid="commercial-input-telefone"
@@ -689,21 +740,14 @@ export default function CommercialInlineSignupForm({
                     placeholder="(12) 99999-9999"
                     value={telefone}
                     onChange={(e) => setTelefone(maskPhone(e.target.value))}
-                    className="w-full rounded-xl border border-zinc-700 bg-zinc-900 py-3 pl-10 pr-3.5 text-sm text-white placeholder:text-zinc-500 focus:border-[#00E676] focus:outline-none"
+                    className={`${inputBaseClass} pl-10 pr-3.5`}
                   />
                 </div>
-                {fieldErrors.telefone && (
-                  <p className="mt-1 text-xs font-semibold text-rose-400">
-                    {fieldErrors.telefone}
-                  </p>
-                )}
+                {fieldErrors.telefone && <p className={errClass}>{fieldErrors.telefone}</p>}
               </div>
 
               <div>
-                <label
-                  htmlFor="commercial-resp-nome"
-                  className="mb-1.5 block text-xs font-bold text-zinc-200"
-                >
+                <label htmlFor="commercial-resp-nome" className={labelClass}>
                   Nome do responsável legal *
                 </label>
                 <input
@@ -713,20 +757,15 @@ export default function CommercialInlineSignupForm({
                   placeholder="Nome completo"
                   value={responsavelNome}
                   onChange={(e) => setResponsavelNome(e.target.value)}
-                  className="w-full rounded-xl border border-zinc-700 bg-zinc-900 px-3.5 py-3 text-sm text-white placeholder:text-zinc-500 focus:border-[#00E676] focus:outline-none"
+                  className={`${inputBaseClass} px-3.5`}
                 />
                 {fieldErrors.responsavelNome && (
-                  <p className="mt-1 text-xs font-semibold text-rose-400">
-                    {fieldErrors.responsavelNome}
-                  </p>
+                  <p className={errClass}>{fieldErrors.responsavelNome}</p>
                 )}
               </div>
 
               <div>
-                <label
-                  htmlFor="commercial-resp-cpf"
-                  className="mb-1.5 block text-xs font-bold text-zinc-200"
-                >
+                <label htmlFor="commercial-resp-cpf" className={labelClass}>
                   CPF do responsável *
                 </label>
                 <input
@@ -737,12 +776,10 @@ export default function CommercialInlineSignupForm({
                   placeholder="000.000.000-00"
                   value={responsavelCpf}
                   onChange={(e) => setResponsavelCpf(maskCPF(e.target.value))}
-                  className="w-full rounded-xl border border-zinc-700 bg-zinc-900 px-3.5 py-3 text-sm text-white placeholder:text-zinc-500 focus:border-[#00E676] focus:outline-none"
+                  className={`${inputBaseClass} px-3.5`}
                 />
                 {fieldErrors.responsavelCpf && (
-                  <p className="mt-1 text-xs font-semibold text-rose-400">
-                    {fieldErrors.responsavelCpf}
-                  </p>
+                  <p className={errClass}>{fieldErrors.responsavelCpf}</p>
                 )}
               </div>
             </div>
@@ -751,14 +788,11 @@ export default function CommercialInlineSignupForm({
           {/* E-mail e Senha */}
           <div className="space-y-4">
             <div>
-              <label
-                htmlFor="commercial-email"
-                className="mb-1.5 block text-xs font-bold text-zinc-200"
-              >
+              <label htmlFor="commercial-email" className={labelClass}>
                 E-mail de acesso *
               </label>
               <div className="relative">
-                <Mail className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-zinc-500" />
+                <Mail className={iconClass} />
                 <input
                   id="commercial-email"
                   data-testid="commercial-input-email"
@@ -767,24 +801,19 @@ export default function CommercialInlineSignupForm({
                   placeholder="voce@exemplo.com.br"
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
-                  className="w-full rounded-xl border border-zinc-700 bg-zinc-900 py-3 pl-10 pr-3.5 text-sm text-white placeholder:text-zinc-500 focus:border-[#00E676] focus:outline-none"
+                  className={`${inputBaseClass} pl-10 pr-3.5`}
                 />
               </div>
-              {fieldErrors.email && (
-                <p className="mt-1 text-xs font-semibold text-rose-400">{fieldErrors.email}</p>
-              )}
+              {fieldErrors.email && <p className={errClass}>{fieldErrors.email}</p>}
             </div>
 
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <div>
-                <label
-                  htmlFor="commercial-senha"
-                  className="mb-1.5 block text-xs font-bold text-zinc-200"
-                >
+                <label htmlFor="commercial-senha" className={labelClass}>
                   Senha (mín. 6 caracteres) *
                 </label>
                 <div className="relative">
-                  <Lock className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-zinc-500" />
+                  <Lock className={iconClass} />
                   <input
                     id="commercial-senha"
                     data-testid="commercial-input-senha"
@@ -793,31 +822,30 @@ export default function CommercialInlineSignupForm({
                     placeholder="••••••"
                     value={senha}
                     onChange={(e) => setSenha(e.target.value)}
-                    className="w-full rounded-xl border border-zinc-700 bg-zinc-900 py-3 pl-10 pr-10 text-sm text-white placeholder:text-zinc-500 focus:border-[#00E676] focus:outline-none"
+                    className={`${inputBaseClass} pl-10 pr-10`}
                   />
                   <button
                     type="button"
                     aria-label={showPassword ? "Ocultar senha" : "Mostrar senha"}
                     onClick={() => setShowPassword((v) => !v)}
-                    className="absolute right-3 top-1/2 -translate-y-1/2 text-zinc-400 hover:text-white"
+                    className={
+                      isLight
+                        ? "absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700"
+                        : "absolute right-3 top-1/2 -translate-y-1/2 text-zinc-400 hover:text-white"
+                    }
                   >
                     {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
                   </button>
                 </div>
-                {fieldErrors.senha && (
-                  <p className="mt-1 text-xs font-semibold text-rose-400">{fieldErrors.senha}</p>
-                )}
+                {fieldErrors.senha && <p className={errClass}>{fieldErrors.senha}</p>}
               </div>
 
               <div>
-                <label
-                  htmlFor="commercial-confirmar-senha"
-                  className="mb-1.5 block text-xs font-bold text-zinc-200"
-                >
+                <label htmlFor="commercial-confirmar-senha" className={labelClass}>
                   Confirmar senha *
                 </label>
                 <div className="relative">
-                  <Lock className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-zinc-500" />
+                  <Lock className={iconClass} />
                   <input
                     id="commercial-confirmar-senha"
                     data-testid="commercial-input-confirmar-senha"
@@ -826,7 +854,7 @@ export default function CommercialInlineSignupForm({
                     placeholder="Repita a senha"
                     value={confirmarSenha}
                     onChange={(e) => setConfirmarSenha(e.target.value)}
-                    className="w-full rounded-xl border border-zinc-700 bg-zinc-900 py-3 pl-10 pr-10 text-sm text-white placeholder:text-zinc-500 focus:border-[#00E676] focus:outline-none"
+                    className={`${inputBaseClass} pl-10 pr-10`}
                   />
                   <button
                     type="button"
@@ -834,7 +862,11 @@ export default function CommercialInlineSignupForm({
                       showConfirmPassword ? "Ocultar confirmação de senha" : "Mostrar confirmação de senha"
                     }
                     onClick={() => setShowConfirmPassword((v) => !v)}
-                    className="absolute right-3 top-1/2 -translate-y-1/2 text-zinc-400 hover:text-white"
+                    className={
+                      isLight
+                        ? "absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700"
+                        : "absolute right-3 top-1/2 -translate-y-1/2 text-zinc-400 hover:text-white"
+                    }
                   >
                     {showConfirmPassword ? (
                       <EyeOff className="h-4 w-4" />
@@ -844,9 +876,7 @@ export default function CommercialInlineSignupForm({
                   </button>
                 </div>
                 {fieldErrors.confirmarSenha && (
-                  <p className="mt-1 text-xs font-semibold text-rose-400">
-                    {fieldErrors.confirmarSenha}
-                  </p>
+                  <p className={errClass}>{fieldErrors.confirmarSenha}</p>
                 )}
               </div>
             </div>
@@ -854,20 +884,32 @@ export default function CommercialInlineSignupForm({
 
           {/* Checkbox obrigatório LGPD */}
           <div className="space-y-1">
-            <label className="flex cursor-pointer items-start gap-2.5 text-xs leading-relaxed text-zinc-300">
+            <label
+              className={`flex cursor-pointer items-start gap-2.5 text-xs leading-relaxed ${
+                isLight ? "text-slate-600" : "text-zinc-300"
+              }`}
+            >
               <input
                 type="checkbox"
                 data-testid="commercial-checkbox-lgpd"
                 checked={acceptLgpd}
                 onChange={(e) => setAcceptLgpd(e.target.checked)}
-                className="mt-0.5 h-4 w-4 shrink-0 rounded border-zinc-600 bg-zinc-900 accent-[#00E676]"
+                className={
+                  isLight
+                    ? "mt-0.5 h-4 w-4 shrink-0 rounded border-slate-300 bg-white accent-emerald-600"
+                    : "mt-0.5 h-4 w-4 shrink-0 rounded border-zinc-600 bg-zinc-900 accent-[#00E676]"
+                }
               />
               <span>
                 Li e aceito os{" "}
                 <button
                   type="button"
                   onClick={() => setOpenLegalDoc("terms")}
-                  className="font-bold text-[#00E676] underline underline-offset-2 hover:text-[#19f088]"
+                  className={
+                    isLight
+                      ? "font-bold text-emerald-700 underline underline-offset-2 hover:text-emerald-900"
+                      : "font-bold text-[#00E676] underline underline-offset-2 hover:text-[#19f088]"
+                  }
                 >
                   Termos de Uso
                 </button>{" "}
@@ -875,16 +917,18 @@ export default function CommercialInlineSignupForm({
                 <button
                   type="button"
                   onClick={() => setOpenLegalDoc("privacy")}
-                  className="font-bold text-[#00E676] underline underline-offset-2 hover:text-[#19f088]"
+                  className={
+                    isLight
+                      ? "font-bold text-emerald-700 underline underline-offset-2 hover:text-emerald-900"
+                      : "font-bold text-[#00E676] underline underline-offset-2 hover:text-[#19f088]"
+                  }
                 >
                   Política de Privacidade (LGPD)
                 </button>{" "}
                 da UBT Serviços.
               </span>
             </label>
-            {fieldErrors.acceptLgpd && (
-              <p className="text-xs font-semibold text-rose-400">{fieldErrors.acceptLgpd}</p>
-            )}
+            {fieldErrors.acceptLgpd && <p className={errClass}>{fieldErrors.acceptLgpd}</p>}
           </div>
 
           {/* Banner de erro inline (PT-BR) */}
@@ -892,14 +936,22 @@ export default function CommercialInlineSignupForm({
             <div
               role="alert"
               data-testid="commercial-signup-error"
-              className="rounded-2xl border border-rose-500/40 bg-rose-500/10 p-3.5 text-xs leading-relaxed text-rose-200"
+              className={
+                isLight
+                  ? "rounded-2xl border border-rose-300 bg-rose-50 p-3.5 text-xs leading-relaxed text-rose-900"
+                  : "rounded-2xl border border-rose-500/40 bg-rose-500/10 p-3.5 text-xs leading-relaxed text-rose-200"
+              }
             >
               <p className="font-semibold">{submitError}</p>
               {submitErrorShowLogin && (
                 <Link
                   to="/login"
                   data-testid="commercial-signup-error-login-link"
-                  className="mt-2 inline-flex items-center gap-1.5 rounded-xl bg-rose-500/20 px-3 py-1.5 font-extrabold text-white hover:bg-rose-500/30"
+                  className={
+                    isLight
+                      ? "mt-2 inline-flex items-center gap-1.5 rounded-xl bg-rose-600 px-3 py-1.5 font-extrabold text-white hover:bg-rose-700"
+                      : "mt-2 inline-flex items-center gap-1.5 rounded-xl bg-rose-500/20 px-3 py-1.5 font-extrabold text-white hover:bg-rose-500/30"
+                  }
                 >
                   Fazer Login na minha conta
                   <ArrowRight className="h-3.5 w-3.5" />
@@ -913,7 +965,7 @@ export default function CommercialInlineSignupForm({
             type="submit"
             disabled={isSubmitting}
             data-testid="commercial-signup-submit-btn"
-            className="flex w-full items-center justify-center gap-2 rounded-2xl bg-[#00E676] px-6 py-4 text-sm font-black text-zinc-950 shadow-lg shadow-[#00E676]/25 transition hover:bg-[#19f088] disabled:cursor-not-allowed disabled:opacity-60"
+            className={primaryBtnClass}
           >
             {isSubmitting ? (
               <>
@@ -928,11 +980,15 @@ export default function CommercialInlineSignupForm({
             )}
           </button>
 
-          <p className="text-center text-xs text-zinc-400">
+          <p className={`text-center text-xs ${isLight ? "text-slate-600" : "text-zinc-400"}`}>
             Já tem cadastro na UBT?{" "}
             <Link
               to="/login"
-              className="font-bold text-[#00E676] underline-offset-4 hover:underline"
+              className={
+                isLight
+                  ? "font-bold text-emerald-700 underline-offset-4 hover:underline"
+                  : "font-bold text-[#00E676] underline-offset-4 hover:underline"
+              }
             >
               Entrar na minha conta
             </Link>
@@ -946,32 +1002,60 @@ export default function CommercialInlineSignupForm({
           role="dialog"
           aria-modal="true"
           aria-label={legalDoc.title}
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm"
         >
-          <div className="flex max-h-[85dvh] w-full max-w-lg flex-col overflow-hidden rounded-3xl border border-zinc-800 bg-[#121215] shadow-2xl">
-            <div className="flex shrink-0 items-center justify-between gap-2 border-b border-zinc-800 px-5 py-4">
+          <div
+            className={
+              isLight
+                ? "flex max-h-[85dvh] w-full max-w-lg flex-col overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-2xl"
+                : "flex max-h-[85dvh] w-full max-w-lg flex-col overflow-hidden rounded-3xl border border-zinc-800 bg-[#121215] shadow-2xl"
+            }
+          >
+            <div
+              className={`flex shrink-0 items-center justify-between gap-2 border-b px-5 py-4 ${
+                isLight ? "border-slate-200" : "border-zinc-800"
+              }`}
+            >
               <div>
-                <h3 className="text-sm font-black text-white">{legalDoc.title}</h3>
-                <p className="text-[11px] text-zinc-400">{legalDoc.updatedAt}</p>
+                <h3 className={`text-sm font-black ${isLight ? "text-slate-900" : "text-white"}`}>
+                  {legalDoc.title}
+                </h3>
+                <p className={`text-[11px] ${isLight ? "text-slate-500" : "text-zinc-400"}`}>
+                  {legalDoc.updatedAt}
+                </p>
               </div>
               <button
                 type="button"
                 aria-label="Fechar documento"
                 onClick={() => setOpenLegalDoc(null)}
-                className="rounded-xl border border-zinc-700 bg-zinc-900 p-2 text-zinc-300 hover:text-white"
+                className={
+                  isLight
+                    ? "rounded-xl border border-slate-200 bg-slate-50 p-2 text-slate-600 hover:text-slate-900"
+                    : "rounded-xl border border-zinc-700 bg-zinc-900 p-2 text-zinc-300 hover:text-white"
+                }
               >
                 <X className="h-4 w-4" />
               </button>
             </div>
-            <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-5 py-4 text-xs leading-relaxed text-zinc-300">
+            <div
+              className={`min-h-0 flex-1 space-y-4 overflow-y-auto px-5 py-4 text-xs leading-relaxed ${
+                isLight ? "text-slate-700" : "text-zinc-300"
+              }`}
+            >
               {legalDoc.sections.map((sec) => (
                 <div key={sec.heading} className="space-y-1.5">
-                  <h4 className="font-extrabold text-white">{sec.heading}</h4>
+                  <h4 className={`font-extrabold ${isLight ? "text-slate-900" : "text-white"}`}>
+                    {sec.heading}
+                  </h4>
                   {sec.paragraphs.map((p, i) => (
                     <p key={i}>{p}</p>
                   ))}
                   {sec.bullets && (
-                    <ul className="list-disc space-y-1 pl-5 text-zinc-400">
+                    <ul
+                      className={`list-disc space-y-1 pl-5 ${
+                        isLight ? "text-slate-600" : "text-zinc-400"
+                      }`}
+                    >
                       {sec.bullets.map((b, i) => (
                         <li key={i}>{b}</li>
                       ))}
@@ -980,11 +1064,19 @@ export default function CommercialInlineSignupForm({
                 </div>
               ))}
             </div>
-            <div className="shrink-0 border-t border-zinc-800 px-5 py-3">
+            <div
+              className={`shrink-0 border-t px-5 py-3 ${
+                isLight ? "border-slate-200" : "border-zinc-800"
+              }`}
+            >
               <button
                 type="button"
                 onClick={() => setOpenLegalDoc(null)}
-                className="w-full rounded-2xl bg-[#00E676] py-2.5 text-xs font-black text-zinc-950"
+                className={
+                  isLight
+                    ? "w-full rounded-2xl bg-[#059669] py-2.5 text-xs font-black text-white"
+                    : "w-full rounded-2xl bg-[#00E676] py-2.5 text-xs font-black text-zinc-950"
+                }
               >
                 Entendi e voltar ao cadastro
               </button>

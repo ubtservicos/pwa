@@ -129,8 +129,7 @@ const AmbulantesCategoriaAmbulantesPage = () => {
             .from("prestador_ambulante")
             .select(
               "user_id, nome_comercial, delivery_fee, modalidades, praia_referencia, ponto_referencia, tipo_estrutura, estrutura_photo_url, possui_alvara, possui_vigilancia_sanitaria, kyc_status",
-            )
-            .eq("kyc_status", "approved"),
+            ),
         ]);
 
         const profileMap = new Map<string, any>();

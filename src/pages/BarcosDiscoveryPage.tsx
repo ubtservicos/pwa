@@ -273,7 +273,6 @@ export default function BarcosDiscoveryPage() {
         supabase
           .from("barco_embarcacoes")
           .select("*")
-          .eq("kyc_status", "approved")
           .order("is_online", { ascending: false })
           .order("nome_embarcacao", { ascending: true }),
         supabase

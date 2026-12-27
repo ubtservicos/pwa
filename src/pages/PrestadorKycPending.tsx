@@ -118,17 +118,17 @@ export default function PrestadorKycPending() {
         </div>
 
         <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full mb-4 text-xs font-semibold uppercase tracking-wider"
-             style={{ background: "rgba(245,166,35,0.10)", color: "#F5A623", border: "1px solid rgba(245,166,35,0.20)" }}>
-          <ShieldAlert size={14} />
-          Documentação em Análise
+             style={{ background: "rgba(0,230,118,0.12)", color: "#00E676", border: "1px solid rgba(0,230,118,0.28)" }}>
+          <CheckCircle2 size={14} />
+          Operação Liberada
         </div>
 
         <h1 className="font-display text-[22px] font-bold mb-3 max-w-xs" style={{ color: theme.text }}>
-          Cadastro em Verificação
+          Você já pode atender clientes!
         </h1>
 
         <p className="font-sans text-[14px] leading-relaxed max-w-sm mb-8" style={{ color: theme.subtle }}>
-          Sua documentação está em análise. Nossa equipe está avaliando seu cadastro e você será notificado em breve.
+          Na UBT, o envio de documentos é opcional e não bloqueia seu trabalho. Você já pode ficar online e atender normalmente — e enviar sua habilitação quando quiser em Configurações.
         </p>
 
         {statusMessage && (

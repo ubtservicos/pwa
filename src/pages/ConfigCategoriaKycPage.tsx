@@ -9,6 +9,7 @@ import {
   type KycCategoryKey,
 } from "@/components/kyc/ProviderKycWizardModal";
 import { ProviderKycDossierView } from "@/components/kyc/ProviderKycDossierView";
+import { ProviderKycDocumentsCard } from "@/components/provider/ProviderKycDocumentsCard";
 import type { KycDossierPayload } from "@/lib/kycPdfExport";
 import {
   readKycWizardResume,
@@ -98,6 +99,13 @@ export default function ConfigCategoriaKycPage() {
             {CONFIG_CATEGORY_META[categoria].label}
           </h1>
         </header>
+
+        {user?.uid && (
+          <ProviderKycDocumentsCard
+            userId={user.uid}
+            category={String(rawCategoria || "").toLowerCase().includes("barco") ? "barcos" : categoria}
+          />
+        )}
 
         {loading ? (
           <div className="rounded-2xl bg-[#121215] border border-zinc-800 p-8 flex items-center justify-center gap-2 text-xs text-zinc-400">

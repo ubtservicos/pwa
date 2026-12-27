@@ -270,10 +270,6 @@ export default function AmbulantesOnboardingPage() {
       showToast("Informe uma taxa de entrega válida (0,00 ou maior).");
       return;
     }
-    if (!rgFrenteUrl || !rgVersoUrl || !selfieUrl) {
-      showToast("Envie os 3 documentos obrigatórios de identidade (RG/CNH Frente, Verso e Selfie).");
-      return;
-    }
 
     setSubmitting(true);
     try {
@@ -286,9 +282,9 @@ export default function AmbulantesOnboardingPage() {
         p_praia_referencia: praiaReferencia.trim() || "Praia Grande",
         p_ponto_referencia: pontoReferencia.trim() || null,
         p_delivery_fee: Number(parsedFee.toFixed(2)),
-        p_rg_cnh_frente_url: rgFrenteUrl,
-        p_rg_cnh_verso_url: rgVersoUrl,
-        p_selfie_url: selfieUrl,
+        p_rg_cnh_frente_url: rgFrenteUrl || null,
+        p_rg_cnh_verso_url: rgVersoUrl || null,
+        p_selfie_url: selfieUrl || null,
         // Non-blocking optional trust badges & structure
         p_possui_alvara: possuiAlvara,
         p_alvara_numero: alvaraNumero.trim() || null,
@@ -303,12 +299,8 @@ export default function AmbulantesOnboardingPage() {
 
       if (error) throw error;
 
-      showToast("Cadastro KYC de Ambulante enviado com sucesso!");
-      if (existingKycStatus === "approved") {
-        navigate("/app/prestador/ambulantes/online", { replace: true });
-      } else {
-        navigate("/app/prestador/ambulantes/kyc-pending", { replace: true });
-      }
+      showToast("Cadastro de Ambulante salvo! Você já pode ficar online e vender ✓");
+      navigate("/app/prestador/ambulantes/online", { replace: true });
     } catch (err: any) {
       console.error("Erro ao enviar KYC ambulante:", err);
       showToast(err?.message || "Erro ao salvar cadastro KYC. Tente novamente.");
@@ -382,7 +374,7 @@ export default function AmbulantesOnboardingPage() {
           onClose={() => setWizardOpen(false)}
           onComplete={() => {
             setWizardOpen(false);
-            navigate("/app/prestador/ambulantes/kyc-pending");
+            navigate("/app/prestador/ambulantes/online");
           }}
         />
 

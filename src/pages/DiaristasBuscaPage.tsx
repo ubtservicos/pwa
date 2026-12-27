@@ -165,8 +165,7 @@ const DiaristasBuscaPage = () => {
         const { data, error } = await supabase
           .from("diarista_perfis")
           .select("*")
-          .eq("is_online", true)
-          .eq("kyc_status", "approved");
+          .eq("is_online", true);
 
         if (!active) return;
         if (error) {
@@ -176,7 +175,7 @@ const DiaristasBuscaPage = () => {
         }
 
         const formatted: DiaristaListing[] = (data || [])
-          .filter((d: any) => d.is_online === true && d.kyc_status === "approved")
+          .filter((d: any) => d.is_online === true)
           .map((d: any) => {
             const bairros =
               Array.isArray(d.bairros_atendimento) && d.bairros_atendimento.length > 0

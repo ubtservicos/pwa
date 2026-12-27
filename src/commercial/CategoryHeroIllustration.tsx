@@ -2,6 +2,7 @@ import type { ProviderLandingSlug } from "./providerLandingCatalog";
 
 export interface CategoryHeroIllustrationProps {
   slug: ProviderLandingSlug;
+  theme?: "light" | "dark";
 }
 
 const ACCESSIBLE_TITLES: Record<ProviderLandingSlug, string> = {
@@ -15,15 +16,25 @@ const ACCESSIBLE_TITLES: Record<ProviderLandingSlug, string> = {
   entregadores: "Ilustração UBT Entregadores: bag de entrega, rota local entre lojas e cliente com escudo PIN de 4 dígitos",
 };
 
-export default function CategoryHeroIllustration({ slug }: CategoryHeroIllustrationProps) {
+export default function CategoryHeroIllustration({
+  slug,
+  theme = "light",
+}: CategoryHeroIllustrationProps) {
   const title = ACCESSIBLE_TITLES[slug];
+  const isLight = theme === "light";
 
   return (
     <div
       data-testid="commercial-hero-illustration"
       data-category={slug}
-      className="relative overflow-hidden rounded-3xl border border-[#00E676]/35 bg-[#0B0D10] shadow-2xl shadow-[#00E676]/15"
+      data-theme={theme}
+      className={
+        isLight
+          ? "relative overflow-hidden rounded-3xl border-2 border-emerald-500/35 bg-white p-1.5 shadow-xl shadow-emerald-950/10 ring-1 ring-emerald-500/15"
+          : "relative overflow-hidden rounded-3xl border border-[#00E676]/35 bg-[#0B0D10] shadow-2xl shadow-[#00E676]/15"
+      }
     >
+      <div className={isLight ? "overflow-hidden rounded-[1.15rem]" : ""}>
       <svg
         viewBox="0 0 480 320"
         role="img"
@@ -434,6 +445,7 @@ export default function CategoryHeroIllustration({ slug }: CategoryHeroIllustrat
           </g>
         )}
       </svg>
+      </div>
     </div>
   );
 }

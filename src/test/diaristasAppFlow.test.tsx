@@ -183,7 +183,7 @@ describe("Diaristas Phase 2 — App Tomador, Prestador, KYC, Checkout e Extrato"
     vi.restoreAllMocks();
   });
 
-  it("1. DiaristasBuscaPage remove botão [DEBUG], filtra is_online=true + kyc_status=approved e exibe selos não impeditivos", async () => {
+  it("1. DiaristasBuscaPage remove botão [DEBUG], filtra is_online=true (KYC não-impeditivo v1.60.0) e exibe selos não impeditivos", async () => {
     const eqCalls: Array<[string, any]> = [];
     mocks.from.mockImplementation((table: string) => {
       if (table === "diarista_perfis") {
@@ -239,9 +239,10 @@ describe("Diaristas Phase 2 — App Tomador, Prestador, KYC, Checkout e Extrato"
     });
 
     expect(screen.queryByText(/\[DEBUG\]/i)).not.toBeInTheDocument();
-    expect(screen.queryByText("Joana Pendente")).not.toBeInTheDocument();
+    // v1.60.0: KYC pendente não impede visibilidade de diaristas online; filtro de vitrine é is_online=true
+    expect(screen.getByText("Joana Pendente")).toBeInTheDocument();
     expect(eqCalls).toContainEqual(["is_online", true]);
-    expect(eqCalls).toContainEqual(["kyc_status", "approved"]);
+    expect(eqCalls).not.toContainEqual(["kyc_status", "approved"]);
 
     expect(screen.getByText("6 anos de exp.")).toBeInTheDocument();
     expect(screen.getByText("Kit Próprio")).toBeInTheDocument();
@@ -471,6 +472,7 @@ describe("Diaristas Phase 2 — App Tomador, Prestador, KYC, Checkout e Extrato"
         <Routes>
           <Route path="/app/prestador/diaristas/onboarding" element={<DiaristaOnboardingPage />} />
           <Route path="/app/prestador/diaristas/kyc-pending" element={<div>KYC Pendente Diarista</div>} />
+          <Route path="/app/prestador/diaristas/agenda" element={<div>Agenda Diarista</div>} />
         </Routes>
       </MemoryRouter>,
     );
@@ -520,8 +522,9 @@ describe("Diaristas Phase 2 — App Tomador, Prestador, KYC, Checkout e Extrato"
       );
     });
 
+    // v1.60.0: KYC não-impeditivo redireciona diretamente para a agenda operacional
     await waitFor(() => {
-      expect(screen.getByText("KYC Pendente Diarista")).toBeInTheDocument();
+      expect(screen.getByText("Agenda Diarista")).toBeInTheDocument();
     });
   });
 

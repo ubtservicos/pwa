@@ -531,7 +531,7 @@ const PrestadorMototaxiOnboarding = () => {
           onClose={() => setWizardOpen(false)}
           onComplete={() => {
             setWizardOpen(false);
-            navigate("/app/prestador/mototaxi/kyc-pending");
+            navigate("/app/prestador/mototaxi/online");
           }}
         />
 

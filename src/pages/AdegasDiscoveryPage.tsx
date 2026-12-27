@@ -91,7 +91,6 @@ export default function AdegasDiscoveryPage() {
         .select(
           "user_id, nome_fantasia, rua, numero, bairro, cidade, latitude, longitude, online, aceita_entrega, aceita_retirada, taxa_entrega, aviso_frete_ativo, horario_funcionamento, tempo_medio_preparo_min, avaliacao_media, total_avaliacoes, is_teste",
         )
-        .eq("kyc_status", "approved")
         .eq("online", true)
         .order("nome_fantasia", { ascending: true });
 

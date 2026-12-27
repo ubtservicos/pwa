@@ -39,6 +39,7 @@ import {
   fetchCanonicalUserPrefill,
   syncCanonicalProfile,
 } from "@/hooks/useCanonicalUserPrefill";
+import { ProviderKycDocumentsCard } from "@/components/provider/ProviderKycDocumentsCard";
 
 const Field = ({
   label,
@@ -1406,6 +1407,12 @@ const ConfigPerfilPage = () => {
             </div>
           </SettingsGroup>
         </div>
+
+        {user?.uid && (
+          <div style={{ marginTop: 20 }}>
+            <ProviderKycDocumentsCard userId={user.uid} category="geral" />
+          </div>
+        )}
 
         <button
           type="button"

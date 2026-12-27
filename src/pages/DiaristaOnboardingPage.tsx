@@ -544,18 +544,8 @@ const DiaristaOnboardingPage = () => {
         }
       }
 
-      const returnedStatus = (data as any)?.kyc_status || existingKycStatus;
-      toast.success(
-        returnedStatus === "approved"
-          ? "Perfil de Diarista atualizado ✓"
-          : "Cadastro e documentos enviados para análise KYC ✓",
-      );
-
-      if (returnedStatus === "approved") {
-        navigate("/app/prestador/diaristas/agenda", { replace: true });
-      } else {
-        navigate("/app/prestador/diaristas/kyc-pending", { replace: true });
-      }
+      toast.success("Cadastro de Diarista salvo! Você já pode ficar online e atender clientes ✓");
+      navigate("/app/prestador/diaristas/agenda", { replace: true });
     } catch (err: any) {
       console.error("[DiaristaOnboardingPage] Erro ao enviar KYC:", err);
       toast.error(err?.message || "Erro ao enviar cadastro. Verifique os campos e tente novamente.");
@@ -738,7 +728,7 @@ const DiaristaOnboardingPage = () => {
         onClose={() => setWizardOpen(false)}
         onComplete={() => {
           setWizardOpen(false);
-          navigate("/app/prestador/diaristas/kyc-pending");
+          navigate("/app/prestador/diaristas/agenda");
         }}
       />
 

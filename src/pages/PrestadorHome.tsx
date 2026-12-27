@@ -617,15 +617,6 @@ const PrestadorHome = () => {
           .update({ is_online: nextStatus, updated_at: new Date().toISOString() })
           .eq('user_id', user.uid);
       } else if (key === 'ambulante') {
-        if (nextStatus && user.ambulanteKycStatus !== 'approved') {
-          setActiveServices((prev) => ({ ...prev, ambulante: false }));
-          navigate(
-            user.ambulanteKycStatus === 'pending'
-              ? '/app/prestador/ambulantes/kyc-pending'
-              : '/app/prestador/ambulantes/onboarding',
-          );
-          return;
-        }
         const { data: existing } = await supabase
           .from('ambulante_sessions')
           .select('id')
@@ -651,15 +642,6 @@ const PrestadorHome = () => {
           if (error) throw error;
         }
       } else if (key === 'diarista') {
-        if (nextStatus && user.diaristaKycStatus !== 'approved') {
-          setActiveServices((prev) => ({ ...prev, diarista: false }));
-          navigate(
-            user.diaristaKycStatus === 'pending'
-              ? '/app/prestador/diaristas/kyc-pending'
-              : '/app/prestador/diaristas/onboarding',
-          );
-          return;
-        }
         const { error } = await supabase
           .from('diarista_perfis')
           .update({ is_online: nextStatus })
@@ -893,18 +875,16 @@ const PrestadorHome = () => {
               hasAdega && {
                 key: "adega",
                 label: "Adegas",
-                subtitle: isAdegaPending
-                  ? "Cadastro em análise KYC"
-                  : accessCtx?.global_role === "super_admin" ||
-                      accessCtx?.global_role === "admin" ||
-                      accessCtx?.is_cnpj ||
-                      ["gestao", "gerencia", "colaborador"].includes(adegaEstabRole || "")
+                subtitle:
+                  accessCtx?.global_role === "super_admin" ||
+                  accessCtx?.global_role === "admin" ||
+                  accessCtx?.is_cnpj ||
+                  ["gestao", "gerencia", "colaborador"].includes(adegaEstabRole || "")
                     ? "Bebidas, entrega e retirada"
                     : "Entregador de Adegas parceiras",
                 Icon: Wine,
                 to: "/app/prestador/adegas/online",
                 cardapioTo:
-                  isAdegaPending ||
                   !adegasEnabled ||
                   !(
                     accessCtx?.global_role === "super_admin" ||
@@ -915,7 +895,6 @@ const PrestadorHome = () => {
                     ? undefined
                     : "/app/prestador/adegas/cardapio",
                 entregadorOnlineOnly:
-                  !isAdegaPending &&
                   adegasEnabled &&
                   !(
                     accessCtx?.global_role === "super_admin" ||
@@ -924,53 +903,53 @@ const PrestadorHome = () => {
                     ["gestao", "gerencia", "colaborador"].includes(adegaEstabRole || "")
                   ),
                 available: true,
-                pending: isAdegaPending,
+                pending: false,
                 paused: !adegasEnabled,
-                hideToggle: isAdegaPending || !adegasEnabled,
+                hideToggle: !adegasEnabled,
               },
               hasAmbulante && {
                 key: "ambulante",
                 label: "Ambulantes",
-                subtitle: isAmbulantePending ? "Cadastro em análise KYC" : "Vendas de produtos",
+                subtitle: "Vendas de produtos",
                 Icon: ShoppingBag,
                 to: "/app/prestador/ambulantes/online",
                 available: true,
-                pending: isAmbulantePending,
+                pending: false,
                 paused: !ambulantesEnabled,
-                hideToggle: isAmbulantePending || !ambulantesEnabled,
+                hideToggle: !ambulantesEnabled,
               },
               hasArteCultura && {
                 key: "arte_cultura",
                 label: "Arte & Cultura",
-                subtitle: isArteCulturaPending ? "Cadastro em análise" : "Gerenciar meus eventos culturais",
+                subtitle: "Gerenciar meus eventos culturais",
                 Icon: Palette,
                 to: "/app/prestador/arte-cultura/eventos",
                 available: true,
-                pending: isArteCulturaPending,
+                pending: false,
                 paused: !arteCulturaEnabled,
                 hideToggle: true,
               },
               hasBarco && barcosEnabled && {
                 key: "barco",
                 label: "Barcos",
-                subtitle: isBarcoPending ? "KYC Náutico em análise" : "Operação, Roteiros, Táxi Boat & Encomendas",
+                subtitle: "Operação, Roteiros, Táxi Boat & Encomendas",
                 Icon: Anchor,
                 to: "/app/vender/barcos",
                 available: true,
-                pending: isBarcoPending,
+                pending: false,
                 paused: !barcosEnabled,
                 hideToggle: true,
               },
               hasCarro && {
                 key: "carro",
                 label: "Carros",
-                subtitle: isCarroPending ? "Cadastro em análise KYC" : "Corridas e Entregas de Carro",
+                subtitle: "Corridas e Entregas de Carro",
                 Icon: Car,
                 to: "/app/prestador/carros/online",
                 available: true,
-                pending: isCarroPending,
+                pending: false,
                 paused: !carrosEnabled,
-                hideToggle: isCarroPending || !carrosEnabled,
+                hideToggle: !carrosEnabled,
               },
               hasCoco && {
                 key: "coco",
@@ -985,40 +964,38 @@ const PrestadorHome = () => {
               hasDiarista && {
                 key: "diarista",
                 label: "Diaristas",
-                subtitle: isDiaristaPending ? "Cadastro em análise KYC" : "Limpeza e Faxina",
+                subtitle: "Limpeza e Faxina",
                 Icon: Sparkles,
                 to: "/app/prestador/diaristas/agenda",
                 available: true,
-                pending: isDiaristaPending,
+                pending: false,
                 paused: !diaristasEnabled,
-                hideToggle: isDiaristaPending || !diaristasEnabled,
+                hideToggle: !diaristasEnabled,
               },
               hasMototaxi && {
                 key: "mototaxi",
                 label: "Mototaxi",
-                subtitle: isMototaxiPending ? "Cadastro em análise KYC" : "Corridas e Entregas",
+                subtitle: "Corridas e Entregas",
                 Icon: Bike,
                 to: "/app/prestador/mototaxi/online",
                 available: true,
-                pending: isMototaxiPending,
+                pending: false,
                 paused: !mototaxiEnabled,
-                hideToggle: isMototaxiPending || !mototaxiEnabled,
+                hideToggle: !mototaxiEnabled,
               },
               hasPizza && {
                 key: "pizza",
                 label: "Pizzas",
-                subtitle: isPizzaPending
-                  ? "Cadastro em análise KYC"
-                  : accessCtx?.global_role === "super_admin" ||
-                      accessCtx?.global_role === "admin" ||
-                      accessCtx?.is_cnpj ||
-                      ["gestao", "gerencia", "colaborador"].includes(pizzaEstabRole || "")
+                subtitle:
+                  accessCtx?.global_role === "super_admin" ||
+                  accessCtx?.global_role === "admin" ||
+                  accessCtx?.is_cnpj ||
+                  ["gestao", "gerencia", "colaborador"].includes(pizzaEstabRole || "")
                     ? "Pizzaria, entrega e retirada"
                     : "Entregador de Pizzarias parceiras",
                 Icon: Pizza,
                 to: "/app/prestador/pizzas/online",
                 cardapioTo:
-                  isPizzaPending ||
                   !pizzasEnabled ||
                   !(
                     accessCtx?.global_role === "super_admin" ||
@@ -1029,7 +1006,6 @@ const PrestadorHome = () => {
                     ? undefined
                     : "/app/prestador/pizzas/cardapio",
                 entregadorOnlineOnly:
-                  !isPizzaPending &&
                   pizzasEnabled &&
                   !(
                     accessCtx?.global_role === "super_admin" ||
@@ -1038,9 +1014,9 @@ const PrestadorHome = () => {
                     ["gestao", "gerencia", "colaborador"].includes(pizzaEstabRole || "")
                   ),
                 available: true,
-                pending: isPizzaPending,
+                pending: false,
                 paused: !pizzasEnabled,
-                hideToggle: isPizzaPending || !pizzasEnabled,
+                hideToggle: !pizzasEnabled,
               },
             ].filter(Boolean) as Array<{
               key: string;
@@ -1300,44 +1276,36 @@ const PrestadorHome = () => {
                 label: "Ambulantes",
                 Icon: ShoppingBag,
                 available: ambulantesEnabled,
-                isPending: isAmbulantePending,
+                isPending: false,
                 subtitle: "Configurar vendas",
-                to: isAmbulantePending
-                  ? "/app/prestador/ambulantes/kyc-pending"
-                  : "/app/prestador/ambulantes/onboarding",
+                to: "/app/prestador/ambulantes/onboarding",
               },
               !hasCarro && {
                 key: "carros",
                 label: "Carros",
                 Icon: Car,
                 available: carrosEnabled,
-                isPending: isCarroPending,
+                isPending: false,
                 subtitle: "Configurar serviço",
-                to: isCarroPending
-                  ? "/app/prestador/carros/kyc-pending"
-                  : "/app/prestador/carros/onboarding",
+                to: "/app/prestador/carros/onboarding",
               },
               !hasDiarista && {
                 key: "diaristas",
                 label: "Diaristas",
                 Icon: Sparkles,
                 available: diaristasEnabled,
-                isPending: isDiaristaPending,
-                subtitle: "Configurar agenda e KYC",
-                to: isDiaristaPending
-                  ? "/app/prestador/diaristas/kyc-pending"
-                  : "/app/prestador/diaristas/onboarding",
+                isPending: false,
+                subtitle: "Configurar agenda e valores",
+                to: "/app/prestador/diaristas/onboarding",
               },
               !hasMototaxi && {
                 key: "mototaxi",
                 label: "Mototaxi",
                 Icon: Bike,
                 available: mototaxiEnabled,
-                isPending: isMototaxiPending,
+                isPending: false,
                 subtitle: "Configurar serviço",
-                to: isMototaxiPending
-                  ? "/app/prestador/mototaxi/kyc-pending"
-                  : "/app/prestador/mototaxi/onboarding",
+                to: "/app/prestador/mototaxi/onboarding",
               },
               !hasAdega && {
                 key: "adegas",
@@ -1530,15 +1498,15 @@ const PrestadorHome = () => {
           onComplete={(completedCat) => {
             setKycWizardCategory(null);
             const destMap: Record<KycCategoryKey, string> = {
-              mototaxi: "/app/prestador/mototaxi/kyc-pending",
-              carros: "/app/prestador/carros/kyc-pending",
-              ambulantes: "/app/prestador/ambulantes/kyc-pending",
-              diaristas: "/app/prestador/diaristas/kyc-pending",
+              mototaxi: "/app/prestador/mototaxi/online",
+              carros: "/app/prestador/carros/online",
+              ambulantes: "/app/prestador/ambulantes/online",
+              diaristas: "/app/prestador/diaristas/agenda",
               beleza: "/app/prestador/home",
               esportes_bem_estar: "/app/prestador/home",
               casa_reparos: "/app/prestador/home",
-              adegas: "/app/prestador/home",
-              pizzas: "/app/prestador/home",
+              adegas: "/app/prestador/adegas/online",
+              pizzas: "/app/prestador/pizzas/online",
               arte_cultura: "/app/prestador/arte-cultura/eventos",
             };
             navigate(destMap[completedCat] || "/app/prestador/home");

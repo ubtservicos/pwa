@@ -596,7 +596,11 @@ export default function PrestadorCarroOnline() {
     }
   };
 
-  if (user.carroKycStatus === "pending") {
+  // KYC não-impeditivo (v1.60.0): bloqueia apenas contas suspensas/bloqueadas pelo Admin
+  const isAdminBlocked = ["blocked", "banned", "suspended", "inactive"].includes(
+    String(user.status || "").toLowerCase(),
+  );
+  if (isAdminBlocked) {
     return (
       <div className="min-h-screen bg-black text-white font-sans flex flex-col justify-between p-6">
         <header className="flex items-center justify-between">
@@ -612,20 +616,13 @@ export default function PrestadorCarroOnline() {
         </header>
 
         <main className="flex-1 flex flex-col items-center justify-center text-center my-8 max-w-sm mx-auto">
-          <div className="w-20 h-20 rounded-3xl bg-amber-500/10 border border-amber-500/30 flex items-center justify-center mb-5">
-            <Clock size={38} className="text-amber-400 animate-pulse" />
+          <div className="w-20 h-20 rounded-3xl bg-rose-500/10 border border-rose-500/30 flex items-center justify-center mb-5">
+            <Clock size={38} className="text-rose-400" />
           </div>
-          <h2 className="text-xl font-black text-white mb-2">Documentação de Carros em Análise</h2>
+          <h2 className="text-xl font-black text-white mb-2">Conta Temporariamente Suspensa</h2>
           <p className="text-sm text-zinc-400 mb-6 leading-relaxed">
-            Seus documentos de Motorista de Carro (CNH, CRLV e Selfie) estão em validação pela equipe UBT. Você será notificado assim que for aprovado.
+            Seu acesso operacional foi suspenso pela administração da UBT. Entre em contato com o suporte para mais detalhes.
           </p>
-          <button
-            type="button"
-            onClick={() => navigate("/app/prestador/carros/config")}
-            className="w-full py-3.5 rounded-xl font-bold text-sm bg-zinc-900 border border-zinc-800 text-white hover:border-zinc-700 transition cursor-pointer"
-          >
-            Ver Meus Documentos
-          </button>
         </main>
 
         <footer className="text-center text-xs text-zinc-600">UBT Carros &bull; Fila Operacional</footer>

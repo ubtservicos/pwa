@@ -1,15 +1,23 @@
 import { useEffect, useState } from "react";
 import {
+  Anchor,
   ArrowRight,
+  Bike,
   BookOpen,
+  Car,
   ChevronDown,
   HelpCircle,
   LogIn,
   Menu,
+  Package,
+  Pizza,
+  ShoppingBag,
+  Sparkles,
   UserPlus,
+  Wine,
   X,
 } from "lucide-react";
-import { useNavigate } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { trackEvent } from "@/services/AnalyticsService";
 import { usePwaInstall } from "@/hooks/usePwaInstall";
 import { PENDING_REF_STORAGE_KEY } from "@/lib/referralLink";
@@ -23,6 +31,57 @@ import { isStandalonePwa } from "@/lib/pwaStandalone";
 import { supabase } from "@/lib/supabase";
 import { clearAccessContextCache, fetchAccessContext } from "@/hooks/useAccessContext";
 import { resolvePostLoginDestination } from "@/lib/accessControl";
+
+const HOME_COMMERCIAL_CATEGORIES = [
+  {
+    slug: "pizzas",
+    title: "Pizzarias",
+    subtitle: "Frete 100% da loja · Cardápio inteligente",
+    Icon: Pizza,
+  },
+  {
+    slug: "adegas",
+    title: "Adegas",
+    subtitle: "Combos, gelada/natural e entrega local",
+    Icon: Wine,
+  },
+  {
+    slug: "barcos",
+    title: "Barcos",
+    subtitle: "Passeios, Táxi Boat e encomendas",
+    Icon: Anchor,
+  },
+  {
+    slug: "ambulantes",
+    title: "Ambulantes",
+    subtitle: "Vendas na praia com PIX sem maquininha",
+    Icon: ShoppingBag,
+  },
+  {
+    slug: "mototaxi",
+    title: "Mototáxi",
+    subtitle: "Corridas e entregas com taxa justa",
+    Icon: Bike,
+  },
+  {
+    slug: "carros",
+    title: "Carros",
+    subtitle: "Corridas locais sem taxas abusivas",
+    Icon: Car,
+  },
+  {
+    slug: "diaristas",
+    title: "Diaristas",
+    subtitle: "Agenda própria e pagamento protegido",
+    Icon: Sparkles,
+  },
+  {
+    slug: "entregadores",
+    title: "Entregadores",
+    subtitle: "Entregas locais com PIN anti-calote",
+    Icon: Package,
+  },
+] as const;
 
 export default function Index() {
   const { showInstallBtn, isStandalone, isIOS, install } = usePwaInstall();
@@ -355,6 +414,70 @@ export default function Index() {
             <ChevronDown className="w-4 h-4 text-[#22C55E]" />
           </div>
         </button>
+      </section>
+
+      {/* CATEGORIAS OFICIAIS EM UBATUBA (COM LINK DISCRETO "Saiba mais" → /{categoria}) */}
+      <section
+        id="categorias-ubt"
+        data-testid="home-categories-section"
+        className="py-12 sm:py-16 px-4 sm:px-6 md:px-12 max-w-[1200px] mx-auto relative z-20"
+      >
+        <div className="text-center max-w-2xl mx-auto mb-8">
+          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[#121215] border border-zinc-800 text-[10px] font-mono text-[#00E676] uppercase tracking-widest mb-3">
+            <span>Categorias em Ubatuba</span>
+            <span>•</span>
+            <span>Para Parceiros &amp; Clientes</span>
+          </div>
+          <h2 className="font-display font-extrabold text-2xl sm:text-3xl text-white m-0">
+            Atue ou contrate em todas as verticais locais
+          </h2>
+          <p className="text-xs sm:text-sm text-zinc-400 font-sans mt-2 mb-0">
+            Cadastro gratuito e sem mensalidade. Clique em &ldquo;Saiba mais&rdquo; para ver as vantagens e simular seus ganhos em cada categoria.
+          </p>
+        </div>
+
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 sm:gap-4">
+          {HOME_COMMERCIAL_CATEGORIES.map(({ slug, title, subtitle, Icon }) => (
+            <div
+              key={slug}
+              role="button"
+              tabIndex={0}
+              onClick={scrollToCadastro}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" || e.key === " ") {
+                  e.preventDefault();
+                  scrollToCadastro();
+                }
+              }}
+              data-testid={`home-category-card-${slug}`}
+              className="group flex flex-col justify-between rounded-2xl bg-[#121215] border border-zinc-800/90 hover:border-[#00E676]/45 p-4 text-left transition-all cursor-pointer"
+            >
+              <div>
+                <div className="w-10 h-10 rounded-xl bg-[#00E676]/12 border border-[#00E676]/25 flex items-center justify-center text-[#00E676] mb-3">
+                  <Icon className="w-5 h-5" />
+                </div>
+                <h3 className="font-display font-bold text-sm sm:text-base text-white m-0 leading-snug">
+                  {title}
+                </h3>
+                <p className="text-[11px] sm:text-xs text-zinc-400 font-sans mt-1 mb-0 leading-relaxed">
+                  {subtitle}
+                </p>
+              </div>
+
+              <div className="mt-3 pt-2.5 border-t border-zinc-800/70">
+                <Link
+                  to={`/${slug}`}
+                  data-testid={`home-category-saiba-mais-${slug}`}
+                  onClick={(e) => e.stopPropagation()}
+                  className="inline-flex items-center gap-1 text-[11px] font-semibold text-zinc-400 hover:text-[#00E676] hover:underline underline-offset-4 transition-colors"
+                >
+                  <span>Saiba mais</span>
+                  <span aria-hidden="true">→</span>
+                </Link>
+              </div>
+            </div>
+          ))}
+        </div>
       </section>
 
       {/* FORMULÁRIO DE CADASTRO LOGO ABAIXO DA DOBRA (#cadastro) */}

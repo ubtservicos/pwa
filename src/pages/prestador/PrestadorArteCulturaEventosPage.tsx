@@ -334,7 +334,8 @@ export default function PrestadorArteCulturaEventosPage() {
     }
   };
 
-  const isApproved = org?.kyc_status === "approved";
+  // KYC não-impeditivo (v1.60.0): organização cadastrada já pode publicar eventos imediatamente (bloqueio apenas se desativada pelo Admin)
+  const isApproved = Boolean(org && (org as any).ativo !== false);
 
   return (
     <div

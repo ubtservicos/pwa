@@ -566,7 +566,7 @@ const PrestadorCarroOnboarding = () => {
           onClose={() => setWizardOpen(false)}
           onComplete={() => {
             setWizardOpen(false);
-            navigate("/app/prestador/carros/kyc-pending");
+            navigate("/app/prestador/carros/online");
           }}
         />
 

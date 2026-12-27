@@ -2665,3 +2665,18 @@ Na **Fase 3**, o motor financeiro e o webhook de liquidação consultarão `publ
 - **Admin (`AdminDiaristasDashboardPage.tsx`, `AdminFinanceiroPage.tsx`):**
   - Montado `<AdminVerticalActivationToggle verticalKey="diaristas" verticalLabel="Diaristas" />` (mantido `OFF / Em breve` em Produção até virada manual do fundador) e substituído copy legado `90/10` pelo split dinâmico.
   - `AdminFinanceiroPage` inclui `diarista` / `diaristas` na categoria escrow (`🔒 Retido (PIN)` vs `✅ Liberado`).
+
+---
+
+## v1.60.0 — KYC 100% Não-Impeditivo, Documentos Simplificados em Config, Páginas Comerciais Light Default e Links "Saiba mais" na Home / (SW v106)
+
+- **KYC 100% Não-Impeditivo em Todas as Categorias (Frontend + Migration DDL Pura `20261227010000_non_blocking_kyc_all_categories.sql`):**
+  - Criado helper SQL `public.is_provider_account_allowed(uuid)` preservando integralmente bloqueios disciplinares/operacionais manuais do Admin (`usuarios.status IN ('blocked','banned','suspended','inactive')` e `ativo = false`), enquanto remove filtros restritivos exclusivos de `kyc_status = 'approved'` nas RLS policies (`ambulante_sessions`, `prestador_ambulante`, `diarista_perfis`, `barco_embarcacoes`, `barco_roteiros`, `barco_rotas_tarifas`, `prestador_pizza`, `prestador_adega`), trigger `guard_diarista_kyc_self_escalation` e RPCs `create_diarista_agendamento` e `get_home_online_provider_counts`.
+  - Removidas travas de `kyc_status = 'pending'` nas vitrines (`PizzasDiscoveryPage`, `AdegasDiscoveryPage`, `BarcosDiscoveryPage`, `AmbulantesDiscoveryPage`, `AmbulantesCategoriaAmbulantesPage`, `DiaristasBuscaPage`) e painéis operacionais/onboardings (`PrestadorMototaxiOnline`, `PrestadorCarroOnline`, `AmbulantesOnlinePage`, `DiaristaAgendaPage`, `PrestadorHome`, `PrestadorArteCulturaEventosPage`, `PrestadorKycPending`, onboardings redirecionando direto ao hub operacional).
+  - Painel `/admin/kyc-pendentes` preservado intacto para conferência opcional de documentos enviados pela UBT.
+- **Documentos Opcionais Simplificados em Configurações (`src/components/provider/ProviderKycDocumentsCard.tsx`):**
+  - Montado em `ConfigPerfilPage`, `ConfigCategoriaKycPage` e aba Docs de `PrestadorBarcosPage`, solicitando estritamente apenas **CNH** (ou **Habilitação Náutica: Arrais Amador | CFAQ-MAC** em Barcos) + **Foto segurando a habilitação**, ambos 100% opcionais, com compressão `<canvas>` e gravação direta no bucket `kyc-documents` / `kyc_profiles` + tabela da categoria.
+- **Páginas Publicitárias em Tema Light como Padrão (`src/commercial/*`):**
+  - `PublicProviderLandingPage.tsx`, `CategoryHeroIllustration.tsx` e `CommercialInlineSignupForm.tsx` agora abrem sempre em **Light Mode** (`data-commercial-theme="light"`, `#FFFFFF` / `#F8FAFC`, seções `#F0FDF4` / `#FFFBEB`, tipografia `#0F172A` / `#334155`, tabela comparativa `bg-rose-50` vs `bg-emerald-50`) com toggle discreto `Tema escuro / Tema claro` (`commercial-theme-toggle`, persistido em `ubt_commercial_theme`) e zero chamadas de rede no load anônimo.
+- **Link Discreto "Saiba mais" na Home Principal (`/` — `src/pages/Index.tsx`):**
+  - Adicionada grade das 8 categorias oficiais (`pizzas`, `adegas`, `barcos`, `ambulantes`, `mototaxi`, `carros`, `diaristas`, `entregadores`) com `<Link to="/{slug}" data-testid="home-category-saiba-mais-{slug}" onClick={(e) => e.stopPropagation()}>Saiba mais →</Link>`.

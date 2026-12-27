@@ -207,7 +207,7 @@ const DiaristaAgendaPage = () => {
 
         if (profile) {
           setKycStatus(profile.kyc_status || "none");
-          setOnline(Boolean(profile.is_online) && profile.kyc_status === "approved");
+          setOnline(Boolean(profile.is_online));
         } else {
           setKycStatus(user.diaristaKycStatus || "none");
           setOnline(false);
@@ -287,13 +287,11 @@ const DiaristaAgendaPage = () => {
     if (!user.uid) return;
     const nextOnline = !online;
 
-    if (nextOnline && kycStatus !== "approved") {
-      toast.error("Seu cadastro KYC de Diarista precisa estar aprovado para ficar online.");
-      navigate(
-        kycStatus === "pending"
-          ? "/app/prestador/diaristas/kyc-pending"
-          : "/app/prestador/diaristas/onboarding",
-      );
+    if (
+      nextOnline &&
+      ["blocked", "banned", "suspended", "inactive"].includes(String(user.status || "").toLowerCase())
+    ) {
+      toast.error("Sua conta está temporariamente suspensa pela administração da UBT.");
       return;
     }
 
@@ -420,43 +418,7 @@ const DiaristaAgendaPage = () => {
         </div>
       </div>
 
-      {kycStatus !== "approved" && (
-        <div
-          style={{
-            background: "rgba(245,166,35,0.10)",
-            border: "1px solid rgba(245,166,35,0.30)",
-            borderRadius: 14,
-            padding: 14,
-            marginBottom: 16,
-            display: "flex",
-            alignItems: "center",
-            gap: 10,
-          }}
-        >
-          <ShieldAlert size={20} color="#F5A623" style={{ flexShrink: 0 }} />
-          <div style={{ flex: 1 }}>
-            <p style={{ fontFamily: "DM Sans", fontSize: 13, fontWeight: 600, color: "#FFFFFF", margin: 0 }}>
-              {kycStatus === "pending" ? "Documentação KYC em análise" : "Cadastro KYC pendente"}
-            </p>
-            <p style={{ fontFamily: "DM Sans", fontSize: 11, color: "#A1A1AA", margin: "2px 0 0" }}>
-              Você só poderá ficar online após a aprovação do KYC pela equipe UBT.
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={() =>
-              navigate(
-                kycStatus === "pending"
-                  ? "/app/prestador/diaristas/kyc-pending"
-                  : "/app/prestador/diaristas/onboarding",
-              )
-            }
-            style={{ background: "#F5A623", color: "#09090B", border: "none", borderRadius: 999, padding: "6px 12px", fontFamily: "DM Sans", fontSize: 11, fontWeight: 700, cursor: "pointer" }}
-          >
-            {kycStatus === "pending" ? "Ver status" : "Enviar KYC"}
-          </button>
-        </div>
-      )}
+      {/* Botão online sempre liberado (KYC não-impeditivo — documentos opcionais em Config) */}
 
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-end", marginBottom: 16 }}>
         <div>
@@ -481,7 +443,7 @@ const DiaristaAgendaPage = () => {
             cursor: "pointer",
             position: "relative",
             padding: 0,
-            opacity: kycStatus === "approved" ? 1 : 0.5,
+            opacity: 1,
           }}
         >
           <span

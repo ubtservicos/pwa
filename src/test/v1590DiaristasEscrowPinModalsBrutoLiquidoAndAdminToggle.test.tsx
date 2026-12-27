@@ -96,10 +96,11 @@ describe("v1.59.0 — Diaristas Escrow + PIN Check-in, Modais Compra, Bruto/Líq
     expect(grossToNetPrice(200, 17.5)).toBeCloseTo(165, 2);
     expect(netToGrossPrice(165, 17.5)).toBeCloseTo(200, 2);
 
-    // Envio de documentos não-restritivo ("Não possui"), mantendo kyc_status==='approved' obrigatório para ficar online
+    // v1.60.0: Envio de documentos não-restritivo ("Não possui") e KYC não-impeditivo (mantendo bloqueio disciplinar do Admin)
     expect(onboardingSrc).toContain("diarista-doc-nao-possui-");
     expect(onboardingSrc).not.toContain("Envie os 4 documentos obrigatórios");
-    expect(agendaSrc).toContain('kycStatus !== "approved"');
+    expect(agendaSrc).not.toContain('kycStatus !== "approved"');
+    expect(agendaSrc).toContain('"suspended"');
 
     // Extrato Financeiro + Recibo + NFS-e + WhatsApp na Agenda (sem selecionar checkin_pin)
     expect(agendaSrc).toContain('data-testid="diarista-agenda-tab"');
@@ -136,9 +137,9 @@ describe("v1.59.0 — Diaristas Escrow + PIN Check-in, Modais Compra, Bruto/Líq
     const swSrc = readRel("public/sw.js");
     const htmlSrc = readRel("index.html");
 
-    expect(swSrc).toContain("ubt-v105-prod-20261222");
-    expect(htmlSrc).toContain("/sw.js?v=20261222_v105");
-    expect(FEEDBACK_APP_VERSION).toBe("v1.59.0");
-    expect(FEEDBACK_SW_VERSION).toBe("v105");
+    expect(swSrc).toContain("ubt-v106-prod-20261222");
+    expect(htmlSrc).toContain("/sw.js?v=20261222_v106");
+    expect(FEEDBACK_APP_VERSION).toBe("v1.60.0");
+    expect(FEEDBACK_SW_VERSION).toBe("v106");
   });
 });

@@ -87,6 +87,8 @@ const ConfigIndexPage = () => {
   const isPrestadorUser =
     ["prestador", "cocoecia", "cocoecia-colaborador", "cocoecia-dirigentes", "admin"].includes(user.role) ||
     user.kycStatus === "approved" ||
+    user.kycStatus === "pending" ||
+    registeredCategories.length > 0 ||
     (() => {
       try {
         return (

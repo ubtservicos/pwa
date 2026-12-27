@@ -345,7 +345,8 @@ describe("v1.34.3 — Isolamento por Tipo de Documento, Link Social Opcional em 
       expect(screen.getByTestId("prestador-active-card-mototaxi")).toBeInTheDocument();
       expect(screen.getByTestId("prestador-active-card-ambulante")).toBeInTheDocument();
       expect(screen.getByTestId("prestador-active-card-arte_cultura")).toBeInTheDocument();
-      expect(screen.getByTestId("prestador-active-pending-badge-arte_cultura")).toHaveTextContent("Em análise");
+      // v1.60.0: KYC não-impeditivo não marca card ativo como pendente/bloqueado
+      expect(screen.queryByTestId("prestador-active-pending-badge-arte_cultura")).not.toBeInTheDocument();
     });
 
     // Não duplicam em Mais Oportunidades

@@ -109,6 +109,7 @@ const GlobalBottomNav = ({ accessContextOverride }: GlobalBottomNavProps = {}) =
     ["prestador", "cocoecia", "cocoecia-colaborador", "cocoecia-dirigentes"].includes(user.role) ||
     isCocoCollectorAccount(accessCtx) ||
     user.kycStatus === "approved" ||
+    user.kycStatus === "pending" ||
     (() => {
       try {
         return (

@@ -158,7 +158,7 @@ export default function AmbulantesOnlinePage() {
         setProfile(prof);
         const initialFee = Number(prof?.delivery_fee ?? sessRes.data?.delivery_fee ?? 0) || 0;
         setFeeDraft(initialFee.toFixed(2).replace(".", ","));
-        setIsOnline(Boolean(sessRes.data?.is_online) && prof?.kyc_status === "approved");
+        setIsOnline(Boolean(sessRes.data?.is_online));
 
         await fetchOrdersAndStats();
       } catch (err) {
@@ -210,13 +210,17 @@ export default function AmbulantesOnlinePage() {
 
   const handleToggleOnline = async () => {
     if (!user.uid) return;
-    if (!profile || profile.kyc_status !== "approved") {
-      showToast("Seu cadastro KYC de Ambulante precisa estar aprovado para ficar online.");
-      navigate(
-        profile?.kyc_status === "pending"
-          ? "/app/prestador/ambulantes/kyc-pending"
-          : "/app/prestador/ambulantes/onboarding",
-      );
+    if (
+      ["blocked", "banned", "suspended", "inactive"].includes(
+        String(user.status || "").toLowerCase(),
+      )
+    ) {
+      showToast("Sua conta está temporariamente suspensa pela administração da UBT.");
+      return;
+    }
+    if (!profile) {
+      showToast("Complete o cadastro básico de Ambulante para ficar online.");
+      navigate("/app/prestador/ambulantes/onboarding");
       return;
     }
 
@@ -340,7 +344,7 @@ export default function AmbulantesOnlinePage() {
     );
   }
 
-  const isKycApproved = profile?.kyc_status === "approved";
+  const isCanOperate = Boolean(profile);
 
   return (
     <div
@@ -379,39 +383,7 @@ export default function AmbulantesOnlinePage() {
         <HmlHeaderAvatarButton />
       </header>
 
-      {/* KYC Gate Banner if not approved */}
-      {!isKycApproved && (
-        <section className="mt-5 rounded-2xl p-4 flex items-start gap-3 bg-amber-500/10 border border-amber-500/35">
-          <ShieldAlert size={22} className="text-amber-400 shrink-0 mt-0.5" />
-          <div className="flex-1">
-            <h2 className="font-display text-[15px] font-bold text-amber-300">
-              {profile?.kyc_status === "pending"
-                ? "Cadastro KYC em análise"
-                : profile?.kyc_status === "rejected"
-                  ? "Cadastro KYC precisa de revisão"
-                  : "Complete seu cadastro KYC"}
-            </h2>
-            <p className="font-sans text-[12px] text-zinc-300 mt-1">
-              Para ficar online e receber pedidos na praia, seu KYC de identidade precisa estar aprovado.
-            </p>
-            <button
-              type="button"
-              onClick={() =>
-                navigate(
-                  profile?.kyc_status === "pending"
-                    ? "/app/prestador/ambulantes/kyc-pending"
-                    : "/app/prestador/ambulantes/onboarding",
-                )
-              }
-              className="mt-3 px-4 py-2 rounded-xl bg-amber-400 text-[#09090B] font-display font-extrabold text-[12px] border-none cursor-pointer"
-            >
-              {profile?.kyc_status === "pending" ? "Ver status do KYC" : "Completar KYC agora"}
-            </button>
-          </div>
-        </section>
-      )}
-
-      {/* Online Toggle Card */}
+      {/* Online Toggle Card (KYC não-impeditivo: operação liberada imediatamente após cadastro) */}
       <section
         className={`mt-5 rounded-2xl p-5 flex items-center justify-between gap-4 border transition-colors ${
           isOnline
@@ -439,13 +411,13 @@ export default function AmbulantesOnlinePage() {
 
         <button
           type="button"
-          disabled={toggling || !isKycApproved}
+          disabled={toggling || !isCanOperate}
           onClick={handleToggleOnline}
           className={`w-14 h-14 rounded-2xl border flex items-center justify-center shrink-0 transition-transform active:scale-95 ${
             isOnline
               ? "bg-[#00E676] border-[#00E676] text-[#09090B] shadow-[0_0_20px_rgba(0,230,118,0.35)]"
               : "bg-[#18181B] border-zinc-700 text-white"
-          } ${!isKycApproved ? "opacity-40 cursor-not-allowed" : "cursor-pointer"}`}
+          } ${!isCanOperate ? "opacity-40 cursor-not-allowed" : "cursor-pointer"}`}
           aria-label={isOnline ? "Ficar offline" : "Ficar online"}
         >
           <Power size={24} />
@@ -469,7 +441,7 @@ export default function AmbulantesOnlinePage() {
             <span className="font-sans text-[11px] text-zinc-400 uppercase tracking-wider font-semibold flex items-center gap-1">
               <Truck size={12} className="text-[#00E676]" /> Taxa Entrega
             </span>
-            {isKycApproved && !editingFee && (
+            {isCanOperate && !editingFee && (
               <button
                 type="button"
                 onClick={() => setEditingFee(true)}

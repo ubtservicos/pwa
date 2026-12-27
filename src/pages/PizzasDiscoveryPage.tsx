@@ -95,7 +95,6 @@ export default function PizzasDiscoveryPage() {
         .select(
           "user_id, nome_fantasia, rua, numero, bairro, cidade, latitude, longitude, online, aceita_entrega, aceita_retirada, taxa_entrega, aviso_frete_ativo, horario_funcionamento, tempo_medio_preparo_min, permite_meio_a_meio, tamanhos_ativos, multiplicador_broto, multiplicador_media, multiplicador_familia, avaliacao_media, total_avaliacoes, is_teste",
         )
-        .eq("kyc_status", "approved")
         .eq("online", true)
         .order("nome_fantasia", { ascending: true });
 

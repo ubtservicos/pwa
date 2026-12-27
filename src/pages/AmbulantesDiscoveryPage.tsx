@@ -120,8 +120,7 @@ const AmbulantesDiscoveryPage = () => {
             .eq("is_online", true),
           supabase
             .from("prestador_ambulante")
-            .select("user_id, nome_comercial, delivery_fee, praia_referencia, ponto_referencia")
-            .eq("kyc_status", "approved"),
+            .select("user_id, nome_comercial, delivery_fee, praia_referencia, ponto_referencia"),
         ]);
 
         if (legacyErr && (!treeCats || treeCats.length === 0)) throw legacyErr;

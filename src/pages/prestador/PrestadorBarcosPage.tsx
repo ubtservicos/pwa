@@ -41,6 +41,7 @@ import { useGeolocation } from "@/hooks/useGeolocation";
 import { useActivePlatformSplit } from "@/hooks/useActivePlatformSplit";
 import { SplitBrutoLiquidoInputs } from "@/components/SplitBrutoLiquidoInputs";
 import { HmlHeaderAvatarButton } from "@/components/hml/HmlHeaderAvatarButton";
+import { ProviderKycDocumentsCard } from "@/components/provider/ProviderKycDocumentsCard";
 import {
   formatBrlInputValue,
   parseBrlNumberInput,
@@ -2247,6 +2248,14 @@ export default function PrestadorBarcosPage() {
                       )}
                     </div>
                   </div>
+                )}
+
+                {uid && (
+                  <ProviderKycDocumentsCard
+                    userId={uid}
+                    category="barcos"
+                    boatId={selectedBoat?.id ?? null}
+                  />
                 )}
 
                 <div className="rounded-2xl bg-[#121215] border border-zinc-800 p-4 space-y-4">

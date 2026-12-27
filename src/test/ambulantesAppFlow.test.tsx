@@ -501,6 +501,10 @@ describe("Ambulantes App Flow (Fase 2 — v1.10.1)", () => {
             path="/app/prestador/ambulantes/kyc-pending"
             element={<div>KYC Em Análise</div>}
           />
+          <Route
+            path="/app/prestador/ambulantes/online"
+            element={<div>Painel Online Ambulante</div>}
+          />
         </Routes>
       </MemoryRouter>,
     );
@@ -544,9 +548,9 @@ describe("Ambulantes App Flow (Fase 2 — v1.10.1)", () => {
       );
     });
 
-    // Redirected to kyc-pending
+    // v1.60.0: KYC não-impeditivo redireciona diretamente para o painel operacional online
     await waitFor(() => {
-      expect(screen.getByText("KYC Em Análise")).toBeInTheDocument();
+      expect(screen.getByText("Painel Online Ambulante")).toBeInTheDocument();
     });
   });
 

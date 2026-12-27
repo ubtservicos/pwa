@@ -5,6 +5,7 @@ export const useTheme = () => {
   const isPrestador =
     ["prestador", "cocoecia", "cocoecia-colaborador", "cocoecia-dirigentes"].includes(user.role) ||
     user.kycStatus === "approved" ||
+    user.kycStatus === "pending" ||
     (() => {
       try {
         return (
