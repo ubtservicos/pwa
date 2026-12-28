@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import { AdvancedMarker } from "@vis.gl/react-google-maps";
 import {
   ArrowLeft,
@@ -14,11 +14,13 @@ import {
   Loader2,
   Map as MapIcon,
   MapPin,
+  MessageCircle,
   Palette,
   RefreshCw,
   Search,
   X,
 } from "lucide-react";
+import { shareArteCulturaOnWhatsapp } from "@/utils/arteCulturaShare";
 import { supabase } from "@/lib/supabase";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { UBTMap, UBATUBA_CENTER, isValidLatLng } from "@/components/UBTMap";
@@ -45,6 +47,7 @@ const PERIODO_OPTIONS: Array<{ value: ArteCulturaPeriodoFiltro; label: string }>
 
 export default function ArteCulturaDiscoveryPage() {
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
   const user = useCurrentUser();
 
   const [eventos, setEventos] = useState<ArteCulturaEventoPublico[]>([]);
@@ -106,6 +109,16 @@ export default function ArteCulturaDiscoveryPage() {
   useEffect(() => {
     void loadEventos();
   }, [loadEventos]);
+
+  // Deep-link opcional via ?evento=<id> compartilhado no WhatsApp
+  useEffect(() => {
+    const sharedEventId = searchParams.get("evento");
+    if (!sharedEventId || eventos.length === 0) return;
+    const match = eventos.find((ev) => ev.id === sharedEventId);
+    if (match) {
+      setSelectedEvent((prev) => (prev?.id === match.id ? prev : match));
+    }
+  }, [searchParams, eventos]);
 
   const filteredEventos = useMemo(() => {
     const q = searchTerm.trim().toLowerCase();
@@ -373,11 +386,18 @@ export default function ArteCulturaDiscoveryPage() {
         ) : (
           <div className="space-y-3" data-testid="arte-discovery-list">
             {filteredEventos.map((ev) => (
-              <button
+              <div
                 key={ev.id}
-                type="button"
+                role="button"
+                tabIndex={0}
                 data-testid={`arte-event-card-${ev.id}`}
                 onClick={() => openEventDetails(ev)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" || e.key === " ") {
+                    e.preventDefault();
+                    openEventDetails(ev);
+                  }
+                }}
                 className="w-full text-left rounded-2xl bg-[#121215] hover:border-[#00E676]/50 border border-zinc-800 p-4 transition-colors cursor-pointer space-y-2.5"
               >
                 <div className="flex items-start justify-between gap-3">
@@ -413,18 +433,33 @@ export default function ArteCulturaDiscoveryPage() {
                   )}
                 </div>
 
-                <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-zinc-400">
-                  <span className="inline-flex items-center gap-1">
-                    <Calendar size={13} className="text-[#00E676]" />
-                    {formatEventoDateTime(ev.data_inicio)}
-                  </span>
-                  <span className="inline-flex items-center gap-1">
-                    <MapPin size={13} className="text-[#00E676]" />
-                    {ev.local_nome}
-                    {ev.bairro ? ` · ${ev.bairro}` : ""}
-                  </span>
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
+                  <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-zinc-400 min-w-0">
+                    <span className="inline-flex items-center gap-1">
+                      <Calendar size={13} className="text-[#00E676]" />
+                      {formatEventoDateTime(ev.data_inicio)}
+                    </span>
+                    <span className="inline-flex items-center gap-1">
+                      <MapPin size={13} className="text-[#00E676]" />
+                      {ev.local_nome}
+                      {ev.bairro ? ` · ${ev.bairro}` : ""}
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    data-testid={`arte-cultura-whatsapp-share-${ev.id}`}
+                    aria-label={`Compartilhar evento ${ev.titulo} no WhatsApp`}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      shareArteCulturaOnWhatsapp(ev);
+                    }}
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1.5 min-h-[32px] rounded-full bg-[#25D366] hover:bg-[#1ebe5d] text-slate-950 font-sans text-xs font-semibold tracking-normal border-0 shadow-sm shrink-0 cursor-pointer transition-colors"
+                  >
+                    <MessageCircle size={14} className="shrink-0" />
+                    <span>WhatsApp</span>
+                  </button>
                 </div>
-              </button>
+              </div>
             ))}
           </div>
         )}
@@ -474,23 +509,35 @@ export default function ArteCulturaDiscoveryPage() {
                 />
               )}
 
-              {/* Troupe + prova social */}
-              <div className="rounded-2xl bg-[#121215] border border-zinc-800 p-3.5 flex items-center justify-between gap-3">
+              {/* Troupe + prova social + compartilhar WhatsApp */}
+              <div className="rounded-2xl bg-[#121215] border border-zinc-800 p-3.5 flex flex-wrap items-center justify-between gap-2.5">
                 <div className="min-w-0">
                   <p className="text-xs text-zinc-400 m-0">Realização</p>
                   <p className="text-sm font-bold text-white m-0 truncate">{selectedEvent.org_nome}</p>
                 </div>
-                {selectedEvent.org_link_rede_social && (
-                  <a
-                    href={normalizeSocialLink(selectedEvent.org_link_rede_social)}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-zinc-900 border border-zinc-700 text-[11px] font-bold text-[#00E676] no-underline shrink-0"
+                <div className="flex items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    data-testid={`arte-cultura-whatsapp-share-modal-${selectedEvent.id}`}
+                    aria-label={`Compartilhar evento ${selectedEvent.titulo} no WhatsApp`}
+                    onClick={() => shareArteCulturaOnWhatsapp(selectedEvent)}
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1.5 min-h-[32px] rounded-full bg-[#25D366] hover:bg-[#1ebe5d] text-slate-950 font-sans text-xs font-semibold tracking-normal border-0 shadow-sm cursor-pointer transition-colors"
                   >
-                    <span>Perfil</span>
-                    <ExternalLink size={12} />
-                  </a>
-                )}
+                    <MessageCircle size={14} className="shrink-0" />
+                    <span>WhatsApp</span>
+                  </button>
+                  {selectedEvent.org_link_rede_social && (
+                    <a
+                      href={normalizeSocialLink(selectedEvent.org_link_rede_social)}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-zinc-900 border border-zinc-700 text-[11px] font-bold text-[#00E676] no-underline shrink-0"
+                    >
+                      <span>Perfil</span>
+                      <ExternalLink size={12} />
+                    </a>
+                  )}
+                </div>
               </div>
 
               <div className="space-y-2 text-xs text-zinc-300">

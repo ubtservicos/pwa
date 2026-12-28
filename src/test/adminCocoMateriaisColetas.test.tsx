@@ -276,7 +276,7 @@ describe("v1.49.0 — Coleta Seletiva: Página Admin 'Materiais e Coletas' e Cat
 
     const swSrc = readFileSync(resolve(process.cwd(), "public/sw.js"), "utf-8");
     const htmlSrc = readFileSync(resolve(process.cwd(), "index.html"), "utf-8");
-    expect(swSrc).toContain("ubt-v107-prod-20261228");
-    expect(htmlSrc).toContain("sw.js?v=20261228_v107");
+    expect(swSrc).toContain("ubt-v108-prod-20261228");
+    expect(htmlSrc).toContain("sw.js?v=20261228_v108");
   });
 });

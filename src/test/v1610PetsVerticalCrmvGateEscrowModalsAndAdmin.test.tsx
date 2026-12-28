@@ -259,8 +259,8 @@ describe("v1.61.0 — Vertical PETS Completa (Opção 2 CRMV, 4 Etapas, Escrow P
     const swSrc = readRel("public/sw.js");
     const htmlSrc = readRel("index.html");
     const seedSrc = readRel("scripts/hml/seed-hml-pets.mjs");
-    expect(swSrc).toContain("ubt-v107-prod-20261228");
-    expect(htmlSrc).toContain("/sw.js?v=20261228_v107");
+    expect(swSrc).toContain("ubt-v108-prod-20261228");
+    expect(htmlSrc).toContain("/sw.js?v=20261228_v108");
     expect(seedSrc).toContain("bfqidoduceusbqlnrsol");
     expect(seedSrc).toContain("FAIL-CLOSED");
   });

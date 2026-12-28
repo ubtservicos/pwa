@@ -2697,3 +2697,12 @@ Na **Fase 3**, o motor financeiro e o webhook de liquidação consultarão `publ
   - Admin completo (`/admin/pets/dashboard`, `/estabelecimentos`, `/profissionais`, `/kyc`, `/operacoes`, `/comunidade`, `/colaboradores`) acessível mesmo com `pets = OFF`, integrado a `/admin/kyc-pendentes` e `/admin/financeiro`;
   - Landing comercial Light default `/pets` (+ aliases `/pet`, `/petshop`, `/veterinarios`, `/dogwalker`, `/racao`) e `Saiba mais →` na Home `/`.
 - **Isolamento HML vs PROD & SW `v107`:** `scripts/hml/seed-hml-pets.mjs` fail-closed + `pets = ON` exclusivamente em HML; em PROD, `vertical_feature_flags.pets.is_active = false` (`OFF / Em breve`), zero seeds e `HML_SWITCHER_ABSENT = True`. Service Worker atualizado para `ubt-v107-prod-20261228` (`/sw.js?v=20261228_v107`).
+
+
+---
+
+### v1.61.1 — Arte & Cultura: Botão Compacto e Legível de Compartilhar no WhatsApp (`v1.61.1-arte-cultura-whatsapp-share`)
+- **Escopo estritamente Frontend (`DIFF_MIGRATIONS = 0`, `DIFF_FUNCTIONS = 0`):**
+  - Criado helper centralizado `src/utils/arteCulturaShare.ts` (`buildArteCulturaShareMessage`, `buildArteCulturaWhatsappUrl`, `shareArteCulturaOnWhatsapp`) gerando convite limpo sem `undefined`/`null` (título, realização, data/horário PT-BR, local/bairro em Ubatuba, tipo de entrada e deep-link `${origin}/app/arte-cultura?evento=${id}`) aberto em `https://wa.me/?text=...` (`_blank`, `noopener,noreferrer`);
+  - Adicionado botão compacto em pílula (`bg-[#25D366] text-slate-950 font-sans text-xs font-semibold min-h-[32px] px-2.5 py-1.5`, `stopPropagation`) em todos os cards de eventos de `ArteCulturaDiscoveryPage.tsx` (vitrine + modal de detalhes com suporte ao deep-link `?evento=`) e nos cards de eventos criados em `PrestadorArteCulturaEventosPage.tsx`;
+  - Criada suíte `src/test/v1611ArteCulturaWhatsappShare.test.tsx` (4/4 PASS) e atualizado Service Worker para `ubt-v108-prod-20261228` (`/sw.js?v=20261228_v108`).

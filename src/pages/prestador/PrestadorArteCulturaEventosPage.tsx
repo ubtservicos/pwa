@@ -10,6 +10,7 @@ import {
   HeartHandshake,
   Loader2,
   MapPin,
+  MessageCircle,
   Palette,
   PauseCircle,
   PlayCircle,
@@ -26,6 +27,7 @@ import { useGeolocation } from "@/hooks/useGeolocation";
 import { useCanonicalUserPrefill } from "@/hooks/useCanonicalUserPrefill";
 import { GpsAddressNumberModal } from "@/components/shared/GpsAddressNumberModal";
 import { ProviderKycWizardModal } from "@/components/kyc/ProviderKycWizardModal";
+import { shareArteCulturaOnWhatsapp } from "@/utils/arteCulturaShare";
 import { BAIRROS_UBATUBA } from "@/lib/ubatubaLocations";
 import {
   ARTE_CULTURA_ENTRADA_TIPOS,
@@ -555,6 +557,22 @@ export default function PrestadorArteCulturaEventosPage() {
                       </span>
                       {ev.status !== "cancelled" && (
                         <>
+                          <button
+                            type="button"
+                            data-testid={`arte-cultura-whatsapp-share-${ev.id}`}
+                            aria-label={`Compartilhar evento ${ev.titulo} no WhatsApp`}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              shareArteCulturaOnWhatsapp({
+                                ...ev,
+                                org_nome: org?.nome_evento_ou_entidade ?? null,
+                              });
+                            }}
+                            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 min-h-[32px] rounded-full bg-[#25D366] hover:bg-[#1ebe5d] text-slate-950 font-sans text-xs font-semibold tracking-normal border-0 shadow-sm cursor-pointer transition-colors"
+                          >
+                            <MessageCircle size={14} className="shrink-0" />
+                            <span>WhatsApp</span>
+                          </button>
                           <button
                             type="button"
                             data-testid={`prestador-arte-edit-btn-${ev.id}`}

@@ -137,9 +137,9 @@ describe("v1.59.0 — Diaristas Escrow + PIN Check-in, Modais Compra, Bruto/Líq
     const swSrc = readRel("public/sw.js");
     const htmlSrc = readRel("index.html");
 
-    expect(swSrc).toContain("ubt-v107-prod-20261228");
-    expect(htmlSrc).toContain("/sw.js?v=20261228_v107");
+    expect(swSrc).toContain("ubt-v108-prod-20261228");
+    expect(htmlSrc).toContain("/sw.js?v=20261228_v108");
     expect(FEEDBACK_APP_VERSION).toBe("v1.60.0");
-    expect(FEEDBACK_SW_VERSION).toBe("v107");
+    expect(FEEDBACK_SW_VERSION).toBe("v108");
   });
 });
