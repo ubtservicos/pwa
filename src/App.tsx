@@ -142,6 +142,16 @@ import ArteCulturaDiscoveryPage from "./pages/ArteCulturaDiscoveryPage.tsx";
 import PrestadorArteCulturaEventosPage from "./pages/prestador/PrestadorArteCulturaEventosPage.tsx";
 import BarcosDiscoveryPage from "./pages/BarcosDiscoveryPage.tsx";
 import PrestadorBarcosPage from "./pages/prestador/PrestadorBarcosPage.tsx";
+import PetsDiscoveryPage from "./pages/PetsDiscoveryPage.tsx";
+import PrestadorPetsPage from "./pages/prestador/PrestadorPetsPage.tsx";
+import AdminPetsDashboardPage from "./pages/admin/AdminPetsDashboardPage.tsx";
+import AdminPetsKycPage from "./pages/admin/AdminPetsKycPage.tsx";
+import {
+  AdminPetsComunidadePage,
+  AdminPetsEstabelecimentosPage,
+  AdminPetsOperacoesPage,
+  AdminPetsProfissionaisPage,
+} from "./pages/admin/AdminPetsManagementPages.tsx";
 import EstabelecimentoHomePage from "./pages/estabelecimento/EstabelecimentoHomePage.tsx";
 import EstabelecimentoGerenciarPage from "./pages/estabelecimento/EstabelecimentoGerenciarPage.tsx";
 import EstabelecimentoCardapioPage from "./pages/estabelecimento/EstabelecimentoCardapioPage.tsx";
@@ -359,6 +369,9 @@ const App = () => (
                 <Route path="/app/barcos" element={<VerticalRouteGuard vertical="barcos" redirectTo="/app/home"><BarcosDiscoveryPage /></VerticalRouteGuard>} />
                 <Route path="/app/vender/barcos" element={<VerticalRouteGuard vertical="barcos" redirectTo="/app/prestador/home"><PrestadorBarcosPage /></VerticalRouteGuard>} />
                 <Route path="/app/prestador/barcos" element={<VerticalRouteGuard vertical="barcos" redirectTo="/app/prestador/home"><PrestadorBarcosPage /></VerticalRouteGuard>} />
+                <Route path="/app/pets" element={<VerticalRouteGuard vertical="pets" redirectTo="/app/home"><PetsDiscoveryPage /></VerticalRouteGuard>} />
+                <Route path="/app/vender/pets" element={<VerticalRouteGuard vertical="pets" redirectTo="/app/prestador/home"><PrestadorPetsPage /></VerticalRouteGuard>} />
+                <Route path="/app/prestador/pets" element={<VerticalRouteGuard vertical="pets" redirectTo="/app/prestador/home"><PrestadorPetsPage /></VerticalRouteGuard>} />
                 <Route path="/app/prestador/diaristas/servico/:id" element={<VerticalRouteGuard vertical="diaristas" redirectTo="/app/home"><ProviderActivationGate verticalName="Diaristas" returnTo="/app/prestador/diaristas/agenda"><DiaristaGerenciarPage /></ProviderActivationGate></VerticalRouteGuard>} />
                 <Route path="/app/config" element={<ConfigIndexPage />} />
                 <Route path="/app/config/perfil" element={<ConfigPerfilPage />} />
@@ -477,7 +490,12 @@ const App = () => (
               <Route path="/admin/barcos/reservas" element={adminGuard(<AdminBarcosReservasPage />, ["operator", "admin", "super_admin", "superadmin"])} />
               <Route path="/admin/barcos/mapa-operacional" element={adminGuard(<AdminBarcosMapaPage />, ["operator", "admin", "super_admin", "superadmin"])} />
               <Route path="/admin/pets" element={<Navigate to="/admin/pets/dashboard" replace />} />
-              <Route path="/admin/pets/dashboard" element={adminGuard(<AdminVerticalScaffoldDashboardPage categoria="pets" title="Pets" subtitle="Estrutura operacional e gestão de prestadores da vertical Pets em Ubatuba." providerTable="prestador_pet" collaboratorsPath="/admin/pets/colaboradores" />, ["operator", "admin", "super_admin", "superadmin", "associacao", "associacao_lider"], undefined, "pets")} />
+              <Route path="/admin/pets/dashboard" element={adminGuard(<AdminPetsDashboardPage />, ["operator", "admin", "super_admin", "superadmin", "associacao", "associacao_lider"], undefined, "pets")} />
+              <Route path="/admin/pets/estabelecimentos" element={adminGuard(<AdminPetsEstabelecimentosPage />, ["operator", "admin", "super_admin", "superadmin", "associacao", "associacao_lider"], undefined, "pets")} />
+              <Route path="/admin/pets/profissionais" element={adminGuard(<AdminPetsProfissionaisPage />, ["operator", "admin", "super_admin", "superadmin", "associacao", "associacao_lider"], undefined, "pets")} />
+              <Route path="/admin/pets/kyc" element={adminGuard(<AdminPetsKycPage />, ["operator", "admin", "super_admin", "superadmin"], undefined, "pets")} />
+              <Route path="/admin/pets/operacoes" element={adminGuard(<AdminPetsOperacoesPage />, ["operator", "admin", "super_admin", "superadmin", "associacao", "associacao_lider"], undefined, "pets")} />
+              <Route path="/admin/pets/comunidade" element={adminGuard(<AdminPetsComunidadePage />, ["operator", "admin", "super_admin", "superadmin", "moderador"], undefined, "pets")} />
               <Route path="/admin/pets/colaboradores" element={adminGuard(<AssociationCollaboratorsPanel categoria="pets" title="Equipe — Pets" />, ["operator", "admin", "super_admin", "superadmin", "associacao", "associacao_lider"], undefined, "pets")} />
               <Route path="/admin/casa-reparos" element={<Navigate to="/admin/casa-reparos/dashboard" replace />} />
               <Route path="/admin/casa-reparos/dashboard" element={adminGuard(<AdminVerticalScaffoldDashboardPage categoria="casa_reparos" title="Casa & Reparos" subtitle="Estrutura operacional e gestão de prestadores da vertical Casa & Reparos em Ubatuba." providerTable="prestador_casa_reparos" collaboratorsPath="/admin/casa-reparos/colaboradores" />, ["operator", "admin", "super_admin", "superadmin", "associacao", "associacao_lider"], undefined, "casa_reparos")} />

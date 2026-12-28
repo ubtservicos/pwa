@@ -2680,3 +2680,20 @@ Na **Fase 3**, o motor financeiro e o webhook de liquidação consultarão `publ
   - `PublicProviderLandingPage.tsx`, `CategoryHeroIllustration.tsx` e `CommercialInlineSignupForm.tsx` agora abrem sempre em **Light Mode** (`data-commercial-theme="light"`, `#FFFFFF` / `#F8FAFC`, seções `#F0FDF4` / `#FFFBEB`, tipografia `#0F172A` / `#334155`, tabela comparativa `bg-rose-50` vs `bg-emerald-50`) com toggle discreto `Tema escuro / Tema claro` (`commercial-theme-toggle`, persistido em `ubt_commercial_theme`) e zero chamadas de rede no load anônimo.
 - **Link Discreto "Saiba mais" na Home Principal (`/` — `src/pages/Index.tsx`):**
   - Adicionada grade das 8 categorias oficiais (`pizzas`, `adegas`, `barcos`, `ambulantes`, `mototaxi`, `carros`, `diaristas`, `entregadores`) com `<Link to="/{slug}" data-testid="home-category-saiba-mais-{slug}" onClick={(e) => e.stopPropagation()}>Saiba mais →</Link>`.
+
+
+---
+
+### v1.61.0 — Vertical PETS Completa (5 Pilares, Trava CRMV Opção 2, Escrow + PIN 4 Dígitos, Modais 4 Etapas, Admin Completo & Landing Light `/pets`) (`v1.61.0-pets-full-vertical-crmv-gate-escrow-modals-and-admin`)
+- **Banco de Dados (`20261228010000_pets_full_vertical_crmv_gate_and_escrow_pin.sql` — 100% DDL pura, zero seeds, aplicada em HML e PROD):**
+  - Evolução de `public.prestador_pet` (mix `PF`/`PJ`, `subcategorias[]`, `estabelecimento_id`, `crmv_numero`, `crmv_uf`, `crmv_pj_numero`, `crmv_rt_numero`, `crmv_status`, `crmv_doc_url`, `crmv_selfie_url`, frete/Táxi Dog) e `public.kyc_profiles` (colunas CRMV);
+  - **Opção 2 Fail-Closed (exclusiva para Veterinários):** trigger `trg_guard_prestador_pet_crmv` impede auto-aprovação de CRMV; `is_pet_provider_publicly_allowed()` e `trg_guard_pet_agendamento_vet_crmv` bloqueiam visibilidade e agendamentos veterinários até `crmv_status = 'approved'` pelo Admin, enquanto lojas e serviços comuns operam imediatamente;
+  - Criação das 7 tabelas novas (`pet_perfis`, `pet_vacinas_historico`, `pet_catalogo_itens`, `pet_pedidos`, `pet_servicos_catalogo`, `pet_agendamentos`, `pet_comunidade_posts`), triggers anti-bypass de Escrow PIN, RPCs `confirm_pet_pedido_pin_and_release_escrow`, `confirm_pet_agendamento_pin_and_release_escrow` e `admin_review_pet_crmv`, bucket `pets-media` e atualização de `get_home_online_provider_counts(boolean)` com `pets`.
+- **Edge Functions (`payment-gateway`, `payment-webhook`, `nfse-order-dispatch` — HML & PROD):**
+  - Suporte a `pet_pedido` (frete 100% loja, split 17,50%/82,50% apenas sobre produtos, PIN na entrega) e `pet_servico` (PIN no check-in + trava backend `crmv_not_approved` para veterinários), simulador PIX HML fail-closed (`simulate_hml_pet_pix_approval`, HTTP 403 em PROD), estorno sincronizado e NFS-e exigindo `repasse_liberado = true`.
+- **App Comprador (`/app/pets`), Prestador (`/app/vender/pets`), Admin (`/admin/pets/*`) & Landing Light (`/pets`):**
+  - `PetsDiscoveryPage.tsx` (5 abas: Lojas & Rações, Serviços, Veterinários CRMV Verificado ✓, Adoção & Perdidos R$ 0, Meus Pets & Carteirinha Digital + Vacinas), `PetStepModalShell.tsx`, `PetServicoContratacaoModal.tsx` (4 etapas), `PetPostPaymentModal.tsx`;
+  - `PrestadorPetsPage.tsx` (PF/CNPJ, CRMV + Docs opcionais, `SplitBrutoLiquidoInputs` 82,50%, `MenuSmartImportModal` Foto IA/Excel, PIN 4 dígitos, fotos de acompanhamento, Extrato Financeiro sem selecionar `checkin_pin`);
+  - Admin completo (`/admin/pets/dashboard`, `/estabelecimentos`, `/profissionais`, `/kyc`, `/operacoes`, `/comunidade`, `/colaboradores`) acessível mesmo com `pets = OFF`, integrado a `/admin/kyc-pendentes` e `/admin/financeiro`;
+  - Landing comercial Light default `/pets` (+ aliases `/pet`, `/petshop`, `/veterinarios`, `/dogwalker`, `/racao`) e `Saiba mais →` na Home `/`.
+- **Isolamento HML vs PROD & SW `v107`:** `scripts/hml/seed-hml-pets.mjs` fail-closed + `pets = ON` exclusivamente em HML; em PROD, `vertical_feature_flags.pets.is_active = false` (`OFF / Em breve`), zero seeds e `HML_SWITCHER_ABSENT = True`. Service Worker atualizado para `ubt-v107-prod-20261228` (`/sw.js?v=20261228_v107`).

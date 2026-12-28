@@ -10,6 +10,7 @@ import {
   LogIn,
   Menu,
   Package,
+  PawPrint,
   Pizza,
   ShoppingBag,
   Sparkles,
@@ -80,6 +81,12 @@ const HOME_COMMERCIAL_CATEGORIES = [
     title: "Entregadores",
     subtitle: "Entregas locais com PIN anti-calote",
     Icon: Package,
+  },
+  {
+    slug: "pets",
+    title: "Pets",
+    subtitle: "Rações, Banho & Tosa, Vets CRMV e Adoção",
+    Icon: PawPrint,
   },
 ] as const;
 

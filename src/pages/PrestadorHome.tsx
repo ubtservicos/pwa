@@ -1376,8 +1376,8 @@ const PrestadorHome = () => {
                 Icon: PawPrint,
                 available: petsEnabled,
                 isPending: false,
-                subtitle: "Configurar serviço",
-                to: null,
+                subtitle: "Rações, Serviços, Vet CRMV",
+                to: "/app/vender/pets",
               },
             ].filter(Boolean) as Array<{
               key: string;

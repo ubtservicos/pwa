@@ -462,9 +462,9 @@ describe("v1.57.1 — Barcos: Vitrine Limpa & Fluxo de Modais em Etapas para Pas
   it("4. SW v101 e versão v1.57.1 sincronizados em public/sw.js, index.html e feedbackContextTracker.ts", () => {
     const swSrc = fs.readFileSync(path.resolve(process.cwd(), "public/sw.js"), "utf8");
     const htmlSrc = fs.readFileSync(path.resolve(process.cwd(), "index.html"), "utf8");
-    expect(swSrc).toContain("ubt-v106-prod-20261222");
-    expect(htmlSrc).toContain("/sw.js?v=20261222_v106");
+    expect(swSrc).toContain("ubt-v107-prod-20261228");
+    expect(htmlSrc).toContain("/sw.js?v=20261228_v107");
     expect(FEEDBACK_APP_VERSION).toBe("v1.60.0");
-    expect(FEEDBACK_SW_VERSION).toBe("v106");
+    expect(FEEDBACK_SW_VERSION).toBe("v107");
   });
 });

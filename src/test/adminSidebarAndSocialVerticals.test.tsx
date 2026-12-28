@@ -164,6 +164,11 @@ describe("v1.30.0 — Sidebar Admin com Divisores + 11 Categorias A→Z + Arte &
     ]);
     expect(PETS_NAV_ITEMS.map((i) => i.path)).toEqual([
       "/admin/pets/dashboard",
+      "/admin/pets/estabelecimentos",
+      "/admin/pets/profissionais",
+      "/admin/pets/kyc",
+      "/admin/pets/operacoes",
+      "/admin/pets/comunidade",
       "/admin/pets/colaboradores",
     ]);
     expect(ASSOCIATION_CATEGORIES).toContain("arte_cultura");

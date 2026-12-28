@@ -72,7 +72,7 @@ const ALL_SERVICES: Array<ServiceItem & { vertical?: VerticalKey }> = [
   { label: "Beleza", Icon: Scissors, available: false },
   { label: "Casa & Reparos", Icon: Wrench, available: false },
   { label: "Esportes & Bem-estar", Icon: Dumbbell, available: false },
-  { label: "Pets", Icon: PawPrint, available: false, vertical: "pets" },
+  { label: "Pets", Icon: PawPrint, to: "/app/pets", available: true, vertical: "pets" },
 ];
 
 const EXTRA_VERTICAL_KEY_BY_LABEL: Record<string, VerticalKey> = {

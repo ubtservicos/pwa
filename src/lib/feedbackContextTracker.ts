@@ -92,7 +92,7 @@ export interface HighEntropyDeviceHints {
 }
 
 export const FEEDBACK_APP_VERSION = "v1.60.0";
-export const FEEDBACK_SW_VERSION = "v106";
+export const FEEDBACK_SW_VERSION = "v107";
 const MAX_EVENTS = 25;
 
 const eventBuffer: FeedbackTrackedEvent[] = [];

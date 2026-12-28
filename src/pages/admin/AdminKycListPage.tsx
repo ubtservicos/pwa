@@ -12,7 +12,7 @@ import {
   normalizeBarcoKycDocsStatus,
 } from "@/lib/barcosCatalog";
 
-type KycPendingVertical = "mototaxi" | "carro" | "ambulante" | "diarista" | "arte_cultura" | "barcos";
+type KycPendingVertical = "mototaxi" | "carro" | "ambulante" | "diarista" | "arte_cultura" | "barcos" | "pets";
 
 export default function AdminKycListPage() {
   const navigate = useNavigate();
@@ -24,7 +24,7 @@ export default function AdminKycListPage() {
   const initialParamVertical = searchParams.get("vertical") as KycPendingVertical | null;
   const [verticalFilter, setVerticalFilter] = useState<"all" | KycPendingVertical>(
     initialParamVertical &&
-      ["mototaxi", "carro", "ambulante", "diarista", "arte_cultura", "barcos"].includes(
+      ["mototaxi", "carro", "ambulante", "diarista", "arte_cultura", "barcos", "pets"].includes(
         initialParamVertical,
       )
       ? initialParamVertical
@@ -34,8 +34,8 @@ export default function AdminKycListPage() {
   const fetchPendingKycs = async () => {
     setLoading(true);
     try {
-      // 1. Fetch pending mototaxi, carros, ambulantes, diaristas, arte_cultura & barcos records directly from SSOT
-      const [motoRes, carroRes, ambRes, diaRes, arteRes, barcosRes, profilesRes, usersRes] = await Promise.all([
+      // 1. Fetch pending mototaxi, carros, ambulantes, diaristas, arte_cultura, barcos & pets (CRMV) records directly from SSOT
+      const [motoRes, carroRes, ambRes, diaRes, arteRes, barcosRes, petsRes, profilesRes, usersRes] = await Promise.all([
         supabase
           .from("prestador_mototaxi")
           .select("*")
@@ -64,6 +64,11 @@ export default function AdminKycListPage() {
         supabase
           .from("barco_embarcacoes")
           .select("*")
+          .order("created_at", { ascending: false }),
+        supabase
+          .from("prestador_pet")
+          .select("*")
+          .eq("crmv_status", "pending")
           .order("created_at", { ascending: false }),
         supabase
           .from("profiles")
@@ -171,7 +176,24 @@ export default function AdminKycListPage() {
             inscricaoCapitania: boat.inscricao_capitania || null,
           };
         });
+      const mappedPetsCrmv = (petsRes?.data || []).map((petRow: any) => {
+        const profile = profilesMap.get(petRow.user_id);
+        const usuario = usuariosMap.get(petRow.user_id);
+        return {
+          id: petRow.id,
+          userId: petRow.user_id,
+          vertical: "pets" as KycPendingVertical,
+          name: petRow.nome_fantasia || usuario?.nome || profile?.name || "Veterinário Pet UBT",
+          role: usuario?.role || profile?.role || "prestador",
+          email: usuario?.email || petRow.whatsapp || "—",
+          createdAt: petRow.created_at || petRow.updated_at || new Date().toISOString(),
+          kycStatus: petRow.crmv_status || "pending",
+          category: "Pets · CRMV",
+          crmvLabel: petRow.crmv_numero ? `CRMV-${petRow.crmv_uf || "SP"} ${petRow.crmv_numero}` : "CRMV pendente",
+        };
+      });
       const combined = [
+        ...mappedPetsCrmv,
         ...mappedBarcos,
         ...mappedArteCultura,
         ...mappedDiaristas,
@@ -200,6 +222,27 @@ export default function AdminKycListPage() {
     vertical: KycPendingVertical,
     status: "approved" | "rejected",
   ) => {
+    if (vertical === "pets") {
+      try {
+        const { error: petErr } = await supabase.rpc("admin_review_pet_crmv", {
+          p_provider_id: id,
+          p_decision: status,
+          p_motivo: status === "rejected" ? "Revisão solicitada via /admin/kyc-pendentes" : null,
+        });
+        if (petErr) throw petErr;
+        toast.show(
+          status === "approved"
+            ? "CRMV Veterinário (Pets) aprovado com selo CRMV Verificado ✓!"
+            : "CRMV Veterinário (Pets) marcado para reenvio.",
+        );
+        setUsers((prev) => prev.filter((u) => !(u.id === id && u.vertical === "pets")));
+      } catch (e) {
+        console.error("Erro ao atualizar CRMV de Pets:", e);
+        toast.show("Erro ao atualizar validação de CRMV.");
+      }
+      return;
+    }
+
     if (vertical === "barcos") {
       try {
         const nowIso = new Date().toISOString();
@@ -464,6 +507,7 @@ export default function AdminKycListPage() {
             <option value="carro">Carros</option>
             <option value="diarista">Diaristas</option>
             <option value="mototaxi">Mototaxi</option>
+            <option value="pets">Pets (CRMV)</option>
           </select>
 
           <div style={{ position: "relative", width: 260 }}>
@@ -500,6 +544,7 @@ export default function AdminKycListPage() {
             { key: "carro", label: "Carros" },
             { key: "diarista", label: "Diaristas" },
             { key: "mototaxi", label: "Mototaxi" },
+            { key: "pets", label: "Pets (CRMV)" },
           ] as const
         ).map((chip) => {
           const active = verticalFilter === chip.key;
@@ -594,10 +639,12 @@ export default function AdminKycListPage() {
                     data-testid={`admin-kyc-row-${u.vertical}-${u.id}`}
                     onClick={() =>
                       navigate(
-                        u.vertical === "barcos"
-                          ? "/admin/barcos/embarcacoes"
-                          : u.vertical === "arte_cultura"
-                            ? `/admin/clientes/${u.id}`
+                        u.vertical === "pets"
+                          ? "/admin/pets/kyc"
+                          : u.vertical === "barcos"
+                            ? "/admin/barcos/embarcacoes"
+                            : u.vertical === "arte_cultura"
+                              ? `/admin/clientes/${u.id}`
                             : `/admin/kyc/${u.id}?vertical=${u.vertical}`,
                       )
                     }

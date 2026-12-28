@@ -1,7 +1,7 @@
 import * as XLSX from "xlsx";
 import { parseBrlNumberInput, roundCurrency2 } from "@/lib/splitPriceCalculator";
 
-export type MenuImportVertical = "pizzas" | "adegas" | "ambulantes";
+export type MenuImportVertical = "pizzas" | "adegas" | "ambulantes" | "pets";
 export type MenuImportedItemKind = "sabor" | "borda" | "bebida" | "outro" | "produto";
 
 export interface RawImportedMenuItem {
@@ -420,6 +420,24 @@ export function buildMenuTemplateWorkbook(vertical: MenuImportVertical): XLSX.Wo
         Preço: 12.5,
       },
     ];
+  } else if (vertical === "pets") {
+    sheetName = "Catalogo_Pets";
+    sheetRows = [
+      {
+        Nome: "Ração Golden Fórmula Cães Adultos Frango e Arroz 15kg",
+        Categoria: "Ração Seca",
+        Volume: "15kg",
+        Descrição: "Ração Premium Especial para cães adultos",
+        Preço: 169.9,
+      },
+      {
+        Nome: "Areia Sanitária Higiênica Biodegradável 4kg",
+        Categoria: "Higiene & Areia",
+        Volume: "4kg",
+        Descrição: "Granulado fino com controle de odor para gatos",
+        Preço: 39.9,
+      },
+    ];
   } else {
     sheetName = "Cardapio_Ambulantes";
     sheetRows = [
@@ -453,6 +471,8 @@ export function downloadMenuTemplateXlsx(vertical: MenuImportVertical): void {
       ? "modelo-cardapio-pizzas-ubt.xlsx"
       : vertical === "adegas"
         ? "modelo-cardapio-adegas-ubt.xlsx"
-        : "modelo-cardapio-ambulantes-ubt.xlsx";
+        : vertical === "pets"
+          ? "modelo-catalogo-pets-ubt.xlsx"
+          : "modelo-cardapio-ambulantes-ubt.xlsx";
   XLSX.writeFile(wb, fileName);
 }

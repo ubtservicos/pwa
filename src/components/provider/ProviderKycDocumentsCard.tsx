@@ -226,6 +226,16 @@ export const ProviderKycDocumentsCard: React.FC<ProviderKycDocumentsCardProps> =
               })
               .eq("user_id", userId),
           ),
+          Promise.resolve(
+            supabase
+              .from("prestador_pet")
+              .update({
+                doc_tipo: "CNH",
+                doc_frente_url: nextLicenseUrl || null,
+                selfie_doc_url: nextSelfieUrl || null,
+              })
+              .eq("user_id", userId),
+          ),
         ];
         await Promise.allSettled(syncTargets);
       }

@@ -43,6 +43,7 @@ import {
   Wrench,
   Dumbbell,
   Pizza,
+  Heart,
   Palette,
   PawPrint,
   Store,
@@ -142,6 +143,11 @@ export const BARCOS_NAV_ITEMS = [
 
 export const PETS_NAV_ITEMS = [
   { icon: LayoutDashboard, label: "Dashboard", path: "/admin/pets/dashboard" },
+  { icon: Store, label: "Estabelecimentos (CNPJ)", path: "/admin/pets/estabelecimentos" },
+  { icon: Users, label: "Profissionais & Vets", path: "/admin/pets/profissionais" },
+  { icon: ShieldCheck, label: "KYC & CRMV", path: "/admin/pets/kyc" },
+  { icon: ClipboardCheck, label: "Operações & PIN", path: "/admin/pets/operacoes" },
+  { icon: Heart, label: "Comunidade", path: "/admin/pets/comunidade" },
   { icon: Users, label: "Equipe", path: "/admin/pets/colaboradores" },
 ];
 

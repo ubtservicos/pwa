@@ -166,13 +166,13 @@ describe("v1.60.0 — KYC Não-Impeditivo, Documentos Simplificados, Páginas Co
     expect(indexSrc).toContain("e.stopPropagation()");
   });
 
-  it("6. Service Worker v106, index.html e FEEDBACK_APP_VERSION/SW_VERSION estão sincronizados em v1.60.0 / v106", () => {
+  it("6. Service Worker v107, index.html e FEEDBACK_APP_VERSION/SW_VERSION estão sincronizados em v1.60.0 / v107", () => {
     const swSrc = readRel("public/sw.js");
     const htmlSrc = readRel("index.html");
 
-    expect(swSrc).toContain("ubt-v106-prod-20261222");
-    expect(htmlSrc).toContain("/sw.js?v=20261222_v106");
+    expect(swSrc).toContain("ubt-v107-prod-20261228");
+    expect(htmlSrc).toContain("/sw.js?v=20261228_v107");
     expect(FEEDBACK_APP_VERSION).toBe("v1.60.0");
-    expect(FEEDBACK_SW_VERSION).toBe("v106");
+    expect(FEEDBACK_SW_VERSION).toBe("v107");
   });
 });

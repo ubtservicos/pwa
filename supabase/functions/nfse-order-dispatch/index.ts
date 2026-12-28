@@ -14,8 +14,8 @@ function round2(value: number): number {
 }
 
 function normalizeOrderCategory(raw: unknown): {
-  serviceType: "pizza" | "adega" | "diarista" | "barcos" | "mototaxi" | "carro" | "ambulante";
-  categoriaPlural: "pizzas" | "adegas" | "diaristas" | "barcos" | "mototaxi" | "carros" | "ambulantes";
+  serviceType: "pizza" | "adega" | "diarista" | "barcos" | "mototaxi" | "carro" | "ambulante" | "pet_pedido" | "pet_servico";
+  categoriaPlural: "pizzas" | "adegas" | "diaristas" | "barcos" | "mototaxi" | "carros" | "ambulantes" | "pets";
   ordersTable:
     | "pizza_pedidos"
     | "adega_pedidos"
@@ -23,7 +23,9 @@ function normalizeOrderCategory(raw: unknown): {
     | "barco_reservas"
     | "mototaxi_corridas"
     | "carro_corridas"
-    | "pedidos";
+    | "pedidos"
+    | "pet_pedidos"
+    | "pet_agendamentos";
 } {
   const clean = String(raw || "").trim().toLowerCase();
   if (clean === "pizza" || clean === "pizzas" || clean === "pizzaria" || clean === "pizzarias") {
@@ -47,10 +49,16 @@ function normalizeOrderCategory(raw: unknown): {
   if (clean === "ambulante" || clean === "ambulantes" || clean === "ambulante_pedido") {
     return { serviceType: "ambulante", categoriaPlural: "ambulantes", ordersTable: "pedidos" };
   }
+  if (clean === "pet_pedido" || clean === "pet_pedidos" || clean === "pet_racao") {
+    return { serviceType: "pet_pedido", categoriaPlural: "pets", ordersTable: "pet_pedidos" };
+  }
+  if (clean === "pet_servico" || clean === "pet_servicos" || clean === "pet" || clean === "pets") {
+    return { serviceType: "pet_servico", categoriaPlural: "pets", ordersTable: "pet_agendamentos" };
+  }
   throw new NfseHttpError(
     400,
     "invalid_categoria",
-    "Categoria suportada: 'pizzas', 'adegas', 'diaristas', 'barcos', 'mototaxi', 'carros' ou 'ambulantes'.",
+    "Categoria suportada: 'pizzas', 'adegas', 'diaristas', 'barcos', 'mototaxi', 'carros', 'ambulantes', 'pet_pedido' ou 'pet_servico'.",
   );
 }
 
@@ -58,7 +66,7 @@ async function resolveCallerAuthorization(
   req: Request,
   supabaseAdmin: any,
   order: { prestador_id: string | null; entregador_user_id: string | null; tomador_id: string | null },
-  serviceType: "pizza" | "adega" | "diarista" | "barcos" | "mototaxi" | "carro" | "ambulante",
+  serviceType: "pizza" | "adega" | "diarista" | "barcos" | "mototaxi" | "carro" | "ambulante" | "pet_pedido" | "pet_servico",
 ): Promise<{ mode: "service_role" | "super_admin" | "operator"; userId: string | null }> {
   const authHeader = (req.headers.get("authorization") || "").trim();
   const token = authHeader.replace(/^Bearer\s+/i, "").trim();
@@ -162,6 +170,8 @@ serve(async (req: Request): Promise<Response> => {
     const isBarcos = serviceType === "barcos";
     const isRide = serviceType === "mototaxi" || serviceType === "carro";
     const isAmbulante = serviceType === "ambulante";
+    const isPetPedido = serviceType === "pet_pedido";
+    const isPetServico = serviceType === "pet_servico";
     const hasTaxaCols = !isRide && !isAmbulante;
     const selectCols = isDiarista
       ? "id, tomador_id, diarista_id, valor_base, valor_materiais, taxa_produtos, valor_total, status, payment_status, repasse_liberado, taxa_ubt_pct_aplicada, taxa_ubt_valor, nfse_emissao_id, nfse_dispatch_status"
@@ -171,7 +181,11 @@ serve(async (req: Request): Promise<Response> => {
           ? "id, tomador_id, prestador_id, type, estimated_price, final_price, status, payment_status, repasse_liberado, nfse_emissao_id, nfse_dispatch_status"
           : isAmbulante
             ? "id, tomador_id, prestador_id, modalidade, subtotal, delivery_fee, total, status, payment_status, repasse_liberado, nfse_emissao_id, nfse_dispatch_status"
-            : "id, tomador_id, prestador_id, entregador_user_id, modalidade, subtotal, taxa_entrega, total, status, payment_status, taxa_ubt_pct_aplicada, taxa_ubt_valor, nfse_emissao_id, nfse_dispatch_status";
+            : isPetPedido
+              ? "id, tomador_id, prestador_id, modalidade_entrega, subtotal_produtos, taxa_entrega, valor_total, status, payment_status, repasse_liberado, taxa_ubt_pct_aplicada, taxa_ubt_valor, nfse_emissao_id, nfse_dispatch_status"
+              : isPetServico
+                ? "id, tomador_id, prestador_id, subcategoria, valor_total, status, payment_status, repasse_liberado, taxa_ubt_pct_aplicada, taxa_ubt_valor, nfse_emissao_id, nfse_dispatch_status"
+                : "id, tomador_id, prestador_id, entregador_user_id, modalidade, subtotal, taxa_entrega, total, status, payment_status, taxa_ubt_pct_aplicada, taxa_ubt_valor, nfse_emissao_id, nfse_dispatch_status";
 
     const { data: rawOrder, error: orderErr } = await supabaseAdmin
       .from(ordersTable)
@@ -258,27 +272,61 @@ serve(async (req: Request): Promise<Response> => {
                 nfse_emissao_id: rawOrder.nfse_emissao_id,
                 nfse_dispatch_status: rawOrder.nfse_dispatch_status,
               }
-            : rawOrder;
+            : isPetPedido
+              ? {
+                  id: rawOrder.id,
+                  tomador_id: rawOrder.tomador_id,
+                  prestador_id: rawOrder.prestador_id ?? null,
+                  entregador_user_id: null,
+                  modalidade: rawOrder.modalidade_entrega || "entrega",
+                  subtotal: Number(rawOrder.subtotal_produtos ?? rawOrder.valor_total ?? 0),
+                  taxa_entrega: Number(rawOrder.taxa_entrega ?? 0),
+                  total: Number(rawOrder.valor_total ?? 0),
+                  status: rawOrder.status,
+                  payment_status: rawOrder.payment_status,
+                  repasse_liberado: Boolean(rawOrder.repasse_liberado),
+                  taxa_ubt_pct_aplicada: rawOrder.taxa_ubt_pct_aplicada,
+                  taxa_ubt_valor: rawOrder.taxa_ubt_valor,
+                  nfse_emissao_id: rawOrder.nfse_emissao_id,
+                  nfse_dispatch_status: rawOrder.nfse_dispatch_status,
+                }
+              : isPetServico
+                ? {
+                    id: rawOrder.id,
+                    tomador_id: rawOrder.tomador_id,
+                    prestador_id: rawOrder.prestador_id ?? null,
+                    entregador_user_id: null,
+                    modalidade: rawOrder.subcategoria || "pet_servico",
+                    subtotal: Number(rawOrder.valor_total ?? 0),
+                    taxa_entrega: 0,
+                    total: Number(rawOrder.valor_total ?? 0),
+                    status: rawOrder.status,
+                    payment_status: rawOrder.payment_status,
+                    repasse_liberado: Boolean(rawOrder.repasse_liberado),
+                    taxa_ubt_pct_aplicada: rawOrder.taxa_ubt_pct_aplicada,
+                    taxa_ubt_valor: rawOrder.taxa_ubt_valor,
+                    nfse_emissao_id: rawOrder.nfse_emissao_id,
+                    nfse_dispatch_status: rawOrder.nfse_dispatch_status,
+                  }
+                : rawOrder;
 
     await resolveCallerAuthorization(req, supabaseAdmin, order, serviceType);
 
-    // 1) Gatilho estrito:
-    //    - Delivery (pizza/adega): payment_status === 'paid' E status === 'completed'
-    //    - Barcos: payment_status === 'paid' E status === 'completed' E repasse_liberado === true
-    //    - Mototaxi / Carros / Ambulantes (Escrow + PIN): payment_status === 'paid' E status === 'paid' E repasse_liberado === true
-    //    - Diaristas (Escrow + PIN no Check-in): payment_status === 'paid' E repasse_liberado === true E status em ('in_progress', 'completed', 'paid')
     const isPaid = String(order.payment_status || "").toLowerCase() === "paid";
     const isCompleted = String(order.status || "").toLowerCase() === "completed";
+    const isPetDelivered = ["entregue", "concluido"].includes(String(order.status || "").toLowerCase());
     const isStatusPaid = String(order.status || "").toLowerCase() === "paid";
     const isInProgress = String(order.status || "").toLowerCase() === "in_progress";
     const isReleased = Boolean((order as any).repasse_liberado);
-    const isEligible = isDiarista
-      ? isPaid && isReleased && (isInProgress || isCompleted || isStatusPaid)
-      : isRide || isAmbulante
-        ? isPaid && isStatusPaid && isReleased
-        : isBarcos
-          ? isPaid && isCompleted && isReleased
-          : isPaid && isCompleted;
+    const isEligible = isDiarista || isPetServico
+      ? isPaid && isReleased && (isInProgress || isCompleted || isPetDelivered || isStatusPaid)
+      : isPetPedido
+        ? isPaid && isReleased && (isCompleted || isPetDelivered || isStatusPaid)
+        : isRide || isAmbulante
+          ? isPaid && isStatusPaid && isReleased
+          : isBarcos
+            ? isPaid && isCompleted && isReleased
+            : isPaid && isCompleted;
     if (!isEligible) {
       return jsonResponse(req, 200, {
         success: true,

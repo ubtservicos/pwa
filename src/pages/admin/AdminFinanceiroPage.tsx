@@ -46,6 +46,7 @@ type FinancialCategory =
   | "Pizzas"
   | "Adegas"
   | "Barcos"
+  | "Pets"
   | "Mototáxi"
   | "Carros"
   | "Diarista"
@@ -94,6 +95,7 @@ const CANONICAL_CATEGORIES: ReadonlyArray<{
   { name: "Pizzas", color: "#F97316", bg: "rgba(249,115,22,0.12)" },
   { name: "Adegas", color: "#EC4899", bg: "rgba(236,72,153,0.12)" },
   { name: "Barcos", color: "#38BDF8", bg: "rgba(56,189,248,0.12)" },
+  { name: "Pets", color: "#10B981", bg: "rgba(16,185,129,0.12)" },
   { name: "Mototáxi", color: "#2B6EE8", bg: "rgba(43,110,232,0.10)" },
   { name: "Carros", color: "#06B6D4", bg: "rgba(6,182,212,0.12)" },
   { name: "Diarista", color: "#0DB87E", bg: "rgba(13,184,126,0.10)" },
@@ -106,6 +108,7 @@ const CATEGORY_STYLE_MAP: Record<FinancialCategory, { color: string; bg: string 
   Pizzas: { color: "#F97316", bg: "rgba(249,115,22,0.12)" },
   Adegas: { color: "#EC4899", bg: "rgba(236,72,153,0.12)" },
   Barcos: { color: "#38BDF8", bg: "rgba(56,189,248,0.12)" },
+  Pets: { color: "#10B981", bg: "rgba(16,185,129,0.12)" },
   Mototáxi: { color: "#2B6EE8", bg: "rgba(43,110,232,0.10)" },
   Carros: { color: "#06B6D4", bg: "rgba(6,182,212,0.12)" },
   Diarista: { color: "#0DB87E", bg: "rgba(13,184,126,0.10)" },
@@ -120,6 +123,7 @@ export function mapServiceTypeToCategory(serviceType?: string | null): Financial
   if (s === "pizza" || s === "pizzas" || s === "pizzaria") return "Pizzas";
   if (s === "adega" || s === "adegas") return "Adegas";
   if (s === "barco" || s === "barcos" || s === "barco_reserva") return "Barcos";
+  if (s === "pet" || s === "pets" || s === "pet_pedido" || s === "pet_pedidos" || s === "pet_servico" || s === "pet_servicos") return "Pets";
   if (s === "mototaxi" || s === "mototaxista" || s === "mototaxistas") return "Mototáxi";
   if (s === "carro" || s === "carros") return "Carros";
   if (s === "diarista" || s === "diaristas") return "Diarista";
@@ -577,6 +581,10 @@ export default function AdminFinanceiroPage() {
         "barco",
         "diarista",
         "diaristas",
+        "pet_pedido",
+        "pet_pedidos",
+        "pet_servico",
+        "pet_servicos",
       ].includes(rawServiceTypeLower);
       const escrowReleaseState: TransactionRow["escrowReleaseState"] =
         validStatus === "confirmed" && isEscrowCategory

@@ -104,9 +104,10 @@ describe("v1.58.0 — Módulo Comercial Isolado (src/commercial/*) · Landings P
       carros: [30, 45, 60],
       diaristas: [25, 35, 50],
       entregadores: [20, 30, 40],
+      pets: [18, 32, 48],
     };
 
-    expect(PROVIDER_LANDING_LIST).toHaveLength(8);
+    expect(PROVIDER_LANDING_LIST).toHaveLength(9);
 
     for (const [slug, [cons, otim, alta]] of Object.entries(expectedScenarios) as Array<
       [ProviderLandingSlug, [number, number, number]]
@@ -237,9 +238,9 @@ describe("v1.58.0 — Módulo Comercial Isolado (src/commercial/*) · Landings P
 
     const swSrc = fs.readFileSync(path.join(ROOT, "public", "sw.js"), "utf8");
     const htmlSrc = fs.readFileSync(path.join(ROOT, "index.html"), "utf8");
-    expect(swSrc).toContain("ubt-v106-prod-20261222");
-    expect(htmlSrc).toContain("/sw.js?v=20261222_v106");
+    expect(swSrc).toContain("ubt-v107-prod-20261228");
+    expect(htmlSrc).toContain("/sw.js?v=20261228_v107");
     expect(FEEDBACK_APP_VERSION).toBe("v1.60.0");
-    expect(FEEDBACK_SW_VERSION).toBe("v106");
+    expect(FEEDBACK_SW_VERSION).toBe("v107");
   });
 });

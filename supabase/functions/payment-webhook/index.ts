@@ -347,7 +347,19 @@ async function orchestrateApprovedPayment(mpPayment: MercadoPagoPaymentDetail): 
 
   // --- Atomic update: set status to 'approved' with timestamp ---
   const normalizedSplitService = String(split.service_type || "").toLowerCase();
-  const isEscrowVertical = ["mototaxi", "carro", "ambulante", "barcos", "barco", "diarista", "diaristas"].includes(normalizedSplitService);
+  const isEscrowVertical = [
+    "mototaxi",
+    "carro",
+    "ambulante",
+    "barcos",
+    "barco",
+    "diarista",
+    "diaristas",
+    "pet_pedido",
+    "pet_pedidos",
+    "pet_servico",
+    "pet_servicos",
+  ].includes(normalizedSplitService);
   if (!splitAlreadyApproved) {
     const { error: updateErr } = await supabaseAdmin
       .from("pagamentos_split")
@@ -549,6 +561,60 @@ async function orchestrateApprovedPayment(mpPayment: MercadoPagoPaymentDetail): 
     if (barcoError) {
       throw new Error(`barco_reservas update failed for ${split.service_id}: ${barcoError.message}`);
     }
+  } else if (["pet_pedido", "pet_pedidos"].includes(String(split.service_type || "").toLowerCase())) {
+    const paidTimestamp = date_approved ?? new Date().toISOString();
+    const { data: curPetPed } = await supabaseAdmin
+      .from("pet_pedidos")
+      .select("status, checkin_pin")
+      .eq("id", split.service_id)
+      .maybeSingle();
+    const ensuredPin =
+      curPetPed?.checkin_pin && /^\d{4}$/.test(String(curPetPed.checkin_pin))
+        ? String(curPetPed.checkin_pin)
+        : String(Math.floor(1000 + Math.random() * 9000));
+    const { error: petPedError } = await supabaseAdmin
+      .from("pet_pedidos")
+      .update({
+        status: curPetPed?.status === "aguardando_pagamento" ? "confirmado" : (curPetPed?.status || "confirmado"),
+        payment_status: "paid_held",
+        repasse_liberado: false,
+        paid_at: paidTimestamp,
+        checkin_pin: ensuredPin,
+        ...(split.taxa_ubt_pct_aplicada != null ? { taxa_ubt_pct_aplicada: split.taxa_ubt_pct_aplicada } : {}),
+        ...(split.application_fee_amount != null ? { taxa_ubt_valor: split.application_fee_amount } : {}),
+        updated_at: paidTimestamp,
+      })
+      .eq("id", split.service_id);
+    if (petPedError) {
+      throw new Error(`pet_pedidos update failed for ${split.service_id}: ${petPedError.message}`);
+    }
+  } else if (["pet_servico", "pet_servicos"].includes(String(split.service_type || "").toLowerCase())) {
+    const paidTimestamp = date_approved ?? new Date().toISOString();
+    const { data: curPetAg } = await supabaseAdmin
+      .from("pet_agendamentos")
+      .select("status, checkin_pin")
+      .eq("id", split.service_id)
+      .maybeSingle();
+    const ensuredPin =
+      curPetAg?.checkin_pin && /^\d{4}$/.test(String(curPetAg.checkin_pin))
+        ? String(curPetAg.checkin_pin)
+        : String(Math.floor(1000 + Math.random() * 9000));
+    const { error: petAgError } = await supabaseAdmin
+      .from("pet_agendamentos")
+      .update({
+        status: curPetAg?.status === "aguardando_pagamento" ? "confirmed" : (curPetAg?.status || "confirmed"),
+        payment_status: "paid_held",
+        repasse_liberado: false,
+        paid_at: paidTimestamp,
+        checkin_pin: ensuredPin,
+        ...(split.taxa_ubt_pct_aplicada != null ? { taxa_ubt_pct_aplicada: split.taxa_ubt_pct_aplicada } : {}),
+        ...(split.application_fee_amount != null ? { taxa_ubt_valor: split.application_fee_amount } : {}),
+        updated_at: paidTimestamp,
+      })
+      .eq("id", split.service_id);
+    if (petAgError) {
+      throw new Error(`pet_agendamentos update failed for ${split.service_id}: ${petAgError.message}`);
+    }
   }
 
   // --- Populate immutable 6-line split ledger (idempotent via UNIQUE(pagamento_id, role_origem)) ---
@@ -682,7 +748,11 @@ async function orchestrateReversedPayment(
                 ? "carro_corridas"
                 : svcType === "ambulante"
                   ? "pedidos"
-                  : null;
+                  : svcType === "pet_pedido" || svcType === "pet_pedidos"
+                    ? "pet_pedidos"
+                    : svcType === "pet_servico" || svcType === "pet_servicos"
+                      ? "pet_agendamentos"
+                      : null;
   let authorizedNfseId: string | null = null;
 
   if (ordersTable && split.service_id) {
@@ -692,7 +762,7 @@ async function orchestrateReversedPayment(
       .eq("id", split.service_id)
       .maybeSingle();
 
-    const isEscrowTable = ["barco_reservas", "mototaxi_corridas", "carro_corridas", "pedidos"].includes(ordersTable);
+    const isEscrowTable = ["barco_reservas", "mototaxi_corridas", "carro_corridas", "pedidos", "pet_pedidos", "pet_agendamentos"].includes(ordersTable);
     await supabaseAdmin
       .from(ordersTable)
       .update(

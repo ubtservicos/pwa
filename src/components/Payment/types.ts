@@ -6,7 +6,7 @@
  */
 
 /** Tipos de serviço suportados pelo SuperApp */
-export type ServiceType = "mototaxi" | "carro" | "ambulante" | "diarista" | "adega" | "pizza" | "barco" | "barcos" | "delivery" | "freight" | "services";
+export type ServiceType = "mototaxi" | "carro" | "ambulante" | "diarista" | "adega" | "pizza" | "barco" | "barcos" | "pet_pedido" | "pet_servico" | "delivery" | "freight" | "services";
 
 /** Resultado de um pagamento aprovado devolvido pela Edge Function */
 export interface PaymentResult {

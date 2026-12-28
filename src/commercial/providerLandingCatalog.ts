@@ -6,7 +6,8 @@ export type ProviderLandingSlug =
   | "mototaxi"
   | "carros"
   | "diaristas"
-  | "entregadores";
+  | "entregadores"
+  | "pets";
 
 export type ProfitScenarioId = "conservador" | "otimista" | "alta_temporada";
 export type CommercialDefaultAccountMode = "pessoa_fisica" | "estabelecimento";
@@ -1272,12 +1273,159 @@ export const PROVIDER_LANDING_CATALOG: Record<ProviderLandingSlug, ProviderLandi
     whatsappPitch:
       "Olha a UBT Serviços para Entregadores em Ubatuba: entregas diretas de Pizzarias e Adegas na tela inicial, R$ 0 mensalidade, PIN de 4 dígitos e até +30% a mais de lucro:",
   },
+
+  pets: {
+    slug: "pets",
+    aliases: ["pet", "petshop", "veterinarios", "dogwalker", "racao"],
+    shortLabel: "Pets",
+    title: "UBT Pets para Lojas, Profissionais e Veterinários em Ubatuba",
+    campaignCategoryUpper: "PETS",
+    badgeEmoji: "🐾",
+    defaultAccountMode: "pessoa_fisica",
+    seoTitle: "UBT Pets Ubatuba — Casas de Ração, Banho & Tosa, Dog Walker e Veterinários CRMV",
+    seoDescription:
+      "Venda rações com frete 100% da loja ou atenda em Banho & Tosa, Dog Walker, Hotel e Veterinário CRMV Verificado com R$ 0 mensalidade e pagamento protegido com PIN em Ubatuba.",
+    heroHeadline: "Venda mais para tutores de Ubatuba — com frete 100% da loja e pagamento protegido!",
+    heroSubheadline:
+      "Casas de Ração (CNPJ), Banho & Tosa, Dog Walkers, Pet Sitters, Hotéis (PF ou PJ) e Veterinários com selo CRMV Verificado ✓ em um único app local.",
+    heroPills: [
+      "R$ 0 mensalidade · 82,50% líquidos",
+      "Frete 100% da loja em Rações",
+      "Escrow + PIN de 4 dígitos anti-calote",
+    ],
+    comparisonCompetitorLabel: "Apps Nacionais / Venda Solta",
+    comparisonCtaHeadline: "Compare por que Pet Shops, Autônomos e Veterinários escolhem a UBT",
+    comparisonRows: [
+      {
+        topic: "Comissão sobre vendas / serviços",
+        other: "23% a 30% + mensalidade fixa",
+        ubt: "17,50% total · R$ 0 de mensalidade",
+      },
+      {
+        topic: "Taxa de entrega (Casas de Ração)",
+        other: "App morde parte do frete",
+        ubt: "Frete 100% da loja (0% comissão UBT)",
+      },
+      {
+        topic: "Proteção contra faltas e calotes",
+        other: "Agenda fura sem garantia",
+        ubt: "Pagamento antecipado retido + PIN 4 dígitos",
+      },
+      {
+        topic: "Cadastro de catálogo de rações",
+        other: "Manual e demorado item por item",
+        ubt: "Importação por Foto IA ou Excel + Bruto↔Líquido",
+      },
+      {
+        topic: "Credibilidade para Veterinários",
+        other: "Misturado com perfis sem registro",
+        ubt: "Validação real do CRMV + Selo CRMV Verificado ✓",
+      },
+    ],
+    leverageExplanation: {
+      title: "Como você ganha até +32% a mais de lucro na UBT Pets",
+      summary:
+        "Ao combinar comissão justa (17,50% com R$ 0 mensalidade), frete 100% preservado para sua loja e proteção Escrow + PIN contra faltas no banho, passeio ou consulta, cada atendimento rende muito mais.",
+      exampleBefore: "Em outros apps: R$ 10.000/mês sofrem até 27% de desconto + mensalidade + cancelamentos em cima da hora.",
+      exampleAfter: "Na UBT Pets: você mantém 82,50% líquidos, 100% do frete nas entregas de ração e recebe cada agendamento já pago com PIN.",
+      takeAway: "Mais clientes de Ubatuba, zero mensalidade e agenda protegida o ano inteiro.",
+    },
+    profitScenarios: {
+      conservador: {
+        id: "conservador",
+        label: "Conservador",
+        subtitle: "Baixa temporada / início",
+        totalPct: 18,
+        economiaTaxasPct: 8,
+        novosClientesPct: 6,
+        zeroCalotePinPct: 4,
+        economiaLabel: "Economia em taxas & frete",
+        clientesLabel: "Novos tutores locais",
+        pinLabel: "Fim das faltas sem aviso",
+      },
+      otimista: {
+        id: "otimista",
+        label: "Otimista",
+        subtitle: "Ritmo constante o ano todo",
+        totalPct: 32,
+        economiaTaxasPct: 12,
+        novosClientesPct: 13,
+        zeroCalotePinPct: 7,
+        economiaLabel: "Economia em taxas & frete",
+        clientesLabel: "Carteirinha + recorrência",
+        pinLabel: "Escrow + PIN anti-calote",
+      },
+      alta_temporada: {
+        id: "alta_temporada",
+        label: "Alta Temporada",
+        subtitle: "Feriados & verão com turistas com pets",
+        totalPct: 48,
+        economiaTaxasPct: 14,
+        novosClientesPct: 24,
+        zeroCalotePinPct: 10,
+        economiaLabel: "Economia em taxas & frete",
+        clientesLabel: "Turistas + hotéis/vets 24h",
+        pinLabel: "Escrow + PIN 100% garantido",
+      },
+    },
+    defaultMonthlyProfitBrl: 6000,
+    minMonthlyProfitBrl: 1500,
+    maxMonthlyProfitBrl: 40000,
+    stepMonthlyProfitBrl: 500,
+    steps: [
+      {
+        number: "01",
+        title: "Cadastre-se como PF ou CNPJ",
+        description:
+          "Autônomo (Banho & Tosa, Dog Walker, Pet Sitter, Vet PF) ou Estabelecimento (Casa de Ração, Pet Shop, Clínica ou Hotel).",
+      },
+      {
+        number: "02",
+        title: "Monte seu catálogo em minutos",
+        description:
+          "Suba rações por Foto IA ou Excel, defina preços por porte P/M/G/GG com calculadora Bruto ↔ Líquido (82,50%).",
+      },
+      {
+        number: "03",
+        title: "Opere na hora (e CRMV para Vets)",
+        description:
+          "Lojas e serviços comuns já operam imediatamente. Veterinários enviam CRMV para liberar o selo CRMV Verificado ✓.",
+      },
+      {
+        number: "04",
+        title: "Valide o PIN de 4 dígitos e receba",
+        description:
+          "Cliente paga antecipado. Digite o PIN na entrega ou check-in e o repasse é liberado na hora com NFS-e automática.",
+      },
+    ],
+    faqs: [
+      {
+        question: "Casas de Ração e Banho & Tosa precisam esperar aprovação para começar?",
+        answer: "Não! Lojas de ração, pet shops, banho & tosa, dog walkers, pet sitters e hotéis já operam imediatamente após o cadastro. Apenas a subcategoria Veterinário exige validação prévia do CRMV.",
+      },
+      {
+        question: "A UBT cobra comissão sobre o frete das Casas de Ração?",
+        answer: "Zero! 100% da taxa de entrega vai integralmente para a loja. A taxa da plataforma incide apenas sobre o valor dos produtos.",
+      },
+      {
+        question: "Como funciona a validação para Veterinários?",
+        answer: "O profissional informa número/UF do CRMV (e CRMV-PJ/RT se clínica) e envia foto da carteira + selfie segurando o documento. Após conferência do Admin UBT, recebe o selo CRMV Verificado ✓.",
+      },
+      {
+        question: "A aba de Adoção e Pet Perdido tem alguma taxa?",
+        answer: "Nenhuma! A comunidade de Adoção Responsável e Pet Perdido/Encontrado é 100% gratuita (R$ 0) para tutores, ONGs e protetores de Ubatuba.",
+      },
+    ],
+    whatsappPitch:
+      "Olha a UBT Pets em Ubatuba: Casas de Ração com frete 100% loja, Banho & Tosa, Dog Walker, Hotel e Veterinários CRMV Verificado com R$ 0 mensalidade e PIN anti-calote:",
+  },
 };
 
 export const PROVIDER_LANDING_LIST: ProviderLandingConfig[] = [
   PROVIDER_LANDING_CATALOG.pizzas,
   PROVIDER_LANDING_CATALOG.adegas,
   PROVIDER_LANDING_CATALOG.barcos,
+  PROVIDER_LANDING_CATALOG.pets,
   PROVIDER_LANDING_CATALOG.ambulantes,
   PROVIDER_LANDING_CATALOG.mototaxi,
   PROVIDER_LANDING_CATALOG.carros,

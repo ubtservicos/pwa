@@ -3,7 +3,7 @@ import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 
 type MpEnvironment = "sandbox" | "production";
 type PaymentRoute = "seller_oauth_split" | "platform_fallback";
-type ServiceType = "mototaxi" | "carro" | "diarista" | "ambulante" | "adega" | "pizza" | "barcos";
+type ServiceType = "mototaxi" | "carro" | "diarista" | "ambulante" | "adega" | "pizza" | "barcos" | "pet_pedido" | "pet_servico";
 type RideServiceType = "mototaxi" | "carro";
 
 const RIDE_TABLE_BY_SERVICE: Record<RideServiceType, "mototaxi_corridas" | "carro_corridas"> = {
@@ -589,6 +589,8 @@ function normalizeServiceType(value: unknown): ServiceType {
   if (service === "adega" || service === "adegas") return "adega";
   if (service === "pizza" || service === "pizzas" || service === "pizzaria" || service === "pizzarias") return "pizza";
   if (service === "barco" || service === "barcos" || service === "barco_reserva") return "barcos";
+  if (service === "pet_pedido" || service === "pet_pedidos" || service === "pet_racao") return "pet_pedido";
+  if (service === "pet_servico" || service === "pet_servicos" || service === "pet" || service === "pets") return "pet_servico";
   throw new HttpError(400, "invalid_service_type", "service_type não suportado.");
 }
 
@@ -1161,7 +1163,7 @@ async function finalizeSplitRecord(input: {
 }): Promise<boolean> {
   const mpStatus = String(input.mpResult.data?.status || "");
   const rejected = !input.mpResult.ok || mpStatus === "rejected";
-  const isEscrowPinVertical = ["mototaxi", "carro", "ambulante", "barcos", "diarista"].includes(
+  const isEscrowPinVertical = ["mototaxi", "carro", "ambulante", "barcos", "diarista", "pet_pedido", "pet_servico"].includes(
     String(input.serviceType || "").toLowerCase(),
   );
   const payoutStatus = rejected && !input.mpResult.outcomeUnknown
@@ -1828,6 +1830,8 @@ async function handlePayment(req: Request, body: Record<string, any>, customerId
     "create_adega_pix_charge",
     "create_pizza_pix_charge",
     "create_barco_pix_charge",
+    "create_pet_pedido_pix_charge",
+    "create_pet_servico_pix_charge",
     "create_ride_pix_charge",
   ].includes(action);
   const rawRequestedAmount = body.base_amount ?? body.baseAmount ?? body.transaction_amount ?? body.amount;
@@ -1845,9 +1849,18 @@ async function handlePayment(req: Request, body: Record<string, any>, customerId
               ? (body.service_type ?? body.serviceType ?? "pizza")
               : action === "create_barco_pix_charge"
                 ? (body.service_type ?? body.serviceType ?? "barcos")
-                : (body.service_type ?? body.serviceType ?? body.order_type ?? body.orderType);
+                : action === "create_pet_pedido_pix_charge"
+                  ? (body.service_type ?? body.serviceType ?? "pet_pedido")
+                  : action === "create_pet_servico_pix_charge"
+                    ? (body.service_type ?? body.serviceType ?? "pet_servico")
+                    : (body.service_type ?? body.serviceType ?? body.order_type ?? body.orderType);
   const serviceType = normalizeServiceType(inferredServiceType);
-  const isDeliveryOrderService = serviceType === "adega" || serviceType === "pizza" || serviceType === "barcos";
+  const isDeliveryOrderService =
+    serviceType === "adega" ||
+    serviceType === "pizza" ||
+    serviceType === "barcos" ||
+    serviceType === "pet_pedido" ||
+    serviceType === "pet_servico";
   const hasExplicitAmount =
     rawRequestedAmount !== undefined &&
     rawRequestedAmount !== null &&
@@ -1861,14 +1874,14 @@ async function handlePayment(req: Request, body: Record<string, any>, customerId
     "service_id",
   );
   const providerIdRaw = optionalUuid(body.provider_id ?? body.providerId, "provider_id");
-  let providerId = (serviceType === "ambulante" || serviceType === "adega" || serviceType === "pizza" || serviceType === "barcos") && providerIdRaw
+  let providerId = (serviceType === "ambulante" || serviceType === "adega" || serviceType === "pizza" || serviceType === "barcos" || serviceType === "pet_pedido" || serviceType === "pet_servico") && providerIdRaw
     ? providerIdRaw
-    : (serviceType === "ambulante" || serviceType === "adega" || serviceType === "pizza" || serviceType === "barcos")
+    : (serviceType === "ambulante" || serviceType === "adega" || serviceType === "pizza" || serviceType === "barcos" || serviceType === "pet_pedido" || serviceType === "pet_servico")
       ? ""
       : assertUuid(body.provider_id ?? body.providerId, "provider_id");
   const paymentAttempt = resolvePaymentAttemptId(
     body,
-    isDeliveryOrderService && (action === "create_pizza_pix_charge" || action === "create_adega_pix_charge" || action === "create_barco_pix_charge"),
+    isDeliveryOrderService && (action === "create_pizza_pix_charge" || action === "create_adega_pix_charge" || action === "create_barco_pix_charge" || action === "create_pet_pedido_pix_charge" || action === "create_pet_servico_pix_charge"),
   );
   const paymentAttemptId = paymentAttempt.id;
   const entityId = optionalUuid(body.entity_id ?? body.entityId, "entity_id");
@@ -1889,7 +1902,11 @@ async function handlePayment(req: Request, body: Record<string, any>, customerId
               ? `Pedido UBT Pizzas ${shortRideId}`
               : serviceType === "barcos"
                 ? `Reserva UBT Barcos ${shortRideId}`
-                : `Serviço UBT ${serviceType}`;
+                : serviceType === "pet_pedido"
+                  ? `Pedido UBT Pets ${shortRideId}`
+                  : serviceType === "pet_servico"
+                    ? `Atendimento UBT Pets ${shortRideId}`
+                    : `Serviço UBT ${serviceType}`;
   const description = String(body.description || defaultDescription).trim().slice(0, 250);
   const paymentMethodId = String(body.payment_method_id || (body.card_token ? "master" : "pix")).trim().toLowerCase();
   const explicitPaymentMethod = String(body.payment_method || "").trim().toLowerCase();
@@ -2379,6 +2396,100 @@ async function handlePayment(req: Request, body: Record<string, any>, customerId
         payer_identification: body.payer_identification || (payerCpf.length === 11 ? { type: "CPF", number: payerCpf } : undefined),
       };
     }
+  } else if (serviceType === "pet_pedido") {
+    const { data: petPedido, error: petPedErr } = await adminClient()
+      .from("pet_pedidos")
+      .select("id, tomador_id, prestador_id, subtotal_produtos, taxa_entrega, valor_total, status, payment_status, checkin_pin")
+      .eq("id", serviceId)
+      .maybeSingle();
+    if (petPedErr) {
+      throw new HttpError(503, "order_lookup_failed", "Não foi possível validar o pedido Pet antes da cobrança.");
+    }
+    if (!petPedido) {
+      throw new HttpError(404, "order_not_found", "Pedido Pet não encontrado.");
+    }
+    if (petPedido.tomador_id !== customerId) {
+      throw new HttpError(403, "customer_not_assigned", "Somente o cliente titular pode pagar este pedido Pet.");
+    }
+    if (!providerId && petPedido.prestador_id) {
+      providerId = assertUuid(petPedido.prestador_id, "provider_id");
+    } else if (!providerId) {
+      throw new HttpError(400, "missing_provider_id", "O pedido Pet não possui estabelecimento vinculado.");
+    }
+    if (petPedido.status === "cancelled" || petPedido.status === "cancelado") {
+      throw new HttpError(409, "order_cancelled", "Pedidos cancelados não podem ser pagos.");
+    }
+    if (petPedido.payment_status === "paid" || petPedido.payment_status === "paid_held") {
+      return json(req, {
+        success: true,
+        already_paid: true,
+        status: "approved",
+        delivery_pin: petPedido.checkin_pin || null,
+        payment: { status: "approved", transaction_amount: Number(petPedido.valor_total ?? 0) },
+      }, 200);
+    }
+    const canonicalBaseAmount = validateAmount(Number(petPedido.valor_total ?? 0));
+    const freight = roundMoney(Math.max(0, Number(petPedido.taxa_entrega ?? 0)));
+    const chargeCalc = computeCanonicalCharge(canonicalBaseAmount);
+    baseAmount = canonicalBaseAmount;
+    deliveryFreightAmount = freight;
+    feeAmount = chargeCalc.cardFeeAmount;
+    amount = chargeCalc.chargedAmount;
+    effectiveTomadorId = petPedido.tomador_id;
+  } else if (serviceType === "pet_servico") {
+    const { data: petAg, error: petAgErr } = await adminClient()
+      .from("pet_agendamentos")
+      .select("id, tomador_id, prestador_id, prestador_pet_id, subcategoria, valor_total, status, payment_status, checkin_pin")
+      .eq("id", serviceId)
+      .maybeSingle();
+    if (petAgErr) {
+      throw new HttpError(503, "booking_lookup_failed", "Não foi possível validar o agendamento Pet antes da cobrança.");
+    }
+    if (!petAg) {
+      throw new HttpError(404, "booking_not_found", "Agendamento Pet não encontrado.");
+    }
+    if (petAg.tomador_id !== customerId) {
+      throw new HttpError(403, "customer_not_assigned", "Somente o tutor titular pode pagar este atendimento Pet.");
+    }
+    // Regra Opção 2 Fail-Closed: Veterinário exige crmv_status === 'approved'
+    if (String(petAg.subcategoria || "").toLowerCase() === "veterinario") {
+      const { data: vetProv } = await adminClient()
+        .from("prestador_pet")
+        .select("id, crmv_status, ativo")
+        .eq("id", petAg.prestador_pet_id)
+        .maybeSingle();
+      if (!vetProv || vetProv.crmv_status !== "approved") {
+        throw new HttpError(
+          403,
+          "crmv_not_approved",
+          "Atendimento veterinário bloqueado: o CRMV do profissional ainda aguarda validação pela UBT.",
+        );
+      }
+    }
+    if (!providerId && petAg.prestador_id) {
+      providerId = assertUuid(petAg.prestador_id, "provider_id");
+    } else if (!providerId) {
+      throw new HttpError(400, "missing_provider_id", "O agendamento Pet não possui prestador vinculado.");
+    }
+    if (petAg.status === "cancelled" || petAg.status === "cancelado") {
+      throw new HttpError(409, "booking_cancelled", "Agendamentos cancelados não podem ser pagos.");
+    }
+    if (petAg.payment_status === "paid" || petAg.payment_status === "paid_held") {
+      return json(req, {
+        success: true,
+        already_paid: true,
+        status: "approved",
+        delivery_pin: petAg.checkin_pin || null,
+        payment: { status: "approved", transaction_amount: Number(petAg.valor_total ?? 0) },
+      }, 200);
+    }
+    const canonicalBaseAmount = validateAmount(Number(petAg.valor_total ?? 0));
+    const chargeCalc = computeCanonicalCharge(canonicalBaseAmount);
+    baseAmount = canonicalBaseAmount;
+    deliveryFreightAmount = 0;
+    feeAmount = chargeCalc.cardFeeAmount;
+    amount = chargeCalc.chargedAmount;
+    effectiveTomadorId = petAg.tomador_id;
   } else if (serviceType === "ambulante") {
     const { data: pedido, error: pedidoError } = await adminClient()
       .from("pedidos")
@@ -3160,6 +3271,52 @@ async function handlePayment(req: Request, body: Record<string, any>, customerId
         .eq("id", serviceId);
       if (barcoPixErr) console.error("[payment-gateway] barco_reservas pix persist failed", barcoPixErr.message);
     }
+  }
+
+  if (serviceType === "pet_pedido" && mpStatus === "approved") {
+    const paidNowIso = new Date().toISOString();
+    const { data: curPetPed } = await adminClient()
+      .from("pet_pedidos")
+      .select("checkin_pin")
+      .eq("id", serviceId)
+      .maybeSingle();
+    const ensuredPin =
+      curPetPed?.checkin_pin && /^\d{4}$/.test(String(curPetPed.checkin_pin))
+        ? String(curPetPed.checkin_pin)
+        : String(Math.floor(1000 + Math.random() * 9000));
+    await adminClient().from("pet_pedidos").update({
+      status: "confirmado",
+      payment_status: "paid_held",
+      repasse_liberado: false,
+      paid_at: paidNowIso,
+      checkin_pin: ensuredPin,
+      taxa_ubt_pct_aplicada: split.taxa_ubt_pct_aplicada,
+      taxa_ubt_valor: split.application_fee,
+      updated_at: paidNowIso,
+    }).eq("id", serviceId);
+  }
+
+  if (serviceType === "pet_servico" && mpStatus === "approved") {
+    const paidNowIso = new Date().toISOString();
+    const { data: curPetAg } = await adminClient()
+      .from("pet_agendamentos")
+      .select("checkin_pin")
+      .eq("id", serviceId)
+      .maybeSingle();
+    const ensuredPin =
+      curPetAg?.checkin_pin && /^\d{4}$/.test(String(curPetAg.checkin_pin))
+        ? String(curPetAg.checkin_pin)
+        : String(Math.floor(1000 + Math.random() * 9000));
+    await adminClient().from("pet_agendamentos").update({
+      status: "confirmed",
+      payment_status: "paid_held",
+      repasse_liberado: false,
+      paid_at: paidNowIso,
+      checkin_pin: ensuredPin,
+      taxa_ubt_pct_aplicada: split.taxa_ubt_pct_aplicada,
+      taxa_ubt_valor: split.application_fee,
+      updated_at: paidNowIso,
+    }).eq("id", serviceId);
   }
 
   const txData = mpResult.data?.point_of_interaction?.transaction_data;
@@ -4591,6 +4748,169 @@ async function handleSimulateHmlEscrowPixApproval(
   }, 200);
 }
 
+async function handleSimulateHmlPetPixApproval(
+  req: Request,
+  body: Record<string, any>,
+  userId: string,
+): Promise<Response> {
+  if (!isStrictHomologacaoProject()) {
+    throw new HttpError(
+      403,
+      "forbidden_in_production",
+      "Simulação de aprovação PIX de Pets é estritamente proibida fora de Homologação.",
+    );
+  }
+
+  const rawType = String(body.service_type ?? body.serviceType ?? "pet_servico").trim().toLowerCase();
+  const targetService: "pet_pedido" | "pet_servico" =
+    rawType === "pet_pedido" || rawType === "pet_pedidos" ? "pet_pedido" : "pet_servico";
+  const targetTable = targetService === "pet_pedido" ? "pet_pedidos" : "pet_agendamentos";
+  const targetId = assertUuid(
+    body.service_id ?? body.serviceId ?? body.pedido_id ?? body.agendamento_id ?? body.order_id,
+    "service_id",
+  );
+
+  const selectCols = targetService === "pet_pedido"
+    ? "id, tomador_id, prestador_id, subtotal_produtos, taxa_entrega, valor_total, status, payment_status, checkin_pin"
+    : "id, tomador_id, prestador_id, prestador_pet_id, subcategoria, valor_total, status, payment_status, checkin_pin";
+
+  const { data: row, error: rowErr } = await adminClient()
+    .from(targetTable)
+    .select(selectCols)
+    .eq("id", targetId)
+    .maybeSingle();
+
+  if (rowErr || !row) {
+    throw new HttpError(404, "pet_record_not_found", "Registro Pet não encontrado para simulação HML.");
+  }
+
+  // Regra Opção 2: mesmo em simulação HML, agendamento veterinário exige CRMV aprovado
+  if (targetService === "pet_servico" && String((row as any).subcategoria || "").toLowerCase() === "veterinario") {
+    const { data: vetProv } = await adminClient()
+      .from("prestador_pet")
+      .select("id, crmv_status")
+      .eq("id", (row as any).prestador_pet_id)
+      .maybeSingle();
+    if (!vetProv || vetProv.crmv_status !== "approved") {
+      throw new HttpError(403, "crmv_not_approved", "CRMV veterinário não aprovado pela UBT.");
+    }
+  }
+
+  const isOwner = String(row.tomador_id || "") === String(userId || "");
+  if (!isOwner) {
+    const { data: uRow } = await adminClient().from("usuarios").select("role, email").eq("id", userId).maybeSingle();
+    const roleU = String(uRow?.role || "").trim().toLowerCase();
+    const email = String(uRow?.email || "").trim().toLowerCase();
+    if (roleU !== "super_admin" && email !== "fepasantander@gmail.com") {
+      throw new HttpError(403, "forbidden_order_owner", "Você só pode simular seu próprio pagamento Pet em Homologação.");
+    }
+  }
+
+  const ensuredPin =
+    row.checkin_pin && /^\d{4}$/.test(String(row.checkin_pin))
+      ? String(row.checkin_pin)
+      : String(Math.floor(1000 + Math.random() * 9000));
+
+  if (row.payment_status === "paid" || row.payment_status === "paid_held") {
+    return json(req, {
+      ok: true,
+      success: true,
+      simulated: true,
+      already_paid: true,
+      payment_status: row.payment_status,
+      repasse_liberado: row.payment_status === "paid",
+      status: row.status,
+      delivery_pin: ensuredPin,
+    }, 200);
+  }
+
+  const nowIso = new Date().toISOString();
+  const simPaymentId = `hml_sim_pix_${targetService}_${targetId.slice(0, 8)}_${Date.now()}`;
+  const valorTotal = roundMoney(Math.max(0, Number(row.valor_total || 0)));
+  const taxaEntrega = targetService === "pet_pedido"
+    ? roundMoney(Math.max(0, Number((row as any).taxa_entrega || 0)))
+    : 0;
+  const platformSettings = await fetchPlatformFinancialSettings();
+  const { config } = await fetchSplitConfig(platformSettings);
+  const split = calculateSplitAmounts(
+    valorTotal,
+    config,
+    0,
+    0,
+    platformSettings.ubtTotalFeePercent,
+    taxaEntrega,
+  );
+
+  const txId = `hml_sim_${targetService}_${targetId.slice(0, 8)}_${Date.now()}`;
+  const { data: insertedSplit } = await adminClient()
+    .from("pagamentos_split")
+    .insert({
+      transaction_id: txId,
+      idempotency_key: `hml-sim:${targetService}:${targetId}`,
+      service_type: targetService,
+      service_id: targetId,
+      tomador_id: row.tomador_id,
+      provider_id: row.prestador_id,
+      total_amount: valorTotal,
+      base_amount: valorTotal,
+      charged_amount: valorTotal,
+      subtotal_produtos: split.subtotal_produtos,
+      taxa_entrega: split.taxa_entrega,
+      taxa_ubt_pct_aplicada: split.taxa_ubt_pct_aplicada,
+      provider_amount: split.prestador_amount,
+      provider_payout_amount: split.prestador_amount,
+      ubt_amount: split.ubt_amount,
+      application_fee_amount: split.application_fee,
+      entity_amount: split.entidade_amount,
+      prize_worker_amount: split.premio_trabalhador_amount,
+      prize_consumer_amount: split.premio_consumidor_amount,
+      godparent_tomador_amount: split.padrinho_tomador_amount,
+      godparent_prestador_amount: split.padrinho_prestador_amount,
+      payment_method: "pix",
+      payment_route: "platform_fallback",
+      environment: "sandbox",
+      status: "approved",
+      gateway_payment_id: simPaymentId,
+      gateway_status: "approved",
+      provider_payout_status: "pending",
+      created_at: nowIso,
+      updated_at: nowIso,
+    })
+    .select("id")
+    .maybeSingle();
+
+  if (insertedSplit?.id) {
+    await adminClient().rpc("populate_split_ledger_for_payment", { p_pagamento_id: insertedSplit.id });
+  }
+
+  await adminClient()
+    .from(targetTable)
+    .update({
+      status: targetService === "pet_pedido" ? "confirmado" : "confirmed",
+      payment_status: "paid_held",
+      repasse_liberado: false,
+      paid_at: nowIso,
+      checkin_pin: ensuredPin,
+      taxa_ubt_pct_aplicada: split.taxa_ubt_pct_aplicada,
+      taxa_ubt_valor: split.application_fee,
+      updated_at: nowIso,
+    })
+    .eq("id", targetId);
+
+  return json(req, {
+    ok: true,
+    success: true,
+    simulated: true,
+    environment: "homologacao",
+    service_type: targetService,
+    payment_status: "paid_held",
+    repasse_liberado: false,
+    status: targetService === "pet_pedido" ? "confirmado" : "confirmed",
+    payment_id: simPaymentId,
+    delivery_pin: ensuredPin,
+  }, 200);
+}
+
 serve(async (req: Request): Promise<Response> => {
   if (req.method === "OPTIONS") {
     return new Response(null, { status: 204, headers: corsHeaders(req) });
@@ -4657,7 +4977,10 @@ serve(async (req: Request): Promise<Response> => {
     if (action === "simulate_hml_ambulante_pix_approval") {
       return await handleSimulateHmlEscrowPixApproval(req, body, userId, "ambulante");
     }
-    if (["create_payment_intent", "checkout", "create_mototaxi_pix_charge", "create_carro_pix_charge", "create_ambulante_pix_charge", "create_diarista_pix_charge", "create_adega_pix_charge", "create_pizza_pix_charge", "create_barco_pix_charge", "create_ride_pix_charge"].includes(action)) {
+    if (action === "simulate_hml_pet_pix_approval") {
+      return await handleSimulateHmlPetPixApproval(req, body, userId);
+    }
+    if (["create_payment_intent", "checkout", "create_mototaxi_pix_charge", "create_carro_pix_charge", "create_ambulante_pix_charge", "create_diarista_pix_charge", "create_adega_pix_charge", "create_pizza_pix_charge", "create_barco_pix_charge", "create_pet_pedido_pix_charge", "create_pet_servico_pix_charge", "create_ride_pix_charge"].includes(action)) {
       return await handlePayment(req, body, userId);
     }
     throw new HttpError(400, "unknown_action", `Ação não reconhecida: ${action}`);

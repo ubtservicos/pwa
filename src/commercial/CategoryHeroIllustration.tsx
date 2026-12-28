@@ -14,6 +14,7 @@ const ACCESSIBLE_TITLES: Record<ProviderLandingSlug, string> = {
   carros: "Ilustração UBT Carros: motorista rodando na orla de Ubatuba com praia e montanhas ao fundo",
   diaristas: "Ilustração UBT Diaristas: casa de temporada ensolarada em Ubatuba com agenda cheia e brilho de limpeza",
   entregadores: "Ilustração UBT Entregadores: bag de entrega, rota local entre lojas e cliente com escudo PIN de 4 dígitos",
+  pets: "Ilustração UBT Pets: casa de ração, banho e tosa, veterinário com selo CRMV verificado e pagamento protegido com PIN",
 };
 
 export default function CategoryHeroIllustration({
@@ -441,6 +442,48 @@ export default function CategoryHeroIllustration({
             <g transform="translate(20 18)">
               <rect width="234" height="36" rx="18" fill="#09090B" fillOpacity="0.92" stroke="#00E676" strokeWidth="1.5" />
               <text x="117" y="22" textAnchor="middle" fill="#00E676" fontSize="12" fontWeight="900" fontFamily="sans-serif">MENOS KM VAZIO · ATÉ +40%</text>
+            </g>
+          </g>
+        )}
+
+        {slug === "pets" && (
+          <g>
+            <defs>
+              <linearGradient id="pet-bg" x1="0" y1="0" x2="1" y2="1">
+                <stop offset="0%" stopColor="#082F23" />
+                <stop offset="55%" stopColor="#121215" />
+                <stop offset="100%" stopColor="#1A1508" />
+              </linearGradient>
+            </defs>
+            <rect width="480" height="320" fill="url(#pet-bg)" />
+            <path d="M0 248 Q120 218 240 240 T480 232 L480 320 L0 320 Z" fill="#0A1A14" />
+            {/* Patinha central UBT Pets */}
+            <g transform="translate(150 96)">
+              <rect width="144" height="144" rx="32" fill="#09090B" stroke="#00E676" strokeWidth="3.5" />
+              <circle cx="48" cy="52" r="13" fill="#00E676" />
+              <circle cx="72" cy="40" r="13" fill="#00E676" />
+              <circle cx="96" cy="52" r="13" fill="#00E676" />
+              <path d="M44 92 C44 74 100 74 100 92 C100 112 86 116 72 110 C58 116 44 112 44 92 Z" fill="#FACC15" />
+              <text x="72" y="132" textAnchor="middle" fill="#FFFFFF" fontSize="11" fontWeight="900" fontFamily="sans-serif">UBT PETS</text>
+            </g>
+            {/* Escudo CRMV + PIN */}
+            <g transform="translate(324 84)">
+              <path d="M62 8 L112 26 L112 78 C112 114 86 138 62 150 C38 138 12 114 12 78 L12 26 Z" fill="#09090B" stroke="#FACC15" strokeWidth="3" />
+              <text x="62" y="56" textAnchor="middle" fill="#00E676" fontSize="11" fontWeight="900" fontFamily="sans-serif">CRMV ✓</text>
+              <text x="62" y="82" textAnchor="middle" fill="#FFFFFF" fontSize="16" fontWeight="900" fontFamily="monospace">PIN 4D</text>
+              <text x="62" y="106" textAnchor="middle" fill="#FACC15" fontSize="9" fontWeight="800" fontFamily="sans-serif">ESCROW UBT</text>
+            </g>
+            {/* Saco de ração / Frete 100% loja */}
+            <g transform="translate(24 118)">
+              <rect width="102" height="118" rx="18" fill="#18181B" stroke="#00E676" strokeWidth="2.5" />
+              <rect x="14" y="18" width="74" height="24" rx="8" fill="#00E676" />
+              <text x="51" y="34" textAnchor="middle" fill="#09090B" fontSize="11" fontWeight="900" fontFamily="sans-serif">RAÇÃO</text>
+              <text x="51" y="70" textAnchor="middle" fill="#FFFFFF" fontSize="11" fontWeight="800" fontFamily="sans-serif">FRETE</text>
+              <text x="51" y="88" textAnchor="middle" fill="#FACC15" fontSize="13" fontWeight="900" fontFamily="sans-serif">100% LOJA</text>
+            </g>
+            <g transform="translate(20 18)">
+              <rect width="276" height="36" rx="18" fill="#09090B" fillOpacity="0.92" stroke="#00E676" strokeWidth="1.5" />
+              <text x="138" y="22" textAnchor="middle" fill="#00E676" fontSize="12" fontWeight="900" fontFamily="sans-serif">RAÇÕES · SERVIÇOS · VET CRMV ✓</text>
             </g>
           </g>
         )}
